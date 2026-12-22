@@ -299,12 +299,12 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         WriteBarJsonl("TSLA", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2), basePrice: 200m);
 
         var strategy = new BuyFirstBarStrategy("TSLA", quantity: 5);
+        // Single-bar fixture: only same-bar execution can fill at all, which is exactly the
+        // legacy midpoint behaviour this test documents.
         var request = new BacktestRequest(
             From: new DateOnly(2024, 1, 2),
             To: new DateOnly(2024, 1, 2),
             DataRoot: _dataRoot,
-            // Single-bar fixture: only same-bar execution can fill at all, which is exactly the
-            // legacy midpoint behaviour this test documents.
             FillTiming: FillTiming.SameBar);
 
         var result = await _engine.RunAsync(request, strategy);
@@ -832,13 +832,13 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             InitialCash: 500m,
             Rules: new FinancialAccountRules(AllowMargin: false, AllowShortSelling: true));
 
+        // Same-bar timing keeps the regression scenario intact: the first slices must be
+        // accepted/rejected against the expensive first bar, then complete on the cheap second bar.
         var request = new BacktestRequest(
             From: new DateOnly(2024, 1, 2),
             To: new DateOnly(2024, 1, 3),
             DataRoot: _dataRoot,
             Accounts: [restrictedAccount],
-            // Same-bar timing keeps the regression scenario intact: the first slices must be
-            // accepted/rejected against the expensive first bar, then complete on the cheap second bar.
             FillTiming: FillTiming.SameBar);
 
         var strategy = new BuyFirstBarWithMarketImpactGtcStrategy("AAPL", quantity: 20);
@@ -1001,6 +1001,146 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         bar.Open.Should().Be(100m, "price should be halved by the 2:1 split adjustment (200 / 2)");
         bar.Close.Should().Be(100m, "close should also be halved");
         bar.Volume.Should().Be(2_000_000L, "volume should be doubled by the split adjustment");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CorporateActionReplay_OriginalCutoffPreservesDecisionsAfterCorrection(bool cancel)
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var through = from.AddDays(2);
+        WriteBarJsonl("AAPL", from, through.AddDays(1), basePrice: 200m);
+        var cutoff = new DateTimeOffset(2024, 1, 4, 23, 59, 59, TimeSpan.Zero);
+        var history = new RevisionHistory();
+        var original = new CorporateActionDto(
+            Guid.NewGuid(), history.SecurityId, "StockSplit", from.AddDays(1), null,
+            null, null, 2m, null, null, null, null, null, null,
+            LifecycleState: CorporateActionLifecycleStates.Confirmed)
+        { RecordedAtUtc = cutoff };
+        history.Rows = [original];
+        var adjustment = new CorporateActionAdjustmentService(history, history,
+            NullLogger<CorporateActionAdjustmentService>.Instance);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: null, corporateActionAdjustment: adjustment);
+        var request = new BacktestRequest(From: from, To: through, DataRoot: _dataRoot, Symbols: ["AAPL"])
+        {
+            ApplyStoredCorporateActions = false,
+            CorporateActions = new(cutoff)
+        };
+
+        async Task<(CorporateActionPlanEvidence Plan, List<HistoricalBar> Bars)> Run(BacktestRequest inputs)
+        {
+            var strategy = new PriceCapturingStrategy();
+            var result = await engine.RunAsync(inputs, strategy);
+            return (result.CorporateActionPlans.Single(), strategy.ReceivedBars);
+        }
+
+        var stopped = await Run(request);
+        stopped.Plan.Decisions.Single().RevisionId.Should().Be(original.CorpActId);
+        stopped.Plan.Decisions.Single().Information.RecordedThroughUtc.Should().Be(cutoff);
+        stopped.Bars.Select(bar => bar.Open).Should().Equal(100m, 200m, 200m);
+
+        var correction = original with
+        {
+            CorpActId = Guid.NewGuid(),
+            SupersedesCorpActId = original.CorpActId,
+            RecordedAtUtc = cutoff.AddSeconds(1),
+            LifecycleState = cancel ? CorporateActionLifecycleStates.Cancelled : CorporateActionLifecycleStates.Confirmed,
+            SplitRatio = cancel ? 2m : 4m
+        };
+        history.Rows = [correction, original];
+        var replay = await Run(request);
+        replay.Plan.Decisions.Should().Equal(stopped.Plan.Decisions);
+        replay.Plan.ContentVersion.Should().Be(stopped.Plan.ContentVersion);
+        replay.Bars.Should().BeEquivalentTo(stopped.Bars, options => options.WithStrictOrdering());
+
+        var advanced = request with { CorporateActions = new(correction.RecordedAtUtc) };
+        advanced.ToRealismDescriptor().ToCanonicalString().Should().NotBe(request.ToRealismDescriptor().ToCanonicalString());
+        var revised = await Run(advanced);
+        var decision = revised.Plan.Decisions.Single();
+        decision.OriginalId.Should().Be(original.CorpActId);
+        decision.SupersedesId.Should().Be(original.CorpActId);
+        decision.RevisionId.Should().Be(correction.CorpActId);
+        decision.RecordedAtUtc.Should().Be(correction.RecordedAtUtc);
+        decision.Outcome.Should().Be(cancel ? "Cancelled" : "Split");
+        revised.Bars.Select(bar => bar.Open).Should().Equal(cancel ? 200m : 50m, 200m, 200m);
+
+        var restated = await Run(request with { CorporateActions = CorporateActionInformation.EndOfPeriodRestated });
+        restated.Plan.Information.RecordedThroughUtc.Should().BeNull();
+        restated.Plan.ContentVersion.Should().NotBe(revised.Plan.ContentVersion);
+        restated.Bars.Should().BeEquivalentTo(revised.Bars, options => options.WithStrictOrdering());
+
+        history.Rows = [correction];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(advanced));
+        history.Rows = [original, correction with { RecordedAtUtc = null }];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(request));
+    }
+
+    [Fact]
+    public async Task CorporateActionReplay_EndOfPeriodRestatedKeepsEstablishedActionRepresentation()
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var through = from.AddDays(2);
+        WriteBarJsonl("AAPL", from, through.AddDays(1), basePrice: 200m);
+        var recordedAt = new DateTimeOffset(2024, 1, 4, 23, 59, 59, TimeSpan.Zero);
+        var history = new RevisionHistory();
+        var action = new CorporateActionDto(
+            Guid.NewGuid(), history.SecurityId, "StockSplit", from.AddDays(1), null,
+            null, null, 2m, null, null, null, null, null, null,
+            LifecycleState: CorporateActionLifecycleStates.Confirmed);
+        var adjustment = new CorporateActionAdjustmentService(history, history,
+            NullLogger<CorporateActionAdjustmentService>.Instance);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: null, corporateActionAdjustment: adjustment);
+        var restated = new BacktestRequest(From: from, To: through, DataRoot: _dataRoot, Symbols: ["AAPL"])
+        {
+            ApplyStoredCorporateActions = false,
+            CorporateActions = CorporateActionInformation.EndOfPeriodRestated
+        };
+
+        async Task<CorporateActionPlanEvidence> Run(BacktestRequest inputs)
+            => (await engine.RunAsync(inputs, new PriceCapturingStrategy())).CorporateActionPlans.Single();
+
+        history.Rows = [action];
+        var established = await Run(restated);
+        history.RevisionQueries.Should().Be(0, "only a record-time cut-off asks for record times");
+        history.OrdinaryQueries.Should().BeGreaterThan(0);
+
+        // A source that happens to carry record times must not change the restated plan identity.
+        history.Rows = [action with { RecordedAtUtc = recordedAt }];
+        (await Run(restated)).ContentVersion.Should().Be(established.ContentVersion);
+        history.RevisionQueries.Should().Be(0);
+
+        var cutoff = await Run(restated with { CorporateActions = new(recordedAt) });
+        history.RevisionQueries.Should().BeGreaterThan(0);
+        cutoff.ContentVersion.Should().NotBe(established.ContentVersion);
+        cutoff.Decisions.Single().RecordedAtUtc.Should().Be(recordedAt);
+    }
+
+    private sealed class RevisionHistory : ISecurityCorporateActionsQueryService, ISecurityResolver
+    {
+        public Guid SecurityId { get; } = Guid.NewGuid();
+        public IReadOnlyList<CorporateActionDto> Rows { get; set; } = [];
+        public int OrdinaryQueries { get; private set; }
+        public int RevisionQueries { get; private set; }
+
+        public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(SecurityId);
+
+        public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
+        {
+            OrdinaryQueries++;
+            return Task.FromResult(Rows);
+        }
+
+        public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
+        {
+            RevisionQueries++;
+            return Task.FromResult(Rows);
+        }
     }
 
     [Fact]

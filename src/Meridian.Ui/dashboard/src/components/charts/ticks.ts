@@ -1,3 +1,4 @@
+import { formatFixed } from "@/lib/format";
 // Shared axis-tick helper for the SVG chart primitives. Produces "nice" round tick values
 // (1/2/5 × 10ⁿ steps) spanning [min, max] with roughly `count` divisions.
 
@@ -10,6 +11,6 @@ export function niceTicks(min: number, max: number, count: number): number[] {
   if (!Number.isFinite(step) || step <= 0) return [];
   const start = Math.ceil(min / step) * step;
   const out: number[] = [];
-  for (let v = start; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
+  for (let v = start; v <= max + 1e-9; v += step) out.push(+formatFixed(v, 6));
   return out;
 }

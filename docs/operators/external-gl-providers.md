@@ -305,6 +305,32 @@ exchange it through the `meridian.trial-balance` v1 contract, provider id `trial
 The file is retained as external evidence only. Accepting it never posts, adjusts or
 restates Meridian journals, and posting stays disabled for this provider.
 
+### In the workstation
+
+Open **Accounting → Trial balance file** (`/accounting/reconciliation/trial-balance-file`).
+
+1. Choose the ledger book. The link keeps the book, so a saved link returns to its current comparison.
+2. Choose the CSV file and the accounting period. State whether the amounts are balances at the period
+   end or activity during the period, and how amounts are written.
+3. Match source columns to fields when the file does not use the contract's column names. The next file
+   starts from the last accepted choices, except the period dates.
+4. Preview. Fix anything marked *Must fix*, then select **Accept as evidence**.
+5. Read the comparison. It lists only accounts that differ until you include the ones that agree.
+6. Under **Account pairings**, pair accounts that do not share a code, enter a review reference and
+   certify them. Certifying needs the `AdminMaintenance` permission; the other steps need
+   `AdminMaintenance` or `ManageFundStructure`.
+
+**Accepted files** lists every receipt with its rows. **Export Meridian's trial balance** writes posted
+balances in the same format. The desktop application does not have this page.
+
+**How pairings apply.** Only a certified mapping for the same book is used, for both balance scopes.
+A paired account that is absent from a file is skipped, because files often leave out zero balances;
+its Meridian balance is then reported as missing from the file. Two Meridian accounts paired with one
+external account stop the comparison with `409` until the pairing is corrected. The comparison names
+the mapping it used in `AppliedMappingProfileId` and counts the paired accounts in `MappedAccountCount`.
+
+### Routes
+
 | Step | Route | Effect |
 | --- | --- | --- |
 | Preview | `POST /api/accounting-system/trial-balance-files/preview` | Read-only. Returns rows, findings by row and field, totals per currency, a classification and a `PreviewToken`. |
@@ -366,6 +392,8 @@ show as currency variances and are never converted. Equal row counts do not mean
 match: every account is compared by amount.
 
 Receipts are retained with the other external-GL state in `trial-balance-file-receipts.json`.
+Each receipt keeps the column map, fiscal-year start and retained-earnings account the file was read
+with. Receipts accepted before these fields existed do not have them.
 A receipt is written before its import is published. If the process stops between the
 two writes, preview and accept the same file again to republish it.
 

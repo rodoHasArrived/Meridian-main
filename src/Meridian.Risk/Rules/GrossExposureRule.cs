@@ -40,7 +40,7 @@ public sealed class GrossExposureRule : IRiskRule
         var maxGrossExposure = _maxGrossExposure();
         if (maxGrossExposure is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         var context = OrderNotionalResolver.CreateContext(
@@ -65,6 +65,16 @@ public sealed class GrossExposureRule : IRiskRule
             });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // Null when the book's gross exposure is not measured: the policy admits the order, and the
+        // evidence says no figure stood behind that.
+        // An order that reduces a book already over the ceiling is admitted so the book can be
+        // unwound, and its figure is then above the limit. The evidence says so in words.
+        var projected = Interop.RiskInterop.ProjectGrossExposure(context);
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+            projected,
+            maxGrossExposure.Value,
+            projected > maxGrossExposure.Value
+                ? "projected gross exposure; above the limit, admitted because the order does not increase it"
+                : "projected gross exposure"));
     }
 }

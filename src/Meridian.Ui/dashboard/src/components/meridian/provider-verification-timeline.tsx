@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { getProviderVerificationHistory, type ProviderVerificationHistory } from "@/lib/api/provider-verification-history.api";
 import type { ProviderRoutingConnection } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 export function ProviderVerificationTimeline({ connections }: { connections: ProviderRoutingConnection[] }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -58,7 +59,7 @@ export function ProviderVerificationTimeline({ connections }: { connections: Pro
         <p className="text-xs text-muted-foreground">Green: passed · Red: failed. Discrete probes do not establish continuous uptime. {active.history.isTruncated ? "Showing the most recent retained events; earlier events are omitted." : "All retained verification events are shown."}</p>
         <details className="workspace-task-disclosure"><summary>View verification event table</summary>
           <TableWorkbench workbenchId="provider-verification-events" sourceKey={connectionId} sourceDescription="Retained verification event window for this exact owned connection and environment." completePopulation={!active.history.isTruncated} tableId="provider-verification-events" ariaLabel="Provider verification events" rows={active.history.observations.map((entry, index) => ({ ...entry, id: String(index) }))}
-            getRowId={(row) => row.id} columns={[{ id: "recorded", label: "Recorded at UTC", render: (row) => row.recordedAtUtc, exportValue: (row) => row.recordedAtUtc }, { id: "result", label: "Result", render: (row) => row.succeeded ? "Passed" : "Failed", exportValue: (row) => row.succeeded }]} emptyText="No retained events." />
+            getRowId={(row) => row.id} columns={[{ id: "recorded", label: "Recorded at UTC", render: (row) => <TimeText value={row.recordedAtUtc} fallback={row.recordedAtUtc} precision="second" />, exportValue: (row) => row.recordedAtUtc }, { id: "result", label: "Result", render: (row) => row.succeeded ? "Passed" : "Failed", exportValue: (row) => row.succeeded }]} emptyText="No retained events." />
         </details>
       </>}
   </section>;

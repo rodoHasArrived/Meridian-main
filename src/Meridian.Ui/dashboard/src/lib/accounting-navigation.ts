@@ -125,6 +125,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "external-gl",
         label: "External GL",
         route: WORKSTATION_ROUTE_CATALOG.accountingExternalGlReconciliation
+      },
+      {
+        id: "trial-balance-file",
+        label: "Trial balance file",
+        route: WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile
       }
     ]
   },

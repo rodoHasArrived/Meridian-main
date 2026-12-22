@@ -335,6 +335,77 @@ public sealed class AccountActivityExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task RetentionState_IsReadBackFromTheRegisterAndNeverChangesIt()
+    {
+        var service = Services(out _);
+        async Task<AccountActivityStageRetention> State(AccountActivityStage stage) => await service.GetRetentionAsync(stage);
+        var x = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "x.csv", Bytes(File(FixtureABuy)));
+        var y = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "y.csv",
+            Bytes(File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,D-9,1")));
+        (await State(x)).State.Should().Be(AccountActivityRetentionState.Open);
+        (await service.GetRegisterAsync(Tenant, Company, "meridian", "ACCT-001")).Entries.Should().BeEmpty("reading the state retains nothing");
+
+        var original = await service.RetainAsync(x, new(x.StageHash), "operator-a");
+        var retained = await State(x);
+        retained.State.Should().Be(AccountActivityRetentionState.Retained);
+        retained.Receipt.Should().BeEquivalentTo(original with { AlreadyRetained = true }, "the receipt is rebuilt from the register");
+        (await State(y)).State.Should().Be(AccountActivityRetentionState.Outdated, "the register moved after this preview");
+
+        var again = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "x.csv", Bytes(File(FixtureABuy)));
+        (await State(again)).State.Should().Be(AccountActivityRetentionState.NothingToRetain);
+        (await State(await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "z.csv", Bytes(Header + "\n"))))
+            .State.Should().Be(AccountActivityRetentionState.Blocked);
+
+        var profile = await service.SaveProfileAsync(Tenant, Company, LegacyProfile(), "operator-a");
+        var legacy = await service.StageAsync(Tenant, Company, "operator-a", profile.Profile.ProfileId, "d.csv",
+            Bytes("Art;Depot;Datum;Valuta;ISIN;Stueck;Kurs;Brutto;Gebuehr;Betrag;Waehrung;Buchung\nEINZ;DEPOT-9;05.12.2026;05.12.2026;;;;;;-200,00;EUR;B-3"));
+        await service.SaveProfileAsync(Tenant, Company, LegacyProfile() with { DateFormat = "dd.MM.yy" }, "operator-a");
+        var outdated = await State(legacy);
+        outdated.State.Should().Be(AccountActivityRetentionState.Outdated);
+        outdated.Detail.Should().Contain("legacy-broker-depot changed");
+    }
+
+    [Fact]
+    public async Task RebuiltReceipt_MatchesTheOriginalForEveryKindOfRetainedRow()
+    {
+        var service = Services(out _);
+        await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,K-1,1", "1,deposit,ACCT-001,2026-12-01,,,,,,,,2.00,USD,K-2,1"));
+        // K-1 corrected, K-2 same content at a higher revision, K-3 new.
+        var stage = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "k.csv", Bytes(File(
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,1.50,USD,K-1,2", "1,deposit,ACCT-001,2026-12-01,,,,,,,,2.00,USD,K-2,2",
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,3.00,USD,K-3,1")));
+        var original = await service.RetainAsync(stage, new(stage.StageHash), "operator-a");
+        (original.NewTransactions, original.Revisions, original.AcknowledgedRevisions, original.Unchanged).Should().Be((1, 1, 1, 0));
+        (await service.GetRetentionAsync(stage)).Receipt.Should().BeEquivalentTo(original with { AlreadyRetained = true });
+    }
+
+    [Fact]
+    public async Task StageListing_IsNewestFirstBoundedAndCountsDamagedRecords()
+    {
+        var service = Services(out _);
+        for (var i = 1; i <= 3; i++)
+        {
+            var stage = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, $"{i}.csv",
+                Bytes(File($"1,deposit,ACCT-00{i},2026-12-01,,,,,,,,{i}.00,USD,L-{i},1")));
+            System.IO.File.SetLastWriteTimeUtc(StageFile(stage.StageId), new DateTime(2026, 12, i, 0, 0, 0, DateTimeKind.Utc));
+        }
+        var two = await service.ListStagesAsync(Tenant, Company, 2);
+        two.Stages.Select(s => s.AccountId).Should().Equal("ACCT-003", "ACCT-002");
+        (two.Truncated, two.Unreadable).Should().Be((true, 0));
+
+        await System.IO.File.WriteAllTextAsync(StageFile(two.Stages[0].StageId), "{");
+        var damaged = await service.ListStagesAsync(Tenant, Company);
+        damaged.Stages.Should().HaveCount(2);
+        (damaged.Truncated, damaged.Unreadable).Should().Be((false, 1), "a damaged record is counted, never silently absent");
+
+        (await service.ListStagesAsync("tenant-b", Company)).Stages.Should().BeEmpty();
+        await FluentActions.Awaiting(() => service.ListStagesAsync(Tenant, Company, 0)).Should().ThrowAsync<ArgumentException>();
+    }
+
+    private string StageFile(string stageId)
+        => Directory.GetFiles(Path.Combine(_root, "data"), stageId + ".json", SearchOption.AllDirectories).Single();
+
+    [Fact]
     public async Task ConcurrentRetentionsOfPreviewsAgainstTheSameHead_AdmitExactlyOne()
     {
         var service = Services(out _);
@@ -484,6 +555,8 @@ public sealed class AccountActivityExchangeTests : IDisposable
         await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,1"));
         var acknowledged = await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,3"));
         acknowledged.Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Unchanged);
+        var receipt = (await service.GetRetentionAsync(acknowledged)).Receipt!;
+        (receipt.NewTransactions, receipt.Revisions, receipt.AcknowledgedRevisions).Should().Be((0, 0, 1), "no economic field changed, so this is not a correction");
 
         var outOfOrder = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "late.csv",
             Bytes(File("1,deposit,ACCT-001,2026-12-01,,,,,,,,120.00,USD,H-1,2")));

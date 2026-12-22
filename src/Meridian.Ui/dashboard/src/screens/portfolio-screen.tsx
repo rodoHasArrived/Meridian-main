@@ -2,6 +2,8 @@ import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
+import { PortfolioLossStudyPanel } from "@/screens/portfolio-loss-study";
+import { PortfolioScenarioPanel } from "@/screens/portfolio-scenario";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
@@ -99,6 +101,7 @@ import { readTradingPositions } from "@/lib/trading-book-availability";
 import { describeBrokerageHouseholdSource, describeBrokerageSessionSource, describeLiveHoldingsSource, describeRetainedRunSource, positionSourceAttributes } from "@/lib/position-source";
 import { withPortfolioMarkEvidence } from "@/screens/portfolio-screen.headline-evidence";
 import { toSeverity } from "@/design-system/status-styles";
+import { TimeText } from "@/components/ui/time-text";
 
 interface PortfolioScreenProps {
   portfolio?: PortfolioWorkspaceResponse | null;
@@ -320,7 +323,7 @@ const brokerageAccountColumns: DenseDataTableColumn<PortfolioBrokerageAccountRow
   {
     id: "synced",
     label: "Synced",
-    render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.syncedAt}</span>
+    render: (row) => <span className="font-mono text-xs text-muted-foreground"><TimeText value={row.syncedAt} precision="second" /></span>
   },
   {
     id: "warnings",
@@ -1469,6 +1472,8 @@ function PortfolioScreenContent({
         </WorkspaceWorkbenchShell>
         ) : null}
 
+      {showOverview && !retainedSource ? <PortfolioLossStudyPanel /> : null}
+      {showOverview && !retainedSource ? <PortfolioScenarioPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioWatchConditionsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioClassificationsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioRebalancePlanPanel /> : null}
@@ -1620,7 +1625,7 @@ function PortfolioScreenContent({
                             <span className="font-mono text-muted-foreground">{row.quantity}</span>
                             <span className="font-mono text-muted-foreground">{row.price}</span>
                             <span className="font-mono text-muted-foreground">{row.commission}</span>
-                            <span className="font-mono text-muted-foreground">{row.filledAt}</span>
+                            <span className="font-mono text-muted-foreground"><TimeText value={row.filledAt} precision="second" /></span>
                             <span className="break-words font-mono text-muted-foreground">{row.accountId}</span>
                           </div>
                         ))}

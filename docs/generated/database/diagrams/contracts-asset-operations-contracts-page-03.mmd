@@ -1,5 +1,9 @@
 classDiagram
     %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_RetainAssetPositionValuationRequest["RetainAssetPositionValuationRequest"] {
+        +string ExpectedCalculationId
+        +AssetPositionMarketValuationRequest Valuation
+    }
     class Meridian_Contracts_AssetOperations_RetainedAssetPositionValuationDto["RetainedAssetPositionValuationDto"] {
         +string CalculationId
         +string ContentHashSha256

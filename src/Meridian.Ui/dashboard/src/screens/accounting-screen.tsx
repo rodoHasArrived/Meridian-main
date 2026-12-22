@@ -9,7 +9,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/accounting-screen.css";
 import { selectCurrentDailyValuationSchedule, useAccountingCloseSources } from "./accounting-screen.close-sources";
 import { useValuationMarkPreview, ValuationMarkPreviewPanel } from "./accounting-screen.mark-preview";
-import { formatCount } from "@/lib/format";
 import { StatStrip } from "@/components/meridian/stat-strip";
 import { KpiProvider } from "@/lib/kpi-context";
 import { workspaceKpiIds } from "@/lib/kpi-registry";
@@ -48,6 +47,7 @@ import { workspaceForPath } from "@/lib/workspace";
 import { CapitalPostingWorkpaperPanel } from "./accounting-screen.capital-posting-workpaper";
 import { CapitalAccountWorkbenchPanel } from "@/screens/accounting-screen.capital-account-workbench-panel";
 import { UnitRegisterPanel } from "@/screens/accounting-screen.unit-register";
+import { FundUnitRegisterPanel } from "@/screens/accounting-screen.fund-unit-register";
 import { InvestorUnitStatementPanel } from "@/screens/accounting-screen.investor-unit-statement";
 import { CapitalLiquidityPanel } from "@/screens/accounting-screen.capital-liquidity";
 import { AccountingPostedLedgerSection } from "@/screens/accounting-screen.posted-ledger-panel";
@@ -209,8 +209,9 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
       return null;
     }
 
-    const openConflictCount = securityMaster.openConflictCount;
-    const conflictTone = openConflictCount > 0 ? "Warning" as const : "Success" as const;
+    const { conflictMetric } = securityMaster.pageView;
+    const conflictTone = conflictMetric.tone === "success" ? "Success" as const : "Warning" as const;
+    const conflictSummary = { value: conflictMetric.value, detail: conflictMetric.detail, tone: conflictTone };
     const coveragePosture = securityMaster.pageView.coveragePosture;
     const coverageTone = coveragePosture.tone === "success"
       ? "Success" as const
@@ -235,7 +236,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           item.label.toLowerCase().includes("coverage")
             ? { ...item, value: coveragePosture.label, detail: coveragePosture.detail, tone: coverageTone }
             : item.label.toLowerCase().includes("conflict")
-            ? { ...item, value: formatCount(openConflictCount), tone: conflictTone }
+            ? { ...item, ...conflictSummary }
             : item
         )),
         ...(hasCoverageSummary ? [] : [{
@@ -246,27 +247,25 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
         }]),
         ...(hasConflictSummary ? [] : [{
           label: "Open conflicts",
-          value: formatCount(openConflictCount),
-          detail: openConflictCount > 0 ? "Identifier conflicts require operator review." : "No open identifier conflicts.",
-          tone: conflictTone
+          ...conflictSummary
         }])
       ],
       filters: [
         ...securityInstrumentExplorer.filters.map((filter) => (
           filter.label.toLowerCase().includes("conflict")
-            ? { ...filter, value: `${openConflictCount} open`, tone: conflictTone }
+            ? { ...filter, value: securityMaster.conflictCountLabel, tone: conflictTone }
             : filter
         )),
         ...(hasConflictFilter ? [] : [{
           filterId: "identifier-conflicts",
           label: "Conflicts",
-          value: `${openConflictCount} open`,
+          value: securityMaster.conflictCountLabel,
           operator: "equals",
           tone: conflictTone
         }])
       ]
     };
-  }, [securityInstrumentExplorer, securityMaster.openConflictCount, securityMaster.pageView.coveragePosture]);
+  }, [securityInstrumentExplorer, securityMaster.conflictCountLabel, securityMaster.pageView]);
   const identity = securityMaster.identityView;
   const identityPrimaryFields = identity?.summaryFields.filter((field) => field.label === "Asset class" || field.label === "Effective") ?? [];
   const identityTechnicalFields = identity?.summaryFields.filter((field) => !identityPrimaryFields.includes(field)) ?? [];
@@ -890,6 +889,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
       {sectionVisibility.showCapitalAccounts ? <>
         <CapitalAccountWorkbenchPanel view={capitalAccountWorkbench} />
         <CapitalPostingWorkpaperPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])} search={search} />
+        <FundUnitRegisterPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment])} />
         <UnitRegisterPanel />
         <InvestorUnitStatementPanel />
         <CapitalLiquidityPanel />
@@ -1451,7 +1451,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           appliedFilters={[
             { id: "query", label: "Search", value: securityMaster.query.trim() || "No query" },
             { id: "selection", label: "Security ID", value: securityMaster.selectedSecurityId ?? "No selection" },
-            { id: "conflicts", label: "Conflicts", value: securityMaster.conflictsLoading ? "Loading" : securityMaster.conflictCountLabel },
+            { id: "conflicts", label: "Conflicts", value: securityMaster.conflictCountLabel },
             { id: "detail", label: "Detail coverage", value: securityMaster.pageView.detailSections.map((section) => `${section.label}: ${section.value}`).join(" | ") }
           ]}
           actions={[
@@ -1631,7 +1631,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                   <CardTitle className="flex flex-wrap items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-primary" />
                     Identifier conflicts
-                    {securityMaster.openConflictCount > 0 && (
+                    {securityMaster.openConflictCount !== null && securityMaster.openConflictCount > 0 && (
                       <StatusBadge status="action" dot={false} label={securityMaster.conflictCountLabel} />
                     )}
                   </CardTitle>

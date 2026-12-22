@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -92,6 +93,50 @@ internal static class LinuxWorkerSandbox
             Add(Path.IsPathFullyQualified(argument) ? "/worker/" + Path.GetFileName(argument) : argument);
         return sandbox;
     }
+
+    /// <summary>
+    /// Runs <paramref name="start"/> on the one launcher thread that lives as long as the host.
+    /// </summary>
+    /// <remarks>
+    /// <c>--die-with-parent</c> arms <c>PR_SET_PDEATHSIG</c> in the outer Bubblewrap process. Linux
+    /// delivers that signal when the <em>thread</em> that forked it exits, not when the host process
+    /// does. A thread-pool thread can retire while the worker is still running, which SIGKILLs a
+    /// healthy sandbox (exit 137 with no result). Forking only from a thread that never exits keeps
+    /// the intended meaning: the sandbox dies with the host process and at no other time.
+    /// </remarks>
+    public static Task<T> LaunchAsync<T>(Func<T> start)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        var launched = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Launcher.Value.Add(() =>
+        {
+            try
+            {
+                launched.SetResult(start());
+            }
+            catch (Exception ex)
+            {
+                launched.SetException(ex);
+            }
+        });
+        return launched.Task;
+    }
+
+    private static readonly Lazy<BlockingCollection<Action>> Launcher = new(() =>
+    {
+        var queue = new BlockingCollection<Action>();
+        var thread = new Thread(() =>
+        {
+            foreach (var launch in queue.GetConsumingEnumerable())
+                launch();
+        })
+        {
+            IsBackground = true,
+            Name = "QuantScript sandbox launcher"
+        };
+        thread.Start();
+        return queue;
+    });
 }
 
 /// <summary>One delegated cgroup v2 per sandbox. Linux counts threads against pids.max.</summary>

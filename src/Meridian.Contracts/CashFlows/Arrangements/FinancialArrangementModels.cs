@@ -23,14 +23,23 @@ public enum ArrangementFeeKind
     PeriodicFixed,
     /// <summary>Charged once on the final payment date.</summary>
     Exit,
-    /// <summary>Charged on undrawn commitment. Representable but not calculable: the builder has no drawdown model.</summary>
+    /// <summary>Annual charge on the undrawn commitment. Calculable only with <see cref="FinancialArrangementDefinition.DelayedDraw"/> terms, which supply the undrawn balance.</summary>
     Commitment,
     /// <summary>Annual charge on the contractual balance at the start of each loan accrual period.</summary>
     AnnualOpeningBalance
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementFeeBasis>))]
-public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal, AnnualRateOnLoanAccrualPeriods }
+public enum ArrangementFeeBasis
+{
+    FixedAmount,
+    PercentOfOriginalPrincipal,
+    AnnualRateOnLoanAccrualPeriods,
+    /// <summary>Annual rate on the daily undrawn commitment, using the loan's accrual periods, day count and payment dates.</summary>
+    AnnualRateOnUndrawnCommitment,
+    /// <summary>Percent of the total commitment, drawn or not. Delayed-draw templates only.</summary>
+    PercentOfCommitment
+}
 
 /// <summary>Lender receives contractual cash; borrower pays it. Signs on every line follow this.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementPerspective>))]
@@ -59,7 +68,9 @@ public enum ArrangementCashFlowComponent
     Principal,
     Fee,
     /// <summary>Call or put price above par (negative below par) paid on a hypothetical redemption. Only call and put scenarios produce it.</summary>
-    RedemptionPremium
+    RedemptionPremium,
+    /// <summary>Principal the lender advances to the borrower under a delayed-draw schedule. It flows against the payment components and is never part of total payments.</summary>
+    Drawdown
 }
 
 /// <summary>
@@ -116,7 +127,29 @@ public sealed record FinancialArrangementDefinition(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ArrangementPutProvision>? Puts { get; init; }
+
+    /// <summary>
+    /// Delayed-draw terms. When stated, <c>Principal</c> is the total commitment and principal is
+    /// advanced only on the listed draw dates. Absent means the whole principal is advanced on the
+    /// start date. Omitted from JSON when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementDelayedDrawTerms? DelayedDraw { get; init; }
 }
+
+/// <summary>
+/// A non-revolving commitment drawn in stated amounts. <paramref name="Draws"/> is the assumed draw
+/// schedule: drawing is the borrower's election, so a draw after the as-of date is an assumption, not
+/// an obligation. A draw may be dated from the start date through
+/// <paramref name="CommitmentTerminationDate"/> inclusive; anything still undrawn then expires, and a
+/// commitment fee accrues up to but excluding that date. Repaid principal cannot be drawn again.
+/// </summary>
+public sealed record ArrangementDelayedDrawTerms(
+    [property: JsonRequired] DateOnly CommitmentTerminationDate,
+    IReadOnlyList<ArrangementDraw> Draws);
+
+/// <summary>An assumed advance of <paramref name="Amount"/> principal, accruing interest from <paramref name="Date"/>.</summary>
+public sealed record ArrangementDraw(DateOnly Date, [property: JsonRequired] decimal Amount);
 
 /// <summary>
 /// A fixed payment-in-kind (PIK) election. <paramref name="CapitalizedSharePercent"/> is the percent of
@@ -222,6 +255,9 @@ public sealed record FinancialArrangementTemplateDescriptor(
 
     /// <summary>Whether the template accepts holder put rights.</summary>
     public bool AllowsPuts { get; init; }
+
+    /// <summary>Whether principal is a commitment advanced on a stated draw schedule. Such a template requires delayed-draw terms; every other template refuses them.</summary>
+    public bool UsesDelayedDraw { get; init; }
 }
 
 /// <summary>
@@ -246,7 +282,12 @@ public sealed record ArrangementCashFlowLine(
 public sealed record ArrangementFeeAccrual(
     string PeriodId, decimal AnnualRate, ArrangementRateUnit RateUnit,
     [property: JsonConverter(typeof(JsonStringEnumConverter<DayCountConvention>))] DayCountConvention DayCount,
-    decimal YearFraction);
+    decimal YearFraction)
+{
+    /// <summary>Day-count-weighted average undrawn commitment over <c>YearFraction</c>; commitment fees only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AverageUndrawn { get; init; }
+}
 
 /// <summary>Net payments by component from the as-of date. Reverse flows reduce the corresponding totals.</summary>
 public sealed record ArrangementCashFlowTotals(
@@ -266,6 +307,13 @@ public sealed record ArrangementCashFlowTotals(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal RedemptionPremium { get; init; }
+
+    /// <summary>
+    /// Principal advanced in view under a delayed-draw schedule. Not a payment, so not included in
+    /// <see cref="TotalPayments"/>. Zero, and omitted from JSON, without delayed-draw terms.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal Drawdowns { get; init; }
 }
 
 /// <summary>
@@ -285,6 +333,10 @@ public sealed record FinancialArrangementPreview(
     ContractualCashFlowResult? EngineResult,
     IReadOnlyList<string> Assumptions)
 {
+    /// <summary>How the commitment is used, period by period; present only for a calculated delayed-draw arrangement.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementCommitmentUtilization? Commitment { get; init; }
+
     public bool IsHypothetical => true;
     public bool IsPostable => false;
     public bool GrantsTransactionAuthority => false;
@@ -392,5 +444,6 @@ public static class FinancialArrangementVersions
     public const string PrepaymentScenario = "financial-arrangement-prepayment-scenario-v1";
     public const string BreakEven = "financial-arrangement-break-even-v1";
     public const string PutScenario = "financial-arrangement-put-scenario-v1";
+    public const string DelayedDraw = "financial-arrangement-delayed-draw-v1";
     public const string RateShiftGrid = "financial-arrangement-rate-shift-grid-v1";
 }

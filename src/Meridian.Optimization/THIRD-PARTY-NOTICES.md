@@ -13,11 +13,11 @@
 | Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64/arm, osx-x64/arm64 |
 | Transitive dependencies | None declared (netstandard2.0 group is empty) |
 | Integration mechanism | Native .NET package dependency, consumed only by `Solvers/HighsOptimizationBackend.cs` |
-| Upstream capabilities used | Dual simplex/IPM (LP), active-set QP, and branch-and-cut MIP (`highs/mip/HighsMipSolver.cpp` at the commit above). Consumers: minimum variance, cash-flow matching, asset-liability dedication and, since 2026-12-14, `LotRelief/LotReliefOptimizer` (integer lot quantities). |
+| Upstream capabilities used | Dual simplex/IPM (LP), active-set QP, and branch-and-cut MIP (`highs/mip/HighsMipSolver.cpp` at the commit above). Consumers: minimum variance, cash-flow matching, asset-liability dedication, `LotRelief/LotReliefOptimizer` (integer lot quantities), and `Portfolio/ExpectedShortfallPortfolio` (probability-weighted scenario LP). |
 | Modification status | Unmodified. Meridian adds four `DllImport`s against the documented HiGHS C API (`Highs_versionMajor/Minor/Patch`, `Highs_githash`) to record the loaded runtime version |
-| Redistribution obligations | Keep the MIT notice below with distributions that include the native library |
-| Known restrictions | No mixed-integer QP; QP solver is active-set (convex only); the wrapper exposes no interrupt callback, so solves are bounded by `time_limit` rather than cancellation |
-| Approximate footprint | ~7 MB native library per platform (≈61 MB for all RIDs in a portable build) |
+| Redistribution obligations | Keep the MIT notice below with distributions that include the native library. The exact upstream text is also retained in `THIRD-PARTY-NOTICES.HiGHS.txt`, copied to build output and package content. |
+| Known restrictions | No mixed-integer QP; QP solver is active-set (convex only). The inspected wrapper supports `run(CancellationToken)`; Meridian's current adapter calls `run()` and bounds solves by `time_limit`, then discards cancelled results. Binding cooperative interruption is separate follow-up work. |
+| Measured package footprint (2026-12-20) | NuGet archive 24,305,393 bytes; linux-x64 native library 7,269,144 bytes; all eight RID native assets 67,314,428 bytes. No native dependency is added by the expected-shortfall workflow. |
 
 ### Upgrade procedure
 
@@ -30,6 +30,26 @@
    not match the reviewed version, so a silent bump cannot pass.
 4. Independent review is required for solver upgrades because they can change recommended weights
    and holdings.
+
+### Expected-shortfall acquisition (2026-12-20)
+
+The new workflow reuses the unmodified pinned LP solver, model loading, status reporting and dual
+evidence through the existing adapter. Exact source references are
+[`highs_csharp_api.cs`](https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_csharp_api.cs),
+[`Highs.cpp`](https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/lp_data/Highs.cpp),
+[`TestLpSolvers.cpp`](https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp),
+and the [`Highs.Native` package template](https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/nuget/Highs.csproj.in).
+The package and license were re-inspected for this batch. No dependency version changes or new
+runtime packages are introduced. Riskfolio-Lib and PyPortfolioOpt source informed the reviewed
+financial formulation; their code is not copied, linked or executed. Meridian supplies its own
+typed input admission, model translation, weighted-tail verification, provenance and QuantScript
+entry point. See the [assessment](../../docs/engineering/open-source-acquisition-2026-12-20/README.md)
+for the source/reuse distinction, measurement and validation limits.
+
+Regression ownership: `ExpectedShortfallPortfolioTests`, `ExpectedShortfallFailureTests`,
+`ExpectedShortfallGeneratedTests`, `ExpectedShortfallPrecisionTests`, and the two isolated-worker expected-shortfall cases in
+`ScriptRunnerTests`. Review probability/confidence semantics, original decimal/currency constraints,
+source-availability declarations and the distinction between analytical allocation and authority.
 
 ### License text
 

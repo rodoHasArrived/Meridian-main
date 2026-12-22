@@ -7,6 +7,7 @@ import {
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
+  runStrategyBuilderPlacebo,
   runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward
@@ -19,6 +20,7 @@ import type {
   StrategyBuilderObjective,
   StrategyBuilderPeriodLength,
   StrategyBuilderPeriodResponse,
+  StrategyBuilderPlaceboResponse,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderSweepResponse,
   StrategyBuilderWalkForwardResponse
@@ -26,12 +28,14 @@ import type {
 import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
 import type { StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
 import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
+import { useStrategyBuilderTrialCount } from "@/screens/strategy-builder-trial-count";
 import {
   buildCombinationRequest,
   MAX_SLEEVES,
   planCombination,
   type SleeveDraft
 } from "@/screens/strategy-builder-portfolio-studies.view-model";
+import { DEFAULT_PLACEBO_DRAWS, DEFAULT_PLACEBO_SEED, parsePlaceboDraws, parsePlaceboSeed } from "@/screens/strategy-builder-placebo-study.view-model";
 import { DEFAULT_PRICE_TOLERANCE_BASIS_POINTS, parsePriceTolerance, planSources } from "@/screens/strategy-builder-source-study.view-model";
 import {
   createParameterRangeDraft,
@@ -48,7 +52,7 @@ import {
   type WalkForwardForm
 } from "@/screens/strategy-builder-studies.view-model";
 
-export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "periods" | "combination";
+export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "periods" | "combination" | "placebo";
 
 interface StudyOutcome<T> {
   /** Fingerprint of the definition the study ran on. */
@@ -76,10 +80,12 @@ function viewSlot<T>(
   };
 }
 
-type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved">;
+type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved"> & Partial<Pick<StrategyBuilderState, "identity">>;
 
 export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const { definition, fingerprint, backtestForm, busy, summary, checkedBacktestRequest, runStudy, saved } = builder;
+  /** The saved definition these runs are variants of; null while the definition is unsaved. */
+  const countedDefinitionId = builder.identity?.definitionId ?? null;
 
   const [rangeDrafts, setRangeDrafts] = useState<ParameterRangeDrafts>({});
   const [sweepObjective, setSweepObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
@@ -96,6 +102,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [ownCapitalText, setOwnCapitalText] = useState<string | null>(null);
   const [sleeveDrafts, setSleeveDrafts] = useState<SleeveDraft[]>([]);
   const [nextSleeveKey, setNextSleeveKey] = useState(1);
+  const [placeboDrawsText, setPlaceboDrawsText] = useState(DEFAULT_PLACEBO_DRAWS);
+  const [placeboSeedText, setPlaceboSeedText] = useState(DEFAULT_PLACEBO_SEED);
 
   const [active, setActive] = useState<StudyKind | null>(null);
   const [sweep, setSweep] = useState<StudySlot<StrategyBuilderSweepResponse>>(EMPTY_SLOT);
@@ -104,6 +112,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [providerSensitivity, setProviderSensitivity] = useState<StudySlot<StrategyBuilderProviderSensitivityResponse>>(EMPTY_SLOT);
   const [periods, setPeriods] = useState<StudySlot<StrategyBuilderPeriodResponse>>(EMPTY_SLOT);
   const [combination, setCombination] = useState<StudySlot<StrategyBuilderCombinationResponse>>(EMPTY_SLOT);
+  const [placebo, setPlacebo] = useState<StudySlot<StrategyBuilderPlaceboResponse>>(EMPTY_SLOT);
 
   const parameterPlan = useMemo(() => planParameterRanges(definition, rangeDrafts), [definition, rangeDrafts]);
   const priorTrials = useMemo(() => parsePriorTrials(priorTrialsText), [priorTrialsText]);
@@ -114,6 +123,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   );
   const slippagePlan = useMemo(() => parseSlippageLevels(slippageLevels), [slippageLevels]);
   const tolerancePlan = useMemo(() => parsePriceTolerance(toleranceText), [toleranceText]);
+  const placeboDraws = useMemo(() => parsePlaceboDraws(placeboDrawsText), [placeboDrawsText]);
+  const placeboSeed = useMemo(() => parsePlaceboSeed(placeboSeedText), [placeboSeedText]);
   const ownCapital = ownCapitalText ?? backtestForm.initialCash;
   const combinationPlan = useMemo(
     () => planCombination(definition, ownCapital, sleeveDrafts, saved),
@@ -129,6 +140,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const periodInputs = periodLength + settingsKey;
   /** A combination is stale once a sleeve, its capital or the settings change. */
   const combinationInputs = useMemo(() => JSON.stringify(combinationPlan.sleeves) + settingsKey, [combinationPlan.sleeves, settingsKey]);
+  /** A placebo comparison is stale once the draws, the seed or the settings change. */
+  const placeboInputs = JSON.stringify([placeboDraws.value, placeboSeed.value, settingsKey]);
 
   const addSleeve = useCallback(() => {
     setSleeveDrafts((current) => (current.length + 1 >= MAX_SLEEVES
@@ -197,10 +210,10 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
         parameters: parameterPlan.ranges,
         objective: sweepObjective,
         ...(priorTrials.value > 0 ? { priorTrials: priorTrials.value } : {})
-      }, { signal }),
+      }, { signal, countFor: countedDefinitionId }),
       "The sweep could not be run."
     );
-  }, [parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
+  }, [countedDefinitionId, parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
 
   const runWalkForward = useCallback(() => {
     const settings = walkForwardPlan.settings;
@@ -270,7 +283,24 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     );
   }, [combinationInputs, combinationPlan, sharedBlocker, start]);
 
+  const runPlacebo = useCallback(() => {
+    const draws = placeboDraws.value;
+    const seed = placeboSeed.value;
+    if (sharedBlocker || draws === null || seed === null) return;
+    start(
+      "placebo",
+      setPlacebo,
+      (backtest, signal) => runStrategyBuilderPlacebo({ backtest, draws, seed }, { signal }),
+      "The placebo comparison could not be run.",
+      placeboInputs
+    );
+  }, [placeboDraws.value, placeboInputs, placeboSeed.value, sharedBlocker, start]);
+
+  // Read again whenever a command starts or finishes: a backtest or a sweep may have added variants.
+  const trialCount = useStrategyBuilderTrialCount(countedDefinitionId, busy ?? "idle");
+
   return {
+    trialCount,
     walkScope: {
       from: backtestForm.from, to: backtestForm.to, sealed: Boolean(backtestForm.workingSetId?.trim()),
       hasRules: definition.rules.length > 0
@@ -296,7 +326,9 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     ownCapital, setOwnCapital: setOwnCapitalText,
     sleeveDrafts, addSleeve, updateSleeve, removeSleeve, combinationPlan,
     combination: viewSlot(combination, fingerprint + combinationInputs),
-    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runPeriods, runCombination
+    placeboDrawsText, setPlaceboDrawsText, placeboDraws, placeboSeedText, setPlaceboSeedText, placeboSeed,
+    placebo: viewSlot(placebo, fingerprint + placeboInputs),
+    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runPeriods, runCombination, runPlacebo
   };
 }
 

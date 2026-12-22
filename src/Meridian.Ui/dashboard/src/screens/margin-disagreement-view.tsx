@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { MarginControlAccount } from "@/types";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { formatNumber } from "@/lib/format";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 const finite = (value: number | null): value is number => value !== null && Number.isFinite(value);
 export function marginCurrencyGroups(accounts: MarginControlAccount[]) {
@@ -51,7 +52,7 @@ export function MarginDisagreementView({ accounts }: { accounts: MarginControlAc
           caption="Select an account to inspect model, retained evidence and position contributions." emptyText="No retained account evidence in this currency."
           columns={[
             { id: "account", label: "Account", render: (row) => <button type="button" className="text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary" aria-pressed={key(row) === selectedKey} onClick={() => setSelectedKey(key(row))}>{row.providerId} · {row.accountId}</button> },
-            { id: "as-of", label: "As of / phase", render: (row) => <>{row.asOf}<br />{row.snapshotPhase}</> },
+            { id: "as-of", label: "As of / phase", render: (row) => <><AsOfText value={row.asOf} /><br />{row.snapshotPhase}</> },
             { id: "provider", label: "Provider maintenance", render: (row) => amount(row.providerMaintenanceMargin, currency) },
             { id: "shadow", label: "Meridian maintenance", render: (row) => amount(row.shadowMaintenanceMargin, currency) },
             { id: "excess", label: "Provider excess", render: (row) => amount(row.providerExcessLiquidity, currency) },
@@ -60,7 +61,7 @@ export function MarginDisagreementView({ accounts }: { accounts: MarginControlAc
       </div>;
     })}
     {selected ? <div className="space-y-2 border-t border-border pt-3 text-xs" aria-live="polite" aria-label="Selected margin account">
-      <h4 className="font-semibold">{selected.providerId} · {selected.accountId}</h4><p>Model: {selected.shadowModelName} · {selected.marginRegime}</p><p>Source: retained connector evidence {selected.evidencePath} · as of {selected.asOf}</p><p>Provider minus Meridian maintenance: {amount(selected.maintenanceVariance, selected.currency)}. Provider excess: {amount(selected.providerExcessLiquidity, selected.currency)}. Shadow excess: {amount(selected.shadowExcessLiquidity, selected.currency)}.</p><p>{selected.snapshotPhase} · {selected.certificationState} · activity complete: {selected.activityComplete === null ? "not reported" : selected.activityComplete ? "yes" : "no"}</p><p>{selected.restrictions.join("; ") || "No retained restrictions reported."}</p><a className="text-primary underline" href={`#${marginAccountAnchor(selected)}`}>Inspect position contributions and certification evidence</a>
+      <h4 className="font-semibold">{selected.providerId} · {selected.accountId}</h4><p>Model: {selected.shadowModelName} · {selected.marginRegime}</p><p>Source: retained connector evidence {selected.evidencePath} · as of <AsOfText value={selected.asOf} /></p><p>Provider minus Meridian maintenance: {amount(selected.maintenanceVariance, selected.currency)}. Provider excess: {amount(selected.providerExcessLiquidity, selected.currency)}. Shadow excess: {amount(selected.shadowExcessLiquidity, selected.currency)}.</p><p>{selected.snapshotPhase} · {selected.certificationState} · activity complete: {selected.activityComplete === null ? "not reported" : selected.activityComplete ? "yes" : "no"}</p><p>{selected.restrictions.join("; ") || "No retained restrictions reported."}</p><a className="text-primary underline" href={`#${marginAccountAnchor(selected)}`}>Inspect position contributions and certification evidence</a>
     </div> : <p className="text-xs text-muted-foreground">Select an account in the comparison table for evidence.</p>}
   </section>;
 }

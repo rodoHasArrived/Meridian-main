@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-21
 
 This contract moves one external account's transaction history (trades, income, fees, external
 cash movements and security transfers) into or out of Meridian as CSV or an Excel workbook. Use it to:
@@ -19,6 +19,27 @@ that an account's history is complete, and nothing in it posts to a ledger.
 
 Source: `src/Meridian.Application/Subscriptions/HoldingsMigration/AccountActivity*.cs`.
 Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
+Workstation: **Portfolio → Account activity** (`/portfolio/account-activity`).
+
+## In the browser workstation
+
+The page runs the whole contract. It needs the Admin maintenance or Manage fund structure permission.
+
+1. **Choose a mapping profile**, or describe a new source file. The server validates the profile, and
+   the form keeps your entries when it refuses one.
+2. **Stage the file.** Files staged earlier are listed, so you can return to one without its id.
+3. **Review** how each row was read and whether it is new, corrected, unchanged or excluded.
+4. **Retain** the new transactions and corrections. Excluded rows need your explicit agreement. The
+   receipt is read back from the register, so it is still there after a restart.
+5. **Check against holdings snapshots.** Pick an opening and a closing snapshot of the same account from
+   the staged [holdings files](holdings-snapshot-exchange.md) and state the cash date. The link keeps
+   these choices and re-runs the check. Opening a link never retains anything.
+
+Rows with measured components also show the journal they propose. Evaluate a book's posting rules
+**before** retaining the file: retention moves the register, and the evaluation accepts only new rows
+of a current preview. That check also needs a ledger permission.
+
+The desktop workstation has no equivalent page yet.
 
 ## Columns
 
@@ -151,8 +172,11 @@ instrument.
 | --- | --- | --- |
 | Save profile | `PUT /api/portfolio/activity-exchange/profiles/{profileId}` | Retains a profile revision. No financial effect. |
 | Read profile | `GET …/profiles/{profileId}` (optional `revision`) | Returns the current revision, or the requested earlier one. |
+| List profiles | `GET …/profiles` | The built-in profile and the current revision of each saved one. |
 | Stage | `POST /api/portfolio/activity-exchange/stages?profileId=…&fileName=…` (body: file bytes, ≤ 16 MiB, ≤ 200,000 rows) | Retains a read-only preview: rows, classifications, row and field diagnostics, unmapped columns and per-currency control totals. The stage records the register head it was classified against. |
 | Read stage | `GET …/stages/{stageId}` | Returns the retained stage. |
+| List stages | `GET …/stages?limit=…` (1 to 100, default 25) | Headers of the most recently staged files, newest first. `truncated` says older ones exist; `unreadable` counts damaged records. A stage's content hash is checked when it is opened, not when it is listed. |
+| Retention state | `GET …/stages/{stageId}/retention` | `Open`, `NothingToRetain`, `Blocked`, `Outdated` or `Retained`, with the receipt rebuilt from the register. Read-only; retaining repeats every check. |
 | Rejected rows | `GET …/stages/{stageId}/rejections.csv` | Rejected, duplicate, conflicting and stale rows with codes, messages and original values, formula-neutralized. Correct only those rows and restage; retained rows come back `Unchanged`. |
 | Retain | `POST …/stages/{stageId}/retain` `{ "expectedStageHash": "…", "retainWithExclusions": false }` | Appends the `New` and `Revision` rows to the register. Requires the previewed stage hash, the profile's unchanged revision, and the register head the preview was classified against; otherwise restage. A stage with rejected or conflicting rows needs `retainWithExclusions: true`. Retrying a retained stage appends nothing. Human operators only. |
 | Export | `GET …/stages/{stageId}/activity.csv`, `GET …/registers/activity.csv?sourceSystem=…&accountId=…`, or `activity.xlsx` on either route ([Exchange Workbooks](exchange-workbooks.md)) | Canonical v1 CSV (inflow-positive). The register export carries the latest revision of each transaction. Headers `X-Meridian-Exchange-Schema`, `X-Meridian-Exchange-Content-Hash`, `X-Meridian-Exchange-Omitted-Fields` and, for registers, `X-Meridian-Exchange-Register-Head`. |

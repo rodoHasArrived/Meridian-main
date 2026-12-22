@@ -1029,6 +1029,111 @@ public sealed class SecurityMasterAccountingEventServiceTests
         rows[0].SecurityId.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(1)] // Direct scan
+    [InlineData(8)] // Eight expectations and sixteen payments per month trigger the index
+    public void Generate_SharedTickerAcrossMonths_RetainsEachContradictoryReceiptOnce(int accounts)
+    {
+        var request = CreateRequest();
+        var first = request.Securities.Single();
+        var second = first with
+        {
+            SecurityId = Guid.Parse("cccccccc-1111-2222-3333-bbbbbbbbbbbb"),
+            FixedIncomeTerms = first.FixedIncomeTerms! with { NextCouponDate = request.PeriodEnd }
+        };
+        var positions = new List<SecurityMasterAccountingPosition>();
+        var rows = new List<SecurityActualCashActivity>();
+        for (var i = 0; i < accounts; i++)
+        {
+            var position = request.Positions.Single() with { AccountId = $"acct-{i}" };
+            positions.Add(position);
+            positions.Add(position with { SecurityId = second.SecurityId, PositionId = null });
+            var jan = new SecurityActualCashActivity("broker", $"jan-{i}", position.AccountId, null,
+                "bond1", 3_000m, 0m, 3_000m, request.PeriodEnd.AddDays(-1), "Income");
+            var feb = jan with { ExternalTransactionId = $"feb-{i}", PayDate = request.PeriodEnd };
+            rows.Add(jan);
+            rows.Add(jan with { SecurityId = second.SecurityId, ExternalTransactionId = $"wrong-jan-{i}", EvidenceLink = $"/jan/{i}" });
+            rows.Add(feb);
+            rows.Add(feb with { SecurityId = first.SecurityId, ExternalTransactionId = $"wrong-feb-{i}", EvidenceLink = $"/feb/{i}" });
+        }
+
+        var service = new SecurityMasterAccountingEventService();
+        foreach (var (start, month, wrongId) in new[] {
+            (request.PeriodStart, "jan", second.SecurityId), (request.PeriodEnd, "feb", first.SecurityId) })
+        {
+            var result = service.Generate(request with
+            {
+                PeriodStart = start,
+                PeriodEnd = start.AddMonths(1),
+                Securities = [first, second],
+                Positions = positions,
+                ActualActivity = rows
+            });
+
+            result.Issues.Should().HaveCount(accounts);
+            for (var i = 0; i < accounts; i++)
+            {
+                var issue = result.Issues[i];
+                issue.Code.Should().Be("ACCRUAL_EXPECTED_EVENT_MISSING");
+                issue.Reason.Should().Contain($"wrong-{month}-{i}").And.Contain(wrongId.ToString());
+                issue.EvidenceLink.Should().Be($"/{month}/{i}");
+                issue.ActualAmount.Should().Be(3_000m);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("BOND1")]
+    [InlineData(" bond1 ")]
+    public void Generate_AmbiguousPayment_LeavesBothSecuritiesUnpaid(string otherSymbol)
+    {
+        var receipt = new SecurityActualCashActivity("broker", "ambiguous", "acct-1", null, "BOND1",
+            3_000m, 0m, 3_000m, new DateOnly(2026, 1, 31), "Income", "/receipt");
+        var request = CreateRequest(actualActivity: [receipt]);
+        var bond = request.Securities.Single();
+        var other = bond with { SecurityId = Guid.Parse("cccccccc-1111-2222-3333-bbbbbbbbbbbb"), Symbol = otherSymbol };
+        var position = request.Positions.Single();
+
+        var issues = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Securities = [bond, other],
+            Positions = [position, position with { SecurityId = other.SecurityId, PositionId = null }]
+        }).Issues;
+
+        issues.Select(issue => issue.Code).Should().Equal(
+            "ACCRUAL_ACTUAL_EVENT_MISSING", "ACCRUAL_ACTUAL_EVENT_MISSING", "ACCRUAL_EXPECTED_EVENT_MISSING");
+        issues[0].Reason.Should().Contain(bond.SecurityId.ToString());
+        issues[1].Reason.Should().Contain(other.SecurityId.ToString());
+        issues[2].EvidenceLink.Should().Be("/receipt");
+    }
+
+    [Fact]
+    public void Generate_UnresolvedReceiptsWithoutTransactionIds_RemainSeparate()
+    {
+        var receipt = new SecurityActualCashActivity("broker", null, "acct-1", null, "BOND1",
+            50m, 0m, 50m, new DateOnly(2026, 1, 15), "Income", "/first");
+        var request = CreateRequest(actualActivity: [receipt, receipt with { EvidenceLink = "/second" }]);
+
+        new SecurityMasterAccountingEventService().Generate(request).Issues
+            .Where(issue => issue.Code == "ACCRUAL_EXPECTED_EVENT_MISSING")
+            .Select(issue => issue.EvidenceLink).Should().Equal("/first", "/second");
+    }
+
+    [Fact]
+    public void Generate_UnidentifiedPosition_CannotBorrowTheFirstSharedTickerDefinition()
+    {
+        var request = CreateRequest();
+        var bond = request.Securities.Single();
+        var result = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Securities = [bond, bond with { SecurityId = BondPositionId }],
+            Positions = [request.Positions.Single() with { SecurityId = null }]
+        });
+
+        result.ExpectedEvents.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "SECURITY_ACCOUNTING_RULE_MISSING");
+    }
+
     [Fact]
     public void Generate_AdjacentMonths_OnlyReconcileTheirOwnCash()
     {

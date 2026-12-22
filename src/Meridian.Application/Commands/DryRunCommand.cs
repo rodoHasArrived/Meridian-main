@@ -91,16 +91,20 @@ internal sealed class DryRunCommand : ICliCommand
     /// True when the arguments name a command whose own handler implements --dry-run.
     /// </summary>
     internal static bool CommandOwnsDryRun(string[] args)
-        => CliArguments.HasFlag(args, "--wal-repair") || CliArguments.HasFlag(args, "--runbook-run");
+        => CliArguments.HasFlag(args, "--wal-repair") || CliArguments.HasFlag(args, "--runbook-run")
+            || IsPolygonIngest(args);
+
+    private static bool IsPolygonIngest(string[] args)
+        => CliArguments.HasFlag(args, "--security-master-ingest")
+            && string.Equals(CliArguments.GetValue(args, "--provider"), "polygon", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Returns why --dry-run cannot be combined with the requested command, or null when it can.
     /// </summary>
     internal static string? UnsupportedDryRunCombination(string[] args)
     {
-        // The host's command graph composes none of the Security Master services, so every ingest path
-        // stops with ConfigurationInvalid, preview or not. Refuse rather than imply a preview ran.
-        if (CliArguments.HasFlag(args, "--security-master-ingest"))
+        // Only Polygon can preview without composing the storage host.
+        if (CliArguments.HasFlag(args, "--security-master-ingest") && !IsPolygonIngest(args))
             return "--security-master-ingest cannot preview from this host's command line: the CLI command "
                 + "graph does not compose the Security Master services. Use the workstation Security Master import.";
 

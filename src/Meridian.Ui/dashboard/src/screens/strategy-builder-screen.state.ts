@@ -418,7 +418,10 @@ export function useStrategyBuilder() {
       setBacktestError(null);
       try {
         // Only the single backtest asks for the per-day columns its charts draw; studies never do.
-        const response = await runStrategyBuilderBacktest({ ...built.request, includeDailySeries: true }, { signal: lifetime.current?.signal });
+        // A run of a saved definition is counted as one more variant tried on it.
+        const response = await runStrategyBuilderBacktest(
+          { ...built.request, includeDailySeries: true },
+          { signal: lifetime.current?.signal, countFor: identity?.definitionId });
         if (mounted.current) setBacktest({ fingerprint: submitted, response, definition, regimeSeries: built.request.regimeSeries ?? null });
       } catch (error) {
         if (!mounted.current || isAbortError(error)) return;
@@ -426,7 +429,7 @@ export function useStrategyBuilder() {
         setBacktestError(describeBuilderError(error, "manage", "The backtest could not be run."));
       }
     }, "The backtest could not be run.");
-  }, [backtestForm, command, definition, fingerprint, summary.runnable]);
+  }, [backtestForm, command, definition, fingerprint, identity?.definitionId, summary.runnable]);
 
   // --- Research studies (state lives in `useStrategyBuilderStudies`) ---
 

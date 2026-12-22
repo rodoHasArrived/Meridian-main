@@ -57,6 +57,10 @@ public sealed class WorkstationTableViewRegistrationTests
     [Theory]
     [InlineData("capital-posting-by-currency")]
     [InlineData("capital-posting-sources")]
+    [InlineData("fund-unit-dealing-orders")]
+    [InlineData("fund-unit-register-activity")]
+    [InlineData("fund-unit-register-holdings")]
+    [InlineData("fund-unit-register-ledger-tie")]
     public void CapitalPostingViews_RequireThePrivateCapitalReadPermissions(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions[tableId]
             .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
@@ -88,6 +92,11 @@ public sealed class WorkstationTableViewRegistrationTests
             UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports
         });
     }
+
+    [Fact]
+    public void TrialBalanceFileSavedViews_UseTheReconciliationReadPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
+            .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
 
     [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()

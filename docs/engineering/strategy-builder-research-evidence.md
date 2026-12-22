@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-20
 
 The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
 The evidence uses synthetic stored
@@ -47,6 +47,65 @@ in the caller's tenant and company:
 | `POST …/research/evidence` | Run and keep a `Backtest`, `WalkForward`, `CostSensitivity`, `Sweep` or `SourceAgreement`. 409 with `currentRevision` when `expectedRevision` is not the saved revision; 400 when the body carries a definition or the study produces no result. A `SourceAgreement` request may carry `priceToleranceBasisPoints` (default 10) and `sources` (default: every stored source); 400 when a named source is not stored or the tolerance is outside 0 to 10000. |
 | `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
 | `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
+
+## Counted variants
+
+A sweep's selection evidence discounts the best run's Sharpe ratio for the number of runs it was
+chosen from. That number used to be the sweep's own combinations plus whatever the researcher
+typed in. Meridian now keeps the count for a saved definition.
+
+**What is counted.** Each distinct variant that was backtested, or run as a sweep combination,
+against a saved definition and produced a result, whether run from the study buttons or recorded as
+evidence. A variant is the definition's rules and
+parameter values together with the window, capital, costs and data selection it was run with. The
+name, description and version label do not matter, and neither does the order parameters are
+written in. Running a variant again adds nothing. Settings that differ only in form (a cost of
+`5` against `5.0`, cash events listed in another order) count as different variants, which errs
+toward counting too many. A run that failed is not counted, in the count or
+in the selection evidence.
+
+**What a sweep does with it.** A sweep run against a saved definition adds the variants on record
+that are not among its own combinations to the runs the request declares. The selection evidence
+reports the total as `priorTrials` and the counted part as `countedPriorTrials`. Recording a sweep
+that was just run on screen recognizes its own combinations and does not count them twice.
+
+**What is not counted.** Runs of an unsaved definition, walk-forward training runs, cost and
+source comparisons, and anything tried outside Meridian. Declare those in `priorTrials`. Edits to
+the definition are counted as further variants of the same idea, and the count is kept when the
+definition is deleted, so an identifier used again starts from the earlier count. Both choices err
+toward counting too many.
+
+**When the count cannot be read.** The count is unknown. The sweep still runs and its figures
+allow only for its own runs and the declared ones. The response carries a warning, the selection
+evidence is marked `earlierCountUnreadable`, the browser shows the result as a warning, and a sweep
+recorded in that state reads as needing review in the readiness review whatever its figures. The
+unreadable file is left as it is.
+
+Counting and running are separate steps, so two sweeps running at the same moment do not allow
+for each other, and two hosts writing one data root keep the last writer's file.
+
+The count is a tally of what was tried. It holds hashes and times, no results, and grants no
+authority to trade. The uncounted study routes (`…/builder/sweep`, `…/builder/run-backtest`) are
+unchanged and still write nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/trials` | Distinct variants counted, whether the record is readable, and what is and is not counted. 404 when the definition is not saved. |
+| `POST …/definitions/{definitionId}/research/trials/backtest` | The ordinary backtest, counted when it produces a result. Same body and response as `…/builder/run-backtest`. |
+| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`. |
+
+The two write routes need `ManageStrategies`; the read needs `ViewStrategies` or
+`ManageStrategies`. All three answer only in the caller's tenant and company. In the browser the
+Strategy Builder uses the counted routes whenever the definition on screen is saved, shows the
+count beside the sweep's earlier-runs input, and shows counted and declared runs apart in the
+selection evidence. If the saved definition was deleted elsewhere, the browser runs the research
+uncounted instead of refusing it.
+
+Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
+`StrategyBuilderResearchService.AssessSelection`; stored under
+`strategies/builder-trials/{scope}/{definitionId}.json`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
 
 ## Reading walk-forward evidence
 
@@ -103,6 +162,24 @@ count can still establish net coverage. The store excludes structurally inconsis
 receipts as unreadable. These checks do not authenticate file contents. Back up the research
 directory before downgrading. Earlier strict JSON readers can reject the new field.
 No database migration, new route or execution permission is needed.
+
+### Carrying walk-forward figures to the live promotion gate
+
+The paper-to-live promotion policy refuses a paper run that carries no walk-forward
+evidence. In **Trading → Promotion gate**, evaluate the paper run. When the target is live,
+the **Walk-forward evidence** section shows whether evidence is recorded and, if so, the
+out-of-sample Sharpe, out-of-sample max drawdown, degradation ratio, window count, retained
+report and recording time that the policy judged. To record or replace it, copy those
+figures from the retained walk-forward report and name the report. Drawdown is entered in
+percent and sent as a fraction. The gate re-evaluates after the server accepts the figures.
+
+`POST /api/promotion/runs/{runId}/walk-forward-evidence` requires `ManageStrategies`, the
+run's tenant and company scope, finite metrics, a non-negative drawdown, at least one window
+and a non-blank `sourceReference`; a blank reference returns `400`. Figures that fail the
+thresholds are still recorded so the policy can explain the refusal. The evaluation response
+carries `requiresWalkForwardEvidence` and `walkForwardEvidence`. The figures are operator
+transcriptions: the server does not recompute them from the named report, and recording
+replaces earlier evidence on the run.
 
 ### Test one training choice as a fixed candidate
 
@@ -293,11 +370,70 @@ Code: `SelectionBiasStatistics.ProbabilityOfBacktestOverfitting`,
 `StrategyBuilderResearchService.AssessOverfitting`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderOverfittingTests.cs`.
 
+## Placebo (random-timing) comparison
+
+The **Placebo** tab (`POST /api/workstation/strategy/builder/placebo`) asks whether a run's
+entry dates did better than chance: would entering the same instruments on random dates, for
+the same holding lengths, have returned as much per trade? It is a research diagnostic. It
+records nothing, is not retained, does not feed the readiness review and grants no authority
+to trade.
+
+Method:
+
+- The backtest runs once. Only closed trades are compared. Each keeps its instruments, sides,
+  leg weights and holding length.
+- The sessions are the days on which every traded instrument has a close. A trade's return over
+  a window is the sum over its legs of weight × sign × (close at the end / close at the start
+  − 1), with bought legs positive and sold legs negative. A leg's weight is its entry notional
+  over the larger of the trade's bought and sold notional, the base the run divides a trade's
+  result by. A rule decides on one close and the run fills on the next session, so the window
+  runs from the close of the session after the entry decision to the close of the session after
+  the exit decision. The move between a decision and that first close could not have been
+  captured and is left out; a trade whose exit decision falls on the last session is excluded.
+- The actual figure is the mean of that return over the trades at their real dates. One draw
+  moves every trade to a start session chosen uniformly from those that leave room for its
+  holding length and takes the same mean. The request sets the number of draws (100 to 5,000,
+  default 1,000) and the seed; the same seed and run give the same figures.
+- Both sides are priced at closes and before costs so that they are comparable. The run's own
+  mean return per trade, at its fills and after slippage and commission, is shown for reference
+  and is not part of the comparison.
+- Timing contribution is the actual mean less the mean of the draws. Whatever the instruments
+  earned by drifting is in both, so the difference is what is left after drift.
+- The p-value is one-sided: (draws at or above the actual + 1) / (draws + 1). It is never zero;
+  with 1,000 draws it cannot be lower than 1 in 1,001. Draws equal to the actual within
+  rounding (1e-12, relative to the larger of one and the actual's size) count as ties on both
+  sides.
+- Reading: "beats random timing" when the p-value is at most 0.05; "worse than random timing"
+  when the same figure for the lower tail is at most 0.05; otherwise the entry dates cannot be
+  told apart from random ones. A tie with every draw reads as the last.
+- The 5th and 95th percentiles and the median are taken by nearest rank from the sorted draws;
+  nothing is interpolated. The histogram has 20 equal-width bins from the lowest to the highest
+  draw, or one bin when the draws do not vary.
+
+Limits:
+
+- It needs at least 10 closed trades that can be priced and at least 30 sessions. With fewer
+  the study is refused with the count; no figure is reported.
+- A closed trade is left out, counted and named in a warning, never treated as a zero return,
+  when its entry or exit falls on a day without a close for every traded instrument, when it
+  exited on the day of entry, or when its entry filled nothing.
+- Capital limits, overlapping positions and costs are ignored. Trades are treated as
+  independent although they may overlap or cluster in time, which makes the spread of the draws
+  look narrower than it is.
+- A low p-value is evidence about the timing of these past trades in this sample. It is not a
+  forecast, and it is not corrected for the number of rule variants tried: read the sweep's
+  selection evidence and overfitting probability for that.
+
+Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderPlaceboStudyTests.cs`.
+
 ## Limits
 
 - Evidence is kept only when a researcher records it. Studies run from the existing buttons
-  still keep nothing, so the number of variants tried is on record only as far as sweeps were
-  recorded or `priorTrials` was declared.
+  still keep no result. Backtests and sweeps of a saved definition are counted (see
+  [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
+  `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
+  Meridian are still known only when declared.
 - Only backtests can be re-run for comparison. Walk-forward, cost, sweep and source-comparison
   records are kept as run.
 - A retained source comparison holds counts and signs: per source the status, net result, total
@@ -403,7 +539,7 @@ touches execution authority needs its own governance review.
 | 3 | Reproducible re-runs that detect corrected input data | **This change** for backtests. |
 | 4 | Builder definition joins the shared `StrategyArtifact` identity and the promotion checklist reads builder evidence | Next. Governance decision: what the promotion service may accept from this lane. |
 | 5 | Data-trust check before a run: provider disagreement and gaps as a per-run fingerprint | Partly done: a source comparison can be retained for a revision and the review reads it. The per-run fingerprint is next; it would let a re-run say whether bars changed, instead of only that something did. |
-| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | Next. Removes the reliance on a declared `priorTrials`. |
+| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | **Done** for single backtests and sweeps of a saved definition (see [Counted variants](#counted-variants)). Walk-forward training runs are not counted. |
 | 7 | Deployment draft: saved, immutable combination of revision, account, capital and risk limits, validated without dispatch | Later. Needs item 4. |
 | 8 | Expected-versus-realized comparison of a paper run against the retained evidence for its revision | Later. Needs items 4 and 7. |
 | 9 | Shared capital budget preview across strategies | Later. Needs reservation ownership, settlement and currency decisions. |

@@ -14,6 +14,12 @@ namespace Meridian.Execution.Services;
 /// <summary>Evaluates the same admission/risk policies without dispatching or taking reservations.</summary>
 public sealed class OrderPreviewService : IOrderPreviewService
 {
+    /// <summary>
+    /// Code of the informational checks that state what a passing rule measured. They describe
+    /// the order's distance from a limit and take no part in the preview's revision.
+    /// </summary>
+    public const string MeasuredRuleCheckCode = "RISK_RULE_MEASURED";
+
     private readonly IExecutionGateway _gateway;
     private readonly IOrderManager _orders;
     private readonly Sdk.ExecutionMode _mode;
@@ -119,6 +125,19 @@ public sealed class OrderPreviewService : IOrderPreviewService
                     checks.Add(new(risk.Code ?? "RISK_REJECTED", "blocked", risk.RejectReason ?? "Risk evaluation refused this order."));
                 if (risk.IsApproved)
                     checks.Add(new("RISK_CHECKED", "passed", "Configured risk rules checked without reserving capacity."));
+
+                // What each rule measured, so the ticket shows how close the order sits to a limit
+                // before it is sent. Only rules that reported both figures are listed: a rule with
+                // nothing configured, or one that decided without quantifying, has no distance to show.
+                foreach (var evaluation in risk.Evaluations)
+                {
+                    if (evaluation is { Outcome: RiskRuleOutcome.Passed or RiskRuleOutcome.PassedWithWarning, ObservedValue: { } observed, LimitValue: { } limit })
+                    {
+                        checks.Add(new(MeasuredRuleCheckCode, "passed", string.Create(
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            $"{evaluation.RuleName}: {evaluation.Measure ?? "measured"} {observed:0.####} against a limit of {limit:0.####}.")));
+                    }
+                }
             }
             else
                 checks.Add(new("RISK_PREVIEW_UNAVAILABLE", "unassessed", "The active risk validator does not support observation-only evaluation."));
@@ -200,8 +219,14 @@ public sealed class OrderPreviewService : IOrderPreviewService
         { Impact = impact };
 
         // Exclude the changing evaluation clock. Keep ticket terms, account, book, route,
-        // instrument, quote timestamp/expiry, signed position and every risk check in scope.
-        var evidence = JsonSerializer.Serialize(result with { EvaluatedAt = default }, ExecutionJsonContext.Default.OrderPreviewResult);
+        // instrument, quote timestamp/expiry, signed position and every risk check that decides
+        // or warns in scope. The measured figures are left out: they move with every mark and
+        // fill, and a reviewed ticket must not be refused at submit because a figure that stayed
+        // inside its limit changed in the fourth decimal. A figure that crosses a limit changes a
+        // deciding check, which is in scope.
+        var evidence = JsonSerializer.Serialize(
+            result with { EvaluatedAt = default, Checks = [.. checks.Where(check => check.Code != MeasuredRuleCheckCode)] },
+            ExecutionJsonContext.Default.OrderPreviewResult);
         var revision = Sha256Digest.ComputeUtf8($"{book?.BookId:D}:{_gateway.GatewayId}:{evidence}");
         return result with { Impact = impact with { Revision = revision } };
     }

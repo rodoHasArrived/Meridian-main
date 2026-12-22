@@ -99,6 +99,22 @@ describe("buildObligationAgendaViewModel", () => {
     expect(buildObligationAgendaViewModel(agenda(), "all", "Dividends").rows.map((row) => row.id)).toEqual(["dividend:pay-past", "dividend:ex-soon"]);
   });
 
+  it("shows capital-call funding in its own total and an unissued call without an amount", () => {
+    const view = buildObligationAgendaViewModel(agenda({
+      sources: [source("CapitalCalls", "Investor capital-call funding", "Included", 2)],
+      items: [
+        item({ itemId: "capital-call:book:call-1:a", source: "CapitalCalls", category: "CapitalCall", eventKind: "CapitalCallFunding", subject: "Call call-1 · investor inv-a", dueDate: "2026-10-10", expectedAmount: 100, settledAmount: 60, outstandingAmount: 40, sourceStatus: "PartiallyFunded", attention: "PastDue", drillThrough: `/accounting/capital-calls?ledgerBookId=${BOOK}` }),
+        item({ itemId: "capital-call:book:call-2:b", source: "CapitalCalls", category: "CapitalCall", eventKind: "CapitalCallFunding", subject: "Call call-2 · investor inv-b", dueDate: "2026-10-01", expectedAmount: null, settledAmount: null, outstandingAmount: null, sourceStatus: "NotIssued", attention: "NeedsReview", drillThrough: `/accounting/capital-calls?ledgerBookId=${BOOK}` })
+      ],
+      totals: [{ category: "CapitalCall", currency: "USD", itemCount: 1, expectedAmount: 100, settledAmount: 60, outstandingAmount: 40, pastDueOutstandingAmount: 40 }],
+      warnings: []
+    }), "attention");
+    expect(view.rows.map((row) => row.id).sort()).toEqual(["capital-call:book:call-1:a", "capital-call:book:call-2:b"]);
+    expect(view.rows.find((row) => row.id === "capital-call:book:call-2:b")!.expectedLabel).toBe("Not established");
+    expect(view.rows.find((row) => row.id === "capital-call:book:call-1:a")!.outstandingLabel).toBe("$40.00");
+    expect(view.totals.map((total) => `${total.label} ${total.outstandingLabel}`)).toEqual(["Capital Call (USD) $40.00"]);
+  });
+
   it("builds the route with only the supplied parameters", () => {
     expect(obligationAgendaEndpoint()).toBe("/api/workstation/obligation-agenda");
     expect(obligationAgendaEndpoint({ asOf: "2026-10-15", ledgerBookId: BOOK })).toBe(`/api/workstation/obligation-agenda?asOf=2026-10-15&ledgerBookId=${BOOK}`);

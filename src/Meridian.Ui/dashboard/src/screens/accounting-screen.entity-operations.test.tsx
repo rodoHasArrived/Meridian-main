@@ -375,7 +375,7 @@ describe("Entity operations", () => {
       ? [{ journalEntryId: "manually-posted-counterpart", effectiveDate: "2026-11-01", description: "Manual reciprocal", amount: -100, currency: "USD" }]
       : path.includes("/proposals?") ? [proposal] : []);
     vi.mocked(postEntityOperation).mockImplementation(async () => {
-      proposal = { ...proposal, latestLink: { requestId: "link-request", proposalId: "proposal-a", targetBookId: "book-b", targetJournalId: "manually-posted-counterpart", actor: "target-reviewer", reason: "Rejected generated draft replaced by existing reciprocal posted journal", recordedAt: "2026-11-12", rejectedDraftId: "original-rejected-generated-draft", rejectedDraftVersion: 6 },
+      proposal = { ...proposal, latestLink: { requestId: "link-request", proposalId: "proposal-a", targetBookId: "book-b", targetJournalId: "manually-posted-counterpart", actor: "target-reviewer", reason: "Rejected generated draft replaced by existing reciprocal posted journal", recordedAt: "2026-11-12T09:30:00Z", rejectedDraftId: "original-rejected-generated-draft", rejectedDraftVersion: 6 },
         ...(includeResolvedGetters ? { resolvedTargetBookId: "book-b", resolvedTargetJournalId: "manually-posted-counterpart" } : {}) };
       return proposal;
     });
@@ -397,7 +397,7 @@ describe("Entity operations", () => {
     fireEvent.click(screen.getByText("Provenance for rejected-recharge"));
     expect(screen.getByText("Original delivered journal")).toBeVisible();
     expect(screen.getByText("original-rejected-generated-draft", { exact: true })).toBeVisible();
-    expect(screen.getByText("target-reviewer · 2026-11-12")).toBeVisible();
+    expect(screen.getByText("Nov 12, 2026, 09:30:00 UTC").closest("dd")).toHaveTextContent("target-reviewer · Nov 12, 2026, 09:30:00 UTC");
   });
 
   it("previews counterpart repricing without mutation, then explicitly applies the exact before-version and fingerprint", async () => {

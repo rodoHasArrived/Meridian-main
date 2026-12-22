@@ -640,8 +640,12 @@ export interface StrategyBuilderSelectionEvidence {
   status: StrategyBuilderSelectionStatus;
   /** Runs of this study that produced a result. */
   trials: number;
-  /** Earlier runs on the same data the request declared. */
+  /** Earlier runs allowed for: those the request declared plus `countedPriorTrials`. */
   priorTrials: number;
+  /** The part of `priorTrials` counted from the record of variants tried on the saved definition. */
+  countedPriorTrials?: number;
+  /** True when the record of earlier variants could not be read, so these figures allow for too few runs. */
+  earlierCountUnreadable?: boolean;
   /** Index into `runs` of the run assessed. */
   selectedRun?: number | null;
   selected?: StrategyBuilderReturnStatistics | null;

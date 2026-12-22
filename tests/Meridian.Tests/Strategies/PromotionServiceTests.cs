@@ -12,7 +12,7 @@ using MeridianLedger = Meridian.Ledger.Ledger;
 
 namespace Meridian.Tests.Strategies;
 
-public sealed class PromotionServiceTests
+public sealed partial class PromotionServiceTests
 {
     private const string CanonicalPromotionVaultReference =
         "evidence://evidence-vault/ev-0123456789abcdef01234567";

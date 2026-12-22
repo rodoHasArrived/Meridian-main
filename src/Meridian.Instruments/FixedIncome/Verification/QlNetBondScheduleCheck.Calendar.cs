@@ -75,6 +75,8 @@ public sealed partial class QlNetBondScheduleCheck
         var contractual = raw is null ? [] : plan.BuildBond().cashflows().OfType<Coupon>().ToArray();
         var amounts = new SortedDictionary<DateOnly, (decimal Interest, decimal Principal)>();
         var prices = new List<BondPricingCashFlow>();
+        var floating = new List<FloatingRateCoupon>();
+        var spreadPrices = new List<BondPricingCashFlow>();
         var dates = new Dictionary<DateOnly, (DateOnly Start, DateOnly End, decimal Time)>();
         var accrued = 0d;
         var elapsed = 0d;
@@ -89,15 +91,25 @@ public sealed partial class QlNetBondScheduleCheck
                 : Resolve(spec.PaymentAdjustment).advance(end, spec.PaymentLagBusinessDays, TimeUnit.Days);
             var time = actual.yearFraction(settlement, pay);
             var interest = 0d;
+            var spreadInterest = 0d;
             if (!input.ZeroCoupon && end > settlement)
             {
                 // Regular coupons use their adjusted span. For a stub, QLNet supplies the
                 // notional reference dates from its independently generated contractual grid.
                 var refStart = raw!.isRegular(i) ? start : contractual[i - 1].referencePeriodStart;
                 var refEnd = raw.isRegular(i) ? end : contractual[i - 1].referencePeriodEnd;
-                var coupon = new FixedRateCoupon(pay, Face, (double)input.AnnualCouponRate,
-                    input.CouponCashBasis == "Level" ? ratio! : dc!, start, end, refStart, refEnd);
-                interest = coupon.amount();
+                DayCounter basis = input.CouponCashBasis == "Level" ? ratio! : dc!;
+                Coupon coupon = plan.Floating is { } leg
+                    ? leg.Create(pay, start, end, refStart, refEnd, basis, 0d)
+                    : new FixedRateCoupon(pay, Face, (double)input.AnnualCouponRate, basis, start, end, refStart, refEnd);
+                if (coupon is FloatingRateCoupon floater && pay > settlement)
+                {
+                    floating.Add(floater);
+                    spreadInterest = WithoutResidue(plan.Floating!.Create(pay, start, end, refStart, refEnd, basis, OneBasisPoint).amount());
+                }
+                // A coupon paid before its accrual ends (Preceding) is history: only its grid time still matters,
+                // and a floating fixing for it may no longer be retained.
+                interest = pay > settlement ? WithoutResidue(coupon.amount()) : 0d;
                 if (!double.IsFinite(interest) || interest < 0)
                     throw new ArgumentException("Invalid coupon amount.");
                 if (start < settlement && pay > settlement)
@@ -117,6 +129,8 @@ public sealed partial class QlNetBondScheduleCheck
                     throw new ArgumentException("Settlement inside the delayed coupon window requires entitlement rules.");
                 var date = ToDateOnly(pay);
                 var principal = final ? 100m : 0m;
+                if (plan.Floating is not null)
+                    spreadPrices.Add(new((decimal)spreadInterest + principal, (decimal)time));
                 if (interest > 0 || final)
                 {
                     if (!double.IsFinite(time) || time <= 0)
@@ -129,7 +143,7 @@ public sealed partial class QlNetBondScheduleCheck
             start = end;
         }
 
-        var method = CalendarMethod + $" Lag {spec.PaymentLagBusinessDays} business days. " +
+        var method = DescribeMethod(input) + $" Lag {spec.PaymentLagBusinessDays} business days. " +
             string.Join(", ", calendars.Keys.Select(DescribeCalendar));
         var pricing = QlNetBondPricingCheck.Reprice(new(prices, input.Convention, input.PaymentsPerYear,
             input.AnnualYield, input.MeridianMeasures), input.CleanPrice + ToDecimal(accrued), ct);
@@ -153,10 +167,19 @@ public sealed partial class QlNetBondScheduleCheck
         var dirty = comparisons.Single(c => c.Measure == "DirtyPrice").Independent;
         comparisons.Add(Compare("AccruedInterest", input.AccruedInterest, accrued, AccruedTolerance));
         comparisons.Add(Compare("CleanPrice", input.CleanPrice, (double)dirty - accrued, PriceTolerance));
+        if (plan.Floating is not null && input.Floating!.SpreadDv01 is { } spreadDv01)
+        {
+            if (!QlNetBondPricingCheck.TryDirtyPrice(spreadPrices, input.Convention, input.PaymentsPerYear, input.AnnualYield, out var bumped)
+                || !QlNetBondPricingCheck.TryDirtyPrice(prices, input.Convention, input.PaymentsPerYear, input.AnnualYield, out var unbumped))
+                throw new ArgumentException("The spread sensitivity cannot be discounted.");
+            comparisons.Add(Compare("SpreadDv01", spreadDv01, bumped - unbumped, Dv01Tolerance));
+        }
+        var floatingCoupons = plan.Floating is null ? null : CompareFloatingCoupons(input, floating);
         var issues = comparisons.Where(c => !c.WithinTolerance).Select(c => c.Measure)
-            .Concat(flows.Where(f => !f.Matches).Select(f => $"Flow {f.MeridianPaymentDate ?? f.IndependentPaymentDate:yyyy-MM-dd}")).ToArray();
-        return new(issues.Length == 0 ? BondPricingIndependentCheckStatus.Agreed : BondPricingIndependentCheckStatus.Diverged,
+            .Concat(flows.Where(f => !f.Matches).Select(f => $"Flow {f.MeridianPaymentDate ?? f.IndependentPaymentDate:yyyy-MM-dd}"))
+            .Concat((floatingCoupons ?? []).Where(c => !c.Matches).Select(c => $"Reset {c.ResetDate:yyyy-MM-dd}")).ToArray();
+        return ForFloating(new(issues.Length == 0 ? BondPricingIndependentCheckStatus.Agreed : BondPricingIndependentCheckStatus.Diverged,
             pricing.Engine, pricing.EngineVersion, method, comparisons, flows,
-            issues.Length == 0 ? null : "Differences in " + string.Join(", ", issues));
+            issues.Length == 0 ? null : "Differences in " + string.Join(", ", issues)), floatingCoupons);
     }
 }
