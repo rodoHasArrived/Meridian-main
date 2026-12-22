@@ -673,8 +673,10 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # /settings/backtest-costs cost and fill preset editor.
         # 125 includes 15 disclosure states and 12 additional linked views.
         # 127 includes holdings migration and the portfolio obligations agenda.
-        self.assertEqual(127, len(captures))
+        # 128 after adding W02V (web-portfolio-account-activity) for /portfolio/account-activity.
+        self.assertEqual(128, len(captures))
         self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
+        self.assertEqual("/portfolio/account-activity", captures["W02V"].get("path"))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))

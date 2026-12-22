@@ -109,6 +109,7 @@ describe("workspace nav view model", () => {
       "/portfolio/cash-ladder",
       "/portfolio/family-office",
       "/portfolio/holdings-migration",
+      "/portfolio/account-activity",
       "/portfolio/loan-book",
       "/portfolio/obligations",
       "/portfolio/nav"

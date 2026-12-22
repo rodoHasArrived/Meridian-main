@@ -223,6 +223,10 @@ finding into implementation work.
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
+- [Strategy, Order Management & Governed Execution Review (2026-12-21)](reviews/strategy-oms-governance-review-2026-12-21.md) —
+  findings at `7572e5d5`, the batch implemented alongside it (variants tried on a saved definition
+  are counted into the sweep's selection evidence; an admitted order retains each risk rule's
+  outcome and figures), why a capital-claim preview was deferred, and the ranked remainder
 
 - [Retained strategy position evidence review (2026-12-11)](reviews/strategy-position-evidence-2026-12-11.md) — ten product journeys, six ranked proposals and the decision to explain financial field changes in run comparisons.
 

@@ -1504,3 +1504,6 @@ b6ee934bff05ebb1fd2bc130265e3bb2160ffcf8:tests/Meridian.Tests/Infrastructure/Pro
 865889263d5a19a1fb9433e2ac27ea439429ea8d:Meridian Design System/templates/_scaffold/instructions.js:generic-api-key:25
 865889263d5a19a1fb9433e2ac27ea439429ea8d:Meridian Design System/templates/settings-admin/SettingsAdmin.dc.html:generic-api-key:159
 865889263d5a19a1fb9433e2ac27ea439429ea8d:tests/scripts/test_buildctl_gated_tests.py:generic-api-key:382
+# Acquisition register (PR #4485): the generic-api-key rule matched an SPDX license
+# identifier in the licensing column after the word "credential"; it is not a secret.
+68c3d46f5b2b18e89ce7392120fac5f0b1a02eb1:docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv:generic-api-key:48
