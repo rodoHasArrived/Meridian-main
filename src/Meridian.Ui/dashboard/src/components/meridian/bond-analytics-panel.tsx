@@ -12,6 +12,7 @@ import { getBondAnalytics, getBondRetainedObservations } from "@/lib/api/bond-an
 import { describeApiError } from "@/lib/api-errors";
 import { DECIMAL_LITERAL, bondDecimalText, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
 import { TimeText } from "@/components/ui/time-text";
+import { AsOfText } from "@/components/ui/as-of-text";
 import type {
   BondAnalyticsQuery,
   BondAnalyticsResult,
@@ -666,7 +667,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
                     {input.contentSha256 ? (
                       <span className="block font-mono">SHA-256 {input.contentSha256}</span>
                     ) : null}
-                    {input.asOf ? <span className="block">As of {input.asOf}</span> : null}
+                    {input.asOf ? <span className="block">As of <AsOfText value={input.asOf} /></span> : null}
                     {input.recordedAt ? <span className="block">Recorded <TimeText value={input.recordedAt} precision="second" /></span> : null}
                   </li>
                 ))}

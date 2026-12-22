@@ -8,7 +8,7 @@ import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
-import { formatFixed } from "@/lib/format";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface EquitySeries {
   label: string;
@@ -65,7 +65,7 @@ export function EquityCurve({
   series,
   labels = [],
   drawdown = null,
-  valueFmt = (v) => v.toFixed(0),
+  valueFmt = (v) => formatDecimal(v, 0),
   crosshairIndex = null,
   onCrosshairChange,
   onPointActivate,
@@ -234,7 +234,7 @@ export function EquityCurve({
               0%
             </text>
             <text x={plotL - 8} y={ddB} fill={AXIS} textAnchor="end" style={labelFont}>
-              {ddMin.toFixed(0)}%
+              {formatDecimal(ddMin, 0)}%
             </text>
           </g>
         )}

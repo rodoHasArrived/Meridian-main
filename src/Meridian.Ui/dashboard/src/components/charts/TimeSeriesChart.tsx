@@ -8,7 +8,7 @@ import { AXIS_LABEL_STYLE, fitValueTicks, selectTimeTickIndices, timeTickFormatt
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
-import { formatFixed } from "@/lib/format";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface TimeSeriesPoint {
   /** Position on the time axis: an index into `labels`. */
@@ -98,7 +98,7 @@ export function TimeSeriesChart({
   series,
   thresholds = [],
   markers = [],
-  valueFmt = (value) => value.toFixed(2),
+  valueFmt = (value) => formatDecimal(value, 2),
   crosshairIndex = null,
   onCrosshairChange,
   showTimeAxis = true,

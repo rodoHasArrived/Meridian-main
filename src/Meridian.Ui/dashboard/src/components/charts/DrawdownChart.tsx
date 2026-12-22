@@ -5,7 +5,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { niceTicks } from "./ticks";
 import { useChartSize } from "./use-chart-size";
-import { formatFixed } from "@/lib/format";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface DrawdownChartProps extends ChartA11yProps {
   /** Drawdown series in percent — 0 or negative values (e.g. -12.4). */
@@ -35,7 +35,7 @@ export function DrawdownChart({
   series,
   labels = [],
   threshold = null,
-  valueFmt = (v) => `${v.toFixed(0)}%`,
+  valueFmt = (v) => `${formatDecimal(v, 0)}%`,
   markMax = true,
   valueTicks = 5,
   timeTicks = 7,

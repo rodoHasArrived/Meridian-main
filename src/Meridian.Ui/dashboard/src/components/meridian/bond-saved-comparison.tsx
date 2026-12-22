@@ -8,6 +8,7 @@ import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
 import type { BondComparisonResult, BondScreeningQuery, BondWorkflowRequest } from "@/types/bond-workflow.types";
 import { TimeText } from "@/components/ui/time-text";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 export function BondSavedComparison({ requests, screeningCriteria, pricingScope }: {
   requests: BondWorkflowRequest[];
@@ -63,7 +64,7 @@ export function BondSavedComparison({ requests, screeningCriteria, pricingScope 
     {origin ? <details>
       <summary className="cursor-pointer text-sm">Retained selection criteria and membership</summary>
       <dl className="grid gap-1 break-words pt-2 text-xs">
-        <div><dt>Economic date and knowledge cutoff</dt><dd>{origin.criteria.asOf} · <TimeText value={origin.criteria.knownAtUtc} precision="second" /></dd></div>
+        <div><dt>Economic date and knowledge cutoff</dt><dd><AsOfText value={origin.criteria.asOf} /> · <TimeText value={origin.criteria.knownAtUtc} precision="second" /></dd></div>
         <div><dt>Maturity window</dt><dd>{origin.criteria.maturityFrom} through {origin.criteria.maturityTo}</dd></div>
         <div><dt>Issuer, currency and coupon</dt><dd>{origin.criteria.issuer || "Any"} · {origin.criteria.currency || "Any"} · {origin.criteria.couponKind || "Any"}</dd></div>
         <div><dt>Call protection through</dt><dd>{origin.criteria.callProtectedThrough || "Any"}</dd></div>
