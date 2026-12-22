@@ -59,6 +59,11 @@ public sealed partial class WorkstationEndpointsTests
         using var comparison = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability/alm-endpoint-1/compare/alm-endpoint-2"));
         comparison.RootElement.GetProperty("liabilityProfileChanged").GetBoolean().Should().BeTrue();
         comparison.RootElement.GetProperty("holdingsChanged").GetBoolean().Should().BeFalse();
+        var attribution = comparison.RootElement.GetProperty("surplusAttribution")[0];
+        // This fixture's bond has no discount curve, so its value is unavailable. The route must say so, not attribute a partial change.
+        attribution.GetProperty("isAvailable").GetBoolean().Should().BeFalse();
+        attribution.GetProperty("effects").GetArrayLength().Should().Be(0);
+        attribution.GetProperty("notes")[0].GetString().Should().Contain("holding has no retained economic value");
         using var missing = await client.GetAsync(fixture.Route + "/asset-liability/unknown-run");
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -246,6 +251,11 @@ public sealed partial class WorkstationEndpointsTests
         using var retained = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability/alm-stress-1"));
         retained.RootElement.GetProperty("request").GetProperty("fundingStresses")[0].GetProperty("projectedLiabilityIncreasePercent")
             .GetString().Should().Be("50", "the retained request keeps the exact stress definition");
+        var savedUsd = retained.RootElement.GetProperty("result").GetProperty("fundingStresses")[0]
+            .GetProperty("currencies").EnumerateArray().Single(c => c.GetProperty("currency").GetString() == "USD");
+        var movement = savedUsd.GetProperty("movements").EnumerateArray().Single(m => m.GetProperty("flowId").GetString() == "w1");
+        movement.GetProperty("scenario").GetString().Should().Be("withdrawal surge");
+        decimal.Parse(movement.GetProperty("stressedAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture).Should().Be(-150m);
 
         using var refused = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request with
         { RunId = "alm-stress-2", FundingStresses = [new("noop")] }, BondWorkflowEndpointsTests.Transport);

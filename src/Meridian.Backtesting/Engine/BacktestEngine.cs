@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Backtesting.FillModels;
 using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Portfolio;
+using Meridian.Backtesting.Portfolio.BrokerFees;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
@@ -74,12 +75,22 @@ public sealed partial class BacktestEngine(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
+
+        if (request.CorporateActions.RecordedThroughUtc.HasValue &&
+            (!request.AdjustForCorporateActions || corporateActionAdjustment is null ||
+             request.CorporateActionMode != BacktestCorporateActionMode.Legacy ||
+             request.PopulateAssetEventsFromSecurityMaster || request.AssetEvents is { Count: > 0 }))
+            throw new InvalidOperationException("A record-time cutoff requires enabled corporate-action adjustment and a configured service without portfolio action accounting.");
+
         request.OrderBookReplay?.Validate();
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
         if (rawCanonical && request.PopulateAssetEventsFromSecurityMaster)
             throw new InvalidOperationException("Canonical settlement mode cannot be combined with PopulateAssetEventsFromSecurityMaster; select one source accounting mode.");
+        // Resolve a broker fee schedule before any data is read, so an unknown, re-versioned or
+        // non-equity schedule refuses the run instead of falling back to another commission model.
+        var feeSchedule = BrokerFeeScheduleSelection.Resolve(request);
         await using var rawCapture = new CanonicalReplayCapture();
 
         var startedUtc = DateTimeOffset.UtcNow;
@@ -181,6 +192,8 @@ public sealed partial class BacktestEngine(
                     securityMasterQueryService as ISecurityMasterQueryService)
                 : null)
             : null;
+        if (storedActionSource is not null && request.CorporateActions.RecordedThroughUtc.HasValue)
+            throw new InvalidOperationException("Set ApplyStoredCorporateActions to false to use a fixed cutoff for adjusted prices.");
         if (storedActionSource is not null)
         {
             var storedEvents = await storedActionSource.GetAssetEventsAsync(universe.ToArray(), request.From, request.To, ct).ConfigureAwait(false);
@@ -188,7 +201,14 @@ public sealed partial class BacktestEngine(
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
             };
-            var successorSymbols = request.AssetEvents.Where(static item => item.TargetSymbol is not null)
+        }
+
+        // Resolve explicit population before freezing the replay universe. Keep the original
+        // request intact so generated events are never fingerprinted as manual overrides.
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
+        {
+            var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
                 .Select(static item => item.DestinationSymbol).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (successorSymbols.Length > 0)
             {
@@ -260,7 +280,6 @@ public sealed partial class BacktestEngine(
         var symbolOrder = replaySymbols.Select((symbol, rank) => (symbol, rank))
             .ToDictionary(static pair => pair.symbol, static pair => pair.rank, StringComparer.OrdinalIgnoreCase);
 
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
         var portfolioActionAccounting = !rawCanonical && (storedActionSource is not null || resolvedAssetEvents is { Count: > 0 });
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
@@ -271,7 +290,9 @@ public sealed partial class BacktestEngine(
         }
 
         // 3. Set up portfolio, fill models, context
-        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request), lotConventions);
+        if (feeSchedule is not null)
+            BrokerFeeScheduleSelection.RequireShareLots(feeSchedule, lotConventions);
+        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request, feeSchedule), lotConventions);
         // Backtest books are bound to the posting chart: unknown accounts and lines without
         // functional-currency detail are hard errors rather than silently accepted postings.
         var ledger = new BacktestLedger(LedgerPolicy.Trading());
@@ -323,11 +344,12 @@ public sealed partial class BacktestEngine(
 
         // 4. Build legacy streams at their original boundary after strategy initialization.
         stageTimer.Transition(BacktestStage.LoadingData);
+        var evidence = new List<CorporateActionPlanEvidence>();
         // Position/cash economics and backwards-adjusted bars cannot both account for the same
         // action. Retain the original request and the captured events as run provenance.
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
+                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -486,6 +508,7 @@ public sealed partial class BacktestEngine(
         var result = new BacktestResult(request, universe, allSnapshots, allCashFlows, allFills, metrics, ledger, sw.Elapsed, eventsProcessed, tradeTickets, tcaReport, BiasDisclosure: biasDisclosure)
         {
             LedgerIntegrityBreaks = ledgerIntegrityBreaks,
+            CorporateActionPlans = evidence.OrderBy(plan => plan.Ticker, StringComparer.Ordinal).ToArray(),
             CanonicalCorporateActions = canonicalActions?.Snapshot,
             ResearchWorkingSet = workingSetEvidence,
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
@@ -532,7 +555,8 @@ public sealed partial class BacktestEngine(
         CancellationToken ct,
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
         BacktestInputEvidence? inputEvidence = null,
-        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null)
+        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
+        List<CorporateActionPlanEvidence>? evidence = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
@@ -569,7 +593,7 @@ public sealed partial class BacktestEngine(
                 source = inputEvidence.VerifyAsync(source, ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
             {
-                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, ct));
+                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, ct));
                 continue;
             }
 
@@ -587,6 +611,7 @@ public sealed partial class BacktestEngine(
         IAsyncEnumerable<MarketEvent> source,
         IReadOnlyDictionary<string, int> symbols,
         BacktestRequest request,
+        List<CorporateActionPlanEvidence>? evidence,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var snapshotPath = Path.Combine(
@@ -629,8 +654,13 @@ public sealed partial class BacktestEngine(
             foreach (var symbol in symbols.OrderBy(static pair => pair.Value).Select(static pair => pair.Key))
             {
                 var adjustmentPlan = await corporateActionAdjustment!
-                    .PrepareAsync(historicalBars[symbol], symbol, effectiveThroughUtc, ct)
+                    .PrepareResearchAsync(historicalBars[symbol], symbol, effectiveThroughUtc, request.CorporateActions, ct)
                     .ConfigureAwait(false);
+                if (adjustmentPlan.EffectiveThroughUtc != effectiveThroughUtc ||
+                    adjustmentPlan.Evidence.Information != request.CorporateActions)
+                    throw new InvalidOperationException($"Corporate-action plan for {symbol} used different cutoffs.");
+
+                evidence?.Add(adjustmentPlan.Evidence);
                 plans.Add(symbol, adjustmentPlan);
                 logger.LogInformation(
                     "Prepared corporate-action plan {ContentVersion} for {Symbol}: {BarCount} bars through {EffectiveThroughUtc}",
@@ -715,28 +745,6 @@ public sealed partial class BacktestEngine(
             }
 
             yield return evt;
-        }
-    }
-
-    /// <summary>
-    /// Applies a prepared immutable corporate-action plan to HistoricalBar events while preserving
-    /// streaming for the execution pass.
-    /// </summary>
-    internal static async IAsyncEnumerable<MarketEvent> ApplyCorporateActionPlanAsync(
-        IAsyncEnumerable<MarketEvent> source,
-        string symbol,
-        CorporateActionAdjustmentPlan adjustmentPlan,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(adjustmentPlan);
-
-        await foreach (var evt in source.WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (evt.Payload is HistoricalBar bar)
-                yield return evt with { Symbol = symbol, Payload = adjustmentPlan.Apply(bar) };
-            else
-                yield return evt;
         }
     }
 
@@ -1367,8 +1375,10 @@ public sealed partial class BacktestEngine(
         else
         {
             items.Add(new BiasDisclosureItem(
-                "corporate-actions", BiasSeverity.Info, "Corporate-action adjusted prices",
-                "Bar prices were split/dividend adjusted during replay using Security Master data."));
+                "corporate-actions", BiasSeverity.Warning, "Corporate-action adjusted prices",
+                request.CorporateActions.RecordedThroughUtc is { } cutoff
+                    ? $"One Security Master record-time cutoff ({cutoff:u}) applies to the whole window. Earlier bars can reflect later actions."
+                    : "End-of-period restated prices use current revisions, including corrections recorded after the window."));
         }
 
         if (missingSecurityMasterSymbols.Count > 0)
@@ -1474,9 +1484,13 @@ public sealed partial class BacktestEngine(
         };
     }
 
-    private static ICommissionModel BuildCommissionModel(BacktestRequest request) =>
+    private static ICommissionModel BuildCommissionModel(BacktestRequest request, IBrokerFeeSchedule? feeSchedule) =>
         request.CommissionKind switch
         {
+            BacktestCommissionKind.BrokerSchedule => new BrokerFeeScheduleCommissionModel(
+                feeSchedule ?? throw new InvalidOperationException("A broker fee schedule run reached replay without a resolved schedule."),
+                BrokerFeeScheduleSelection.NativeMarket,
+                BrokerFeeScheduleSelection.NativeCurrency),
             BacktestCommissionKind.Free => new FixedCommissionModel(0m),
             BacktestCommissionKind.Percentage => new PercentageCommissionModel(
                 basisPoints: request.CommissionRate,

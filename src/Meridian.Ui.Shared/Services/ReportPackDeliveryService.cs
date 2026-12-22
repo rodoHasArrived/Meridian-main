@@ -2337,7 +2337,7 @@ public sealed partial class ReportPackDeliveryService
             rows.Add(new($"{prefix}.dimensionCount", grid.DimensionCount.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             rows.Add(new($"{prefix}.metricCount", grid.MetricCount.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             rows.Add(new($"{prefix}.formulaCount", grid.FormulaCount.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            var validation = BuildGeneratedGridValidationSummary(grid.GridId, renderedGrids);
+            var validation = ReportWriterGridValidation.Summarize(grid.GridId, renderedGrids);
             rows.Add(new($"{prefix}.validationSummary", validation.Summary ?? ""));
             rows.Add(new($"{prefix}.validationPassedCount", validation.Passed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""));
             rows.Add(new($"{prefix}.validationWarningCount", validation.Warning?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""));
@@ -2463,7 +2463,7 @@ public sealed partial class ReportPackDeliveryService
         return grids
             .Select(grid =>
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, renderedGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, renderedGrids);
                 return (IReadOnlyList<object?>)
                 [
                     grid.GridId,
@@ -2630,7 +2630,7 @@ public sealed partial class ReportPackDeliveryService
         for (var gridIndex = 0; gridIndex < grids.Count; gridIndex++)
         {
             var grid = grids[gridIndex];
-            var checks = ResolveReportWriterGridValidationChecks(grid);
+            var checks = ReportWriterGridValidation.ResolveChecks(grid);
             var prefix = $"renderedReportWriterGrids[{gridIndex}].validationChecks";
             rows.Add(new($"{prefix}.checkCount", checks.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
@@ -2700,7 +2700,7 @@ public sealed partial class ReportPackDeliveryService
         var rows = new List<IReadOnlyList<object?>>();
         foreach (var grid in grids)
         {
-            foreach (var check in ResolveReportWriterGridValidationChecks(grid))
+            foreach (var check in ReportWriterGridValidation.ResolveChecks(grid))
             {
                 rows.Add([
                     grid.GridId,
@@ -2724,7 +2724,7 @@ public sealed partial class ReportPackDeliveryService
         grid with
         {
             DataDictionary = ResolveReportWriterGridDataDictionary(grid),
-            ValidationChecks = ResolveReportWriterGridValidationChecks(grid)
+            ValidationChecks = ReportWriterGridValidation.ResolveChecks(grid)
         };
 
     private static ReportWriterGridDataDictionaryFieldDto BuildReportWriterGridDataDictionaryField(
@@ -2784,43 +2784,6 @@ public sealed partial class ReportPackDeliveryService
                 : "string";
     }
 
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> ResolveReportWriterGridValidationChecks(
-        ReportWriterGridRenderDto grid) =>
-        grid.ValidationChecks is { Count: > 0 }
-            ? grid.ValidationChecks
-            : BuildReportWriterGridValidationChecks(grid);
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> BuildReportWriterGridValidationChecks(
-        ReportWriterGridRenderDto grid)
-    {
-        var dictionary = ResolveReportWriterGridDataDictionary(grid);
-        return
-        [
-            new ReportWriterGridValidationCheckDto(
-                "row-count",
-                grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                grid.Lineage is null
-                    ? $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                    : $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}."),
-            new ReportWriterGridValidationCheckDto(
-                "column-dictionary",
-                grid.Columns.Count == dictionary.Count ? "Passed" : "Failed",
-                $"Dictionary covers {dictionary.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} rendered column(s)."),
-            new ReportWriterGridValidationCheckDto(
-                "source-field-lineage",
-                grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                grid.Lineage is { SourceFields.Count: > 0 }
-                    ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} source field(s)."
-                    : "No source field lineage was retained with this grid."),
-            new ReportWriterGridValidationCheckDto(
-                "warnings",
-                grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                grid.Warnings.Count == 0
-                    ? "No render warnings were retained."
-                    : $"{grid.Warnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-        ];
-    }
-
     private static IReadOnlyList<WorkstationGeneratedReportWriterGridPayload> ProjectGeneratedReportWriterGrids(
         System.Collections.Immutable.ImmutableArray<ReportingRunReportWriterGridArtifact> grids,
         System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
@@ -2833,7 +2796,7 @@ public sealed partial class ReportPackDeliveryService
         return grids
             .Select(grid =>
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, renderedGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, renderedGrids);
                 return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -2856,39 +2819,6 @@ public sealed partial class ReportPackDeliveryService
         System.Collections.Immutable.ImmutableArray<ReportingSectionManifest> sections) =>
         sections.IsDefaultOrEmpty ? 0 : sections.Count(static section =>
             !string.IsNullOrWhiteSpace(section.DatasetSnapshotId) && !string.IsNullOrWhiteSpace(section.ReconciliationCheckpointId));
-
-    private static (string? Summary, int? Passed, int? Warning, int? Failed) BuildGeneratedGridValidationSummary(
-        string gridId,
-        System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
-    {
-        if (renderedGrids.IsDefaultOrEmpty)
-        {
-            return (null, null, null, null);
-        }
-
-        var renderedGrid = renderedGrids.FirstOrDefault(grid =>
-            string.Equals(grid.GridId, gridId, StringComparison.OrdinalIgnoreCase));
-        if (renderedGrid is null)
-        {
-            return (null, null, null, null);
-        }
-
-        var checks = ResolveReportWriterGridValidationChecks(renderedGrid);
-        if (checks.Count == 0)
-        {
-            return (null, null, null, null);
-        }
-
-        var passed = checks.Count(static check => string.Equals(check.Status, "Passed", StringComparison.OrdinalIgnoreCase));
-        var warning = checks.Count(static check => string.Equals(check.Status, "Warning", StringComparison.OrdinalIgnoreCase));
-        var failed = checks.Count - passed - warning;
-        var summary = failed > 0
-            ? $"{passed} passed / {checks.Count} checks, {failed} failed"
-            : warning > 0
-                ? $"{passed} passed / {checks.Count} checks, {warning} review"
-                : $"{passed} passed / {checks.Count} checks";
-        return (summary, passed, warning, failed);
-    }
 
     private static IReadOnlyList<KeyValuePair<string, string>> BuildReportingRunDeliveryArtifactRows(
         string packageId,

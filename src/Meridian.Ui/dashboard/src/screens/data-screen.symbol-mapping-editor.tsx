@@ -10,6 +10,7 @@ import { symbolMappingApi, type SymbolMapping, type SymbolMappingRollout } from 
 import { formatRelativeAge } from "@/lib/time";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 const emptyMapping: SymbolMapping = { canonicalSymbol: "", ibSymbol: null, alpacaSymbol: null, polygonSymbol: null, yahooSymbol: null, name: null, figi: null };
 const providerFields = [["ibSymbol", "IB"], ["alpacaSymbol", "Alpaca"], ["polygonSymbol", "Polygon"], ["yahooSymbol", "Yahoo"]] as const;
 
@@ -118,7 +119,7 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
         <p className="text-sm">Active: <strong>{selected.activeMode ?? VALUE_STATE_LABELS.unavailable}</strong> · Saved: <strong>{selected.savedMode}</strong>{selected.pendingRestart ? " · Pending host restart" : ""}</p>
         <p className="text-sm text-muted-foreground">Compare records disagreements while returning legacy output. Restart the host after saving a mode, then refresh to verify the active mode.</p>
         <div className="text-sm"><h4 className="font-semibold">Retained {provider} comparison mismatches</h4>
-          {selected.recentMismatches.length ? <ul className="mt-2 grid gap-2">{selected.recentMismatches.map(row => <li key={`${row.observedAt}:${row.input}:${row.fromProvider}`} className="rounded-md border p-2"><span className="font-mono">{row.input}: {row.legacyResult ?? "∅"} → {row.canonicalResult ?? "∅"}</span><div className="text-muted-foreground">{row.fromProvider} → {row.toProvider} · {row.observedAt}</div></li>)}</ul> : <p>No mismatch retained for this provider. Absence of mismatches does not prove provider coverage.</p>}
+          {selected.recentMismatches.length ? <ul className="mt-2 grid gap-2">{selected.recentMismatches.map(row => <li key={`${row.observedAt}:${row.input}:${row.fromProvider}`} className="rounded-md border p-2"><span className="font-mono">{row.input}: {row.legacyResult ?? "∅"} → {row.canonicalResult ?? "∅"}</span><div className="text-muted-foreground">{row.fromProvider} → {row.toProvider} · <TimeText value={row.observedAt} precision="second" /></div></li>)}</ul> : <p>No mismatch retained for this provider. Absence of mismatches does not prove provider coverage.</p>}
         </div>
         {selected.savedMode !== "Compare" ? <div><Button type="button" variant="outline" disabled={!selected.activeMode} onClick={() => void mutate(signal => api.saveRollout(provider, { mode: "Compare", expectedMode: selected.savedMode, reviewedMismatchCount: rollout!.mismatchCount, evidenceReviewed: false, confirmArchivesNotRewritten: false, confirmSeriesRemainSeparate: false, reason: "Return provider to comparison" }, { signal }), "Compare mode saved. Restart the host, then refresh to verify it is active.")}>Save Compare mode</Button></div> : <>
           <Checkbox className="text-sm" checked={reviewed} onCheckedChange={setReviewed} label="I reviewed this provider’s comparison evidence and coverage." />

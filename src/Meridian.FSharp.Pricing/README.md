@@ -54,7 +54,9 @@ Repricing a nearly intrinsic instrument may be insensitive to large changes in v
 `BinomialTree.American` uses 2 to 2,048 Cox–Ross–Rubinstein steps, with node estimates
 for delta, gamma and theta and centered bumps for vega and rho. Use positive volatility
 and enough steps for risk-neutral probabilities strictly between zero and one. Convergence
-can oscillate with step count near the exercise boundary. Continuous yield approximates
+can oscillate with step count near the exercise boundary. `Price` returns the same premium without
+sensitivities. `ImpliedVolatility` bisects the tree's own premium and reports a status when the premium
+is at or below exercise value, where no volatility can be identified. Continuous yield approximates
 dividends. No discrete ex-date schedule is inferred.
 
 `VolatilitySurface` takes a rectangular grid in maturity-by-strike order. It interpolates

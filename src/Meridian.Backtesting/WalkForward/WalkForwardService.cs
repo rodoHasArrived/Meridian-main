@@ -254,7 +254,7 @@ public sealed class WalkForwardService : IWalkForwardService
             Phase = "testing",
             WindowIndex = window.Index,
             WindowCount = windowCount,
-            CurrentLabel = FormatParameterLabel(selected.Parameters)
+            CurrentLabel = BatchBacktestService.FormatParameterLabel(selected.Parameters)
         });
         ct.ThrowIfCancellationRequested();
 
@@ -510,9 +510,6 @@ public sealed class WalkForwardService : IWalkForwardService
             }
         }
     }
-
-    private static string FormatParameterLabel(IReadOnlyDictionary<string, object> parameters) =>
-        BatchBacktestService.FormatParameterLabel(parameters);
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {

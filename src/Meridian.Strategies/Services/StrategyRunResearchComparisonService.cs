@@ -311,6 +311,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             BacktestCommissionKind.Free => "free",
             BacktestCommissionKind.Percentage => FormattableString.Invariant($"{request.CommissionRate:G29} bp, minimum {request.CommissionMinimum:G29} per order"),
             BacktestCommissionKind.PerShare => FormattableString.Invariant($"{request.CommissionRate:G29} per share, minimum {request.CommissionMinimum:G29} per order, {maximum}"),
+            BacktestCommissionKind.BrokerSchedule => $"broker fee schedule {request.CommissionScheduleId} version {request.CommissionScheduleVersion}",
             _ => request.CommissionKind.ToString()
         };
         notes.Add($"Research request commission setting: {model}. The research rate uses retained result amounts.");

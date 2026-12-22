@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -35,10 +35,10 @@ export interface SetupAssistantApi {
 }
 
 export const defaultSetupAssistantApi: SetupAssistantApi = {
-  load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, allowDevelopmentFallback: false }),
+  load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, requireCompleteResponse: true }),
   update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request),
   recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE),
-  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { allowDevelopmentFallback: false }),
+  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { requireCompleteResponse: true }),
   previewDataRoot: (proposedDataRoot) => apiPostJson<SetupDataRootPreviewDto>(SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, { proposedDataRoot }),
   applyDataRoot: (request) => apiPutJson<SetupDataRootApplyResultDto>(SETUP_ASSISTANT_DATA_ROOT_ROUTE, request)
 };
@@ -54,27 +54,35 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [refreshingStorage, setRefreshingStorage] = useState(false);
+  const requestId = useRef(0);
   const profileSelectId = useId();
 
   useEffect(() => {
+    requestId.current++;
+    setBusy(false);
     const controller = new AbortController();
     setPlan(null);
     setError(null);
     api.load(controller.signal)
       .then((result) => { if (!controller.signal.aborted) setPlan(result); })
-      .catch((reason: unknown) => {
+      .catch(() => {
         if (controller.signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : "Setup readiness could not be loaded.");
+        setError("Check the host connection and your sign-in");
       });
     return () => controller.abort();
   }, [api, attempt]);
 
   const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false) => {
+    const id = ++requestId.current;
     setBusy(true);
     try {
-      setPlan(await action());
+      const next = await action();
+      if (id !== requestId.current) return;
+      setPlan(next);
       setError(null);
     } catch (reason: unknown) {
+      if (id !== requestId.current) return;
       if (checking) {
         setPlan(null);
         setError("The host could not verify the current prerequisites.");
@@ -82,7 +90,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
         setError(describeSaveFailure(reason));
       }
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   }, []);
 
@@ -111,6 +119,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
           Recheck readiness
         </Button>
       </div>
+      {refreshingStorage ? <p role="status">Refreshing storage evidence…</p> : <>
       <p className="text-sm text-foreground" aria-live="polite">{vm.summary}</p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
@@ -210,6 +219,8 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
         </details>
       ) : null}
 
+      </>}
+
       {api.previewDataRoot && api.applyDataRoot ? (
         <details className="text-sm" open={plan.environment.dataRootChangePendingRestart || undefined}>
           <summary className="cursor-pointer font-medium">Change the data directory</summary>
@@ -218,15 +229,24 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
               environment={plan.environment}
               labels={vm.capabilityLabels}
               api={{ preview: api.previewDataRoot, apply: api.applyDataRoot }}
-              onSaved={() => void run(() => api.load())}
+              onSaved={() => {
+                // A save (including an uncertain response) invalidates evidence about both roots.
+                setRefreshingStorage(true);
+                void run(() => api.load(), true).finally(() => setRefreshingStorage(false));
+              }}
             />
           </div>
         </details>
       ) : null}
 
-      {api.assessUpgrade ? <UpgradeReadinessSection assess={api.assessUpgrade} /> : null}
+      {!refreshingStorage && api.assessUpgrade ? (
+        <UpgradeReadinessSection
+          key={JSON.stringify([plan.environment.dataRoot, plan.environment.effectiveDataRoot, plan.environment.applicationVersion])}
+          assess={api.assessUpgrade}
+        />
+      ) : null}
 
-      <details className="text-sm">
+      <details className="text-sm" hidden={refreshingStorage}>
         <summary className="cursor-pointer font-medium">This installation</summary>
         <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[12rem_minmax(0,1fr)]">
           <dt className="text-muted-foreground">Version</dt><dd>{plan.environment.applicationVersion}</dd>
@@ -258,8 +278,8 @@ export function describeSaveFailure(reason: unknown): string {
   if (/\b401\b|authentication/i.test(message)) {
     return "Saving setup progress requires signing in. Sign in and reopen Settings to load your saved plan.";
   }
-  return message
-    ? `${message}. Reopen Settings to confirm your saved progress.`
+  return message === "Unknown setup profile"
+    ? "Unknown setup profile. Reopen Settings to load current choices."
     : "The setup change could not be saved. Reopen Settings to confirm your saved progress.";
 }
 

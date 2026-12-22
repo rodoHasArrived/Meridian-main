@@ -38,6 +38,53 @@ public sealed class PromotionWalkForwardGateTests
         result.BlockingReasons.Should().NotBeNull();
         result.BlockingReasons!.Should().Contain(reason =>
             reason.Contains("walk-forward", StringComparison.OrdinalIgnoreCase));
+        result.RequiresWalkForwardEvidence.Should().BeTrue();
+        result.WalkForwardEvidence.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExposesRecordedWalkForwardEvidenceThePolicyJudged()
+    {
+        var service = BuildService(out var store);
+        var recorded = new StrategyRunWalkForwardEvidence(
+            OutOfSampleSharpeRatio: 0.2,
+            OutOfSampleMaxDrawdownPercent: 0.11m,
+            DegradationRatio: 0.4,
+            WindowCount: 5,
+            RecordedAt: DateTimeOffset.UtcNow,
+            SourceReference: "reports/wf-weak.json");
+        var run = StrategyRunEntry.Start("s-wf", "Strategy WF", RunType.Paper) with
+        {
+            LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
+            EndedAt = DateTimeOffset.UtcNow,
+            Metrics = BuildPassingResult(),
+            WalkForwardEvidence = recorded
+        };
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId);
+
+        result.RequiresWalkForwardEvidence.Should().BeTrue();
+        result.WalkForwardEvidence.Should().Be(recorded);
+        result.IsEligible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_BacktestRunTargetingPaper_DoesNotRequireWalkForwardEvidence()
+    {
+        var service = BuildService(out var store);
+        var run = StrategyRunEntry.Start("s-wf", "Strategy WF", RunType.Backtest) with
+        {
+            LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
+            EndedAt = DateTimeOffset.UtcNow,
+            Metrics = BuildPassingResult()
+        };
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId);
+
+        result.TargetMode.Should().Be(RunType.Paper);
+        result.RequiresWalkForwardEvidence.Should().BeFalse();
     }
 
     [Fact]

@@ -132,6 +132,8 @@ public sealed record BacktestResult(
     BacktestEngineMetadata? EngineMetadata = null,
     BiasDisclosureReport? BiasDisclosure = null)
 {
+    public IReadOnlyList<CorporateActionPlanEvidence> CorporateActionPlans { get; init; } = [];
+
     /// <summary>
     /// The equity series used for Covered Call performance. Native snapshots and journals retain
     /// the underlying account only. Null denotes a legacy or non-Covered Call result.

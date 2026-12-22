@@ -105,6 +105,19 @@ describe("chart accessibility", () => {
     expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual(["100", "110"]);
   });
 
+  it("draws a labelled reference rule on a histogram only when it lies inside the bins", () => {
+    const bins = [{ x0: 0, x1: 1, count: 3 }, { x0: 1, x1: 2, count: 5 }];
+    const { rerender } = render(<Histogram bins={bins} mean={1} reference={{ value: 1.5, label: "Actual 1.5" }} />);
+    expect(screen.getByText("Actual 1.5")).toBeInTheDocument();
+    expect(screen.getByText("μ 1.0")).toBeInTheDocument();
+
+    rerender(<Histogram bins={bins} mean={1} reference={{ value: 2.5, label: "Actual 2.5" }} />);
+    expect(screen.queryByText("Actual 2.5")).toBeNull();
+
+    rerender(<Histogram bins={bins} mean={1} />);
+    expect(screen.queryByText(/^Actual/)).toBeNull();
+  });
+
   it("uses an explicit table caption when one is supplied", () => {
     render(<Histogram values={[1, 2]} accessibleData={{ ...data, caption: "Return buckets" }} />);
     expect(screen.getByRole("table", { name: "Return buckets" })).toBeInTheDocument();

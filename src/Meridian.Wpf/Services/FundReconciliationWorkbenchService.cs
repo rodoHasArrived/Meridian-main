@@ -16,6 +16,9 @@ public interface IFundReconciliationWorkbenchService
 {
     Task<FundReconciliationWorkbenchSnapshot> GetSnapshotAsync(string fundProfileId, CancellationToken ct = default);
 
+    Task<ReconciliationBreakQueueItem?> GetBankCaseAsync(string breakId, CancellationToken ct = default)
+        => Task.FromResult<ReconciliationBreakQueueItem?>(null);
+
     Task<FundReconciliationDetailModel?> GetBreakDetailAsync(
         FundReconciliationBreakQueueRow breakRow,
         string baseCurrency,
@@ -167,6 +170,9 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             CaseTaxonomy = (await taxonomyTask.ConfigureAwait(false)).Value
         };
     }
+
+    public Task<ReconciliationBreakQueueItem?> GetBankCaseAsync(string breakId, CancellationToken ct = default)
+        => _apiClient.GetCaseAsync(breakId, ct);
 
     public async Task<FundReconciliationDetailModel?> GetBreakDetailAsync(
         FundReconciliationBreakQueueRow breakRow,
@@ -520,6 +526,7 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             Version = item.Version,
             LifecycleState = item.LifecycleState,
             PermittedCommands = item.PermittedCommands,
+            HasBankEvidence = item.StatementEvidence?.Match.BankActivity is not null,
             HasLinkedAdjustment = Meridian.Strategies.Services.ReconciliationBreakAdjustmentService.HasJournalLink(item)
                 || (item.EvidenceLinks ?? []).Any(link => link.StartsWith("ledger-event:", StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(link["ledger-event:".Length..]))

@@ -78,7 +78,7 @@ describe("WorkspaceNav", () => {
     expect(screen.queryByLabelText("Current workspace: Accounting, Available product maturity")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Accounting workspace, active section, Available product maturity")).not.toHaveAttribute("aria-current");
     // The rail lists Accounting's groups; the page itself is marked in the page's section menu.
-    expect(screen.getByLabelText("Reconciliation, current section: 3 pages")).toHaveAttribute("href", "/accounting/statement-import");
+    expect(screen.getByLabelText("Reconciliation, current section: 4 pages")).toHaveAttribute("href", "/accounting/statement-import");
     expect(screen.queryByText("Available · Current")).not.toBeInTheDocument();
     expect(screen.queryByText("Available product maturity")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Canonical route /accounting")).not.toBeInTheDocument();

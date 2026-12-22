@@ -101,6 +101,32 @@ public sealed record SetupPlanStepDto(
     IReadOnlyList<string> UnblocksCapabilityIds,
     bool IsDeferred);
 
+/// <summary>
+/// Readiness of the capabilities one workstation page needs. An empty
+/// <paramref name="Capabilities"/> list means the page has no declared setup requirement and was
+/// not assessed; it is not evidence that the page is ready.
+/// </summary>
+public sealed record SetupPageReadinessDto(
+    DateTimeOffset EvaluatedAtUtc,
+    string EvaluatedBy,
+    string Page,
+    IReadOnlyList<SetupPageCapabilityDto> Capabilities);
+
+/// <summary>One capability a page needs, with only the setup steps that capability still lacks.</summary>
+/// <param name="Headline">The capability and its state in a few words, shown as is by every surface.</param>
+/// <param name="NeedsAttention">
+/// True when the capability is blocked or degraded. Unverified and governed states are false:
+/// they are not evidence that the page cannot work.
+/// </param>
+public sealed record SetupPageCapabilityDto(
+    string Id,
+    string Label,
+    SetupCapabilityStatus Status,
+    string Headline,
+    string StatusDetail,
+    bool NeedsAttention,
+    IReadOnlyList<SetupPlanStepDto> Steps);
+
 public sealed record SetupProfileDto(
     string Id,
     string Label,
@@ -173,12 +199,11 @@ public enum SetupUpgradeCheckStatus
 public enum SetupUpgradeReadinessStatus
 {
     /// <summary>
-    /// No blockers or attention items, but recovery evidence (such as a backup) is not established or
-    /// a check could not run. Meridian records no backup evidence of its own, so this is the best
-    /// posture it can report; it is not the same as "prepared".
+    /// All applicable technical checks passed. This assessment does not authenticate
+    /// backup or restore receipts, so recovery remains unverified.
     /// </summary>
     TechnicallyPossibleRecoveryUnverified,
-    /// <summary>No blockers, but at least one condition needs attention before upgrading.</summary>
+    /// <summary>At least one technical check is unverified or needs attention before upgrading.</summary>
     NeedsAttention,
     /// <summary>At least one condition would stop the host or put data at risk.</summary>
     Blocked

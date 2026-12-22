@@ -31,7 +31,8 @@ internal static class BankActivityEvidenceMatcher
                 continue;
             }
 
-            var source = result.AllBrokerEvidenceReferences.Select(id => movements[id]).OrderBy(m => m.Ordinal).ToArray();
+            var references = result.AllBrokerEvidenceReferences.OrderBy(id => movements[id].Ordinal).ToArray();
+            var source = references.Select(id => movements[id]).ToArray();
             var books = result.InternalRecords.OfType<InternalLedgerTransaction>().Select(t => native[t.TransactionId]).ToArray();
             var allocations = source.Select(decisions.For).ToArray();
             var feed = allocations.SelectMany(a => a.Rows).OrderBy(r => r.LineId).ToArray();
@@ -43,7 +44,11 @@ internal static class BankActivityEvidenceMatcher
             var rules = allocations.Length == 0 ? ["bank-ledger-only-v1"] :
                 allocations.Select(a => a.Rule).Distinct().Order(StringComparer.Ordinal).ToArray();
             var evidence = Evidence(string.Join(" + ", rules), status, allocations.Sum(a => a.Count), bank,
-                source, feed, books.SelectMany(t => t.LedgerEntryIds).Order().ToArray(), digest);
+                source, feed, books.SelectMany(t => t.LedgerEntryIds).Order().ToArray(), digest) with
+            {
+                Classifications = references.Length == 0 ? null : references.Select(id =>
+                    BankMovementClassifier.Classify(rows[id], movements[id], status)).ToArray()
+            };
 
             var reviewed = result with { BankActivity = evidence, RuleIds = [.. result.RuleIds, .. rules] };
             if (status is not ("Confirmed" or "StatementOnly" or "LedgerOnly"))

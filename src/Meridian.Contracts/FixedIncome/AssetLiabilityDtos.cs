@@ -84,6 +84,14 @@ public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Contex
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmFundingStressDto>? FundingStresses { get; init; }
+
+    /// <summary>
+    /// Optional widening of the calibrated credit spread of every holding, in basis points, while the
+    /// liability discount basis stays fixed. Null skips it. It measures spread (basis) risk that rate
+    /// matching does not cover; a holding without a calibrated spread leaves the scenario unavailable.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AssetSpreadWideningBps { get; init; }
 }
 
 /// <summary>
@@ -110,7 +118,24 @@ public sealed record AlmFundingStressDto(string Name, decimal ProjectedLiability
 /// </summary>
 public sealed record AlmFundingStressCurrencyDto(string Currency, bool IsComplete, decimal? ClosingLiquidity,
     DateOnly? FirstShortfallDate, decimal? LargestShortfall, decimal? ClosingLiquidityChange, bool? NewShortfall,
-    int ReceiptsRemoved, int ReceiptsPushedBeyondHorizon, int LiabilityFlowsStressed, IReadOnlyList<string> Issues);
+    int ReceiptsRemoved, int ReceiptsPushedBeyondHorizon, int LiabilityFlowsStressed, IReadOnlyList<string> Issues)
+{
+    /// <summary>Absent on historical summaries. Empty means no identified flows in this window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmStressMovementDto>? Movements { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
+}
+
+/// <summary>
+/// One signed funding flow or changed out-of-window payment. Asset identity is the retained position and
+/// schedule index (zero-based) plus security. Liability IDs come directly from the profile.
+/// A null stressed date denotes removal. A dated null amount denotes unavailable evidence.
+/// </summary>
+public sealed record AlmStressMovementDto(string Scenario, string Currency, string FlowId, Guid? SecurityId,
+    string Basis, DateOnly PaymentDate, DateOnly OriginalEffectiveDate, DateOnly? StressedEffectiveDate,
+    decimal? OriginalAmount, decimal? StressedAmount, string Reason);
 
 /// <summary>The outcome of one funding stress, with the exact definition it applied.</summary>
 public sealed record AlmFundingStressResultDto(string MethodologyVersion, AlmFundingStressDto Definition,
@@ -206,7 +231,7 @@ public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal As
 [JsonConverter(typeof(JsonStringEnumConverter<AlmReserveBreachStatus>))]
 public enum AlmReserveBreachStatus { Recovered, Open, Indeterminate }
 
-/// <summary>One observed base-ladder breach. Recovery requires a known day end at or above reserve.</summary>
+/// <summary>One observed funding ladder breach. Recovery requires a known day end at or above reserve.</summary>
 public sealed record AlmReserveBreachEpisodeDto(DateOnly BreachDate, decimal WorstShortfall, DateOnly WorstShortfallDate,
     DateOnly? RecoveryDate, AlmReserveBreachStatus Status);
 
@@ -239,7 +264,8 @@ public sealed record AlmScenarioDto(string Scenario, decimal? AssetValue, decima
 
 /// <summary>
 /// Economic (discounted) position in one currency. Surplus and funding ratio are modeled economic
-/// measures, not accounting equity, statutory surplus or regulatory capital.
+/// measures, not accounting equity, statutory surplus or regulatory capital. They count bond holdings
+/// only; the settled cash that opens the funding ladder is added in the including-cash measures.
 /// </summary>
 public sealed record AlmEconomicPositionDto(string Currency, decimal? AssetValue, decimal? LiabilityValue, decimal? Surplus,
     decimal? FundingRatio, decimal? AssetDv01, decimal? LiabilityDv01, decimal? NetDv01, decimal? AssetDuration,
@@ -249,6 +275,33 @@ public sealed record AlmEconomicPositionDto(string Currency, decimal? AssetValue
     /// <summary>Key-rate DV01 profile of both sides; absent when not requested and before alm-analysis-v3.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmKeyRateExposureDto>? KeyRates { get; init; }
+
+    /// <summary>Settled opening cash in this currency; absent when not supplied and before alm-analysis-v5.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SettledCash { get; init; }
+
+    /// <summary>Bond value plus settled cash minus liability value.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SurplusIncludingCash { get; init; }
+
+    /// <summary>Bond value plus settled cash over liability value.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FundingRatioIncludingCash { get; init; }
+
+    /// <summary>Effective convexity from the full parallel up and down revaluations; not option-adjusted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AssetConvexity { get; init; }
+
+    /// <summary>Effective convexity of the liabilities on the same shocks.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? LiabilityConvexity { get; init; }
+
+    /// <summary>
+    /// Sum of the surplus changes under equal parallel up and down shocks. The first-order effects cancel, so a
+    /// negative amount means liabilities are more convex than assets and large moves either way cost surplus.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SymmetricShockSurplusChange { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlmCheckStatus>))]
@@ -291,12 +344,56 @@ public sealed record AlmCurrencyHeadlineDto(string Currency, decimal? Surplus, d
     DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall);
 
 /// <summary>
-/// Measure differences between two retained runs and which inputs changed. It explains which
-/// inputs differ; it does not attribute measure changes quantitatively to each input.
+/// Measure differences between two retained runs and which inputs changed, with an additive
+/// attribution of the economic surplus change where the retained evidence supports one.
 /// </summary>
 public sealed record AssetLiabilityRunComparisonDto(string BaseRunId, string CompareRunId, bool HoldingsChanged,
     bool LiabilityProfileChanged, bool DiscountBasisChanged, bool EconomicDateChanged,
-    IReadOnlyList<AlmCurrencyDeltaDto> Currencies, IReadOnlyList<string> Notes);
+    IReadOnlyList<AlmCurrencyDeltaDto> Currencies, IReadOnlyList<string> Notes)
+{
+    /// <summary>Per-currency surplus change attribution, calculated from retained evidence only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmSurplusAttributionDto>? SurplusAttribution { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AlmSurplusEffect>))]
+public enum AlmSurplusEffect
+{
+    /// <summary>Face bought, sold or matured, at the base run's value per face (the later run's value for new holdings).</summary>
+    HoldingsChange,
+
+    /// <summary>Everything else that moved the value of the face held in the later run: price, curves, carry, coupons paid and model.</summary>
+    AssetRevaluation,
+
+    /// <summary>Change in supplied settled opening cash.</summary>
+    SettledCash,
+
+    /// <summary>Base liability flows due by the later analysis start and absent from the later profile. They are assumed, not confirmed, paid.</summary>
+    LiabilitiesDue,
+
+    /// <summary>Added, removed, re-dated or re-estimated liability flows, valued on the base discount basis and date.</summary>
+    LiabilityRevision,
+
+    /// <summary>Unwinding of the discount as the analysis start moves forward on the base discount basis.</summary>
+    LiabilityTimePassage,
+
+    /// <summary>Replacing the base liability discount basis with the later one.</summary>
+    LiabilityDiscountBasis,
+
+    /// <summary>Difference between rounded totals and rounded effects.</summary>
+    Rounding
+}
+
+/// <summary>One additive contribution to the surplus change; positive raises surplus.</summary>
+public sealed record AlmSurplusEffectDto(AlmSurplusEffect Effect, decimal Amount, string Detail);
+
+/// <summary>
+/// Sequential attribution of the surplus change in one currency; the effects sum exactly to
+/// <paramref name="Change"/>. When required evidence is missing <paramref name="IsAvailable"/> is false, the
+/// effects are empty and <paramref name="Notes"/> say why. This is arithmetic, not causal attribution.
+/// </summary>
+public sealed record AlmSurplusAttributionDto(string MethodologyVersion, string Currency, bool IsAvailable, bool IncludesSettledCash,
+    decimal? SurplusBase, decimal? SurplusCompare, decimal? Change, IReadOnlyList<AlmSurplusEffectDto> Effects, IReadOnlyList<string> Notes);
 
 public sealed record AlmCurrencyDeltaDto(string Currency, decimal? SurplusBase, decimal? SurplusCompare, decimal? SurplusChange,
     decimal? FundingRatioBase, decimal? FundingRatioCompare, decimal? NetDv01Base, decimal? NetDv01Compare,
@@ -305,5 +402,12 @@ public sealed record AlmCurrencyDeltaDto(string Currency, decimal? SurplusBase, 
 public interface IAssetLiabilityAnalysisService
 {
     Task<AssetLiabilityAnalysisResult> AnalyzeAsync(AccountCashForecastScopeDto scope, AssetLiabilityAnalysisRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Compares two retained runs and attributes the surplus change. Only the base run's exact retained discount
+    /// curve version is read back; neither run is recalculated or changed.
+    /// </summary>
+    Task<AssetLiabilityRunComparisonDto> CompareAsync(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult compare,
         CancellationToken ct = default);
 }

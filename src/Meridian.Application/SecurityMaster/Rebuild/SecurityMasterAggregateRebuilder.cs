@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 
@@ -34,17 +35,58 @@ public sealed class SecurityMasterAggregateRebuilder
         CancellationToken ct = default)
         => (await ReadEconomicStateAsync(securityId, projectionWithAliases, ct).ConfigureAwait(false)).Definition;
 
+    /// <summary>
+    /// <see cref="RebuildEconomicDefinitionAsync"/> for many projections, in their order. Stores
+    /// that can batch are read once per group for snapshots and once for the events after them;
+    /// other stores are read one security at a time. Only one group's history is held at a time.
+    /// <paramref name="seeds"/> must hold each security once.
+    /// </summary>
+    internal async IAsyncEnumerable<(SecurityProjectionRecord Seed, SecurityEconomicDefinitionRecord? Definition)>
+        RebuildEconomicDefinitionsAsync(
+            IReadOnlyList<SecurityProjectionRecord> seeds,
+            [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        if (_snapshotStore is not ISecuritySnapshotBatchReader snapshotReader
+            || _eventStore is not ISecurityEventTailBatchReader eventReader)
+        {
+            foreach (var seed in seeds)
+                yield return (seed, await RebuildEconomicDefinitionAsync(seed.SecurityId, seed, ct).ConfigureAwait(false));
+            yield break;
+        }
+
+        foreach (var group in seeds.Chunk(ICurrentSecurityBatchReader.MaxBatchSize))
+        {
+            // Snapshots first: an event committed between the two reads is then still in the tail.
+            var ids = group.Select(static seed => seed.SecurityId).ToArray();
+            var snapshots = await snapshotReader.LoadManyAsync(ids, ct).ConfigureAwait(false);
+            var tails = await eventReader.LoadTailsAsync(
+                ids.ToDictionary(static id => id, id => snapshots.GetValueOrDefault(id)?.Version), ct).ConfigureAwait(false);
+            foreach (var seed in group)
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return (seed, Replay(snapshots.GetValueOrDefault(seed.SecurityId), tails[seed.SecurityId], seed));
+            }
+        }
+    }
+
     // An amendment needs the same read of the complete event history to establish whether
     // an approved revision already committed, including events covered by a snapshot.
     internal async Task<(SecurityEconomicDefinitionRecord? Definition, IReadOnlyList<SecurityMasterEventEnvelope> History)>
         ReadEconomicStateAsync(Guid securityId, SecurityProjectionRecord? projectionWithAliases, CancellationToken ct)
     {
         var snapshot = await _snapshotStore.LoadAsync(securityId, ct).ConfigureAwait(false);
+        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
+        return (Replay(snapshot, events, projectionWithAliases), events);
+    }
+
+    private static SecurityEconomicDefinitionRecord? Replay(
+        SecuritySnapshotRecord? snapshot,
+        IEnumerable<SecurityMasterEventEnvelope> events,
+        SecurityProjectionRecord? projectionWithAliases)
+    {
         SecurityEconomicDefinitionRecord? rebuilt = snapshot is null
             ? null
             : SecurityMasterMapping.FromEconomicPayload(snapshot.Payload);
-
-        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
         foreach (var @event in events.Where(e => snapshot is null || e.StreamVersion > snapshot.Version))
         {
             rebuilt = SecurityMasterMapping.FromEventEnvelope(@event);
@@ -52,7 +94,7 @@ public sealed class SecurityMasterAggregateRebuilder
 
         if (rebuilt is null && projectionWithAliases is not null)
             rebuilt = SecurityEconomicDefinitionAdapter.ToEconomicRecord(projectionWithAliases);
-        return (rebuilt, events);
+        return rebuilt;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.ReferenceRates;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk.Declarative;
 
@@ -8,19 +9,24 @@ namespace Meridian.Infrastructure.Adapters.Declarative;
 
 /// <summary>A connector definition plus sample provider responses to preview offline.</summary>
 /// <param name="Definition">Connector definition JSON.</param>
-/// <param name="Symbol">Canonical symbol the preview requests.</param>
+/// <param name="Symbol">Canonical symbol the preview requests bars for.</param>
 /// <param name="From">First requested session, when bounded.</param>
 /// <param name="To">Last requested session, when bounded.</param>
 /// <param name="SamplePages">
 /// Response bodies served, in order, to the requests the connector makes (one per page). They are
 /// pasted by the operator; nothing is fetched from the provider.
 /// </param>
+/// <param name="Currencies">
+/// Currencies to preview exchange-rate fixings for, instead of bars for <paramref name="Symbol"/>.
+/// Both window dates are then required.
+/// </param>
 public sealed record DeclarativeConnectorPreviewRequest(
     string? Definition,
     string? Symbol,
     DateOnly? From,
     DateOnly? To,
-    IReadOnlyList<string>? SamplePages);
+    IReadOnlyList<string>? SamplePages,
+    IReadOnlyList<string>? Currencies = null);
 
 /// <summary>A request the connector would send, with any credential replaced by <c>***</c>.</summary>
 public sealed record DeclarativePreviewRequestLine(int Page, string Url, bool CredentialAttached);
@@ -45,6 +51,7 @@ public sealed record DeclarativePreviewRequestLine(int Page, string Url, bool Cr
 /// <param name="RejectionsByCode">Refusals per reason code.</param>
 /// <param name="Rejections">Refused rows (at most <see cref="DeclarativeConnectorEvidence.MaxRejectionSamples"/>).</param>
 /// <param name="UnusedSamplePages">Sample pages the connector never requested (pagination stopped earlier).</param>
+/// <param name="FxFixings">Admitted exchange-rate fixings, when the preview asked for currencies.</param>
 public sealed record DeclarativeConnectorPreviewResult(
     bool Valid,
     IReadOnlyList<DeclarativeConnectorDiagnostic> Diagnostics,
@@ -61,7 +68,8 @@ public sealed record DeclarativeConnectorPreviewResult(
     int BarsOmitted = 0,
     IReadOnlyDictionary<string, int>? RejectionsByCode = null,
     IReadOnlyList<DeclarativeRejectionSample>? Rejections = null,
-    int UnusedSamplePages = 0);
+    int UnusedSamplePages = 0,
+    ReferenceFxFixingBatch? FxFixings = null);
 
 /// <summary>
 /// Runs a definition against operator-supplied sample responses through the same
@@ -96,7 +104,10 @@ public static class DeclarativeConnectorPreview
         var problems = new List<DeclarativeConnectorDiagnostic>();
         if (string.IsNullOrWhiteSpace(request.Definition))
             problems.Add(new("definition", "required", "Supply the connector definition JSON."));
-        if (string.IsNullOrWhiteSpace(request.Symbol))
+        var previewsFixings = request.Currencies is { Count: > 0 };
+        if (previewsFixings && (request.From is null || request.To is null))
+            problems.Add(new("from", "required", "Supply both window dates to preview exchange-rate fixings."));
+        if (string.IsNullOrWhiteSpace(request.Symbol) && !previewsFixings)
             problems.Add(new("symbol", "required", "Supply the symbol to preview."));
         if (request.From is { } f && request.To is { } t && f > t)
             problems.Add(new("from", "invalid-range", "from must not be after to."));
@@ -119,11 +130,33 @@ public static class DeclarativeConnectorPreview
 
         var descriptor = report.Instances[0];
         var spec = descriptor.Spec;
+        if (previewsFixings ? spec.FxFixings is null : spec.HistoricalBars is null)
+            return new(false, [previewsFixings
+                ? new("currencies", "capability-not-declared", "The definition declares no fxFixings. Preview it with a symbol.")
+                : new("symbol", "capability-not-declared", "The definition declares no historicalBars. Preview its fixings with currencies.")],
+                spec.ConnectorId, spec.Revision);
         using var provider = runtime.Activate(descriptor, out var failure);
         if (provider is null)
             return new(false, failure?.Diagnostics ?? [], spec.ConnectorId, spec.Revision);
 
         string? error = null;
+        if (previewsFixings)
+        {
+            ReferenceFxFixingBatch? batch = null;
+            try
+            {
+                batch = await provider.GetFxFixingsAsync(request.Currencies!, request.From!.Value, request.To!.Value, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                error = Redact(ex.Message);
+            }
+
+            return new(true, [], spec.ConnectorId, spec.Revision, null, spec.FxFixings!.BaseCurrency,
+                batch is null ? "rejected" : batch.Fixings.Count == 0 ? "empty" : "complete", error, transport.Lines,
+                UnusedSamplePages: Math.Max(0, pages.Count - transport.Served), FxFixings: batch);
+        }
+
         DeclarativeBarAcquisition? acquisition;
         try
         {

@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-13
+reviewed: 2026-12-22
 audience: operators
 ---
 
@@ -60,6 +60,37 @@ unavailable**.
 A database **connection** and its **schema** are separate prerequisites. A configured
 connection string is configuration; only the host's startup migration receipt proves the
 database was reachable and the schema migrated.
+
+Without a database connection, each store behaves differently. The prerequisite says which applies:
+
+| Missing connection | What the host does |
+| --- | --- |
+| Ledger | Has no ledger store. Ledger books and journal posting are unavailable. |
+| Security Master | Has no Security Master store. Instruments cannot be created or amended, and lookups return no records. |
+| Fund accounts, fund structure | Keeps them in local files under the data directory (`governance/`). This is for development only: a host starts this way only with `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`, which is refused in Production. |
+
+## On the page you are using
+
+You do not have to open Settings to find out why a page is empty or refuses an action. When a
+capability the page needs is blocked or degraded, the browser and desktop workstations show a
+notice above the page. It names the capability, what the host does without it, and the steps
+that remain. In the browser, **Hide** removes it for this visit; it returns if the capability's
+state changes.
+
+| Page | Capability it needs |
+| --- | --- |
+| `/trading` and its pages | Paper trading |
+| `/data` and its pages | Market data collection |
+| `/strategy` and its pages | Historical research and backtesting |
+| `/portfolio` (home page only) | Portfolio records |
+| `/accounting` and its pages, except Security Master and margin control | Investment accounting |
+| `/accounting/security-master` and `/records/instrument` pages | Security Master |
+| `/reporting` and its pages | Governed reporting |
+
+No notice does not mean the page is ready. Other pages, such as loans, obligations and margin
+control, read stores the Setup Assistant does not assess. An unverified capability or a failed
+readiness read shows no notice either, because neither is evidence of a problem. Deferring a step
+does not hide the notice.
 
 ## Provider and brokerage connections
 
@@ -142,29 +173,41 @@ file; every other setting is kept.
 
 ## Upgrade and recovery readiness
 
-Before installing a new Meridian version, choose **Assess upgrade readiness**. The assessment
-runs only when you ask for it, because it opens a read-only connection to each configured
-database. It reports:
+In **Settings → Setup Assistant**, choose **Assess upgrade readiness**. This opens read-only
+database connections on the host. It compares migration ledgers with the scripts **installed
+now**. Repeat the assessment on a rehearsal host with the candidate build before deployment.
+The result does not certify that a future release will work.
 
-| Check | What it reads | Blocks an upgrade when |
-| --- | --- | --- |
-| Host configuration file | Whether `appsettings.json` loads | The file cannot be read |
-| Data directory space | Free space on the drive holding `DataRoot` | Less than 2 GiB is free (the host's own failing threshold) |
-| *Store* database schema | The store's migration ledger compared with the scripts this version ships | The database records migrations this version does not ship (it was migrated by a newer version), an applied script was edited and the host would refuse it, or an unapplied script sorts below an applied ordinal |
-| Database backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* while any database is configured |
-| Data directory backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* |
+1. Review blockers first. **Show all checks** also lists passed and inapplicable checks.
+   The assessment time and version identify the snapshot. An unreadable response clears it.
+2. Confirm the running and saved data directories. If they differ, identify retained data in
+   both locations and reconcile the change before restart. Saving a path moves no files.
+   Missing or inaccessible locations and less than 2 GiB free block this assessment.
+   Unknown capacity or an unconfirmed running location needs attention.
+3. Review each configured store, including stores outside your current goal. The host can
+   inspect Security Master, Ledger, Fund accounts, Fund structure, Reporting, Direct lending,
+   Asset operations, Banking, Money market and Scoped access. A new domain without an
+   inspector stays visible for manual review. An empty inventory differs from an unreadable one.
+4. Resolve **Not established** technical checks before relying on the summary. Check the host
+   environment, database role and Diagnostics. Keep credentials out of support reports.
+   Authentication, read permission and a compatible ledger are separate requirements.
+   **Assess again** opens fresh connections through the host's configured stores.
+5. For pending scripts, establish a recovery point before an authorized host restart.
+   Startup owns migrations. If scripts are unknown to this build or their recorded content
+   conflicts with startup policy, stop and identify the compatible release. Preserve the ledger.
+6. Match each listed database, the effective directory and configuration to the same
+   recovery point. Follow [Failover and recovery](failover-and-recovery.md) to check receipts,
+   key custody and an isolated restore drill. A path change or application rollback does
+   not roll back financial data.
 
-Pending migrations are shown as **Needs attention**, with the script names: the host applies them
-at its next start, so back the database up first. A store whose ledger cannot be read
-(unreachable server, rejected credentials, missing permissions, a timeout) is shown as
-**Not established** with the reason, never as passed; connection details are not echoed.
+**Do not upgrade yet** indicates a blocker, including a failing host PostgreSQL check.
+**Attention before upgrading** includes pending checks, technical unknowns and configuration
+differences. **No blockers · recovery unconfirmed** is reserved for applicable technical checks
+that passed. The assistant never authenticates recovery receipts or runs backups, restores,
+migrations or upgrades. It cannot attest to financial completeness or backfill results.
+A storage save invalidates the assessment. Reopen Settings and reassess after restart.
 
-The overall result is one of **Do not upgrade yet**, **Attention before upgrading**, or
-**No blockers · recovery unconfirmed**. There is no "ready" result: Meridian cannot confirm
-that your backups exist or restore, so recovery is always yours to confirm. The assessment
-never runs an upgrade, a migration, a backup, or a restore. The Windows installer keeps the data
-directory in place and keeps the previous application version for rollback, but rolling the
-application back does not roll a database back.
+See the [coverage and design review](setup-upgrade-review.md) for the implementation boundaries.
 
 ## From the command line
 
@@ -183,6 +226,7 @@ Meridian --setup-readiness --setup-profile accounting-reconciliation --json
 | --- | --- |
 | `--setup-profile <id>` | Evaluate one goal (ids in the table above, for example `market-data`, `fund-operations`). Without it, only the local workstation is selected and every goal is listed. |
 | `--setup-capabilities <id,id>` | Add capabilities to the goal, for example `security-master,portfolio-records`. |
+| `--setup-page <path>` | Add the capabilities one page needs, for example `/accounting/close`. A page with no declared requirement is refused with exit `2`, because exit `0` would read as ready. |
 | `--json` | Print one JSON document: `outcome`, `blockedCapabilityIds`, `notVerifiedCapabilityIds`, `governedCapabilityIds`, and the full `plan` (the same shape as `GET /api/workstation/setup-assistant`). |
 
 What it can and cannot tell you:
@@ -212,6 +256,10 @@ The Meridian MCP server's `get_setup_readiness` tool reads `GET /api/workstation
 with the configured operator session, so an assistant sees exactly the host-evaluated plan that
 operator sees in Settings. It changes nothing. A refused or unavailable read is reported as such,
 never as readiness.
+
+`get_page_readiness` answers the same question for one page, such as `/reporting/run`, by reading
+`GET /api/workstation/setup-assistant/page-readiness?page=`. An empty `capabilities` list means the
+page was not assessed.
 
 The Setup Assistant answers whether a capability is configured and reachable. Whether a
 workstation feature is *switched on* is a separate question, answered by the feature switches in

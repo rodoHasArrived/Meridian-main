@@ -101,6 +101,20 @@ public sealed class BacktestStudioRunOrchestratorTests
         (await store.GetLatestRunAsync("sensitivity"))!.SweepDefinitionHash.Should().NotBe(first);
         await orchestrator.StartAsync(request with { NativeRequest = request.NativeRequest with { CommissionRate = 0.02m } });
         (await store.GetLatestRunAsync("sensitivity"))!.SweepDefinitionHash.Should().NotBe(first);
+        // An explicit restated default keeps the v2 key; a record-time cutoff is a different experiment.
+        await orchestrator.StartAsync(request with
+        {
+            NativeRequest = request.NativeRequest with { CorporateActions = CorporateActionInformation.EndOfPeriodRestated }
+        });
+        (await store.GetLatestRunAsync("sensitivity"))!.SweepDefinitionHash.Should().Be(first);
+        await orchestrator.StartAsync(request with
+        {
+            NativeRequest = request.NativeRequest with
+            {
+                CorporateActions = new CorporateActionInformation(new DateTimeOffset(2024, 1, 5, 0, 0, 0, TimeSpan.Zero))
+            }
+        });
+        (await store.GetLatestRunAsync("sensitivity"))!.SweepDefinitionHash.Should().NotBe(first);
         first.Should().StartWith("sweep-v2:");
     }
 

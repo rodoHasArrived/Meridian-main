@@ -892,6 +892,29 @@ export interface PromotionEvaluationResult {
   requiresManualOverride?: boolean;
   requiredManualOverrideKind?: string | null;
   blockingReasons?: string[] | null;
+  /** True when the policy needs recorded walk-forward evidence for this promotion (paper to live). */
+  requiresWalkForwardEvidence?: boolean;
+  /** Walk-forward evidence recorded on the source run, as the policy judged it. */
+  walkForwardEvidence?: StrategyRunWalkForwardEvidence | null;
+}
+
+/** Out-of-sample evidence recorded on a run from a retained walk-forward report. Drawdown is a fraction (0.12 = 12%). */
+export interface StrategyRunWalkForwardEvidence {
+  outOfSampleSharpeRatio: number;
+  outOfSampleMaxDrawdownPercent: number;
+  degradationRatio: number;
+  windowCount: number;
+  recordedAt: string;
+  sourceReference?: string | null;
+}
+
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. Drawdown is a fraction. */
+export interface RecordWalkForwardEvidenceRequest {
+  outOfSampleSharpeRatio: number;
+  outOfSampleMaxDrawdownPercent: number;
+  degradationRatio: number;
+  windowCount: number;
+  sourceReference: string;
 }
 
 export interface PromotionDecisionResult {

@@ -2,6 +2,7 @@ import { humanizeIdentifiersInText } from "@/lib/display-labels";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { RiskGuardrail } from "@/types";
+import { formatDecimal } from "@/lib/format";
 
 // Status job: guardrail state drives the meter fill; state text and the percent value
 // always accompany the color so identity is never color-alone.
@@ -89,7 +90,7 @@ export function GuardrailUtilizationList({ guardrails }: { guardrails: RiskGuard
               {" · "}
               <span className={cn("font-medium", guardrailStateTextTone[guardrail.state])}>
                 {guardrail.utilizationPercent != null
-                  ? `${guardrail.utilizationPercent.toFixed(0)}% · ${guardrail.state}`
+                  ? `${formatDecimal(guardrail.utilizationPercent, 0)}% · ${guardrail.state}`
                   : guardrail.state}
               </span>
             </span>
@@ -101,7 +102,7 @@ export function GuardrailUtilizationList({ guardrails }: { guardrails: RiskGuard
               aria-label={`${guardrailRuleLabel[guardrail.ruleName] ?? guardrail.ruleName} utilization`}
               // The bar fill caps at 100%, but assistive technology must hear the real
               // breached utilization, not the clamp.
-              aria-valuetext={`${guardrail.utilizationPercent.toFixed(0)}% · ${guardrail.state}`}
+              aria-valuetext={`${formatDecimal(guardrail.utilizationPercent, 0)}% · ${guardrail.state}`}
               indicatorClassName={guardrailBarTone[guardrail.state]}
             />
           ) : null}

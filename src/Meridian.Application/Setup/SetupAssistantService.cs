@@ -135,6 +135,24 @@ public sealed class SetupAssistantService
     }
 
     /// <summary>
+    /// Evaluates the capabilities a workstation page needs, without reading or writing any
+    /// operator's stored progress. A page with no declared capability returns an empty list, which
+    /// means it was not assessed. A value that is not a page path is rejected with
+    /// <see cref="ArgumentException"/>.
+    /// </summary>
+    public async Task<SetupPageReadinessDto> EvaluatePageAsync(string? page, CancellationToken ct = default)
+    {
+        var path = SetupPageCapabilities.NormalizePage(page)
+            ?? throw new ArgumentException("A workstation page path such as /accounting is required.", nameof(page));
+        var capabilityIds = SetupPageCapabilities.Resolve(path);
+        if (capabilityIds.Count == 0)
+            return new SetupPageReadinessDto(_time.GetUtcNow(), _evaluatedBy, path, []);
+
+        var evidence = await CollectEvidenceAsync(ct).ConfigureAwait(false);
+        return SetupAssistantPlanner.BuildPage(path, capabilityIds, evidence, _time.GetUtcNow());
+    }
+
+    /// <summary>
     /// The lifecycle checks this machine can evaluate without a host: the configuration file and
     /// the data directory. Nothing is written; no probe file is created.
     /// </summary>
@@ -420,7 +438,7 @@ public sealed class SetupAssistantService
         }
 
         var dataRootExists = Directory.Exists(dataRoot);
-        var effectiveDataRoot = EffectiveDataRoot();
+        var effectiveDataRoot = EffectiveDataRoot(_services);
         var pendingRestart = effectiveDataRoot is not null
             && dataRoot != "(unreadable)"
             && !SetupDataRootService.SamePath(effectiveDataRoot, dataRoot);
@@ -465,11 +483,11 @@ public sealed class SetupAssistantService
     /// The directory the running host's storage was composed with, or <see langword="null"/>
     /// when the host does not register storage options (then only the saved setting is known).
     /// </summary>
-    private string? EffectiveDataRoot()
+    internal static string? EffectiveDataRoot(IServiceProvider services)
     {
         try
         {
-            var root = _services.GetService<StorageOptions>()?.RootPath;
+            var root = services.GetService<StorageOptions>()?.RootPath;
             return string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -568,7 +586,7 @@ public sealed class SetupAssistantService
     /// operator's plan look reset before the change is in effect.
     /// </summary>
     internal string ProgressPath(string username) =>
-        Path.Combine(EffectiveDataRoot() ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
+        Path.Combine(EffectiveDataRoot(_services) ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
 
     private static string SafeSegment(string value) =>
         string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));

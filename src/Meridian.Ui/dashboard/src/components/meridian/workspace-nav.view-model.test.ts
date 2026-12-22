@@ -109,6 +109,7 @@ describe("workspace nav view model", () => {
       "/portfolio/cash-ladder",
       "/portfolio/family-office",
       "/portfolio/holdings-migration",
+      "/portfolio/account-activity",
       "/portfolio/loan-book",
       "/portfolio/obligations",
       "/portfolio/nav"
@@ -157,6 +158,7 @@ describe("workspace nav view model", () => {
       "/accounting/statement-import",
       "/accounting/reconciliation",
       "/accounting/reconciliation/external-gl",
+      "/accounting/reconciliation/trial-balance-file",
       "/accounting/exceptions",
       "/accounting/approvals",
       "/accounting/entity-setup",
@@ -168,7 +170,7 @@ describe("workspace nav view model", () => {
     ])).toEqual([
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
-      ["Reconciliation", ["Import statement", "Reconciliation", "External GL"]],
+      ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
       ["Review", ["Exceptions", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);

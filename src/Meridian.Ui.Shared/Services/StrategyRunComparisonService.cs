@@ -275,6 +275,8 @@ public sealed class StrategyRunComparisonService
             ("commissionRate", "Commission rate", Number(a.CommissionRate)),
             ("commissionMinimum", "Commission minimum", Number(a.CommissionMinimum)),
             ("commissionMaximum", "Commission maximum", a.CommissionMaximum is { } maximum ? Number(maximum) : "Uncapped"),
+            ("commissionScheduleId", "Broker fee schedule", a.CommissionScheduleId ?? "None"),
+            ("commissionScheduleVersion", "Broker fee schedule version", a.CommissionScheduleVersion ?? "None"),
             ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
             ("fillTiming", "Fill timing", a.FillTiming),
             ("fillConservatism", "Limit and stop fills", a.FillConservatism),

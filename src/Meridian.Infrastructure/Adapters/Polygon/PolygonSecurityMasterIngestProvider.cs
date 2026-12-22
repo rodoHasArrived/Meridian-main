@@ -1,3 +1,4 @@
+using Meridian.Core.ReferenceData;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
@@ -18,8 +19,11 @@ public sealed record PolygonReferenceSource(
     string? Ticker, string? Type, bool CurrencyPresent, string? Currency, string? Exchange, string? CompositeFigi,
     string? ShareClassFigi = null);
 
+public sealed record PolygonCurrency(string? Code, string Status, string Reason);
+
 public sealed record PolygonReferenceMapping(
-    PolygonReferenceSource Source, PolygonMappingStatus Status, string? ReviewAction, CreateSecurityRequest? Request);
+    PolygonReferenceSource Source, PolygonMappingStatus Status, string? ReviewAction, CreateSecurityRequest? Request,
+    JsonElement Evidence, PolygonCurrency Currency, bool PreviouslySupported);
 
 public sealed class PolygonConfigurationException()
     : InvalidOperationException("Configure POLYGON_API_KEY or POLYGON__APIKEY before fetching Polygon reference data.");
@@ -112,7 +116,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
 
             var page = await FetchPageAsync(pageUri, ct).ConfigureAwait(false);
 
-            foreach (var ticker in page.Results ?? Enumerable.Empty<PolygonTickerItem>())
+            foreach (var ticker in page.Results ?? Enumerable.Empty<JsonElement>())
                 results.Add(MapReference(ticker));
 
             pagesProcessed++;
@@ -163,12 +167,54 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         return page;
     }
 
-    private static PolygonReferenceMapping MapReference(PolygonTickerItem ticker)
+    // /v3/reference/tickers does not guarantee a currency by market, MIC, type or locale.
+    // base_currency_* describes the other side of a pair and cannot fill a missing trading currency.
+    private static PolygonCurrency ResolveCurrency(JsonElement row)
     {
-        var source = new PolygonReferenceSource(ticker.Ticker, ticker.Type, ticker.CurrencyPresent,
-            ticker.CurrencyName, ticker.PrimaryExchange, ticker.CompositeFigi, ticker.ShareClassFigi);
+        static string? Read(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+
+        var name = Read(row, "currency_name");
+        var symbol = Read(row, "currency_symbol");
+        var observed = CurrencyCodeCatalog.TryNormalizeRecognized(name, out var code);
+        var namedCode = observed ? code : name?.Trim().ToUpperInvariant() switch
+        {
+            "US DOLLAR" => "USD",
+            "CANADIAN DOLLAR" => "CAD",
+            "EURO" => "EUR",
+            "POUND STERLING" => "GBP",
+            "JAPANESE YEN" => "JPY",
+            _ => null
+        };
+
+        if (CurrencyCodeCatalog.TryNormalizeRecognized(symbol, out var iso))
+        {
+            if (namedCode is not null && namedCode != iso)
+                return new(null, "missing", "Conflicting currency_name and currency_symbol");
+            return new(iso, "observed", "currency_symbol");
+        }
+
+        if (namedCode is not null)
+            return observed
+                ? new(namedCode, "observed", "currency_name")
+                : new(namedCode, "derived", "Explicit currency_name mapped to ISO 4217");
+
+        return new(null, "missing", "Required trading currency absent or unrecognized");
+    }
+
+    private static PolygonReferenceMapping MapReference(JsonElement row)
+    {
+        var ticker = row.Deserialize<PolygonTickerItem>() ?? throw new JsonException("Invalid Polygon ticker.");
+        var currency = ResolveCurrency(row);
+        var present = row.TryGetProperty("currency_name", out var raw);
+        var name = raw.ValueKind == JsonValueKind.String ? raw.GetString() : null;
+        var source = new PolygonReferenceSource(ticker.Ticker, ticker.Type, present,
+            name, ticker.PrimaryExchange, ticker.CompositeFigi, ticker.ShareClassFigi);
         var assetClass = MapAssetClass(ticker.Type);
-        if (assetClass is null || string.IsNullOrWhiteSpace(ticker.Ticker) || string.IsNullOrWhiteSpace(ticker.CurrencyName))
+        var identified = assetClass is not null && !string.IsNullOrWhiteSpace(ticker.Ticker);
+        var previouslySupported = identified && !string.IsNullOrWhiteSpace(name);
+        if (assetClass is null || string.IsNullOrWhiteSpace(ticker.Ticker) || currency.Code is null)
         {
             var actions = new List<string>();
             var unsupported = assetClass is null && !string.IsNullOrWhiteSpace(ticker.Type);
@@ -178,10 +224,10 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
                     : "Obtain the missing provider type.");
             if (string.IsNullOrWhiteSpace(ticker.Ticker))
                 actions.Add("Obtain the listing ticker.");
-            if (string.IsNullOrWhiteSpace(ticker.CurrencyName))
+            if (currency.Code is null)
                 actions.Add("Verify the listing currency with the provider.");
             return new(source, unsupported ? PolygonMappingStatus.Unsupported : PolygonMappingStatus.Incomplete,
-                string.Join(" ", actions), null);
+                string.Join(" ", actions), null, row, currency, previouslySupported);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -201,7 +247,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         var commonTerms = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["displayName"] = ticker.Name ?? ticker.Ticker,
-            ["currency"] = ticker.CurrencyName,
+            ["currency"] = currency.Code,
             ["exchangeCode"] = ticker.PrimaryExchange,
             ["locale"] = ticker.Locale?.ToUpperInvariant()
         };
@@ -210,7 +256,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         var assetSpecificJson = JsonSerializer.SerializeToElement(new
         {
             polygonType = ticker.Type,
-            polygonCurrencyPresent = ticker.CurrencyPresent,
+            polygonCurrencyPresent = present,
             polygonShareClassFigi = ticker.ShareClassFigi
         });
 
@@ -225,7 +271,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             UpdatedBy: "PolygonSecurityMasterIngestProvider",
             SourceRecordId: ticker.Ticker,
             Reason: "Bulk ingest from Polygon /v3/reference/tickers");
-        return new(source, PolygonMappingStatus.Supported, null, request);
+        return new(source, PolygonMappingStatus.Supported, null, request, row, currency, previouslySupported);
     }
 
     private static string? MapAssetClass(string? type) => type switch
@@ -257,7 +303,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
     private sealed class PolygonTickersPage
     {
         [JsonPropertyName("results")]
-        public List<PolygonTickerItem>? Results { get; set; }
+        public List<JsonElement>? Results { get; set; }
 
         [JsonPropertyName("status")]
         public string? Status { get; set; }
@@ -288,20 +334,6 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
 
         [JsonPropertyName("active")]
         public bool Active { get; set; }
-
-        [JsonPropertyName("currency_name")]
-        public string? CurrencyName
-        {
-            get;
-            set
-            {
-                CurrencyPresent = true;
-                field = value;
-            }
-        }
-
-        [JsonIgnore]
-        public bool CurrencyPresent { get; private set; }
 
         [JsonPropertyName("share_class_figi")]
         public string? ShareClassFigi { get; set; }

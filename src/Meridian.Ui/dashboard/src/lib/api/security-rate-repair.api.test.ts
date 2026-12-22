@@ -7,11 +7,15 @@ vi.mock("@/lib/api/http-client", () => ({ apiGetJson: vi.fn(), apiPostJson: vi.f
 describe("authoritative rate-repair API", () => {
   beforeEach(() => vi.clearAllMocks());
   it("uses real reads with development fallback disabled", async () => {
-    vi.mocked(apiGetJson).mockResolvedValueOnce(discovery()).mockResolvedValueOnce([retainedBatch()]).mockResolvedValueOnce(retainedBatch());
+    vi.mocked(apiGetJson).mockResolvedValueOnce(discovery()).mockResolvedValueOnce([]).mockResolvedValueOnce(retainedBatch());
     await discoverRateRepairs(); await listRateRepairBatches(); await getRateRepairBatch(repairBatchId);
     expect(apiGetJson).toHaveBeenNthCalledWith(1, "/api/security-master/rate-repairs/candidates?skip=0&pageSize=200", { allowDevelopmentFallback: false });
-    expect(apiGetJson).toHaveBeenNthCalledWith(2, "/api/security-master/rate-repairs", { allowDevelopmentFallback: false });
+    expect(apiGetJson).toHaveBeenNthCalledWith(2, "/api/security-master/rate-repairs?summary=true", { allowDevelopmentFallback: false });
     expect(apiGetJson).toHaveBeenNthCalledWith(3, `/api/security-master/rate-repairs/${repairBatchId}`, { allowDevelopmentFallback: false });
+  });
+  it("reports incomplete picker rows instead of presenting an empty list", async () => {
+    vi.mocked(apiGetJson).mockResolvedValue([retainedBatch()]);
+    await expect(listRateRepairBatches()).rejects.toThrow(/summaries are incomplete/);
   });
   it("submits only the frozen declaration and exact record versions", async () => {
     vi.mocked(apiPostJson).mockResolvedValue(retainedBatch());

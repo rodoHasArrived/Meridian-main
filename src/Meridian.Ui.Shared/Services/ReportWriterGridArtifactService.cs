@@ -386,7 +386,7 @@ public sealed class ReportWriterGridArtifactService
             .ToArray();
 
     private static IReadOnlyList<IReadOnlyList<object?>> BuildValidationRows(ReportWriterGridRenderDto grid) =>
-        (grid.ValidationChecks ?? BuildValidationChecks(grid))
+        (grid.ValidationChecks ?? ReportWriterGridValidation.BuildFallbackChecks(grid))
             .Select(static check => (IReadOnlyList<object?>)
             [
                 check.CheckId,
@@ -429,7 +429,7 @@ public sealed class ReportWriterGridArtifactService
             : BuildDataDictionary(grid);
         var validationChecks = grid.ValidationChecks is { Count: > 0 }
             ? grid.ValidationChecks
-            : BuildValidationChecks(grid);
+            : ReportWriterGridValidation.BuildFallbackChecks(grid);
 
         return grid with
         {
@@ -460,37 +460,6 @@ public sealed class ReportWriterGridArtifactService
                     BuildFieldDescription(column, dataType, generated, sourceField));
             })
             .ToArray();
-    }
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> BuildValidationChecks(ReportWriterGridRenderDto grid)
-    {
-        var checks = new List<ReportWriterGridValidationCheckDto>
-        {
-            new(
-                "row-count",
-                grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                grid.Lineage is null
-                    ? $"Rendered {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                    : $"Rendered {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(CultureInfo.InvariantCulture)}."),
-            new(
-                "column-dictionary",
-                grid.Columns.Count == BuildDataDictionary(grid).Count ? "Passed" : "Failed",
-                $"Dictionary covers {BuildDataDictionary(grid).Count.ToString(CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(CultureInfo.InvariantCulture)} rendered column(s)."),
-            new(
-                "source-field-lineage",
-                grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                grid.Lineage is { SourceFields.Count: > 0 }
-                    ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(CultureInfo.InvariantCulture)} source field(s)."
-                    : "No source field lineage was retained with this grid."),
-            new(
-                "warnings",
-                grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                grid.Warnings.Count == 0
-                    ? "No render warnings were retained."
-                    : $"{grid.Warnings.Count.ToString(CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-        };
-
-        return checks;
     }
 
     private static string ResolveSourceField(ReportWriterGridColumnDto column, ReportWriterGridRenderDto grid)

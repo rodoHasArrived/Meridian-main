@@ -192,6 +192,7 @@ and what the retained audit trail recorded. They use the same session client, cr
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
 | What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
+| Why one workstation page is empty, refusing or limited on this host | `get_page_readiness` | `page` |
 | Which workstation feature switches are on, which surfaces honour each one, the desktop pages each hides and the setup readiness it depends on (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
@@ -299,6 +300,8 @@ operations reads.
 | Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
 | Who reviewed this paper or live run, what they concluded, and whether that review still describes the run | `get_strategy_run_reviews` | `runId` (`maxAgeDays` optional) |
 | Which deployed runs need a reviewer now, and why | `get_strategy_run_review_queue` | none (`maxAgeDays`, `limit` optional) |
+| Which deployment configuration a paper or live run was approved under, and which drafts were written from a run | `get_strategy_run_deployment_drafts` | `runId` |
+| Whether a deployment draft can be cited by a promotion: its findings, capital beside the source run, and requested parameters | `get_strategy_deployment_draft` | `draftId` |
 
 A typical drift investigation: `list_strategy_runs` with `mode: "Paper,Live"` to find the deployed
 run, `compare_run_with_research` for its readings, then `get_strategy_revision_assessment` when the
@@ -309,6 +312,11 @@ A typical review round: `get_strategy_run_review_queue` to see which runs need a
 `get_strategy_run_reviews` on one of them for what the latest review read and what has changed
 since, then `compare_run_with_research` for the figures as they are now. The tools cannot record a
 review; that stays with a signed-in reviewer in the workstation.
+
+A typical deployment check: `get_strategy_run_deployment_drafts` on the backtest or paper run to
+list the drafts written from it, then `get_strategy_deployment_draft` for the findings that block a
+citation. A draft's planned capital, feed and schedule are a record for the approver and are not
+enforced; the tools cannot write, revise or withdraw a draft.
 
 Behavior an assistant can rely on, in addition to the operations-read guarantees:
 

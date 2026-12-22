@@ -307,7 +307,11 @@ public sealed record ProviderConnectionEntitlementReportDto(
     IReadOnlyList<ProviderConnectionAccountEntitlementDto> Accounts,
     IReadOnlyList<ProviderConnectionUnmatchedAccountDto> UnmatchedAccounts,
     IReadOnlyList<ProviderConnectionCapabilityEntitlementDto> Capabilities,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    /// <summary>The age, in minutes, beyond which an account report is marked stale. Zero when the report predates the limit being stated.</summary>
+    public int StaleAfterMinutes { get; init; }
+}
 
 /// <summary>
 /// What the institution last reported about one account reached through a connection. A null value
@@ -333,7 +337,14 @@ public sealed record ProviderConnectionAccountEntitlementDto(
     int? OptionsApprovedLevel,
     int? OptionsTradingLevel,
     IReadOnlyList<string> Restrictions,
-    bool ReadComplete);
+    bool ReadComplete)
+{
+    /// <summary>
+    /// How recent <see cref="ReportedAt"/> is against the account sync's own staleness limit. A
+    /// stale report is the last the institution said, not what it says now.
+    /// </summary>
+    public Meridian.Contracts.Workstation.BrokerObservationFreshnessDto Freshness { get; init; }
+}
 
 /// <summary>A linked account that names the connection but cannot be taken as evidence for it.</summary>
 public sealed record ProviderConnectionUnmatchedAccountDto(
@@ -372,7 +383,15 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
     string Entitlement,
     string EntitlementReason,
     DateTimeOffset? LastAnsweredAt,
-    bool Conflict);
+    bool Conflict)
+{
+    /// <summary>
+    /// True when <see cref="Entitlement"/> rests on at least one account report older than the
+    /// sync's staleness limit, or dated in the future. The verdict is still what the institution
+    /// last said; it may say otherwise now.
+    /// </summary>
+    public bool StaleEvidence { get; init; }
+}
 
 /// <summary>Request to state, correct or clear the institution label on one owned connection.</summary>
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>

@@ -952,7 +952,7 @@ public sealed partial class StatementImportService(
                         record.RelatedTransactionId,
                         record.OrderId,
                         record.Description)
-                    { BankSource = record.BankSource })
+                    { JournalPreview = record.JournalPreview, BankSource = record.BankSource })
                     .ToArray()))
             .ToArray();
 
@@ -967,13 +967,16 @@ public sealed partial class StatementImportService(
     internal static string RenderCanonicalArtifact(IReadOnlyList<StatementCanonicalRecord> records, string? statementSelector = null)
     {
         var builder = new StringBuilder();
-        var receiptMetadata = statementSelector is not null || records.Any(record => record.SecurityId.HasValue || record.ReceiptAllocations is not null
+        var measured = records.Any(record => record.JournalPreview is not null);
+        var receiptMetadata = measured || statementSelector is not null || records.Any(record => record.SecurityId.HasValue || record.ReceiptAllocations is not null
             || record.ObligationKey is not null || record.ProjectedCashFlowId.HasValue);
         builder.Append(string.Join(',', CanonicalArtifactHeader));
         if (receiptMetadata)
             builder.Append(",marketValue,accruedInterest,securityId,receiptAllocations,obligationKey,projectedCashFlowId");
-        if (statementSelector is not null)
+        if (statementSelector is not null || measured)
             builder.Append(",statementSelector");
+        if (measured)
+            builder.Append(",purchaseComponents");
         builder.Append('\n');
         foreach (var record in records)
         {
@@ -1000,8 +1003,11 @@ public sealed partial class StatementImportService(
                     .Append(EncodeArtifactValue(record.ReceiptAllocations)).Append(',')
                     .Append(EncodeArtifactValue(record.ObligationKey)).Append(',')
                     .Append(record.ProjectedCashFlowId?.ToString("D"));
-            if (statementSelector is not null)
+            if (statementSelector is not null || measured)
                 builder.Append(',').Append(EncodeArtifactValue(statementSelector));
+            if (measured)
+                builder.Append(',').Append(record.JournalPreview is { } preview
+                    ? EncodeArtifactValue(JsonSerializer.Serialize(preview.Components)) : string.Empty);
             builder.Append('\n');
         }
 
