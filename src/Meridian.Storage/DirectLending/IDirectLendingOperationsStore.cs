@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.DirectLending;
 
 namespace Meridian.Storage.DirectLending;
@@ -12,7 +14,27 @@ public sealed record DirectLendingOutboxMessage(
     DateTimeOffset VisibleAfter,
     DateTimeOffset? ProcessedAt,
     int ErrorCount,
-    string? LastError);
+    string? LastError)
+{
+    internal const string TenantHeader = "tenantId";
+
+    /// <summary>The tenant that committed this work, or null for a message committed without one.</summary>
+    public string? RetainedTenantId
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(HeadersJson))
+                return null;
+            using var headers = JsonDocument.Parse(HeadersJson);
+            return headers.RootElement.ValueKind == JsonValueKind.Object
+                && headers.RootElement.TryGetProperty(TenantHeader, out var tenant)
+                && tenant.ValueKind == JsonValueKind.String
+                && TenantReadPredicate.IsResolvedTenant(tenant.GetString())
+                    ? tenant.GetString()
+                    : null;
+        }
+    }
+}
 
 public sealed record OperationsWorkflowAuditRecord(
     Guid AuditId,
@@ -122,6 +144,12 @@ public interface IDirectLendingOperationsStore
     Task<IReadOnlyList<ServicerTransactionReportLineDto>> GetServicerTransactionLinesAsync(Guid batchId, CancellationToken ct = default);
 
     Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default);
+
+    /// <summary>Claims only messages that retain the tenant that committed them; the rest stay untouched.</summary>
+    Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingTenantOutboxMessagesAsync(int take, CancellationToken ct = default);
+
+    /// <summary>Unprocessed messages that a strict tenant host will not deliver.</summary>
+    Task<long> CountPendingOutboxMessagesWithoutTenantAsync(CancellationToken ct = default);
 
     Task MarkOutboxProcessedAsync(Guid outboxMessageId, CancellationToken ct = default);
 

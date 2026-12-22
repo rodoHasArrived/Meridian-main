@@ -263,9 +263,8 @@ public sealed class WorkspaceDeepPageChromeTests
         xaml.Should().NotContain("EmbeddedShellHeroCardStyle");
         xaml.Should().Contain("DataExportReadinessCard");
         xaml.Should().Contain("DataExportRunButton");
-        xaml.Should().Contain("DataExportScheduleReadinessCard");
+        xaml.Should().Contain("DataExportDeliveryUnavailable");
         xaml.Should().Contain("ToolTip=\"{Binding ExportReadinessDetail}\"");
-        xaml.Should().Contain("ToolTip=\"{Binding ScheduleReadinessDetail}\"");
     }
 
     [Fact]

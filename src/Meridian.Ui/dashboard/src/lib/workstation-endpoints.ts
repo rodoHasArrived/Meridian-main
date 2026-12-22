@@ -604,7 +604,7 @@ export const SYMBOL_API_ENDPOINTS = {
   bulkAdd: UI_API_ROUTES.SymbolsBulkAdd
 } as const;
 
-/** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
+/** Direct-lending read surface. Servicing commands are in api/loan-servicing.api.ts. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
   portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
   obligations: UI_API_ROUTES.DirectLendingObligations,
