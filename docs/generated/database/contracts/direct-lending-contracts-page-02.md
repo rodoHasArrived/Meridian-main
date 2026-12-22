@@ -376,6 +376,7 @@ classDiagram
     }
     class Meridian_Contracts_DirectLending_RestructureLoanRequest["RestructureLoanRequest"] {
         +DateOnly EffectiveDate
+        +int? ExpectedTermsVersion
         +decimal? HaircutAmount
         +DirectLendingTermsDto? NewTerms
         +string Reason
