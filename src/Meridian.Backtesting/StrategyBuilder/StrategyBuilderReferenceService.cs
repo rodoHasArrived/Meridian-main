@@ -48,6 +48,13 @@ public sealed record StrategyBuilderInstrumentCard(
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput> VersionedInputs { get; init; } = [];
 
+    /// <summary>
+    /// Uncancelled corporate actions on record, announced or confirmed, other than cash distributions
+    /// and renames: each may change what one share is, so a per-share amount reported for an earlier
+    /// period may not be on the basis of a later price.
+    /// </summary>
+    internal IReadOnlyList<(DateOnly ExDate, string Type)> ShareBasisActions { get; init; } = [];
+
     /// <summary>Security Master identifier.</summary>
     public Guid? SecurityId { get; init; }
 
@@ -132,6 +139,14 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
         CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital,
         CorporateActionEventTypes.StockSplit, CorporateActionEventTypes.ReverseStockSplit,
         CorporateActionEventTypes.MergerAbsorption, CorporateActionEventTypes.SymbolChange, CorporateActionEventTypes.NameChange
+    };
+
+    /// <summary>Action types that leave what one share represents unchanged.</summary>
+    private static readonly HashSet<string> ShareBasisNeutralActionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital,
+        CorporateActionEventTypes.CapitalGainsDistribution, CorporateActionEventTypes.SymbolChange, CorporateActionEventTypes.NameChange,
+        CorporateActionEventTypes.ConsentSolicitation
     };
 
     /// <summary>True when a Security Master is configured and answering.</summary>
@@ -297,9 +312,9 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
         }
 
         // The same eligibility the engine applies: the effective, uncancelled, confirmed action.
-        var actions = CorporateActionEffectiveStateProjector
-            .ProjectEffectiveActions(
-                await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc)
+        var effective = CorporateActionEffectiveStateProjector.ProjectEffectiveActions(
+            await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
+        var actions = effective
             .Where(action => action.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
             .ToArray();
         var distributions = actions
@@ -325,6 +340,13 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             unsupported)
         {
             VersionedInputs = versionedInputs,
+            ShareBasisActions =
+            [
+                .. effective
+                    .Where(action => !ShareBasisNeutralActionTypes.Contains(action.EventType))
+                    .OrderBy(action => action.ExDate)
+                    .Select(action => (action.ExDate, action.EventType))
+            ],
             SecurityId = detail.SecurityId,
             DisplayName = detail.DisplayName,
             AssetClass = detail.AssetClass,

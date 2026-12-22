@@ -1577,11 +1577,14 @@ export type StrategyBuilderDiscoveryMetric =
   | "TradedDayShare"
   | "LastClose"
   | "TrailingDividendYield"
-  | "ReportedFact";
+  | "ReportedFact"
+  | "ReportedGrowth"
+  | "ReportedRatio"
+  | "EarningsYield";
 /** Shape of a reported period: fiscal year, fiscal quarter, or a balance at one date. */
 export type EdgarReportingPeriod = "Annual" | "Quarterly" | "Instant";
 
-/** Which issuer-reported EDGAR value a `ReportedFact` term reads. Nothing is converted or substituted. */
+/** Which issuer-reported EDGAR value a fundamental term reads. Nothing is converted or substituted. */
 export interface StrategyBuilderDiscoveryFact {
   concept: string;
   /** Reported unit, e.g. "USD" or "USD/shares"; the threshold is in this unit. */
@@ -1590,6 +1593,24 @@ export interface StrategyBuilderDiscoveryFact {
   taxonomy?: string;
   /** Days the latest period may have ended before the screen date; 456 annual / 200 otherwise when omitted. */
   maxPeriodAgeDays?: number | null;
+  /** The value divided by; required for `ReportedRatio`, not allowed otherwise. Same unit as the numerator. */
+  denominator?: StrategyBuilderDiscoveryFact | null;
+}
+
+/** One amount a calculated fundamental metric was worked out from. */
+export interface StrategyBuilderDiscoveryInput {
+  role: string;
+  name: string;
+  value: number;
+  unit: string;
+  date: string;
+  reported?: StrategyBuilderDiscoveryReportedEvidence | null;
+}
+
+/** A fundamental metric to compare candidates on. */
+export interface StrategyBuilderDiscoveryFundamental {
+  metric: StrategyBuilderDiscoveryMetric;
+  fact: StrategyBuilderDiscoveryFact;
 }
 
 /** The filing a reported value was read from. */
@@ -1622,7 +1643,7 @@ export interface StrategyBuilderDiscoveryCriterion {
   window?: number;
   /** Required for currency-denominated metrics; other currencies are not converted. */
   currency?: string | null;
-  /** Required for `ReportedFact`, not allowed otherwise. */
+  /** Required for fundamental metrics, not allowed otherwise. */
   fact?: StrategyBuilderDiscoveryFact | null;
 }
 
@@ -1666,6 +1687,8 @@ export interface StrategyBuilderDiscoveryMetricValue {
   unavailable?: string | null;
   fact?: StrategyBuilderDiscoveryFact | null;
   reported?: StrategyBuilderDiscoveryReportedEvidence | null;
+  /** The amounts a calculated fundamental metric was worked out from. */
+  inputs?: StrategyBuilderDiscoveryInput[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCriterionResult {
@@ -1901,6 +1924,8 @@ export interface StrategyBuilderDiscoveryCompareRequest {
   window?: number;
   priceBasis?: StrategyBuilderDiscoveryPriceBasis;
   barSource?: string | null;
+  /** Fundamental metrics to show for every candidate, read as a screen reads them. */
+  fundamentals?: StrategyBuilderDiscoveryFundamental[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCompareSeries {
@@ -1911,6 +1936,8 @@ export interface StrategyBuilderDiscoveryCompareSeries {
   metrics: StrategyBuilderDiscoveryMetricValue[];
   quality: StrategyBuilderDiscoveryDataQuality;
   error?: string | null;
+  /** The requested fundamental metrics, in request order; given even when prices could not be compared. */
+  fundamentals?: StrategyBuilderDiscoveryMetricValue[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCompareResponse {
