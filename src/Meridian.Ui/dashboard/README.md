@@ -73,6 +73,14 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+The Margin Control stress workflow can restore all assumptions and optional proposals from a
+saved run, explicitly use its frozen baseline for a revision, and compare two saved scenarios.
+The source ID and account dates remain inspectable. The comparison component renders server
+compatibility reasons and candidate-minus-reference deltas; it calculates no financial results.
+Incompatible baselines suppress every delta, unavailable values stay unavailable and model
+coverage remains visible. Account/operating-context changes invalidate pending work. See
+[the operator procedure and model limits](../../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Shared Security Master schedule detail interfaces live in `src/types/security-master-schedule.ts`.
 The root type barrel exports that leaf module directly; `workstation-6.ts` retains its named
 compatibility re-export. Each interface still has one declaration and no runtime behavior changes.
