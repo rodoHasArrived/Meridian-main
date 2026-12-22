@@ -8542,6 +8542,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
     },
     {
@@ -51425,6 +51431,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmScenarioDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto"
     },
     {
       "kind": "contract-reference",
@@ -97036,6 +97054,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmScenarioDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmScenarioDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmStressMovementDto"
     },
     {
       "classification": "dto",
