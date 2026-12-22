@@ -118,7 +118,24 @@ public sealed record AlmFundingStressDto(string Name, decimal ProjectedLiability
 /// </summary>
 public sealed record AlmFundingStressCurrencyDto(string Currency, bool IsComplete, decimal? ClosingLiquidity,
     DateOnly? FirstShortfallDate, decimal? LargestShortfall, decimal? ClosingLiquidityChange, bool? NewShortfall,
-    int ReceiptsRemoved, int ReceiptsPushedBeyondHorizon, int LiabilityFlowsStressed, IReadOnlyList<string> Issues);
+    int ReceiptsRemoved, int ReceiptsPushedBeyondHorizon, int LiabilityFlowsStressed, IReadOnlyList<string> Issues)
+{
+    /// <summary>Absent on historical summaries. Empty means no identified flows in this window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmStressMovementDto>? Movements { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
+}
+
+/// <summary>
+/// One signed funding flow or changed out-of-window payment. Asset identity is the retained position and
+/// schedule index (zero-based) plus security. Liability IDs come directly from the profile.
+/// A null stressed date denotes removal. A dated null amount denotes unavailable evidence.
+/// </summary>
+public sealed record AlmStressMovementDto(string Scenario, string Currency, string FlowId, Guid? SecurityId,
+    string Basis, DateOnly PaymentDate, DateOnly OriginalEffectiveDate, DateOnly? StressedEffectiveDate,
+    decimal? OriginalAmount, decimal? StressedAmount, string Reason);
 
 /// <summary>The outcome of one funding stress, with the exact definition it applied.</summary>
 public sealed record AlmFundingStressResultDto(string MethodologyVersion, AlmFundingStressDto Definition,
@@ -214,7 +231,7 @@ public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal As
 [JsonConverter(typeof(JsonStringEnumConverter<AlmReserveBreachStatus>))]
 public enum AlmReserveBreachStatus { Recovered, Open, Indeterminate }
 
-/// <summary>One observed base-ladder breach. Recovery requires a known day end at or above reserve.</summary>
+/// <summary>One observed funding ladder breach. Recovery requires a known day end at or above reserve.</summary>
 public sealed record AlmReserveBreachEpisodeDto(DateOnly BreachDate, decimal WorstShortfall, DateOnly WorstShortfallDate,
     DateOnly? RecoveryDate, AlmReserveBreachStatus Status);
 

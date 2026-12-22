@@ -83,6 +83,45 @@ function gapText(path?: AlmCurrencyLadder | AlmFundingStressCurrency) {
   return `${bondDecimalText(path.largestShortfall)}${path.isComplete ? "" : " (known only)"}`;
 }
 
+function StressEvidence({ scenario, row }: { scenario: string; row: AlmFundingStressCurrency }) {
+  const [expanded, setExpanded] = useState(false);
+  const title = `${scenario} · ${row.currency} stress movements`;
+  const breach = row.firstShortfallDate;
+  const movements = row.movements;
+  if (!movements) return <p className="text-xs">{title} · Movement evidence unavailable for this run.</p>;
+  return <details className="text-xs" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary className="cursor-pointer">{title} ({movements.length}){!row.isComplete && " · Incomplete coverage"}</summary>
+    {expanded && <>
+      {row.issues.map((issue, index) => <p key={index}>{issue}</p>)}
+      {row.reserveBreachEpisodes?.map((episode) => <p key={episode.breachDate}>
+        Breach {episode.breachDate} · Worst known gap {bondDecimalText(episode.worstShortfall)} {row.currency} on {episode.worstShortfallDate}
+        {" · "}{episode.status} {episode.recoveryDate}
+      </p>)}
+      {movements.length === 0 ? <p>No identified flows in this window.</p> :
+        <DenseDataTable
+          ariaLabel={title}
+          emptyText="No identified flows in this window."
+          maxVisibleRows={null}
+          rows={movements.map((movement, index) => ({ movement, index }))}
+          getRowId={(row) => String(row.index)}
+          columns={[
+            { id: "flow", label: "Flow / security", render: ({ movement: m }) => `${m.flowId} ${m.securityId ?? ""} · ${m.basis}` },
+            { id: "scheduled", label: "Scheduled", render: ({ movement: m }) => m.paymentDate },
+            { id: "base", label: "Base date / signed cash", className: "font-mono", render: ({ movement: m }) =>
+              `${m.originalEffectiveDate} · ${bondDecimalText(m.originalAmount, VALUE_STATE_LABELS.unavailable)}` },
+            { id: "stress", label: "Stress date / signed cash", className: "font-mono", render: ({ movement: m }) => m.stressedEffectiveDate
+              ? `${m.stressedEffectiveDate} · ${bondDecimalText(m.stressedAmount, VALUE_STATE_LABELS.unavailable)}` : "Removed" },
+            { id: "reason", label: "Reason", render: ({ movement: m }) => {
+              const displaced = m.securityId && breach && m.originalEffectiveDate <= breach &&
+                (!m.stressedEffectiveDate || m.stressedEffectiveDate > breach);
+              return <>{m.reason}{displaced && <strong> · Missing at first breach on {breach}</strong>}</>;
+            } }
+          ]}
+        />}
+    </>}
+  </details>;
+}
+
 function parseTenors(text: string): number[] | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
@@ -326,7 +365,9 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
             row.base?.isComplete && row.isComplete ? bondDecimalText(row.closingLiquidityChange, VALUE_STATE_LABELS.unavailable) : VALUE_STATE_LABELS.unavailable },
           { id: "moved", label: "Flows affected", render: (row) => `${row.liabilityFlowsStressed} liability · ${row.receiptsRemoved} receipts removed · ${row.receiptsPushedBeyondHorizon} past horizon` }
         ]}
-      />{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}
+      />{result.fundingStresses.flatMap((s) => s.currencies.map((row) =>
+        <StressEvidence key={JSON.stringify([result.runId, s.definition.name, row.currency])} scenario={s.definition.name} row={row} />
+      ))}{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}
       <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Immunization checks · meeting every check is not a guarantee</caption><thead><tr>{["Currency", "Condition", "Status", "Detail"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.immunization.map((c, index) => <tr key={index} className="border-t border-border"><td className="p-2">{c.currency}</td><td className="p-2">{c.condition}</td><td className="p-2">{statusLabel[c.status]}</td><td className="p-2">{c.detail}</td></tr>)}</tbody></table></div>
       <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
       <FormRow label="Compare with retained run ID" labelFor={`${id}-compare`} hint="Open the earlier run, then enter the later run to see why the surplus changed."><Input id={`${id}-compare`} value={compareRunId} onChange={(e) => { setComparison(null); setCompareRunId(e.target.value); }} /></FormRow>
