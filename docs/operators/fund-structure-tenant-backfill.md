@@ -225,9 +225,14 @@ reads through both workstations. No real deployment attribution or enforcement c
 of this implementation.
 
 Strict host composition respects the final tenant posture even if a host overrides DI options after
-core services are registered. Direct-lending accrual and outbox workers currently lack retained
-authority per loan; strict hosts withhold these workers and log the reason. Tenant attribution is
-required before enabling them under strict scope, and this procedure does not enable them.
+core services are registered. The direct-lending outbox worker runs on strict hosts: each message
+retains the tenant whose command committed it, and the worker acts only for that tenant. Messages
+committed before tenants were retained stay pending; a held projection or reconciliation request is
+released when a later command on the same loan asks for the same work, under that command's tenant; the worker logs how many
+it holds at startup. They are delivered only if an operator runs the host under
+`deployment-boundary` during a reviewed maintenance window. The accrual worker enumerates loans,
+which retain no tenant, so strict hosts still withhold it and log the reason; post accruals from the
+loan's servicing record instead.
 
 ## Related references
 

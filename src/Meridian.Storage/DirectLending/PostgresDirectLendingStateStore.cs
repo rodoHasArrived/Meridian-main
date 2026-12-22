@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Ledger;
 using Npgsql;
 
@@ -15,11 +16,14 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
 
     private readonly DirectLendingOptions _options;
     private readonly ITransactionalLedgerJournalStore? _ledgerJournalStore;
+    private readonly IFundScopeTenantAccessor? _tenantAccessor;
 
     public PostgresDirectLendingStateStore(
         DirectLendingOptions options,
-        ILedgerJournalStore? ledgerJournalStore = null)
+        ILedgerJournalStore? ledgerJournalStore = null,
+        IFundScopeTenantAccessor? tenantAccessor = null)
     {
+        _tenantAccessor = tenantAccessor;
         _options = options;
         _ledgerJournalStore = ledgerJournalStore as ITransactionalLedgerJournalStore;
     }
@@ -1201,9 +1205,12 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             {
                 await using var insert = connection.CreateCommand();
                 insert.Transaction = transaction;
+                // Projection and reconciliation requests share one key per loan. If the pending one carries
+                // no tenant, a strict host never claims it, so this command, which asks for the same work,
+                // gives it the tenant it was committed under. Its payload and dates stay as recorded.
                 insert.CommandText =
                     $"""
-                    insert into {Qualified("outbox_message")} (
+                    insert into {Qualified("outbox_message")} as existing (
                         outbox_message_id,
                         topic,
                         message_key,
@@ -1225,13 +1232,18 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                         null,
                         0,
                         null)
-                    on conflict (topic, message_key) do nothing;
+                    on conflict (topic, message_key) do update
+                        set headers = (case when jsonb_typeof(existing.headers) = 'object' then existing.headers else jsonb_build_object() end)
+                            || jsonb_build_object('tenantId', excluded.headers -> 'tenantId')
+                        where existing.processed_at is null
+                          and existing.headers ->> 'tenantId' is null
+                          and excluded.headers ->> 'tenantId' is not null;
                     """;
                 insert.Parameters.AddWithValue("outbox_message_id", Guid.NewGuid());
                 insert.Parameters.AddWithValue("topic", row.Topic);
                 insert.Parameters.AddWithValue("message_key", row.MessageKey);
                 insert.Parameters.AddWithValue("payload", row.PayloadJson);
-                insert.Parameters.AddWithValue("headers", row.HeadersJson ?? "null");
+                insert.Parameters.AddWithValue("headers", RetainTenant(row.HeadersJson));
                 insert.Parameters.AddWithValue("occurred_at", row.OccurredAt.UtcDateTime);
                 insert.Parameters.AddWithValue("visible_after", (row.VisibleAfter ?? row.OccurredAt).UtcDateTime);
                 if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1 && requireNewArtifacts)

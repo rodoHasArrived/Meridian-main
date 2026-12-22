@@ -2,8 +2,8 @@
  * Client functions for the direct-lending read routes.
  *
  * Thin wrappers over the shared workstation API client so errors, aborts, and no-host
- * fixture semantics stay aligned with the rest of the dashboard. Only reads live here;
- * loan servicing commands remain desktop-owned.
+ * fixture semantics stay aligned with the rest of the dashboard. Only reads live here; servicing
+ * commands and their records are in loan-servicing.api.ts.
  */
 
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
