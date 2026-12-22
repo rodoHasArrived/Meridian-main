@@ -21,6 +21,11 @@ rate before the spread is added, and `SpreadSteps`, dated spreads in basis point
 date (slices split there) until the next step. The rate order is reference, reference bounds, spread in
 force, all-in bounds. These three members are written only when stated, so earlier contracts keep their
 serialized bytes and input hashes; fixed streams that state them are refused.
+`Draws` lists principal advanced after origination. Each draw joins the balance on its date, before any
+repayment due that day, and splits the accrual there. The event reports it as `AdvancedPrincipal`, which
+`NetCash` subtracts. Draws need exchanged principal with bullet or explicit repayment, and are refused with
+exercise rights, prepayment assumptions, a notional schedule, or after full repayment. Both members are
+written only when stated.
 
 A contract projects one currency. Retained cross-currency swap legs require separate currency-specific
 inputs and are blocked rather than being relabeled or implicitly converted.

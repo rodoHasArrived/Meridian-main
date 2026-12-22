@@ -443,3 +443,77 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 **Next batch:** decide how opening-balance fee arrangements can be exported. Either add a fee-complete engine contract, or allow fee-line replay without an override. Then add the accrued-interest settlement term that mid-period prepayment needs.
 
 **Merge note (2026-12-21).** Merged after the holder-put, revision-history, reference-rate floor and payment-in-kind runs landed. Evidence packets retain call and prepayment scenarios only; put scenarios and the floating-rate shift grid are not retained. The explicit-installment draft field is optional, like the other fields added since, so drafts built before it existed stay assignable.
+
+## Run at baseline `e0d66139` (2026-12-22): delayed draws and commitment fees
+
+**Decision.** Add one reusable component, a delayed-draw commitment, to the existing templates and calculate the commitment fee on what is undrawn. The builder could name a commitment fee but always refused it, because no arrangement could advance principal after its start date. Delayed-draw term loans and construction-style loans (draw, then interest only, then amortize) therefore could not be described. The engine change is one stream term, `Draws`, applied in the existing balance walk. No template or instrument type was added.
+
+**Active work considered.** No open PR touches `src/Meridian.Contracts/CashFlows/` or the arrangement endpoints. #4545 (open) and #4563 (merged during this run) change asset-liability analysis and its endpoint tests, where this run adds one refusal case. The merged Direct Lending facility preview replays recorded servicing events to one date and keeps that ownership; this component projects stated future draws and reads no loan record.
+
+### Component capability matrix (changes this run)
+
+| Component | Representation | Validation | Cash flows | Comparison / PV | Ladder | Evidence replay | Fair value, accounting | Browser authoring |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Delayed draws (bullet, explicit, interest-only then amortizing; fixed or floating) | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated, labelled as assumption | Demonstrated | Unsupported (stated) | Demonstrated |
+| Commitment fee on undrawn amounts | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Unsupported (stated) | Demonstrated |
+| Draws with equal principal, level payment, calls, puts, prepayment, PIK or opening-balance fees | Refused | Demonstrated (refusal) | Unsupported | Unsupported | n/a | n/a | Unsupported | Hidden or refused by the server |
+
+### Scenario findings
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A lender commits 200,000 and advances 100,000 | The rest could not be stated and the fee was refused | Commitment, availability end and planned draws |
+| A draw lands inside an accrual period | The engine already splits accrual at balance changes | Draw dates join the same timeline; no second accrual path |
+| A draw lands inside a floating period | The period's fixing already applies to its whole balance | The draw accrues at the rate in force; stated as an assumption |
+| A fixing is missing | Every amount is withheld | Unchanged with draws |
+| Repayments total no more than total draws but come first | A totals check would accept repaying undrawn principal | The balance is walked in date order |
+| A repaid loan is drawn again | That is revolving behavior | Refused |
+| Availability ends inside a period | The fee must stop that day | Accrual pieces are cut at the end date |
+| Draws make some later dates net receipts | The annual-cost solve assumed one-way payments | Returned only when the rate is provably unique |
+| A ladder mixes certain cash with planned draws | Every fixed-rate line was labelled contractual | New `DependsOnPlannedDraw` label |
+| A borrower arrangement with a future draw enters asset-liability analysis | The analysis accepts outbound payments only | Existing refusal applies; covered by a test |
+| A definition without draws is rehashed | A new null member would change retained hashes | Written only when stated |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Advance principal after the start date (lending analysts) | Dated draws on the engine stream | Selected |
+| 2 | Charge a fee on undrawn commitment (lenders, borrowers) | Undrawn × rate × day-count fraction, cut at draws and lapse | Selected with 1 |
+| 3 | Amortize what was actually drawn (construction lenders) | Equal installments over total funding after the interest-only periods | Selected with 1 |
+| 4 | Separate assumed from contractual cash (treasury) | A planned-draw certainty label in the ladder | Selected with 1 |
+| 5 | Withhold ambiguous annual costs (reviewers) | Uniqueness check on the solved rate | Selected with 1 |
+| 6 | Author draws in the browser (analysts) | Commitment, fee and draw rows in the builder form | Selected with 1 |
+| 7 | State an upfront fee on commitment (lenders) | A percent-of-commitment fee basis | Next: small, but a new basis to review |
+| 8 | Allow no start-date advance (construction lenders) | Zero opening principal with later draws | Next: needs an annual-cost origin other than the start date |
+| 9 | Compare draw plans (borrowers) | Slower and faster draw plans as a scenario grid | Deferred: comparison already accepts two definitions |
+| 10 | Reduce commitment early (borrowers) | Dated voluntary reductions | Deferred: needs notice and minimum-amount terms |
+| 11 | Define prepayment against undrawn commitment (credit analysts) | An explicit cancel-or-keep election | Deferred: contract term absent |
+| 12 | Revolving balances (treasury) | Repayment that restores availability | Deferred: needs ordering of same-day events and a financing state owner |
+| 13 | Tiered commitment fees by utilization (lenders) | Rate steps on the utilization ratio | Deferred: needs a stated measurement basis |
+| 14 | Minimum draw size and draw count (structurers) | Validation-only limits | Deferred: low value until agreements supply them |
+| 15 | Seed draws from recorded servicing (servicing teams) | Read past draws from Direct Lending into a definition | Deferred: needs a reviewed identity mapping |
+| 16 | Retain put scenarios and shift grids in evidence (reviewers) | Extend the scenario packet | Deferred again: useful, no new economics |
+| 17 | Opening-balance fees in evidence (reviewers) | Fee-line replay without an engine override | Deferred: the commitment fee shows the packet can carry arrangement-layer fees, so this is now mostly an export decision |
+| 18 | Accrued-interest election for mid-period prepayment | New term on the prepayment right | Deferred: contract term owner |
+| 19 | First-stub authoring in the browser | Expose the first regular date | Deferred |
+| 20 | Asset-liability analysis with future draws (treasury) | Accept planned receipts as a separate basis | Deferred: open #4545 is changing that engine |
+| 21 | Accounting readiness for commitment fees (controllers) | Missing-policy report, zero journals | Deferred: accounting policy owner |
+| 22 | Fair value of undrawn commitment (valuation) | Governed curve and credit basis | Rejected here: valuation ownership |
+| 23 | A separate delayed-draw template | New template identifiers | Rejected: repeats four templates for one term |
+| 24 | WPF parity for the builder | Desktop view over the same routes | Deferred: Windows-only validation |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Delayed draws with commitment fee (1–6) | 5 / 5 / 5 / 5 / 5 / 3 / 4 / 5 |
+| 2 | Percent-of-commitment fee basis (7) | 5 / 4 / 3 / 4 / 5 / 5 / 5 / 5 |
+| 3 | No start-date advance (8) | 4 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Opening-balance fees in evidence (17) | 4 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 5 | Prepayment election against commitment (11) | 4 / 4 / 4 / 3 / 4 / 3 / 4 / 3 |
+| 6 | Seed draws from recorded servicing (15) | 4 / 4 / 4 / 5 / 3 / 2 / 3 / 3 |
+
+**Next batch:** the percent-of-commitment fee basis with zero start-date advance, then the opening-balance fee export decision.

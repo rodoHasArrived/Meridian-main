@@ -23,7 +23,7 @@ public enum ArrangementFeeKind
     PeriodicFixed,
     /// <summary>Charged once on the final payment date.</summary>
     Exit,
-    /// <summary>Charged on undrawn commitment. Representable but not calculable: the builder has no drawdown model.</summary>
+    /// <summary>Annual charge on the undrawn commitment, day by day, until the availability end date. Needs drawdown terms.</summary>
     Commitment,
     /// <summary>Annual charge on the contractual balance at the start of each loan accrual period.</summary>
     AnnualOpeningBalance
@@ -59,7 +59,9 @@ public enum ArrangementCashFlowComponent
     Principal,
     Fee,
     /// <summary>Call or put price above par (negative below par) paid on a hypothetical redemption. Only call and put scenarios produce it.</summary>
-    RedemptionPremium
+    RedemptionPremium,
+    /// <summary>Principal advanced after the start date by a planned draw. It moves opposite to payments and is never a payment.</summary>
+    Drawdown
 }
 
 /// <summary>
@@ -116,7 +118,31 @@ public sealed record FinancialArrangementDefinition(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ArrangementPutProvision>? Puts { get; init; }
+
+    /// <summary>
+    /// Delayed-draw terms: the total commitment, how long it stays available and the planned draws after
+    /// the start date. Absent means the principal is fully advanced on the start date. Omitted from JSON
+    /// when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementDrawdownTerms? Drawdowns { get; init; }
 }
+
+/// <summary>
+/// A non-revolving delayed-draw commitment. <paramref name="CommitmentAmount"/> is the total the lender
+/// has committed, including the principal advanced on the start date; repayment never restores it.
+/// Undrawn commitment lapses on <paramref name="AvailabilityEndDate"/>, the last date a draw may fall on.
+/// </summary>
+/// <remarks>
+/// <para><c>Draws</c>: The analyst's planned draws. The borrower elects whether and when to draw, so they are assumptions, never confirmed funding.</para>
+/// </remarks>
+public sealed record ArrangementDrawdownTerms(
+    [property: JsonRequired] decimal CommitmentAmount,
+    [property: JsonRequired] DateOnly AvailabilityEndDate,
+    IReadOnlyList<ArrangementPlannedDraw>? Draws = null);
+
+/// <summary>A planned advance of further principal. Interest accrues on it from <paramref name="Date"/>.</summary>
+public sealed record ArrangementPlannedDraw([property: JsonRequired] DateOnly Date, [property: JsonRequired] decimal Amount);
 
 /// <summary>
 /// A fixed payment-in-kind (PIK) election. <paramref name="CapitalizedSharePercent"/> is the percent of
@@ -222,6 +248,9 @@ public sealed record FinancialArrangementTemplateDescriptor(
 
     /// <summary>Whether the template accepts holder put rights.</summary>
     public bool AllowsPuts { get; init; }
+
+    /// <summary>Whether the template accepts delayed-draw terms, with bullet, explicit or interest-only-then-amortizing repayment.</summary>
+    public bool AllowsDrawdowns { get; init; }
 }
 
 /// <summary>
@@ -246,7 +275,12 @@ public sealed record ArrangementCashFlowLine(
 public sealed record ArrangementFeeAccrual(
     string PeriodId, decimal AnnualRate, ArrangementRateUnit RateUnit,
     [property: JsonConverter(typeof(JsonStringEnumConverter<DayCountConvention>))] DayCountConvention DayCount,
-    decimal YearFraction);
+    decimal YearFraction)
+{
+    /// <summary>The undrawn commitment a commitment fee accrued on; absent for every other fee.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? UndrawnCommitment { get; init; }
+}
 
 /// <summary>Net payments by component from the as-of date. Reverse flows reduce the corresponding totals.</summary>
 public sealed record ArrangementCashFlowTotals(
@@ -266,6 +300,13 @@ public sealed record ArrangementCashFlowTotals(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal RedemptionPremium { get; init; }
+
+    /// <summary>
+    /// Principal advanced in view by planned draws after the start date. Like the start-date advance it
+    /// is not a payment, so <see cref="TotalPayments"/> excludes it. Zero, and omitted from JSON, without draws.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal Drawdowns { get; init; }
 }
 
 /// <summary>

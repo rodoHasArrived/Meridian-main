@@ -122,6 +122,9 @@ public static class FinancialArrangementBreakEvenSolver
         if (baseline.Principal != alternative.Principal || baseline.StartDate != alternative.StartDate)
             Add("FundingMismatch", ArrangementDiagnosticSeverity.Error, "alternative",
                 "Break-even compares offers for the same funding: both must advance the same principal on the same start date.");
+        else if (!(FinancialArrangementDrawdowns.EngineDraws(baseline) ?? []).SequenceEqual(FinancialArrangementDrawdowns.EngineDraws(alternative) ?? []))
+            Add("FundingMismatch", ArrangementDiagnosticSeverity.Error, "alternative.drawdowns",
+                "Break-even compares offers for the same funding: both must plan the same draws on the same dates.");
         decimal? discount = null;
         if (request.DiscountRate is null)
             Add("DiscountRateRequired", ArrangementDiagnosticSeverity.Error, "discountRate", "State the analytical discount rate; no default is assumed.");

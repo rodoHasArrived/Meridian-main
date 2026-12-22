@@ -9,7 +9,7 @@ export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" |
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";
-export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee" | "RedemptionPremium";
+export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee" | "RedemptionPremium" | "Drawdown";
 export const ARRANGEMENT_DAY_COUNTS = ["Actual360", "Actual365", "Thirty360", "ActualActualIsda", "ActualActualIcma"] as const;
 
 export interface FinancialArrangementTemplate {
@@ -26,6 +26,8 @@ export interface FinancialArrangementTemplate {
   allowsCapitalizedInterest?: boolean;
   /** Whether holder put rights are accepted. */
   allowsPuts?: boolean;
+  /** Whether delayed-draw terms are accepted, with bullet, explicit or interest-only-then-amortizing repayment. */
+  allowsDrawdowns?: boolean;
   limitations: string[];
 }
 
@@ -36,6 +38,10 @@ export interface ArrangementPutProvision { firstPutDate: string; cleanPricePerce
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
+/** A planned advance after the start date; the borrower elects each draw, so it is an assumption. */
+export interface ArrangementPlannedDraw { date: string; amount: string | number }
+/** Non-revolving commitment, including the start-date principal. Undrawn commitment lapses on the availability end date. */
+export interface ArrangementDrawdownTerms { commitmentAmount: string | number; availabilityEndDate: string; draws?: ArrangementPlannedDraw[] | null }
 export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
 /** What a stated floor and cap bound: reference plus spread, or the reference rate alone before the spread is added. */
@@ -78,6 +84,8 @@ export interface FinancialArrangementDefinition {
   capitalizedInterest?: ArrangementCapitalizedInterestTerms | null;
   /** Omitted when no put right is stated, so earlier definitions keep their hashes. */
   puts?: ArrangementPutProvision[] | null;
+  /** Omitted when the principal is fully advanced on the start date. */
+  drawdowns?: ArrangementDrawdownTerms | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }
@@ -100,6 +108,8 @@ export interface ArrangementCashFlowLine {
     rateUnit: ArrangementRateUnit;
     dayCount: string;
     yearFraction: BondDecimal;
+    /** The undrawn commitment a commitment fee accrued on; absent for other fees. */
+    undrawnCommitment?: BondDecimal;
   } | null;
 }
 export interface ArrangementCashFlowTotals {
@@ -114,6 +124,8 @@ export interface ArrangementCashFlowTotals {
   lastPaymentDate: string | null;
   /** Present only for a hypothetical call scenario; included in totalPayments. */
   redemptionPremium?: BondDecimal;
+  /** Principal advanced by planned draws after the start date; excluded from totalPayments. Absent without draws. */
+  drawdowns?: BondDecimal;
 }
 
 export interface FinancialArrangementPreview {

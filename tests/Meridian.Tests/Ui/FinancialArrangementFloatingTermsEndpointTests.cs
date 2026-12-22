@@ -82,6 +82,35 @@ public sealed class FinancialArrangementFloatingTermsEndpointTests
         rates.Should().Equal(0.06m, 0.06m, 0.065m);
     }
 
+    [Fact]
+    public async Task Planned_draws_and_a_commitment_fee_posted_as_text_are_calculated_and_missing_commitment_is_refused()
+    {
+        // 6% annual 30/360 for one year: 100,000 for the first half and 150,000 for the second pays 3,000 + 4,500.
+        // A 1% fee accrues on 100,000 undrawn, then on 50,000: 500 + 250.
+        const string loan = """
+            {"templateId":"fixed-rate-bullet","name":"Delayed draw","currency":"USD",
+             "startDate":"2026-01-01","maturityDate":"2027-01-01","principal":"100000","paymentMonths":12,
+             "dayCount":"Thirty360","rateUnit":"Percent","repayment":{"kind":"Bullet"},"fixedRate":"6",
+             "fees":[{"feeId":"commitment","kind":"Commitment","basis":"AnnualRateOnLoanAccrualPeriods","amount":"1"}],
+             "drawdowns":{"commitmentAmount":"200000","availabilityEndDate":"2027-01-01","draws":[{"date":"2026-07-01","amount":"50000"}]}}
+            """;
+        await using var app = await CreateApp();
+        using var client = app.GetTestClient();
+
+        using var preview = await client.PostAsync("/api/financial-arrangements/preview", Body($$"""{"definition":{{loan}}}"""));
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var totals = body.RootElement.GetProperty("totals");
+        totals.GetProperty("interest").GetDecimal().Should().Be(7_500m);
+        totals.GetProperty("fees").GetDecimal().Should().Be(750m);
+        totals.GetProperty("drawdowns").GetDecimal().Should().Be(50_000m);
+        totals.GetProperty("totalPayments").GetDecimal().Should().Be(158_250m);
+
+        using var refused = await client.PostAsync("/api/financial-arrangements/preview",
+            Body($$"""{"definition":{{loan.Replace("\"commitmentAmount\":\"200000\",", "", StringComparison.Ordinal)}}}"""));
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static StringContent Body(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
 
     private static async Task<WebApplication> CreateApp()

@@ -74,13 +74,14 @@ public enum ArrangementLadderBucket { Month, Quarter, Year }
 /// <summary>
 /// How an amount is known. <see cref="Contractual"/> follows from stated terms or an observed
 /// fixing with provenance; <see cref="ProjectedFromCurve"/> depends on a pinned forward curve for a
-/// reset after the as-of date and changes when the curve does. Contingent rights (calls) are never
+/// reset after the as-of date and changes when the curve does. <see cref="DependsOnPlannedDraw"/> is a
+/// draw the borrower may still elect, or an amount its balance changes (which may also depend on a curve). Contingent rights (calls) are never
 /// amounts in the ladder; they are listed on their source.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementObligationCertainty>))]
-public enum ArrangementObligationCertainty { Contractual, ProjectedFromCurve }
+public enum ArrangementObligationCertainty { Contractual, ProjectedFromCurve, DependsOnPlannedDraw }
 
-/// <summary><see cref="Advance"/> is the principal exchanged on a start date on or after the as-of date.</summary>
+/// <summary><see cref="Advance"/> is principal exchanged on a start date or planned draw on or after the as-of date.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementObligationComponent>))]
 public enum ArrangementObligationComponent { Advance, Interest, Principal, Fee }
 
@@ -131,7 +132,10 @@ public sealed record ArrangementLadderRow(
     public decimal Net => Receipts - Payments;
 }
 
-/// <summary>Per-currency totals. Different currencies are never added together.</summary>
+/// <summary>
+/// Per-currency totals. Different currencies are never added together. <paramref name="ProjectedNet"/>
+/// is everything not contractual: curve-dependent amounts and amounts that depend on planned draws.
+/// </summary>
 public sealed record ArrangementLadderCurrencyTotal(
     string Currency,
     decimal ContractualNet,
@@ -143,6 +147,7 @@ public sealed record ArrangementLadderCurrencyTotal(
 }
 
 /// <remarks>
+/// <para><c>AdvanceAmount</c>: The start-date advance only; planned draws are separate ladder lines.</para>
 /// <para><c>NetCash</c>: Signed sum of this arrangement's ladder lines, including any advance; null when excluded.</para>
 /// <para><c>Reconciles</c>: The ladder lines, less any advance, equal the preview's total payments in the arrangement's direction.</para>
 /// <para><c>ExcludedContingencies</c>: Rights retained by the terms but deliberately not projected as cash.</para>
@@ -196,14 +201,15 @@ public static class FinancialArrangementObligations
         "Each alternative's preview cash lines (interest, principal and fees; capitalized interest is not cash) are summed by payment date "
         + "on the comparison's common perspective, where a payment by the borrower is positive. Each delta is the alternative minus the first "
         + "(baseline) alternative on that date, and the cumulative delta is the running sum of net deltas. The period deltas must add back "
-        + "exactly to the summary total deltas. Dates are not discounted or shifted, and amounts are never converted between currencies.";
+        + "exactly to the summary total deltas. Planned draws are advances, not payments, and are excluded. Dates are not discounted or shifted, and amounts are never converted between currencies.";
 
     public const string LadderMethodology =
         "Each arrangement is previewed from the common as-of date through the shared contractual engine. Cash lines dated on or after the "
         + "as-of date are signed for the holder (lender receipts and borrower proceeds are positive; lender advances and borrower payments are "
         + "negative). A start date on or after the as-of date adds the principal advance. Interest on a reset after the as-of date depends on a "
         + "pinned forward curve and is labelled projected; terms and observed fixings are contractual. Call rights are listed, never assumed "
-        + "exercised. Lines are grouped by native currency and calendar bucket. Currencies are never combined, and capitalized interest is not cash. "
+        + "exercised. A planned draw on or after the as-of date, and every interest, principal or commitment-fee amount its balance changes, is labelled "
+        + "as depending on the planned draw. Undrawn commitment is listed, never assumed drawn. Lines are grouped by native currency and calendar bucket. Currencies are never combined, and capitalized interest is not cash. "
         + "Modeled obligations only: not settled cash, not fair value, and not available liquidity.";
 
     /// <summary>Explains a same-currency, same-perspective comparison date by date.</summary>
@@ -225,7 +231,7 @@ public static class FinancialArrangementObligations
         var perspective = summary.Perspective ?? ArrangementPerspective.Lender;
         decimal Normalize(decimal amount) => perspective == ArrangementPerspective.Borrower ? -amount : amount;
         var byDate = previews.Select(p => p.CashFlows
-                .Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest)
+                .Where(l => l.Component is not (ArrangementCashFlowComponent.CapitalizedInterest or ArrangementCashFlowComponent.Drawdown))
                 .GroupBy(l => l.Date)
                 .ToDictionary(g => g.Key, g => new ArrangementPeriodAmounts(
                     g.Where(l => l.Component == ArrangementCashFlowComponent.Interest).Sum(l => Normalize(l.Amount)),
@@ -353,6 +359,7 @@ public static class FinancialArrangementObligations
                 .Where(l => l.Component == ArrangementCashFlowComponent.CapitalizedInterest && DependsOnCurve(definition, l, asOf))
                 .Select(l => (DateOnly?)l.Date)
                 .Min();
+            var firstPendingDraw = FinancialArrangementDrawdowns.FirstPendingDraw(definition, asOf);
             foreach (var line in preview.CashFlows.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest))
             {
                 var component = line.Component switch
@@ -360,6 +367,7 @@ public static class FinancialArrangementObligations
                     ArrangementCashFlowComponent.Interest => ArrangementObligationComponent.Interest,
                     ArrangementCashFlowComponent.Principal => ArrangementObligationComponent.Principal,
                     ArrangementCashFlowComponent.Fee => ArrangementObligationComponent.Fee,
+                    ArrangementCashFlowComponent.Drawdown => ArrangementObligationComponent.Advance,
                     _ => (ArrangementObligationComponent?)null
                 };
                 if (component is null)
@@ -370,7 +378,15 @@ public static class FinancialArrangementObligations
                 var inheritsProjectedBalance = firstProjectedCapitalization is { } capitalized
                     && (line.Component == ArrangementCashFlowComponent.Principal ? line.Date >= capitalized
                         : line.Component == ArrangementCashFlowComponent.Interest && line.Date > capitalized);
-                var certainty = inheritsProjectedBalance
+                var dependsOnDraw = firstPendingDraw is { } draw && line.Component switch
+                {
+                    ArrangementCashFlowComponent.Drawdown => true,
+                    ArrangementCashFlowComponent.Principal => line.Date >= draw,
+                    ArrangementCashFlowComponent.Interest => line.AccrualEnd > draw,
+                    _ => line.FeeAccrual?.UndrawnCommitment is not null && line.AccrualEnd > draw
+                };
+                var certainty = dependsOnDraw ? ArrangementObligationCertainty.DependsOnPlannedDraw
+                    : inheritsProjectedBalance
                     || (line.Component == ArrangementCashFlowComponent.Interest && DependsOnCurve(definition, line, asOf))
                     ? ArrangementObligationCertainty.ProjectedFromCurve
                     : ArrangementObligationCertainty.Contractual;
@@ -416,7 +432,7 @@ public static class FinancialArrangementObligations
         var totals = rows.GroupBy(r => r.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new ArrangementLadderCurrencyTotal(g.Key,
                 g.Where(r => r.Certainty == ArrangementObligationCertainty.Contractual).Sum(r => r.Net),
-                g.Where(r => r.Certainty == ArrangementObligationCertainty.ProjectedFromCurve).Sum(r => r.Net),
+                g.Where(r => r.Certainty != ArrangementObligationCertainty.Contractual).Sum(r => r.Net),
                 g.Sum(r => r.Receipts), g.Sum(r => r.Payments)))
             .ToArray();
         return new(asOf, request.Bucket, rows, totals, sources, ordered, LadderMethodology, diagnostics);
@@ -464,5 +480,9 @@ public static class FinancialArrangementObligations
             .Concat((definition.Puts ?? []).Where(p => p is not null)
                 .Select(p => FormattableString.Invariant(
                     $"Holder put from {p.FirstPutDate:yyyy-MM-dd} at {p.CleanPricePercentOfPar}% of par: retained, not exercised. The ladder runs to scheduled maturity.")))
+            .Concat(definition.Drawdowns is { } terms && terms.CommitmentAmount > FinancialArrangementDrawdowns.FundedPrincipal(definition)
+                ? [FormattableString.Invariant(
+                    $"Undrawn commitment of {terms.CommitmentAmount - FinancialArrangementDrawdowns.FundedPrincipal(definition)} beyond planned draws, available to {terms.AvailabilityEndDate:yyyy-MM-dd}: not projected.")]
+                : Array.Empty<string>())
             .ToArray();
 }

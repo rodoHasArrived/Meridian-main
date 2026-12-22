@@ -40,6 +40,9 @@ import {
 /** One editable explicit principal repayment row; values stay as typed until the server validates them. */
 export interface ArrangementInstallmentDraft { paymentDate: string; amount: string }
 
+/** One editable planned draw row; values stay as typed until the server validates them. */
+export interface ArrangementDrawDraft { date: string; amount: string }
+
 export interface ArrangementDraft {
   templateId: string;
   name: string;
@@ -81,6 +84,12 @@ export interface ArrangementDraft {
   prepaymentFeeRate: string;
   /** Optional so drafts saved before payment-in-kind terms existed stay valid. */
   pikSharePercent?: string;
+  /** Delayed-draw terms; optional so drafts saved before they existed stay assignable (fully advanced at the start). */
+  delayedDraw?: boolean;
+  commitmentAmount?: string;
+  availabilityEndDate?: string;
+  commitmentFeeRate?: string;
+  draws?: ArrangementDrawDraft[];
   perspective: ArrangementPerspective;
 }
 
@@ -90,10 +99,15 @@ const initialDraft: ArrangementDraft = {
   floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "",
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
-  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender"
+  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "",
+  delayedDraw: false, commitmentAmount: "", availabilityEndDate: "", commitmentFeeRate: "", draws: [], perspective: "Lender"
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
+
+/** Delayed draws are offered only where the template and the chosen repayment can carry them. */
+const acceptsDraws = (draft: ArrangementDraft, template: FinancialArrangementTemplate | undefined) =>
+  (template?.allowsDrawdowns ?? false) && draft.repayment !== "EqualPrincipal" && draft.repayment !== "LevelPayment";
 
 /** Builds the portable definition exactly as entered; the server validates every component. */
 export function toArrangementDefinition(draft: ArrangementDraft, template: FinancialArrangementTemplate | undefined): FinancialArrangementDefinition {
@@ -109,6 +123,10 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
       basis: "AnnualRateOnLoanAccrualPeriods",
       amount: draft.openingBalanceFeeRate.trim()
     });
+  }
+  const delayedDraw = acceptsDraws(draft, template) && (draft.delayedDraw ?? false);
+  if (delayedDraw && optional(draft.commitmentFeeRate ?? "")) {
+    fees.push({ feeId: "commitment", kind: "Commitment", basis: "AnnualRateOnLoanAccrualPeriods", amount: (draft.commitmentFeeRate ?? "").trim() });
   }
   return {
     templateId: draft.templateId,
@@ -160,6 +178,15 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
     ...(template?.allowsCapitalizedInterest && draft.repayment === "Bullet" && optional(draft.pikSharePercent ?? "")
       ? { capitalizedInterest: { capitalizedSharePercent: (draft.pikSharePercent ?? "").trim() } }
       : {}),
+    ...(delayedDraw
+      ? {
+        drawdowns: {
+          commitmentAmount: (draft.commitmentAmount ?? "").trim(),
+          availabilityEndDate: draft.availabilityEndDate ?? "",
+          draws: (draft.draws ?? []).map((row) => ({ date: row.date, amount: row.amount.trim() }))
+        }
+      }
+      : {}),
     perspective: draft.perspective,
     schemaVersion: 1
   };
@@ -210,8 +237,15 @@ export function FinancialArrangementBuilder() {
   const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
   const explicitSchedule = draft.repayment === "ExplicitSchedule";
   const installments = draft.installments ?? [];
+  const delayedDraw = acceptsDraws(draft, template) && (draft.delayedDraw ?? false);
+  const draws = draft.draws ?? [];
+  const drawsIncomplete = delayedDraw
+    && (!optional(draft.commitmentAmount ?? "") || !draft.availabilityEndDate || draws.some((row) => row.date === "" || row.amount.trim() === ""));
+  const updateDraw = (index: number, change: Partial<ArrangementDrawDraft>) =>
+    update({ draws: draws.map((row, i) => (i === index ? { ...row, ...change } : row)) });
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.spreadStepRate ?? "", draft.fixingRate, draft.upfrontFee, draft.callPrice, draft.putPrice ?? "",
-    draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? "", ...(explicitSchedule ? installments.map((row) => row.amount) : [])]
+    draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? "", ...(explicitSchedule ? installments.map((row) => row.amount) : []),
+    ...(delayedDraw ? [draft.commitmentAmount ?? "", draft.commitmentFeeRate ?? "", ...draws.map((row) => row.amount)] : [])]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
   const installmentsIncomplete = explicitSchedule
     && (installments.length === 0 || installments.some((row) => row.paymentDate === "" || row.amount.trim() === ""));
@@ -222,6 +256,7 @@ export function FinancialArrangementBuilder() {
     event.preventDefault();
     if (numericInvalid) { setError("Enter plain decimal numbers (for example 6 or 0.06) without exponents."); return; }
     if (installmentsIncomplete) { setError("Give every principal repayment a date and an amount, or choose another repayment structure."); return; }
+    if (drawsIncomplete) { setError("State the total commitment, its availability end date, and a date and amount for every planned draw."); return; }
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -275,7 +310,7 @@ export function FinancialArrangementBuilder() {
         <label className="grid gap-1 font-medium text-muted-foreground md:col-span-2">Template
           <Select aria-label="Template" value={draft.templateId} onChange={(e) => {
             const next = templates.find((t) => t.templateId === e.target.value);
-            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false });
+            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false, delayedDraw: false });
           }}>
             {templates.map((t) => <option key={t.templateId} value={t.templateId}>{t.title}</option>)}
           </Select>
@@ -393,6 +428,40 @@ export function FinancialArrangementBuilder() {
             <p className="text-muted-foreground">The capitalized share is added to principal and repaid at maturity; it is not cash and is never combined with calls or prepayment.</p>
           </fieldset>
         )}
+        {acceptsDraws(draft, template) && (
+          <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4" aria-label="Delayed draws">
+            <legend>Delayed draws</legend>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={delayedDraw} onChange={(e) => update({ delayedDraw: e.target.checked })} />
+              The lender commits more than the start-date principal, and the borrower may draw the rest later
+            </label>
+            {delayedDraw && <>
+              <p className="text-muted-foreground">
+                Planned draws are assumptions, not confirmed funding. Repayment never restores the commitment, and whatever is undrawn lapses
+                on the availability end date. Draws are not combined with calls, puts, prepayment, payment-in-kind interest or opening-principal fees.
+              </p>
+              <div className="grid gap-2 md:grid-cols-3">
+                {text("Total commitment (including start-date principal)", "commitmentAmount", { required: true })}
+                {text("Availability end date", "availabilityEndDate", { type: "date", required: true })}
+                {text(`Annual fee on undrawn commitment (${draft.rateUnit}, optional)`, "commitmentFeeRate")}
+              </div>
+              {draws.map((row, index) => (
+                <div key={index} className="flex flex-wrap items-end gap-2">
+                  <label className="grid gap-1 font-medium text-muted-foreground">Draw {index + 1} date
+                    <Input aria-label={`Draw ${index + 1} date`} type="date" required value={row.date} onChange={(e) => updateDraw(index, { date: e.target.value })} />
+                  </label>
+                  <label className="grid gap-1 font-medium text-muted-foreground">Draw {index + 1} amount
+                    <Input aria-label={`Draw ${index + 1} amount`} required value={row.amount} onChange={(e) => updateDraw(index, { amount: e.target.value })} />
+                  </label>
+                  <Button type="button" size="sm" variant="ghost" aria-label={`Remove draw ${index + 1}`}
+                    onClick={() => update({ draws: draws.filter((_, i) => i !== index) })}>Remove</Button>
+                </div>
+              ))}
+              <Button type="button" size="sm" variant="outline" className="w-fit" disabled={draws.length >= 1200}
+                onClick={() => update({ draws: [...draws, { date: "", amount: "" }] })}>Add planned draw</Button>
+            </>}
+          </fieldset>
+        )}
         {template?.allowsPrepayment && (
           <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4 md:grid-cols-2">
             <legend>Voluntary prepayment</legend>
@@ -434,7 +503,7 @@ export function FinancialArrangementBuilder() {
           {preview.totals ? (
             <p className="font-mono" aria-label="Arrangement totals">
               Interest {bondDecimalText(preview.totals.interest)} · principal {bondDecimalText(preview.totals.principal)} · fees {bondDecimalText(preview.totals.fees)} ·
-              net payments {bondDecimalText(preview.totals.totalPayments)} · WAL {bondDecimalText(preview.totals.weightedAverageLifeYears, "n/a")} years
+              net payments {bondDecimalText(preview.totals.totalPayments)} ·{preview.totals.drawdowns ? ` planned draws ${bondDecimalText(preview.totals.drawdowns)} (not payments) ·` : ""} WAL {bondDecimalText(preview.totals.weightedAverageLifeYears, "n/a")} years
             </p>
           ) : null}
           {submitted && preview.isCalculated ? (
@@ -443,7 +512,7 @@ export function FinancialArrangementBuilder() {
               Download arrangement definition
             </a>
           ) : null}
-          <DenseDataTable rows={preview.cashFlows} getRowId={(row) => `${row.date}:${row.component}:${row.componentId}:${row.feeAccrual?.periodId ?? row.accrualStart ?? ""}`} caption={null}
+          <DenseDataTable rows={preview.cashFlows} getRowId={(row) => `${row.date}:${row.component}:${row.componentId}:${row.feeAccrual?.periodId ?? ""}:${row.accrualStart ?? ""}`} caption={null}
             ariaLabel="Arrangement contractual cash flows" emptyText="No contractual cash flows: see the diagnostics."
             columns={[
               { id: "date", label: "Date", render: (row) => row.date },
@@ -452,7 +521,7 @@ export function FinancialArrangementBuilder() {
               { id: "balance", label: "Closing balance", align: "right", render: (row) => bondDecimalText(row.closingBalance, "") },
               { id: "basis", label: "Basis", render: (row) => row.feeAccrual ? (
                 <div>
-                  <div>Opening principal {bondDecimalText(row.openingBalance)} · annual rate {bondDecimalText(row.feeAccrual.annualRate)} ({row.feeAccrual.rateUnit})</div>
+                  <div>{row.feeAccrual.undrawnCommitment == null ? `Opening principal ${bondDecimalText(row.openingBalance)}` : `Undrawn commitment ${bondDecimalText(row.feeAccrual.undrawnCommitment)}`} · annual rate {bondDecimalText(row.feeAccrual.annualRate)} ({row.feeAccrual.rateUnit})</div>
                   <div>{row.accrualStart} to {row.accrualEnd} · {row.feeAccrual.dayCount} · year fraction {bondDecimalText(row.feeAccrual.yearFraction)}</div>
                 </div>
               ) : row.rateBasis }

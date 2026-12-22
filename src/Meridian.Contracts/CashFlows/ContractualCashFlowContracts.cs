@@ -33,6 +33,7 @@ public sealed record ContractualCashFlowContract(
 /// before the spread is added. They are written only when stated, so contracts without them keep the
 /// same serialized bytes and input hash.</para>
 /// <para><c>SpreadSteps</c>: dated spread changes of an indexed stream; written only when stated.</para>
+/// <para><c>Draws</c>: further principal advanced after the issue date; written only when stated.</para>
 /// </remarks>
 public sealed record ContractualCashFlowStream(
     string StreamId,
@@ -61,7 +62,14 @@ public sealed record ContractualCashFlowStream(
     DateOnly? OpeningBalanceDate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceFloor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceCap = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualSpreadStep>? SpreadSteps = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualSpreadStep>? SpreadSteps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualPrincipalDraw>? Draws = null);
+
+/// <summary>
+/// Principal advanced on <paramref name="Date"/>, after the issue date. Interest accrues on it from that
+/// day. On a shared date the draw is applied before any scheduled repayment.
+/// </summary>
+public sealed record ContractualPrincipalDraw(DateOnly Date, decimal Amount);
 
 /// <summary>
 /// A contractual spread over the reference rate effective from <paramref name="EffectiveDate"/>
@@ -178,8 +186,15 @@ public sealed record ContractualCashFlowEvent(
     decimal RedemptionPremium, decimal PrepaymentPenalty, decimal ClosingBalance,
     CashFlowLegDirection Direction)
 {
+    /// <summary>
+    /// Principal advanced on this date by a stated draw. It moves opposite to repayments and is
+    /// written only when nonzero, so events without draws keep the same serialized bytes and hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal AdvancedPrincipal { get; init; }
+
     public decimal NetCash => (Direction == CashFlowLegDirection.Pay ? -1m : 1m)
-        * (CashInterest + ScheduledPrincipal + ForecastPrepayment + RedeemedPrincipal + RedemptionPremium + PrepaymentPenalty);
+        * (CashInterest + ScheduledPrincipal + ForecastPrepayment + RedeemedPrincipal + RedemptionPremium + PrepaymentPenalty - AdvancedPrincipal);
 }
 public sealed record CashFlowCalendarSnapshot(
     string CalendarId, string ContentHash, DateOnly CoverageStart, DateOnly CoverageEnd,

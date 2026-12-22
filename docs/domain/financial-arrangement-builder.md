@@ -1,8 +1,8 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
+**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, delayed draws with a commitment fee, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-22
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, or a floating-rate loan — from a
@@ -22,7 +22,7 @@ authority.
 | --- | --- |
 | Template | `FinancialArrangementTemplates`: a bounded list of accepted rate kinds, repayments, fees and call rights, with stated limitations. |
 | Contract definition | `FinancialArrangementDefinition` (schema version 1): portable, hashable JSON. |
-| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions. |
+| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions, delayed draws under a commitment. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
@@ -30,6 +30,7 @@ authority.
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
 | Contingent scenario | `FinancialArrangementScenarios.CallScenarios`: the to-maturity case beside one hypothetical whole call per eligible date. |
 | Prepayment right and scenario | `ArrangementPrepaymentTerms` (optional early-repayment fee on prepaid principal); `FinancialArrangementPrepayments.Scenario`: the contractual schedule beside stated hypothetical prepayments. |
+| Delayed draws | `ArrangementDrawdownTerms`: total commitment, availability end date and planned draws, mapped to engine stream `Draws`; `FinancialArrangementDrawdowns` owns the commitment fee. |
 | Observation requirement | `FinancialArrangementScenarios.FixingRequirements`: each reference-rate reset the engine needs and its status at the as-of date. |
 | Portable calculation evidence | `FinancialArrangementEvidencePacket`: exact request, complete preview including fees, retained calendar/curve inputs, supported method versions and content digest. |
 
@@ -43,9 +44,54 @@ authority.
 | `floating-rate-loan` | Reference + spread, dated spread steps on accrual starts, floor/cap on the all-in rate or the reference rate (one stated basis), observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
-approximated: commitment fees (no drawdown model), separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
+approximated: commitment fees without drawdown terms, separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
 and puts outside the bullet template, rate revisions on a floating arrangement, explicit repayments above the
-principal, and unknown templates.
+principal, and unknown templates. Every template also accepts [delayed draws](#delayed-draws-and-commitment-fees)
+unless repayment is equal principal or level payment.
+
+## Delayed draws and commitment fees
+
+`drawdowns` describes a non-revolving commitment that is not fully advanced on the start date:
+
+```json
+"drawdowns": {
+  "commitmentAmount": 200000,
+  "availabilityEndDate": "2027-07-01",
+  "draws": [{ "date": "2026-07-01", "amount": 60000 }, { "date": "2027-01-01", "amount": 20000 }]
+}
+```
+
+- **Commitment.** `commitmentAmount` includes the `principal` advanced on the start date. Repayment never
+  restores it. Undrawn commitment lapses on `availabilityEndDate`, which is also the last date a draw may fall on.
+- **Draws are assumptions.** The borrower elects each draw, so planned draws are labelled `PlannedDraw` and the
+  capability statement reports `DelayedDraws: Partial`. Draws dated before the as-of date are assumed funded as
+  stated (`PastDrawsAssumedFunded`); nothing confirms them. `draws` can be omitted to price the undrawn commitment alone.
+- **Interest.** The shared engine adds each draw to the balance on its date, before any repayment due that day, and
+  splits the accrual there. A draw inside a floating period accrues at the rate already in force for that period.
+- **Repayment.** Bullet repays everything drawn. Interest-only-then-amortizing repays everything drawn in equal
+  installments, so every draw must precede the first one. An explicit schedule is checked against the balance drawn
+  by each date (`RepaymentExceedsDrawnBalance`), and a draw after full repayment is refused.
+- **Commitment fee.** A fee of kind `Commitment` uses the basis `AnnualRateOnLoanAccrualPeriods`: undrawn commitment ×
+  annual rate × the loan's day-count fraction, from each accrual start, draw or lapse to the next. Each piece is one
+  line with its `undrawnCommitment`, rounded once to eight decimals and paid on that period's payment date. The fee
+  stops on the availability end date. Percent-of-original-principal fees still use the start-date advance.
+- **Totals and comparison.** A draw is an advance, not a payment. `totals.drawdowns` reports it, and `totalPayments`
+  excludes it, as it always excluded the start-date advance. Present value and effective annual cost do net each draw on
+  its date. Later advances can allow more than one internal rate, so the annual cost is returned only when the balance
+  compounded at that rate stays nonnegative until the last payment, which proves it is the only solution.
+- **Ladder.** Draws on or after the as-of date, and the interest, principal and commitment fees they change, are
+  labelled `DependsOnPlannedDraw` (they may also depend on a curve). Commitment beyond the planned draws is listed as an excluded contingency.
+- **Break-even** needs the same draws in both arrangements. **Account asset-liability analysis** refuses an
+  arrangement with a draw on or after the analysis date, because it accepts outbound payments only.
+- **Not combined** with calls, puts, prepayment, payment-in-kind interest or opening-balance fees: each leaves the
+  effect on undrawn commitment, or on principal drawn inside a period, unstated.
+
+For the terms above on a 6% annual 30/360 bullet from 2026-01-01 to 2029-01-01 with USD 100,000 advanced at the start and
+a 1% commitment fee: year-one interest is 100,000 × 6% × ½ + 160,000 × 6% × ½ = 7,800, then 10,800 in each later year. The
+fee is 500 on 100,000 undrawn, 200 on 40,000 and 100 on 20,000. Payments total 180,000 + 29,400 + 800 = 210,200.
+
+This is a forward projection of stated terms. The Direct Lending facility preview is separate: it replays recorded
+servicing events to one date. Neither reads or changes the other.
 
 ## Methodology
 
@@ -624,8 +670,7 @@ to the comparison when the analyst chooses to.
 Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
 puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
-fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, revolving balances, forecasts of how much a borrower will draw, fees stated as a percent of commitment, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
 
@@ -706,3 +751,9 @@ and fixed-rate refusal. `FinancialArrangementPutAndRateShiftEndpointTests` (`Mer
 both routes over HTTP, permission refusal, and a refused curve recorded after the as-of date. The
 browser `financial-arrangement-sensitivity-panel.test.tsx` covers both panels, input refusals and an
 accessibility check.
+`FinancialArrangementDrawdownTests` (`Meridian.Contracts.UnitTests`) adds hand-worked delayed draws: split interest,
+the undrawn fee and its lapse, borrower signs, a floating Actual/360 draw and its missing fixing, interest-only then
+amortizing and explicit repayment, 18 refused term sets, a commitment fee paid before accrual end, discounted value
+and unique annual cost, break-even, the ladder split, a rate amendment, an evidence round trip and unchanged JSON
+without draws. The floating-terms endpoint tests cover the HTTP shape, the asset-liability endpoint tests cover the
+refusal, and `financial-arrangement-builder.draws.test.tsx` covers browser authoring.

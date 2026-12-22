@@ -179,6 +179,16 @@ public static partial class ContractualCashFlowEngine
             Require(s.Amortization is not (CashFlowAmortization.EqualPrincipal or CashFlowAmortization.LevelPayment) || s.PrincipalSchedule is not { Count: > 0 } && s.NotionalSchedule is not { Count: > 0 }, "Formula amortization cannot also declare a principal/notional schedule.");
             Require(s.Conventions?.PaymentLagBusinessDays is null or >= 0 and <= 3660, "Payment lag must be between zero and 3660 business days.");
             Require(s.Conventions?.CouponCashBasis is null or "DayCount" or "Level", "Unknown coupon cash basis.");
+            if (s.Draws is { } draws)
+            {
+                Require(draws.Count is > 0 and <= 1200 && draws.All(p => p is not null && p.Amount > 0 && p.Date > contract.IssueDate && p.Date < contract.MaturityDate),
+                    "Draws must be positive and strictly inside the term.");
+                Unique(draws.Select(p => p.Date), "draw");
+                Require(s.ExchangesPrincipal && s.NotionalSchedule is null && s.Amortization is CashFlowAmortization.Bullet or CashFlowAmortization.ExplicitPrincipal,
+                    "Draws require exchanged principal with bullet or explicit repayment.");
+                Require((contract.Exercises ?? []).All(e => e?.StreamId != s.StreamId) && (request.Prepayments ?? []).All(p => p?.StreamId != s.StreamId),
+                    "Draws cannot be combined with exercise rights or prepayment assumptions.");
+            }
             Unique(s.RateSteps?.Select(p => p.EffectiveDate), "rate step");
             Unique(s.NotionalSchedule?.Select(p => p.EffectiveDate), "notional step");
             Unique(s.Resets?.Select(p => p.ResetDate), "reset");
@@ -313,6 +323,34 @@ public static partial class ContractualCashFlowEngine
                     FormattableString.Invariant($"{stream.StreamId}:{p.UnadjustedStart:yyyy-MM-dd}/{p.UnadjustedEnd:yyyy-MM-dd}"),
                     p.AccrualStart, p.AccrualEnd, p.PaymentDate))
                 .ToArray();
+        }
+        catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
+    }
+
+    /// <summary>
+    /// The stream's accrual periods split at each of <paramref name="cuts"/> that falls strictly inside
+    /// one, with the walk's own day-count fraction for each piece. A charge on a balance that changes
+    /// inside a period (such as undrawn commitment) reads these instead of re-implementing accrual.
+    /// Refusals surface as <see cref="ArgumentException"/>.
+    /// </summary>
+    internal static IReadOnlyList<ContractualAccrualSegment> AccrualSegments(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IReadOnlyCollection<DateOnly> cuts, IBusinessDayCalendarSource? calendars)
+    {
+        try
+        {
+            var schedule = BuildSchedule(contract, stream, ResolveCalendar(stream, calendars));
+            var segments = new List<ContractualAccrualSegment>();
+            foreach (var p in schedule.Periods)
+            {
+                var periodId = FormattableString.Invariant($"{stream.StreamId}:{p.UnadjustedStart:yyyy-MM-dd}/{p.UnadjustedEnd:yyyy-MM-dd}");
+                var left = p.AccrualStart;
+                foreach (var right in cuts.Where(c => c > p.AccrualStart && c < p.AccrualEnd).Distinct().Order().Append(p.AccrualEnd))
+                {
+                    segments.Add(new(periodId, left, right, p.PaymentDate, Fraction(stream, p, schedule, left, right)));
+                    left = right;
+                }
+            }
+            return segments;
         }
         catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
     }

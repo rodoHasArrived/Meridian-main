@@ -172,6 +172,7 @@ public sealed partial class WorkstationEndpointsTests
     [InlineData("lender", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
     [InlineData("floating", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
     [InlineData("negative", HttpStatusCode.UnprocessableEntity, "Borrower receipts")]
+    [InlineData("draw", HttpStatusCode.UnprocessableEntity, "Borrower receipts")]
     [InlineData("adjusted", HttpStatusCode.UnprocessableEntity, "unadjusted dates")]
     [InlineData("future", HttpStatusCode.UnprocessableEntity, "on or before the analysis date")]
     [InlineData("both", HttpStatusCode.BadRequest, "exactly one liability source")]
@@ -197,6 +198,7 @@ public sealed partial class WorkstationEndpointsTests
             "lender" => definition with { Perspective = ArrangementPerspective.Lender },
             "floating" => definition with { Floating = new("Synthetic index", 2m), FixedRate = null },
             "negative" => definition with { FixedRate = -6m },
+            "draw" => definition with { Drawdowns = new(150_000m, date.AddYears(1), [new(date.AddMonths(6), 50_000m)]) },
             "adjusted" => definition with { Conventions = ScheduleConventionTerms.Empty with { BusinessDayConvention = "Preceding" } },
             "future" => definition with { StartDate = date.AddDays(1) },
             _ => definition

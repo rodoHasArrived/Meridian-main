@@ -12,7 +12,9 @@ public static class FinancialArrangementAnalysis
         "Contractual cash from the shared engine, per component, from a common as-of date. Present value discounts each payment at one "
         + "user-supplied annual-compounded rate over Act/365F years from the as-of date. Effective annual cost solves the same discounting "
         + "for the rate that equates start-date net proceeds (principal less start-date fees) with later net payments. Reverse cash flows "
-        + "reduce payments. Annual cost is unavailable if any later date has a net receipt or the solution falls outside –99% to 1000%. "
+        + "reduce payments. Planned draws after the start date are not payments: totals exclude them, and present value and annual cost net each one "
+        + "against payments on its date. Annual cost is unavailable if any later date has another net receipt, if draws leave more than one "
+        + "possible solution, or if the solution falls outside –99% to 1000%. "
         + "Analytical only: not fair value, no credit, "
         + "curve or optionality adjustment, and no currency conversion.";
 
@@ -123,6 +125,8 @@ public static class FinancialArrangementAnalysis
     /// Annual-compounded rate equating start-date net proceeds (principal less start-date fees) with
     /// later net payments, by bisection. Requires a positive initial advance and nonnegative net
     /// payments on each later date so that discounted payments decrease monotonically with the rate.
+    /// Planned draws are later advances, so with them the solution is returned only when the balance
+    /// compounded at that rate never turns negative before the last payment, which makes it unique.
     /// </summary>
     public static decimal? EffectiveAnnualCost(FinancialArrangementPreview preview)
     {
@@ -138,7 +142,8 @@ public static class FinancialArrangementAnalysis
             .GroupBy(l => l.Date)
             .Select(g => (Years: (g.Key.DayNumber - start.DayNumber) / 365d, Amount: (double)g.Sum(l => direction * l.Amount)))
             .ToArray();
-        if (proceeds <= 0 || flows.Any(f => f.Amount < 0) || !flows.Any(f => f.Amount > 0))
+        var hasDraws = FinancialArrangementDrawdowns.HasPlannedDraws(preview.Definition);
+        if (proceeds <= 0 || (!hasDraws && flows.Any(f => f.Amount < 0)) || !flows.Any(f => f.Amount > 0))
             return null;
         double Gap(double rate) => flows.Sum(f => f.Amount / Math.Pow(1d + rate, f.Years)) - proceeds;
         double low = -0.99, high = 10d;
@@ -152,7 +157,30 @@ public static class FinancialArrangementAnalysis
             else
                 low = mid;
         }
-        return decimal.Round((decimal)((low + high) / 2d), 8, MidpointRounding.AwayFromZero);
+        var solution = (low + high) / 2d;
+        if (hasDraws && !KeepsBalanceNonNegative(proceeds, flows, solution))
+            return null;
+        return decimal.Round((decimal)solution, 8, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// Whether the outstanding balance compounded at <paramref name="rate"/> stays nonnegative before the
+    /// last flow. A higher rate then only raises every later balance and a lower one only reduces it, so no
+    /// other rate can end at zero and the internal rate is unique.
+    /// </summary>
+    private static bool KeepsBalanceNonNegative(double proceeds, IEnumerable<(double Years, double Amount)> flows, double rate)
+    {
+        var balance = proceeds;
+        var years = 0d;
+        var ordered = flows.OrderBy(f => f.Years).ToArray();
+        foreach (var flow in ordered.SkipLast(1))
+        {
+            balance = balance * Math.Pow(1d + rate, flow.Years - years) - flow.Amount;
+            years = flow.Years;
+            if (balance < -1e-9 * proceeds)
+                return false;
+        }
+        return true;
     }
 
     /// <summary>
