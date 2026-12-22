@@ -22,7 +22,7 @@ authority.
 | --- | --- |
 | Template | `FinancialArrangementTemplates`: a bounded list of accepted rate kinds, repayments, fees and call rights, with stated limitations. |
 | Contract definition | `FinancialArrangementDefinition` (schema version 1): portable, hashable JSON. |
-| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions, a commitment with dated draws. |
+| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions, a commitment with dated draws and reductions. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
@@ -40,9 +40,9 @@ authority.
 | `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call and Bermudan holder put, each from a first date (retained, never assumed) | Optional; preserve only |
 | `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve, or recast for equal principal and level payment |
 | `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve only |
-| `floating-rate-loan` | Reference + spread, dated spread steps on accrual starts, floor/cap on the all-in rate or the reference rate (one stated basis), observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
-| `fixed-rate-delayed-draw-loan` | Fixed, optional dated revisions | Bullet, explicit schedule | Upfront, periodic fixed, exit, commitment | — | — |
-| `floating-rate-delayed-draw-loan` | As `floating-rate-loan` | Bullet, explicit schedule | Upfront, periodic fixed, exit, commitment | — | — |
+| `floating-rate-loan` | Reference + spread, dated spread steps on accrual starts, floor/cap on the all-in rate or the reference rate (one stated basis), observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule, or N interest-only periods then equal principal | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
+| `fixed-rate-delayed-draw-loan` | Fixed, optional dated revisions | Bullet, explicit schedule, or N interest-only periods then equal principal | Upfront, periodic fixed, exit, commitment | — | — |
+| `floating-rate-delayed-draw-loan` | As `floating-rate-loan` | Bullet, explicit schedule, or N interest-only periods then equal principal | Upfront, periodic fixed, exit, commitment | — | — |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
 approximated: commitment fees and draws outside the delayed-draw templates, separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
@@ -613,9 +613,20 @@ when absent, so other definitions, engine contracts, output hashes and evidence 
   for an actual loan and treats its last availability date as inclusive.
 - **Percentage fees** state `PercentOfCommitment`. `PercentOfOriginalPrincipal` is refused because it does
   not say whether undrawn amounts count.
-- **Reconciliation.** `commitment` lists each accrual period: opening undrawn less drawn less expired
-  equals closing undrawn. Every unit of the commitment is either drawn on a stated date or expires. A
-  schedule that does not reconcile is not shown.
+- **Commitment reductions.** Optional `delayedDraw.reductions` (`date`, `amount`, `reason`) permanently cancel
+  undrawn commitment. A reduction moves no cash and never changes the outstanding balance. It lowers the
+  commitment fee base from its own date. A `PercentOfCommitment` fee stays on the original commitment. Each
+  reduction falls after the start date and before the termination date, and draws plus reductions can never
+  exceed the commitment (`CommitmentReductionsExceedUndrawn`). A draw and a reduction may share a date, because
+  both lower the undrawn amount and their order does not matter. No cancellation fee is assumed.
+- **Reconciliation.** `commitment` lists each accrual period: opening undrawn less drawn less cancelled less
+  expired equals closing undrawn. Every unit of the commitment is drawn on a stated date, cancelled or
+  expires. A schedule that does not reconcile is not shown.
+- **Equal principal after the draw period.** `InterestOnlyThenEqualPrincipal` divides the total *drawn*, not the
+  commitment, over the payment dates after the stated interest-only periods. The final repayment absorbs cent
+  rounding. The first repayment must fall after the commitment terminates, because the amount to repay is not
+  settled before then. An earlier date is refused (`AmortizationStartsBeforeCommitmentEnds`) with the smallest
+  interest-only count that works. The count is always stated, never inferred from the termination date.
 - **Repayment** can start while draws continue, but never exceeds what is drawn and outstanding
   (`PrincipalScheduleExceedsDrawn`). A draw and a repayment on one date are refused because their order
   is not stated. Repaid principal does not restore the commitment.
@@ -644,9 +655,33 @@ Worked example: USD 1,000,000 committed for three years at 6%, annual 30/360, wi
 
 With the 10,000 upfront fee and 700,000 of principal, the borrower pays 833,000. The other 300,000 expires undrawn.
 
-Not modeled: revolving re-borrowing, commitment reductions, draw conditions, notice and minimum amounts, fees
+Term-out example: the same loan without the upfront fee, with one interest-only period and 200,000 cancelled on 2026-10-01.
+
+| Date | Interest | Commitment fee | Principal |
+| --- | --- | --- | --- |
+| 2027-01-01 | 33,000 | 600,000 × 1% × ½ + 300,000 × 1% × ¼ + 100,000 × 1% × ¼ = 4,000 | — |
+| 2028-01-01 | 42,000 | 100,000 × 1% × ½ = 500 | 350,000 |
+| 2029-01-01 | 350,000 × 6% = 21,000 | — | 350,000 |
+
+The borrower pays 800,500. Of the 1,000,000 commitment, 700,000 is drawn, 200,000 is cancelled and 100,000 expires.
+Without the cancellation the fees are 6,000, so cancelling saves 1,500. Adding both versions to a comparison shows that difference.
+
+In the **obligation ladder**, repayments stay `ProjectedFromAssumedDraws` while anything can still be drawn. They become
+contractual once the commitment terminates, or once the rest of it has been cancelled.
+
+Not modeled: revolving re-borrowing, cancellation fees, draw conditions, notice and minimum amounts, fees
 charged per draw, draw probability, and accounting for the unfunded commitment. Prepayment, calls, puts,
-payment-in-kind interest and formula amortization are not combined with draws.
+payment-in-kind interest, level-payment amortization and equal principal without an interest-only count are not combined with draws.
+
+## Short first period
+
+`conventions.firstRegularDate` ends an irregular first period, for example when a loan closes mid-quarter and then pays on
+quarter ends. The [schedule kernel](contractual-schedule.md) builds the dates, and the first period accrues only its own days.
+It counts as one of the stated interest-only periods. A floating loan needs a fixing for it like any other period. In the
+browser, enter **First regular payment date**. The form then sends a complete `conventions` block, because evidence export refuses
+an incomplete one. Leaving it blank omits the block, so other definitions keep their hashes.
+
+USD 120,000 at 6% quarterly 30/360 from 2026-02-15, regular from 2026-04-01: the first period is 46 days and pays 120,000 × 6% × 46/360 = 920.
 
 ## Break-even terms
 
@@ -683,7 +718,7 @@ to the comparison when the analyst chooses to.
 Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
 puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, revolving balances, commitment reductions,
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, revolving balances,
 multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
@@ -692,6 +727,8 @@ transaction authority.
 
 `FinancialArrangementDelayedDrawTests` (`Meridian.Contracts.UnitTests`) carries the hand-worked delayed-draw
 fixtures for both templates, their refusals and every consumer listed above.
+`FinancialArrangementTermOutTests` carries those for equal principal after the draw period, reductions, interest-only
+floating loans and the short first period.
 `FinancialArrangementDelayedDrawEndpointTests` (`Meridian.Tests`) covers the routes and replay on a fresh host,
 and `financial-arrangement-delayed-draw.test.tsx` covers browser authoring.
 

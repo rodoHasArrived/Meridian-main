@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Calendars;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -8,7 +9,7 @@ public sealed record ArrangementUndrawnSegment(DateOnly Start, DateOnly End, dec
 
 /// <summary>
 /// The commitment over one accrual period. <c>OpeningUndrawn</c> is before any movement on the first
-/// day, so <c>OpeningUndrawn - Drawn - Expired = ClosingUndrawn</c> and each closing amount is the next
+/// day, so <c>OpeningUndrawn - Drawn - Cancelled - Expired = ClosingUndrawn</c> and each closing amount is the next
 /// opening amount.
 /// </summary>
 public sealed record ArrangementCommitmentPeriod(
@@ -16,15 +17,23 @@ public sealed record ArrangementCommitmentPeriod(
     decimal OpeningUndrawn, decimal Drawn, decimal Expired, decimal ClosingUndrawn,
     IReadOnlyList<ArrangementUndrawnSegment> Segments)
 {
-    public bool Reconciles => OpeningUndrawn - Drawn - Expired == ClosingUndrawn;
+    /// <summary>Undrawn commitment permanently cancelled in the period. Zero, and omitted from JSON, without a stated reduction.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal Cancelled { get; init; }
+
+    public bool Reconciles => OpeningUndrawn - Drawn - Cancelled - Expired == ClosingUndrawn;
 }
 
-/// <summary>The whole commitment: every unit is either drawn on a stated date or expires undrawn.</summary>
+/// <summary>The whole commitment: every unit is drawn on a stated date, cancelled by a stated reduction or expires undrawn.</summary>
 public sealed record ArrangementCommitmentUtilization(
     decimal Commitment, decimal TotalDrawn, decimal ExpiredUndrawn, DateOnly CommitmentTerminationDate,
     IReadOnlyList<ArrangementCommitmentPeriod> Periods)
 {
-    public bool Reconciles => Commitment == TotalDrawn + ExpiredUndrawn && Periods.Count > 0
+    /// <summary>Total of the stated reductions. Zero, and omitted from JSON, without one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal TotalCancelled { get; init; }
+
+    public bool Reconciles => Commitment == TotalDrawn + TotalCancelled + ExpiredUndrawn && Periods.Count > 0
         && Periods.All(p => p.Reconciles) && Periods[0].OpeningUndrawn == Commitment && Periods[^1].ClosingUndrawn == 0m
         && Periods.Zip(Periods.Skip(1)).All(p => p.First.ClosingUndrawn == p.Second.OpeningUndrawn);
 }
@@ -60,6 +69,29 @@ public static class FinancialArrangementDelayedDraw
     /// <summary>The balance outstanding from the start date: the start-date draw, if any.</summary>
     internal static decimal InitialPrincipal(FinancialArrangementDefinition d)
         => d.DelayedDraw is null ? d.Principal : Advances(d).Where(x => x.Date == d.StartDate).Sum(x => x.Amount);
+
+    /// <summary>Everything advanced over the term: the whole principal, or the total of the stated draws.</summary>
+    internal static decimal TotalAdvanced(FinancialArrangementDefinition d)
+        => d.DelayedDraw is null ? d.Principal : Advances(d).Sum(x => x.Amount);
+
+    private static ArrangementCommitmentReduction[] Reductions(FinancialArrangementDefinition d)
+        => (d.DelayedDraw?.Reductions ?? []).Where(x => x is not null).OrderBy(x => x.Date).ToArray();
+
+    /// <summary>
+    /// Equal installments divide the total drawn, which is settled only once the commitment terminates.
+    /// An earlier or same-day first installment is refused with the smallest interest-only count that works.
+    /// </summary>
+    internal static ArrangementDiagnostic? RepaymentStartIssue(FinancialArrangementDefinition d, IReadOnlyList<DateOnly> paymentDates, int interestOnlyPeriods)
+    {
+        if (d.DelayedDraw is not { } terms || paymentDates[interestOnlyPeriods] > terms.CommitmentTerminationDate)
+            return null;
+        var needed = paymentDates.Count(date => date <= terms.CommitmentTerminationDate);
+        return new("AmortizationStartsBeforeCommitmentEnds", ArrangementDiagnosticSeverity.Error, "repayment.interestOnlyPeriods",
+            string.Create(CultureInfo.InvariantCulture, $"The first equal repayment would fall on {paymentDates[interestOnlyPeriods]:yyyy-MM-dd}, but the amount drawn is not settled until the commitment terminates on {terms.CommitmentTerminationDate:yyyy-MM-dd}. ")
+            + (needed < paymentDates.Count
+                ? string.Create(CultureInfo.InvariantCulture, $"State at least {needed} interest-only periods, or list explicit repayments.")
+                : "No payment date remains after it; use bullet or explicit repayment."));
+    }
 
     internal static IReadOnlyList<ContractualPrincipalAdvance>? LaterAdvances(FinancialArrangementDefinition d)
     {
@@ -138,11 +170,50 @@ public static class FinancialArrangementDelayedDraw
             }
             undrawn -= draw.Amount;
         }
+        if (!ValidateReductions(d, terms, ref undrawn, issues))
+            return;
         if (undrawn > 0)
             Add("UndrawnCommitmentExpires", ArrangementDiagnosticSeverity.Info, DrawsField,
                 string.Create(CultureInfo.InvariantCulture, $"{undrawn} of the commitment is not drawn in this schedule and expires on {end:yyyy-MM-dd}."));
         if (d.Repayment is { Kind: ArrangementRepaymentKind.ExplicitSchedule, Schedule: { Count: > 0 } rows } && rows.All(r => r is { Amount: > 0 }))
             ValidateRepayments(draws, rows, issues);
+    }
+
+    /// <summary>
+    /// Each reduction cancels commitment that no stated draw uses. Draws and reductions only ever lower the
+    /// undrawn amount, so checking their total against the commitment also covers every date in between.
+    /// </summary>
+    private static bool ValidateReductions(FinancialArrangementDefinition d, ArrangementDelayedDrawTerms terms, ref decimal undrawn,
+        List<ArrangementDiagnostic> issues)
+    {
+        const string ReductionsField = $"{Field}.reductions";
+        bool Refuse(string code, string message)
+        {
+            issues.Add(new(code, ArrangementDiagnosticSeverity.Error, ReductionsField, message));
+            return false;
+        }
+        if (terms.Reductions is not { } reductions)
+            return true;
+        if (reductions.Count == 0)
+            return Refuse("CommitmentReductionsEmpty", "Omit reductions rather than sending an empty list.");
+        if (reductions.Count > MaxDraws)
+            return Refuse("TooManyRows", $"At most {MaxDraws} commitment reductions are supported.");
+        if (reductions.Any(x => x is null || x.Amount <= 0))
+            return Refuse("CommitmentReductionInvalid", "Each commitment reduction must have a date and a positive amount.");
+        if (reductions.Any(x => string.IsNullOrWhiteSpace(x.Reason)))
+            return Refuse("CommitmentReductionReasonRequired", "Each commitment reduction records the clause or election it comes from.");
+        if (reductions.Any(x => x.Date <= d.StartDate || x.Date >= terms.CommitmentTerminationDate))
+            return Refuse("CommitmentReductionOutsideCommitmentPeriod", "Each reduction must fall after the start date and before the commitment termination date, when any remaining undrawn amount expires anyway.");
+        if (reductions.Select(x => x.Date).Distinct().Count() != reductions.Count)
+            return Refuse("CommitmentReductionDuplicate", "Each reduction date may appear once.");
+        foreach (var reduction in reductions)
+        {
+            if (reduction.Amount > undrawn)
+                return Refuse("CommitmentReductionsExceedUndrawn",
+                    string.Create(CultureInfo.InvariantCulture, $"The stated draws and reductions together exceed the {d.Principal} commitment; a reduction can only cancel commitment that no draw uses."));
+            undrawn -= reduction.Amount;
+        }
+        return true;
     }
 
     /// <summary>Repayments may start while draws continue, but can never exceed what has been drawn so far.</summary>
@@ -184,11 +255,12 @@ public static class FinancialArrangementDelayedDraw
         var terms = d.DelayedDraw!;
         var end = terms.CommitmentTerminationDate;
         var draws = Advances(d);
+        var reductions = Reductions(d);
         var stream = contract.Streams[0];
         IReadOnlyList<ContractualAccrualSegment> segments, whole;
         try
         {
-            segments = ContractualCashFlowEngine.AccrualSegments(contract, stream, calendars, draws.Select(x => x.Date).Append(end));
+            segments = ContractualCashFlowEngine.AccrualSegments(contract, stream, calendars, draws.Select(x => x.Date).Concat(reductions.Select(x => x.Date)).Append(end));
             whole = ContractualCashFlowEngine.AccrualSegments(contract, stream, calendars, []);
         }
         catch (ArgumentException ex)
@@ -206,25 +278,34 @@ public static class FinancialArrangementDelayedDraw
             // still belong to the first and last period, so the commitment always reconciles.
             bool Belongs(DateOnly date) => (i == 0 || date >= period.PeriodStart) && (i == whole.Count - 1 || date < period.PeriodEnd);
             var drawn = draws.Where(x => Belongs(x.Date)).Sum(x => x.Amount);
-            var expired = Belongs(end) ? opening - drawn : 0m;
+            var cancelled = reductions.Where(x => Belongs(x.Date)).Sum(x => x.Amount);
+            var expired = Belongs(end) ? opening - drawn - cancelled : 0m;
             var own = byPeriod[period.PeriodId];
-            periods.Add(new(period.PeriodId, period.PeriodStart, period.PeriodEnd, period.PaymentDate, opening, drawn, expired, opening - drawn - expired,
+            periods.Add(new(period.PeriodId, period.PeriodStart, period.PeriodEnd, period.PaymentDate, opening, drawn, expired, opening - drawn - cancelled - expired,
                 own.Select(s => new ArrangementUndrawnSegment(s.Start, s.End,
-                    s.Start >= end ? 0m : d.Principal - draws.Where(x => x.Date <= s.Start).Sum(x => x.Amount), s.YearFraction)).ToArray()));
+                    s.Start >= end ? 0m : d.Principal - draws.Where(x => x.Date <= s.Start).Sum(x => x.Amount)
+                        - reductions.Where(x => x.Date <= s.Start).Sum(x => x.Amount), s.YearFraction)).ToArray())
+            { Cancelled = cancelled });
             opening = periods[^1].ClosingUndrawn;
             var split = own.Sum(s => s.YearFraction);
             // 1e-12 of a year is far below a day, so only a real day-count difference is reported.
             if (Math.Abs(split - period.YearFraction) > 0.000000000001m)
                 diagnostics.Add(new("SplitAccrualNotAdditive", ArrangementDiagnosticSeverity.Warning, "dayCount",
-                    string.Create(CultureInfo.InvariantCulture, $"Under {d.DayCount}, splitting the {period.PeriodStart:yyyy-MM-dd} to {period.PeriodEnd:yyyy-MM-dd} period at its draw or termination dates gives a year fraction of {split:0.########} instead of {period.YearFraction:0.########}. Interest and commitment fees use the split fractions; confirm the agreement's convention.")));
+                    string.Create(CultureInfo.InvariantCulture, $"Under {d.DayCount}, splitting the {period.PeriodStart:yyyy-MM-dd} to {period.PeriodEnd:yyyy-MM-dd} period at its draw{(reductions.Length > 0 ? ", reduction" : "")} or termination dates gives a year fraction of {split:0.########} instead of {period.YearFraction:0.########}. ")
+                    // A reduction never touches the outstanding balance, so interest does not split at it.
+                    + (reductions.Length > 0
+                        ? "Commitment fees use these split fractions; interest splits only where the outstanding balance or rate changes. Confirm the agreement's convention."
+                        : "Interest and commitment fees use the split fractions; confirm the agreement's convention.")));
         }
         if ((d.Fees ?? []).Any(f => f.Kind == ArrangementFeeKind.Commitment) && whole.Any(p => p.PaymentDate < p.PeriodEnd))
             diagnostics.Add(new("FeePaidBeforeAccrualEnd", ArrangementDiagnosticSeverity.Unsupported, "fees", "Commitment fees require payment on or after the accrual end."));
         var total = draws.Sum(x => x.Amount);
-        var utilization = new ArrangementCommitmentUtilization(d.Principal, total, d.Principal - total, end, periods);
+        var totalCancelled = reductions.Sum(x => x.Amount);
+        var utilization = new ArrangementCommitmentUtilization(d.Principal, total, d.Principal - total - totalCancelled, end, periods)
+        { TotalCancelled = totalCancelled };
         if (!utilization.Reconciles)
             diagnostics.Add(new("CommitmentDoesNotReconcile", ArrangementDiagnosticSeverity.Error, Field,
-                "Drawn and expired amounts do not add back to the commitment, so nothing is shown."));
+                "Drawn, cancelled and expired amounts do not add back to the commitment, so nothing is shown."));
         return utilization;
     }
 
@@ -280,12 +361,21 @@ public static class FinancialArrangementDelayedDraw
             $"The undrawn commitment expires on {terms.CommitmentTerminationDate:yyyy-MM-dd}. Repaid principal cannot be drawn again. Weighted-average life is measured from the as-of date, not from each draw.");
         if ((d.Fees ?? []).Any(f => f?.Kind == ArrangementFeeKind.Commitment))
             yield return "Commitment fees accrue on the undrawn commitment, up to but excluding the termination date, using the loan's accrual periods, day count and payment dates. A draw reduces the undrawn amount from its own date.";
+        if (Reductions(d) is { Length: > 0 } reductions)
+            yield return string.Create(CultureInfo.InvariantCulture,
+                $"Commitment reductions: {string.Join("; ", reductions.Select(x => string.Create(CultureInfo.InvariantCulture, $"{x.Amount} on {x.Date:yyyy-MM-dd} ({x.Reason.Trim()})")))}. Each cancels undrawn commitment from its own date, moves no cash and cannot be reinstated. A fee stated as a percent of commitment stays on the original {d.Principal}.");
+        if (d.Repayment is { Kind: ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal })
+            yield return "Equal repayments divide the total drawn over the payment dates after the interest-only periods; the final repayment absorbs cent rounding. If the borrower draws a different total, every repayment changes.";
     }
 
-    internal static ArrangementCapability Capability(bool calculated)
+    // The wording without a reduction is retained in evidence packets, so it stays byte for byte.
+    internal static ArrangementCapability Capability(FinancialArrangementDefinition d, bool calculated)
         => new(CapabilityName, calculated ? ArrangementSupportLevel.Partial : ArrangementSupportLevel.Unsupported,
-            "Cash flows follow the stated draw schedule only. Draw probability, revolving re-borrowing, commitment reductions, draw conditions and "
-            + "accounting for the unfunded commitment are not determined.");
+            d.DelayedDraw?.Reductions is null
+                ? "Cash flows follow the stated draw schedule only. Draw probability, revolving re-borrowing, commitment reductions, draw conditions and "
+                    + "accounting for the unfunded commitment are not determined."
+                : "Cash flows follow the stated draws and commitment reductions only. Draw or cancellation probability, revolving re-borrowing, cancellation fees, "
+                    + "draw conditions and accounting for the unfunded commitment are not determined.");
 
     /// <summary>
     /// Annual-compounded rate (Act/365F) at which the borrower's dated proceeds equal its dated payments.
@@ -345,11 +435,15 @@ public static class FinancialArrangementDelayedDraw
             _ => false
         };
 
-    /// <summary>The commitment not drawn before <paramref name="asOf"/> while it remains available; a draw dated that day is still an assumption.</summary>
+    /// <summary>The commitment neither drawn nor cancelled before <paramref name="asOf"/> while it remains available; a movement dated that day is still an assumption.</summary>
     internal static decimal AvailableUndrawn(FinancialArrangementDefinition d, DateOnly asOf)
         => d.DelayedDraw is { } terms && asOf <= terms.CommitmentTerminationDate
-            ? d.Principal - Advances(d).Where(x => x.Date < asOf).Sum(x => x.Amount)
+            ? d.Principal - Advances(d).Where(x => x.Date < asOf).Sum(x => x.Amount) - Reductions(d).Where(x => x.Date < asOf).Sum(x => x.Amount)
             : 0m;
+
+    /// <summary>The available commitment that no stated draw or reduction dated on or after <paramref name="asOf"/> uses.</summary>
+    internal static decimal UnscheduledUndrawn(FinancialArrangementDefinition d, DateOnly asOf)
+        => AvailableUndrawn(d, asOf) - Advances(d).Where(x => x.Date >= asOf).Sum(x => x.Amount) - Reductions(d).Where(x => x.Date >= asOf).Sum(x => x.Amount);
 
     private static bool CanStillDraw(FinancialArrangementDefinition d, DateOnly asOf) => AvailableUndrawn(d, asOf) > 0m;
 }

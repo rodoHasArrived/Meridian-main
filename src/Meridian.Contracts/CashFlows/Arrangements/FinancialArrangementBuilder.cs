@@ -363,10 +363,17 @@ public static class FinancialArrangementBuilder
                         $"The schedule has {dates.Count} payment periods; at least one must remain for repayment."));
                     return (null, diagnostics);
                 }
+                if (FinancialArrangementDelayedDraw.RepaymentStartIssue(d, dates, interestOnly) is { } startIssue)
+                {
+                    diagnostics.Add(startIssue);
+                    return (null, diagnostics);
+                }
                 var amortizing = dates.Count - interestOnly;
-                var regular = decimal.Round(d.Principal / amortizing, 2, MidpointRounding.AwayFromZero);
+                // What is repaid is what was advanced: the principal, or the total drawn of a commitment.
+                var advanced = FinancialArrangementDelayedDraw.TotalAdvanced(d);
+                var regular = decimal.Round(advanced / amortizing, 2, MidpointRounding.AwayFromZero);
                 var schedule = dates.Skip(interestOnly)
-                    .Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == amortizing - 1 ? d.Principal - regular * (amortizing - 1) : regular))
+                    .Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == amortizing - 1 ? advanced - regular * (amortizing - 1) : regular))
                     .ToArray();
                 if (schedule[^1].Amount < 0)
                 {
@@ -701,7 +708,7 @@ public static class FinancialArrangementBuilder
         if (d.CapitalizedInterest is not null)
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementCapitalizedInterest.Capability(calculated));
         if (d.DelayedDraw is not null)
-            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementDelayedDraw.Capability(calculated));
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementDelayedDraw.Capability(d, calculated));
         return list;
     }
 
