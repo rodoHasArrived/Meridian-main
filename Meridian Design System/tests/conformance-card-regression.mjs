@@ -32,7 +32,14 @@ try {
   assert.equal(await run('mounted', '<svg width="80" height="40" role="img" aria-label="Exposure profile"><rect width="80" height="40"/></svg>'), null);
   assert.equal(await run('mounted', '<svg width="80" height="40"><title>Exposure profile</title><path d="M0 0L80 40"/></svg>'), null);
   assert.equal(await run('mounted', '<p id="label">Exposure profile</p><svg width="80" height="40" aria-labelledby="label"><circle cx="20" cy="20" r="10"/></svg>'), null);
-  console.log('PASS specimen mount assertion: small text and loaded named media count as rendered content');
+  const framed = text => `<iframe title="Theme specimen" style="width:300px;height:80px" srcdoc="<!doctype html><html><body><p>${text}</p></body></html>"></iframe>`;
+  await run('mounted', framed('A themed specimen whose content is drawn inside its own frame.'));
+  await page.frames()[1].waitForLoadState('load');
+  assert.equal(await page.evaluate(() => window.MeridianConformance.CARD_ASSERTIONS.find(rule => rule.id === 'mounted').run(document, window)), null);
+  await run('mounted', framed(''));
+  await page.frames()[1].waitForLoadState('load');
+  assert(await page.evaluate(() => window.MeridianConformance.CARD_ASSERTIONS.find(rule => rule.id === 'mounted').run(document, window)));
+  console.log('PASS specimen mount assertion: small text, loaded named media and framed specimens count as rendered content; an empty frame does not');
 
   assert(await run('mounted', '<div id="root"></div>'));
   assert(await run('mounted', `${'<div></div>'.repeat(16)}<script>window.fixtureNoise = 'This long script is not rendered specimen content.';</script>`));

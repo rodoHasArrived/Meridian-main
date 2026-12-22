@@ -31,6 +31,9 @@ public sealed partial class WorkstationEndpointsTests
             new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -20%", -20m)]));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var comparison = await app.GetTestClient().PostAsJsonAsync($"{MarginStressRunsRoute}/compare",
+            new MarginStressRunComparisonRequestDto(Guid.NewGuid().ToString("N"), "Down", Guid.NewGuid().ToString("N"), "Down"));
+        comparison.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -54,11 +57,18 @@ public sealed partial class WorkstationEndpointsTests
             new MarginStressRunRequestDto([new MarginStressScenarioDto("Wipeout", -150m)]));
         var list = await client.GetFromJsonAsync<List<MarginStressRunSummaryDto>>(MarginStressRunsRoute, ServerJsonOptions);
         var missing = await client.GetAsync($"{MarginStressRunsRoute}/{Guid.NewGuid():N}");
+        var hiddenSource = await client.PostAsJsonAsync(MarginStressRunsRoute,
+            new MarginStressRunRequestDto([new MarginStressScenarioDto("Down", -20m)], Retain: true,
+                SourceRunId: Guid.NewGuid().ToString("N")));
+        var missingComparison = await client.PostAsJsonAsync($"{MarginStressRunsRoute}/compare",
+            new MarginStressRunComparisonRequestDto(Guid.NewGuid().ToString("N"), "Down", Guid.NewGuid().ToString("N"), "Down"));
 
         run.StatusCode.Should().Be(HttpStatusCode.BadRequest, "no retained account evidence belongs to this caller");
         invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         list.Should().BeEmpty();
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        hiddenSource.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        missingComparison.StatusCode.Should().Be(HttpStatusCode.NotFound);
         Directory.Exists(Path.Combine(root, "risk", "margin-stress-runs")).Should().BeFalse("a rejected run retains nothing");
     }
 
@@ -140,6 +150,54 @@ public sealed partial class WorkstationEndpointsTests
                     Proposals: [proposal with { Adjustments = [new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.ReducePosition, Symbol: "XYZ", ReducePercent: 0m)] }]));
             refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             (await File.ReadAllTextAsync(path)).Should().Be(JsonSerializer.Serialize(artifact, options), "a proposal never rewrites the evidence");
+
+            var retainedPath = Path.Combine(root, "risk", "margin-stress-runs", $"{run.RunId}.json");
+            var originalRunBytes = await File.ReadAllBytesAsync(retainedPath);
+            // A later authorized source refresh changes assets to 180,000 and equity to 130,000.
+            var updated = artifact with
+            {
+                RetainedAtUtc = asOf.AddDays(1).AddHours(1),
+                Records = [artifact.Records.Single() with { CashAmount = 180_000m, Price = 180m }],
+                AccountSnapshots = [artifact.AccountSnapshots.Single() with { AsOf = asOf.AddDays(1), Equity = 130_000m }]
+            };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(updated, options));
+            var updatedEvidence = await File.ReadAllBytesAsync(path);
+
+            var frozenResponse = await client.PostAsJsonAsync(MarginStressRunsRoute,
+                new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -30%", -30m)], Retain: true, SourceRunId: run.RunId));
+            frozenResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var frozen = (await frozenResponse.Content.ReadFromJsonAsync<MarginStressRunDto>(ServerJsonOptions))!;
+            frozen.RunId.Should().NotBe(run.RunId);
+            frozen.SourceRunId.Should().Be(run.RunId);
+            frozen.Baselines.Single().Fingerprint.Should().Be(run.Baselines.Single().Fingerprint);
+            frozen.Scenarios.Single().Accounts.Single().StressedEquity.Should().Be(55_000m);
+            var reopenedFrozen = await client.GetFromJsonAsync<MarginStressRunDto>($"{MarginStressRunsRoute}/{frozen.RunId}", ServerJsonOptions);
+            reopenedFrozen!.SourceRunId.Should().Be(run.RunId);
+
+            var comparisonRequest = new MarginStressRunComparisonRequestDto(run.RunId, "Equity -20%", frozen.RunId, "Equity -30%");
+            var comparisonResponse = await client.PostAsJsonAsync($"{MarginStressRunsRoute}/compare", comparisonRequest);
+            comparisonResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var comparison = (await comparisonResponse.Content.ReadFromJsonAsync<MarginStressRunComparisonDto>(ServerJsonOptions))!;
+            comparison.Status.Should().Be("Comparable");
+            comparison.Accounts.Single().StressedEquityChange.Should().Be(-15_000m);
+            comparison.Accounts.Single().StressedHeadroomChange.Should().Be(-11_250m);
+            comparison.Accounts.Single().StressedFinancingCostChange.Should().BeNull();
+
+            var latestResponse = await client.PostAsJsonAsync(MarginStressRunsRoute,
+                new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -30%", -30m)], Retain: true));
+            latestResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var latest = (await latestResponse.Content.ReadFromJsonAsync<MarginStressRunDto>(ServerJsonOptions))!;
+            latest.Scenarios.Single().Accounts.Single().StressedEquity.Should().Be(76_000m);
+            var incompatibleResponse = await client.PostAsJsonAsync($"{MarginStressRunsRoute}/compare",
+                comparisonRequest with { CandidateRunId = latest.RunId });
+            incompatibleResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var incompatible = (await incompatibleResponse.Content.ReadFromJsonAsync<MarginStressRunComparisonDto>(ServerJsonOptions))!;
+            incompatible.Status.Should().Be("NotComparable");
+            incompatible.Accounts.Should().BeEmpty();
+            incompatible.CurrencyTotals.Should().BeEmpty();
+            incompatible.Reasons.Should().NotBeEmpty();
+            (await File.ReadAllBytesAsync(retainedPath)).Should().Equal(originalRunBytes);
+            (await File.ReadAllBytesAsync(path)).Should().Equal(updatedEvidence, "scenario execution and comparison never alter source observations");
         }
         finally
         {

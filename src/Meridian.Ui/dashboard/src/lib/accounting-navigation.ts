@@ -81,6 +81,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         route: WORKSTATION_ROUTE_CATALOG.accountingConsolidation
       },
       {
+        id: "fixed-assets",
+        label: "Fixed assets",
+        route: WORKSTATION_ROUTE_CATALOG.accountingFixedAssets
+      },
+      {
         id: "adjustments",
         label: "Adjustments",
         route: WORKSTATION_ROUTE_CATALOG.accountingJournalEntries
@@ -125,6 +130,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "external-gl",
         label: "External GL",
         route: WORKSTATION_ROUTE_CATALOG.accountingExternalGlReconciliation
+      },
+      {
+        id: "trial-balance-file",
+        label: "Trial balance file",
+        route: WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile
       }
     ]
   },

@@ -192,7 +192,17 @@ public sealed record TrialBalanceFileReceiptDto(
     IReadOnlyList<TrialBalanceFileCurrencyTotalDto> CurrencyTotals,
     IReadOnlyList<TrialBalanceFileIssueDto> Warnings,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null)
+{
+    /// <summary>Fiscal-year start the file was read with. Null for period activity and for receipts retained before this field existed.</summary>
+    public DateOnly? FiscalYearStart { get; init; }
+
+    /// <summary>Retained-earnings account the file was read with, when one was stated.</summary>
+    public string? RetainedEarningsAccountCode { get; init; }
+
+    /// <summary>Contract field to source column, as accepted. Null for receipts retained before this field existed.</summary>
+    public IReadOnlyDictionary<string, string>? ColumnMap { get; init; }
+}
 
 public sealed record TrialBalanceFileAcceptResultDto(
     TrialBalanceFileReceiptDto Receipt,

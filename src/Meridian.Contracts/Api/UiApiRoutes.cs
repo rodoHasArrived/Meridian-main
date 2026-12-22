@@ -856,6 +856,7 @@ public static class UiApiRoutes
     public const string PortfolioExposure = "/api/portfolio/exposure";
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
+    public const string PortfolioScenario = "/api/portfolio/scenario";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
@@ -902,6 +903,7 @@ public static class UiApiRoutes
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
+    public const string PromotionApprovalReadiness = "/api/promotion/readiness";
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
@@ -983,6 +985,7 @@ public static class UiApiRoutes
     // Setup Assistant: host-evaluated capability readiness and personal setup progress
     public const string SetupAssistant = "/api/workstation/setup-assistant";
     public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
+    public const string SetupAssistantPageReadiness = "/api/workstation/setup-assistant/page-readiness";
     public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
@@ -1137,6 +1140,7 @@ public static class UiApiRoutes
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
     public const string ReconciliationMarginStressRuns = "/api/workstation/reconciliation/margin-control/stress-runs";
+    public const string ReconciliationMarginStressCompare = "/api/workstation/reconciliation/margin-control/stress-runs/compare";
     public const string ReconciliationMarginStressRunById = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}";
     public const string ReconciliationMarginStressRunVerify = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}/verify";
     public const string ReconciliationCashTransfers = "/api/workstation/reconciliation/cash-transfers";
@@ -1257,6 +1261,8 @@ public static class UiApiRoutes
     public const string LedgerAccountAssetLiability = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability";
     public const string LedgerAccountAssetLiabilityRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}";
     public const string LedgerAccountAssetLiabilityComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}";
+    public const string LedgerAccountAssetLiabilityAlternatives = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives";
+    public const string LedgerAccountAssetLiabilityAlternativesRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives/{runId}";
     public const string LedgerAccountAssetLiabilityDedication = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication";
     public const string LedgerAccountAssetLiabilityDedicationRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication/{runId}";
     public const string LedgerAccountBondComparisons = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons";
@@ -1374,6 +1380,10 @@ public static class UiApiRoutes
     public const string LedgerJournalAutomationCapitalCallDefaultInterestIntake = "/api/ledger/journal-automation/capital-call-default-interest-intake";
     public const string LedgerJournalAutomationDistributionIntake = "/api/ledger/journal-automation/distribution-intake";
     public const string LedgerFixedAssetRegister = "/api/ledger/fixed-assets";
+    public const string LedgerFixedAssetDepreciation = "/api/ledger/fixed-assets/depreciation";
+    public const string LedgerFixedAssetDepreciationPreview = "/api/ledger/fixed-assets/depreciation/preview";
+    public const string LedgerFixedAssetDepreciationSchedules = "/api/ledger/fixed-assets/depreciation/schedules";
+    public const string LedgerFixedAssetDepreciationRun = "/api/ledger/fixed-assets/depreciation/schedules/{scheduleId}/run";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
     public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
     public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";
@@ -1435,6 +1445,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderProviderSensitivity = "/api/workstation/strategy/builder/provider-sensitivity";
     public const string WorkstationStrategyBuilderPeriods = "/api/workstation/strategy/builder/periods";
     public const string WorkstationStrategyBuilderCombination = "/api/workstation/strategy/builder/combination";
+    public const string WorkstationStrategyBuilderPlacebo = "/api/workstation/strategy/builder/placebo";
     public const string WorkstationStrategyBuilderScanUniverse = "/api/workstation/strategy/builder/scan/universe";
     public const string WorkstationStrategyBuilderScanSignals = "/api/workstation/strategy/builder/scan/signals";
     public const string WorkstationStrategyBuilderScanPairs = "/api/workstation/strategy/builder/scan/pairs";

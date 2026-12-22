@@ -496,6 +496,39 @@ summaries from batch and single-read lookups.
 
 ---
 
+## Backtest Positions View After Fills (2026-12-21)
+
+**Scope:** `ctx.Positions` reads in `BacktestEngine.RunAsync` replay. At 40 symbols,
+`BacktestReplayBenchmarks` cost 5.9× the 10-symbol time for 4× the bars. A thread-time trace put
+about 37% of the engine thread in `SimulatedPortfolio.BuildAggregatePositions`, mostly full rebuilds
+after fills.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Every fill forced a full positions rebuild on the next read | `ProcessFill` bumped the state version, so the view rebuilt every symbol and copied every open-lot list | A fill that leaves its symbol open in its account re-marks only that symbol, as a price tick does. Key order is unchanged. Opening, closing, netting out across accounts and other mutations still rebuild |
+| Lots copied twice per aggregate | `AggregatePositions` re-copied the single account's lot list that `BuildPosition` had just copied | The fresh single-account list is used as is |
+
+Back-to-back BenchmarkDotNet pairs on one shared 4-core host, in-process, default job:
+
+| Benchmark (40 × 250) | Before | After | Change |
+|---|---|---|---|
+| Reading positions each bar | 501–531 ms, 346.3 MB | 355–425 ms, 256.1 MB | −15% to −33% time, −26% alloc |
+| Sizing to equity each bar | 646–662 ms, 476.2 MB | 583–587 ms, 305.0 MB | −10% to −11% time, −36% alloc |
+
+At 10 symbols, allocation is 8–11% lower and the time change is within noise. Six
+equivalence-harness digests were byte-identical between baseline and candidate at 10 × 250,
+40 × 250 and 80 × 120 with both strategies: the position view seen on every bar, snapshots, fills,
+cash flows, metrics and trial balance. `SimulatedPortfolioCacheTests` adds a structural-reuse
+test and both multi-account netting edges. Evidence and method:
+[results/backtest-fill-position-remark-2026-12-21](results/backtest-fill-position-remark-2026-12-21/README.md).
+
+**Still open, not changed here.** `PostFillLedgerEntries` is now about half of the engine thread in
+the equity-sizing profile. `LedgerCashFlowAttribution.WithClassifiedActivity` and `WithCategoryTags`
+take about a quarter of it, copying and re-validating tags per fill. Each re-mark still copies the
+positions dictionary, O(symbols) per bar.
+
+---
+
 ## Ledger Summary Benchmark Fixture Ids (2026-12-20)
 
 **Scope:** the unattributed growth item above. No product code changed.

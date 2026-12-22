@@ -176,7 +176,7 @@ public sealed class DeclarativeCsvConnectorTests
 
         var json = DeclarativeConnectorDocument.Parse(AcmeDefinition);
         json.IsValid.Should().BeTrue();
-        json.Spec!.ResponseFormat.Should().Be(DeclarativeResponseFormat.Json);
+        json.Spec!.HistoricalBars!.ResponseFormat.Should().Be(DeclarativeResponseFormat.Json);
         DeclarativeConnectorDocument.Export(json.Definition!).Should().NotContain("responseFormat").And.NotContain("\"csv\"",
             "definitions that do not use the new properties export, and therefore fingerprint, exactly as before");
     }
@@ -189,7 +189,7 @@ public sealed class DeclarativeCsvConnectorTests
 
         first.IsValid.Should().BeTrue();
         second.Spec!.Revision.Should().Be(first.Spec!.Revision);
-        first.Spec.CsvColumns.Select(c => (c.Key, c.Value)).Should().Contain(("close", "Close"));
+        first.Spec.HistoricalBars!.CsvColumns.Select(c => (c.Key, c.Value)).Should().Contain(("close", "Close"));
         DeclarativeConnectorDocument.Export(first.Definition!).Should().Contain("\"secretReference\": \"tabula-key\"").And.NotContain("apikey=");
     }
 

@@ -218,6 +218,13 @@ public static partial class WorkstationEndpoints
             response => response.Combined is not null);
 
         MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPlacebo, "RunStrategyBuilderPlacebo",
+            StrategyBuilderJsonContext.Default.StrategyBuilderPlaceboRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderPlaceboResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderPlaceboRequest request, CancellationToken ct) => service.PlaceboAsync(request, ct),
+            response => response.Result is not null);
+
+        MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderScanUniverse, "RunStrategyBuilderUniverseScan",
             StrategyBuilderJsonContext.Default.StrategyBuilderUniverseScanRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderUniverseScanResponse,

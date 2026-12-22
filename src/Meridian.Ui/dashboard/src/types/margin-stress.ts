@@ -28,6 +28,8 @@ export interface MarginStressRunRequest {
   retain: boolean;
   note?: string | null;
   proposals?: MarginStressProposal[] | null;
+  /** Uses every frozen baseline of this retained run; incompatible with account selectors. */
+  sourceRunId?: string | null;
 }
 
 export type MarginStressAdjustmentKind = "CashDeposit" | "CashWithdrawal" | "ReducePosition" | "AddPosition";
@@ -175,6 +177,7 @@ export interface MarginStressRun {
   limitations: string[];
   authorityNote: string;
   proposals?: MarginStressProposalResult[] | null;
+  sourceRunId?: string | null;
 }
 
 export interface MarginStressRunSummary {
@@ -187,6 +190,42 @@ export interface MarginStressRunSummary {
   accountCount: number;
   modeledBreachCount: number;
   proposalCount?: number;
+  sourceRunId?: string | null;
+}
+
+export interface MarginStressRunComparisonRequest {
+  referenceRunId: string;
+  referenceScenarioName: string;
+  candidateRunId: string;
+  candidateScenarioName: string;
+}
+
+/** Server-calculated candidate minus reference, in the paired account's currency. */
+export interface MarginStressAccountComparison {
+  reference: MarginStressAccountResult;
+  candidate: MarginStressAccountResult;
+  stressedEquityChange: number;
+  stressedHeadroomChange: number | null;
+  headroomAfterFinancingChange: number | null;
+  stressedFinancingCostChange: number | null;
+}
+
+export interface MarginStressCurrencyComparison {
+  reference: MarginStressCurrencyTotal;
+  candidate: MarginStressCurrencyTotal;
+  stressedEquityChange: number;
+}
+
+export interface MarginStressRunComparison {
+  referenceRunId: string;
+  candidateRunId: string;
+  status: "Comparable" | "NotComparable" | string;
+  reasons: string[];
+  referenceScenario: MarginStressScenario;
+  candidateScenario: MarginStressScenario;
+  accounts: MarginStressAccountComparison[];
+  currencyTotals: MarginStressCurrencyComparison[];
+  authorityNote: string;
 }
 
 export interface MarginStressBaselineDrift {

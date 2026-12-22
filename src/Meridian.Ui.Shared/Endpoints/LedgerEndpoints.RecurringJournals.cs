@@ -1,9 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +21,7 @@ public sealed record RestoreRecurringJournalDefinitionsRequest(string ScheduleId
 
 /// <summary>Registers or replaces one fixed asset on a fund book's depreciation register.</summary>
 public sealed record RegisterFixedAssetRequest(string FundProfileId, Guid LedgerBookId, FixedAssetRecord Asset,
-    string EvidenceUri, DateOnly? RetiredOn = null);
+    string EvidenceUri, DateOnly? RetiredOn = null, DateOnly? DepreciatedThrough = null);
 
 public static partial class LedgerEndpoints
 {
@@ -61,9 +63,20 @@ public static partial class LedgerEndpoints
                 var request = await context.Request.ReadFromJsonAsync<RegisterFixedAssetRequest>(jsonOptions, context.RequestAborted).ConfigureAwait(false);
                 if (request?.Asset is null || string.IsNullOrWhiteSpace(request.FundProfileId) || string.IsNullOrWhiteSpace(request.EvidenceUri))
                     return Results.BadRequest(new { error = "Fund, ledger book, asset and retained evidence are required." });
+                // One asset the book cannot depreciate would block every run, so it is refused here. An
+                // already registered one can still be retired, which clears that block.
+                if (request.RetiredOn is null && context.RequestServices.GetService<ILedgerJournalStore>() is { } ledger)
+                {
+                    var book = await ledger.GetLedgerBookAsync(request.LedgerBookId, context.RequestAborted).ConfigureAwait(false);
+                    if (book is null || !string.Equals(book.FundProfileId, request.FundProfileId.Trim(), StringComparison.OrdinalIgnoreCase))
+                        return Results.BadRequest(new { error = "The ledger book was not found for this fund." });
+                    if (FixedAssetDepreciationPlanner.UnsupportedReason(request.Asset, book.BaseCurrency) is { } unsupported)
+                        return Results.BadRequest(new { error = unsupported });
+                }
                 var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
                 var saved = await register.UpsertAsync(new FixedAssetRegisterEntry(request.Asset, tenant.TenantId!, tenant.CompanyId!,
-                    request.FundProfileId, request.LedgerBookId, actor, now, request.EvidenceUri, request.RetiredOn),
+                    request.FundProfileId, request.LedgerBookId, actor, now, request.EvidenceUri, request.RetiredOn)
+                { DepreciatedThrough = request.DepreciatedThrough },
                     context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(saved, jsonOptions);
             }
@@ -79,8 +92,13 @@ public static partial class LedgerEndpoints
 
     private static void MapRecurringJournalEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
-        MapFixedAssetRegisterEndpoints(app, jsonOptions);
-        MapAccrualScheduleEndpoints(app, jsonOptions);
+        // Cadence, method and account type are Ledger enums without a converter of their own, and the host's
+        // options have none either, so these pages' readable names would be refused. Numbers still bind.
+        var namedEnums = new JsonSerializerOptions(jsonOptions);
+        namedEnums.Converters.Add(new JsonStringEnumConverter());
+        MapFixedAssetRegisterEndpoints(app, namedEnums);
+        MapFixedAssetDepreciationEndpoints(app, namedEnums);
+        MapAccrualScheduleEndpoints(app, namedEnums);
         app.MapGet(UiApiRoutes.LedgerJournalAutomationRecurringOccurrences, async (HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))

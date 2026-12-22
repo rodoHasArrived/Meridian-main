@@ -3044,10 +3044,14 @@ describe("AccountingScreen", () => {
     const { container } = await renderAccountingScreen(data, "/accounting/reconciliation/external-gl");
 
     const providerPosture = await screen.findByRole("table", { name: "External GL provider import status" });
-    expect(providerPosture).toHaveTextContent("QuickBooks import");
+    expect(providerPosture).toHaveTextContent("QuickBooks sample data");
     expect(providerPosture).not.toHaveTextContent("QuickBooks Fixture");
-    expect(screen.getByRole("heading", { name: "Imported QuickBooks evidence" })).toBeInTheDocument();
-    expect(screen.getByText("Read-only import ready")).toBeInTheDocument();
+    // Without a connection the page falls back to a built-in sample ledger; it must never read as an import.
+    const glPanel = screen.getByRole("region", { name: "External GL reconciliation" });
+    expect(within(glPanel).getByRole("heading", { name: "QuickBooks sample data" })).toBeInTheDocument();
+    expect(within(glPanel).getByText("These are sample figures, not your accounting records")).toBeInTheDocument();
+    expect(within(glPanel).getByRole("link", { name: "Use a trial balance file" })).toHaveAttribute("href", "/accounting/reconciliation/trial-balance-file");
+    expect(glPanel).not.toHaveTextContent(/Imported QuickBooks|broker statement/);
     expect(screen.getAllByText("Direct connection unavailable").length).toBeGreaterThan(0);
     expect(screen.queryByText("Fixture import loaded")).not.toBeInTheDocument();
     expect(screen.queryByText("OAuth adapter planned")).not.toBeInTheDocument();
@@ -3064,7 +3068,7 @@ describe("AccountingScreen", () => {
     const profiles = await screen.findByRole("table", { name: "External GL mapping profiles" });
     expect(profiles).toHaveTextContent("Default fund QBO mapping");
     expect(profiles).toHaveTextContent("Certified");
-    expect(profiles).toHaveTextContent("QuickBooks import");
+    expect(profiles).toHaveTextContent("QuickBooks sample data");
     expect(profiles).not.toHaveTextContent("qbo-default-fund-certified");
     const mappingIdentifiers = screen.getByText("Mapping profile identifiers").closest("details");
     expect(mappingIdentifiers).not.toHaveAttribute("open");

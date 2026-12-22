@@ -57,6 +57,12 @@ the local spot. Vega, theta and rho are translated to base money. Estimated exit
 are half the stressed spread, reported separately from mark P&L. Zero capacity withholds
 the aggregate exit estimate. The result is advisory and cannot authorize orders.
 
+`HoldingScenarios` values one unit of a share or option after a price, volatility, rate and time
+change. `Effects` moves each factor alone and reports what is left as an interaction, never spread over
+the factors. `FindBreach` steps outward from no price move because options can make a loss rise and fall
+again, then halves the first step that reaches it. Both modules change option terms through one
+internal function.
+
 ## API contract notes
 
 - `Risk/OrderValuation.fs` sizes orders and leg amounts from observed prices. C# supplies

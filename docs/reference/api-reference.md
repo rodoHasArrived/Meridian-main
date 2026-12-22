@@ -443,6 +443,16 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
+### Fixed assets and depreciation
+
+`GET /api/ledger/fixed-assets/depreciation?fundProfileId=&ledgerBookId=` returns a book's assets with recorded,
+posted and awaiting depreciation, its schedule and its runs. `POST /api/ledger/fixed-assets` registers an asset, or
+records its retirement or earlier depreciation. `POST /api/ledger/fixed-assets/depreciation/preview` writes nothing
+and returns each run with a `fingerprint`; `POST .../depreciation/schedules` retains the schedule for that
+fingerprint and returns `409 DEPRECIATION_PREVIEW_STALE` when an amount changed.
+`POST .../depreciation/schedules/{scheduleId}/run` creates drafts for due runs, which still need approval.
+See [Fixed assets](../operators/fixed-assets.md).
+
 ### Journal file import
 
 `POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
@@ -2164,11 +2174,12 @@ Source: [src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs](../../src/Merid
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/promotion/evaluate/{runId}` | GET | `async (string runId, HttpContext context) => …` | `Produces<PromotionEvaluationResult>(200)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("EvaluatePromotion")` | [L24](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L24) |
-| `/api/promotion/approve` | POST | `async (PromotionApprovalRequest request, HttpContext context) => …` | `Produces<PromotionDecisionResult>(201)`; `Produces<PromotionDecisionResult>(400)`; `Produces(401)`; `Produces<PromotionDecisionResult>(403)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("ApprovePromotion")` | [L52](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L52) |
-| `/api/promotion/live-authorizations/{id}/revoke` | POST | `async (string id, RevokeStrategyLiveAuthorizationRequest request, HttpContext context) => …` | `Produces<StrategyLiveAuthorizationRevocation>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RevokeStrategyLiveAuthorization")` | [L92](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L92) |
-| `/api/promotion/reject` | POST | `async (PromotionRejectionRequest request, HttpContext context) => …` | `Produces<PromotionDecisionResult>(200)`; `Produces(401)`; `Produces<PromotionDecisionResult>(403)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("RejectPromotion")` | [L124](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L124) |
-| `/api/promotion/history` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<StrategyPromotionRecord>>(200)`; `Produces(401)`; `Produces(403)`; `Produces(501)`; `Results.Problem`; `Results.Json` | `WithName("GetPromotionHistory")` | [L153](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L153) |
-| `/api/promotion/runs/{runId}/walk-forward-evidence` | POST | `async (string runId, RecordWalkForwardEvidenceRequest request, HttpContext context) => …` | `Produces<StrategyRunWalkForwardEvidence>(201)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("RecordWalkForwardEvidence")` | [L175](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L175) |
+| `/api/promotion/readiness` | POST | `async (PromotionApprovalRequest request, HttpContext context) => …` | `Produces<PromotionApprovalReadiness>(200)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces<PromotionApprovalReadiness>(404)`; `Produces(501)`; `Results.Problem`; `Results.BadRequest`; `Results.Json` | `WithName("PreviewPromotionApprovalReadiness")` | [L52](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L52) |
+| `/api/promotion/approve` | POST | `async (PromotionApprovalRequest request, HttpContext context) => …` | `Produces<PromotionDecisionResult>(201)`; `Produces<PromotionDecisionResult>(400)`; `Produces(401)`; `Produces<PromotionDecisionResult>(403)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("ApprovePromotion")` | [L102](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L102) |
+| `/api/promotion/live-authorizations/{id}/revoke` | POST | `async (string id, RevokeStrategyLiveAuthorizationRequest request, HttpContext context) => …` | `Produces<StrategyLiveAuthorizationRevocation>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RevokeStrategyLiveAuthorization")` | [L142](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L142) |
+| `/api/promotion/reject` | POST | `async (PromotionRejectionRequest request, HttpContext context) => …` | `Produces<PromotionDecisionResult>(200)`; `Produces(401)`; `Produces<PromotionDecisionResult>(403)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("RejectPromotion")` | [L174](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L174) |
+| `/api/promotion/history` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<StrategyPromotionRecord>>(200)`; `Produces(401)`; `Produces(403)`; `Produces(501)`; `Results.Problem`; `Results.Json` | `WithName("GetPromotionHistory")` | [L203](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L203) |
+| `/api/promotion/runs/{runId}/walk-forward-evidence` | POST | `async (string runId, RecordWalkForwardEvidenceRequest request, HttpContext context) => …` | `Produces<StrategyRunWalkForwardEvidence>(201)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("RecordWalkForwardEvidence")` | [L225](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L225) |
 
 ### ProviderCredentialOwnershipEndpoints
 
@@ -2298,8 +2309,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1329](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1329) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1332](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1332) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1330) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1333](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1333) |
 
 ### WorkstationEndpoints.OperatorTriage
 

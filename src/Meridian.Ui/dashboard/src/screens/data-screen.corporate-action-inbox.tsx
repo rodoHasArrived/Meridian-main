@@ -30,6 +30,7 @@ import type {
 } from "@/types";
 
 import { VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { TimeText } from "@/components/ui/time-text";
 export const CORPORATE_ACTION_CASE_WORKSPACE_ID = "corporate-action-case-workspace";
 const EMPTY_CORPORATE_ACTION_ROWS: CorporateActionInboxRowModel[] = [];
@@ -230,26 +231,22 @@ function BasisComparison({ rows }: { rows: CorporateActionBasisComparison[] }) {
     return <UnavailableState title="Basis treatment not supplied" reason="GAAP, STAT, tax, and management treatment must come from the server-owned policy and preview service." />;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs" aria-label="Accounting basis comparison">
-        <thead><tr>
-          {["Basis", "Treatment", "Taxability", "Book value", "Gain / loss", "Holding period", "Status"].map((label) => (
-            <th key={label} scope="col" className="border-b border-border px-2 py-1.5 text-left">{label}</th>
-          ))}
-        </tr></thead>
-        <tbody>{rows.map((item) => (
-          <tr key={item.basis}>
-            <th scope="row" className="border-b border-border/60 px-2 py-1.5 text-left">{item.basis}</th>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.treatment}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.taxability}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.bookValueEffect}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.gainLossRecognition}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.holdingPeriodTreatment}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.status}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <DenseDataTable
+      ariaLabel="Accounting basis comparison"
+      emptyText="Basis treatment not supplied"
+      maxVisibleRows={null}
+      rows={rows}
+      getRowId={item => item.basis}
+      columns={[
+        { id: "basis", label: "Basis", rowHeader: true, render: item => item.basis },
+        { id: "treatment", label: "Treatment", render: item => item.treatment },
+        { id: "taxability", label: "Taxability", render: item => item.taxability },
+        { id: "bookValue", label: "Book value", render: item => item.bookValueEffect },
+        { id: "gainLoss", label: "Gain / loss", render: item => item.gainLossRecognition },
+        { id: "holdingPeriod", label: "Holding period", render: item => item.holdingPeriodTreatment },
+        { id: "status", label: "Status", render: item => item.status }
+      ]}
+    />
   );
 }
 
@@ -274,22 +271,20 @@ function JournalPreview({ rows }: { rows: CorporateActionJournalPreview[] }) {
     return <UnavailableState title="Journal preview unavailable" reason="No balanced, versioned journal preview was supplied. Accepting the canonical fact does not post accounting." />;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs" aria-label="Journal preview">
-        <thead><tr>
-          {["Basis", "Account", "Debit", "Credit", "Currency"].map((label) => <th key={label} scope="col" className="border-b border-border px-2 py-1.5 text-left">{label}</th>)}
-        </tr></thead>
-        <tbody>{rows.map((line) => (
-          <tr key={line.lineId}>
-            <td className="border-b border-border/60 px-2 py-1.5">{line.basis}</td>
-            <th scope="row" className="border-b border-border/60 px-2 py-1.5 text-left">{line.account}</th>
-            <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono tabular-nums">{line.debit}</td>
-            <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono tabular-nums">{line.credit}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{line.currency}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <DenseDataTable
+      ariaLabel="Journal preview"
+      emptyText="Journal preview unavailable"
+      maxVisibleRows={null}
+      rows={rows}
+      getRowId={line => line.lineId}
+      columns={[
+        { id: "basis", label: "Basis", render: line => line.basis },
+        { id: "account", label: "Account", rowHeader: true, render: line => line.account },
+        { id: "debit", label: "Debit", className: "text-right font-mono tabular-nums", render: line => line.debit },
+        { id: "credit", label: "Credit", className: "text-right font-mono tabular-nums", render: line => line.credit },
+        { id: "currency", label: "Currency", render: line => line.currency }
+      ]}
+    />
   );
 }
 

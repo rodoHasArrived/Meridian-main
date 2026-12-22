@@ -463,6 +463,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var canonical = stored.Should().ContainSingle().Subject;
         new[] { firstAction.CorpActId, secondAction.CorpActId }
             .Should().Contain(canonical.CorpActId);
+
+        // The ordinary load keeps the established representation; record time is attached only
+        // for record-time cut-off revision queries.
+        canonical.RecordedAtUtc.Should().BeNull();
+        JsonSerializer.Serialize(canonical).Should().NotContain(nameof(CorporateActionDto.RecordedAtUtc));
+        var revision = (await firstStore.LoadCorporateActionRevisionsAsync(securityId)).Should().ContainSingle().Subject;
+        revision.RecordedAtUtc.Should().NotBeNull();
+        revision.RecordedAtUtc!.Value.Offset.Should().Be(TimeSpan.Zero);
+        JsonSerializer.Serialize(revision with { RecordedAtUtc = null }).Should().Be(JsonSerializer.Serialize(canonical));
         (await ReadFingerprintAsync(canonical.CorpActId))
             .Should().Be(CorporateActionEconomicFingerprint.Compute(firstAction));
     }

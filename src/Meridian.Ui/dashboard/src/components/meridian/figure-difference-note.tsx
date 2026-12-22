@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { FigureDifferenceNote as FigureDifferenceNoteModel } from "@/lib/metric-trust";
 
 /**
@@ -22,27 +23,27 @@ function RetainedFigureDifferenceNote({ note, className }: { note: FigureDiffere
     >
       <p className="font-semibold leading-5 text-foreground">{note.title}</p>
       <p className="leading-5 text-[var(--ws-tinted-text-secondary)]">{note.summary}</p>
-      <table className="mt-2 w-full max-w-2xl text-xs" aria-label="Figures that differ">
-        <thead>
-          <tr className="text-left text-[var(--ws-tinted-text-secondary)]">
-            <th scope="col" className="py-1 pr-4 font-medium">Figure</th>
-            <th scope="col" className="py-1 pr-4 text-right font-medium">{first?.name}</th>
-            <th scope="col" className="py-1 text-right font-medium">{second?.name}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {note.rows.map((row) => (
-            <tr key={row.key} className="border-t border-border/60">
-              <th scope="row" className="py-1 pr-4 text-left font-normal text-foreground">
-                {row.label}
-                {row.detail ? <span className="block text-[var(--ws-tinted-text-secondary)]">{row.detail}</span> : null}
-              </th>
-              <td className="py-1 pr-4 text-right font-mono tabular-nums text-foreground">{row.first}</td>
-              <td className="py-1 text-right font-mono tabular-nums text-foreground">{row.second}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="mt-2 max-w-2xl">
+        <DenseDataTable
+          ariaLabel="Figures that differ"
+          emptyText="No differing figures"
+          maxVisibleRows={null}
+          rows={note.rows}
+          getRowId={row => row.key}
+          columns={[
+            {
+              id: "figure", label: "Figure", rowHeader: true, render: row => (
+                <>
+                  {row.label}
+                  {row.detail ? <span className="block text-[var(--ws-tinted-text-secondary)]">{row.detail}</span> : null}
+                </>
+              )
+            },
+            { id: "first", label: first?.name ?? "", numeric: true, className: "font-mono", render: row => row.first },
+            { id: "second", label: second?.name ?? "", numeric: true, className: "font-mono", render: row => row.second }
+          ]}
+        />
+      </div>
       <dl className="mt-2 space-y-0.5 text-xs leading-5 text-[var(--ws-tinted-text-secondary)]">
         {note.sources.map((source) => (
           <div key={source.name} className="flex flex-wrap gap-x-2">

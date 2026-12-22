@@ -291,7 +291,8 @@ public sealed class ScriptRunner : IScriptRunner
             default:
                 diagnostics.Add(new ScriptDiagnostic(
                     "RuntimeIsolation",
-                    "The isolated QuantScript worker exited before returning a complete result.",
+                    "The isolated QuantScript worker exited before returning a complete result." +
+                    (string.IsNullOrWhiteSpace(outcome.Detail) ? string.Empty : $" {outcome.Detail}"),
                     0,
                     0));
                 runtimeError = "Script worker exited before returning a result.";
