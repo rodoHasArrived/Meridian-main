@@ -3,7 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Optimization;
 using Meridian.Optimization.Portfolio;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Instruments.Allocation;
 
 /// <summary>
 /// Reads the posted asset table, stamps the host's evaluation time and runs <see cref="WholeUnitAllocator"/>. Browser and

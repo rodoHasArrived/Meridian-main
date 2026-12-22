@@ -31,6 +31,10 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
 
+`WholeUnitAllocationPreviewService` reads the asset table that the browser and desktop send, stamps the host's
+evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
+See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
 
