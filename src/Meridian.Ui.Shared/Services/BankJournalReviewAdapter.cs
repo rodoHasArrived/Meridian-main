@@ -1,0 +1,57 @@
+using System.Text.Json;
+using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Strategies.Services;
+
+namespace Meridian.Ui.Shared.Services;
+
+/// <summary>Read through the existing statement and accounting authorities on every review.
+/// A case is a pointer to a comparison, never a source of client-editable journal amounts.</summary>
+internal sealed class BankJournalReviewAdapter(
+    IStatementRunWorkflowService? runs,
+    IStatementReconciliationIntakeAuthority? authority,
+    IAccountingConfigurationService? configuration)
+{
+    private const string Unavailable = "Bank evidence or the current accounting setup is unavailable. Refresh the case before preparing an adjustment.";
+
+    internal async Task<BankJournalReview> ReviewAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
+    {
+        if (runs is null || authority is null || configuration is null)
+            return BankJournalReview.Block(Unavailable);
+        if (item.StatementEvidence is not { Match.BankActivity: not null } evidence ||
+            string.IsNullOrWhiteSpace(item.TenantId) || string.IsNullOrWhiteSpace(item.CompanyId) ||
+            string.IsNullOrWhiteSpace(evidence.RunId) || item.SourceImportId != evidence.RunId ||
+            ReconciliationBreakAdjustmentService.HasJournalLink(item))
+            return BankJournalReview.Block("Select an unlinked case with retained bank evidence.");
+        const string stale = "Resume the bank statement report and review its latest cases.";
+        try
+        {
+            var result = await runs.GetAsync(evidence.RunId, ct).ConfigureAwait(false);
+            if (result?.Import.AccountingScope is not { } scope || result.BankReview?.Current != true ||
+                scope.LedgerBookId != item.LedgerBookId || scope.FundProfileId != item.FundProfileId ||
+                result.Import.ImportId != evidence.RunId)
+                return BankJournalReview.Block(stale);
+
+            var import = result.Import;
+            var verified = await authority.ResolveAccountingScopeAsync(new(item.TenantId, item.CompanyId,
+                import.FundAccountId, import.ExternalAccountId, import.SourceInstitution,
+                import.StatementPeriodStart, import.StatementPeriodEnd, scope), ct).ConfigureAwait(false);
+            if (verified != scope)
+                return BankJournalReview.Block(stale);
+
+            var chart = await configuration.GetWorkspaceAsync(scope.FundProfileId, scope.LedgerBookId, ct,
+                item.TenantId, item.CompanyId).ConfigureAwait(false);
+            return BankJournalProposalPolicy.Evaluate(item, result, chart);
+        }
+        catch (StatementReconciliationIntakeAuthorityException)
+        {
+            return BankJournalReview.Block("Check the account, primary ledger book and open accounting period before preparing a journal.");
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException
+            or System.Data.Common.DbException or UnauthorizedAccessException or JsonException)
+        {
+            return BankJournalReview.Block(Unavailable);
+        }
+    }
+}

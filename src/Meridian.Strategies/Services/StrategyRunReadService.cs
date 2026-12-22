@@ -28,8 +28,6 @@ public sealed partial class StrategyRunReadService
     private const string LedgerCoverageStatusMissing = "Missing";
     private const string CashFlowHealthHealthy = "Healthy";
     private const string CashFlowHealthMissing = "Missing";
-    private const string CoveredCallStrategyId = "covered-call-overwrite";
-    private const string CoveredCallScopedStrategyIdPrefix = "covered-call-overwrite:";
 
     private static readonly IReadOnlyDictionary<string, string> EmptyParameters = new Dictionary<string, string>();
     private static readonly IReadOnlyDictionary<string, StrategyPromotionRecord> EmptyPromotionLookup =
@@ -339,7 +337,11 @@ public sealed partial class StrategyRunReadService
             realism.RiskFreeRate,
             realism.AnnualMarginRate,
             realism.AnnualShortRebateRate,
-            ReadCostPreset(run.ParameterSet));
+            ReadCostPreset(run.ParameterSet))
+        {
+            CommissionScheduleId = realism.CommissionScheduleId,
+            CommissionScheduleVersion = realism.CommissionScheduleVersion
+        };
     }
 
     private static CostAndFillPresetReferenceDto? ReadCostPreset(IReadOnlyDictionary<string, string>? parameters)
@@ -512,7 +514,7 @@ public sealed partial class StrategyRunReadService
     {
         if (run.RunType != RunType.Backtest ||
             !run.EndedAt.HasValue ||
-            !IsCoveredCallStrategy(run.StrategyId))
+            !StrategyRunRepositoryVisibility.IsCoveredCall(run.StrategyId))
         {
             return [];
         }
@@ -570,10 +572,6 @@ public sealed partial class StrategyRunReadService
             })
             .ToArray();
     }
-
-    private static bool IsCoveredCallStrategy(string strategyId)
-        => string.Equals(strategyId, CoveredCallStrategyId, StringComparison.Ordinal) ||
-           strategyId.StartsWith(CoveredCallScopedStrategyIdPrefix, StringComparison.Ordinal);
 
     private static bool HasExactDurablePaperTarget(
         StrategyRunEntry sourceRun,
@@ -862,14 +860,14 @@ public sealed partial class StrategyRunReadService
                 StrategyName: run.StrategyName,
                 Mode: MapMode(run.RunType),
                 Engine: MapEngine(run),
-                Status: MapStatus(run),
+                Status: StrategyRunRepositoryOrdering.MapStatus(run),
                 NetPnl: performance.NetPnl,
                 TotalReturn: performance.TotalReturn,
                 FinalEquity: performance.FinalEquity,
                 MaxDrawdown: performance.MaxDrawdown,
                 SharpeRatio: performance.SharpeRatio,
                 FillCount: run.RetainedFillCount,
-                LastUpdatedAt: GetLastUpdatedAt(run),
+                LastUpdatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
                 PromotionState: BuildPromotionSummary(run, promotionLookup).State,
                 HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
                 HasAuditTrail: !string.IsNullOrWhiteSpace(run.AuditReference),
@@ -941,7 +939,7 @@ public sealed partial class StrategyRunReadService
                 StrategyName: run.StrategyName,
                 Mode: MapMode(run.RunType),
                 Engine: MapEngine(run),
-                Status: MapStatus(run),
+                Status: StrategyRunRepositoryOrdering.MapStatus(run),
                 StartedAt: run.StartedAt,
                 CompletedAt: run.EndedAt,
                 NetPnl: performance.NetPnl,
@@ -965,7 +963,7 @@ public sealed partial class StrategyRunReadService
                 TotalShortRebates: metrics?.TotalShortRebates ?? 0m,
                 Xirr: metrics?.Xirr,
                 EquityCurve: BuildEquityCurve(run),
-                LastUpdatedAt: GetLastUpdatedAt(run),
+                LastUpdatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
                 PromotionState: BuildPromotionSummary(run, promotionLookup).State,
                 HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
                 HasAuditTrail: !string.IsNullOrWhiteSpace(run.AuditReference),
@@ -1081,7 +1079,7 @@ public sealed partial class StrategyRunReadService
         }
 
         var metadata = run.Metrics?.EngineMetadata;
-        if (run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId) &&
+        if (run.RunType == RunType.Backtest && StrategyRunRepositoryVisibility.IsCoveredCall(run.StrategyId) &&
             run.Metrics is { CoveredCallPerformance: null })
         {
             warnings.Add("Legacy Covered Call run metrics cover the underlying account. This result lacks retained option-inclusive promotion economics.");
@@ -1182,7 +1180,7 @@ public sealed partial class StrategyRunReadService
             StrategyName: run.StrategyName,
             Mode: MapMode(run.RunType),
             Engine: MapEngine(run),
-            Status: MapStatus(run),
+            Status: StrategyRunRepositoryOrdering.MapStatus(run),
             StartedAt: run.StartedAt,
             CompletedAt: run.EndedAt,
             DatasetReference: run.DatasetReference,
@@ -1193,7 +1191,7 @@ public sealed partial class StrategyRunReadService
             TotalReturn: performance.TotalReturn,
             FinalEquity: performance.FinalEquity,
             FillCount: run.RetainedFillCount,
-            LastUpdatedAt: GetLastUpdatedAt(run),
+            LastUpdatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
             AuditReference: run.AuditReference,
             Identity: BuildIdentity(run, promotionLookup),
             Execution: BuildExecutionSummary(run),
@@ -1430,7 +1428,7 @@ public sealed partial class StrategyRunReadService
     private static StrategyRunGovernanceSummary BuildGovernanceSummary(StrategyRunEntry run)
     {
         return new StrategyRunGovernanceSummary(
-            LastUpdatedAt: GetLastUpdatedAt(run),
+            LastUpdatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
             HasParameters: run.ParameterSet is { Count: > 0 },
             HasPortfolio: !string.IsNullOrWhiteSpace(run.PortfolioId),
             HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
@@ -1471,7 +1469,7 @@ public sealed partial class StrategyRunReadService
             IsSatisfied: hasPortfolio,
             StatusLabel: hasPortfolio ? "Covered" : "Missing",
             ExternalReference: run.PortfolioId,
-            LastEvaluatedAt: GetLastUpdatedAt(run),
+            LastEvaluatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
             Note: hasPortfolio ? null : "No portfolio seam is associated with this run."));
 
         // Ledger seam
@@ -1482,7 +1480,7 @@ public sealed partial class StrategyRunReadService
             IsSatisfied: hasLedger,
             StatusLabel: hasLedger ? "Covered" : "Missing",
             ExternalReference: run.LedgerReference,
-            LastEvaluatedAt: GetLastUpdatedAt(run),
+            LastEvaluatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
             Note: hasLedger ? null : "No ledger reference is associated with this run."));
 
         // Audit seam
@@ -1606,12 +1604,6 @@ public sealed partial class StrategyRunReadService
             _ => StrategyRunEngine.Unknown
         };
     }
-
-    private static StrategyRunStatus MapStatus(StrategyRunEntry run) =>
-        StrategyRunRepositoryOrdering.MapStatus(run);
-
-    private static DateTimeOffset GetLastUpdatedAt(StrategyRunEntry run) =>
-        StrategyRunRepositoryOrdering.GetLastUpdatedAt(run);
 
     // -----------------------------------------------------------------------
     // Track C: drill-in surfaces
@@ -1872,7 +1864,7 @@ public sealed partial class StrategyRunReadService
 
         await Task.WhenAll(attributionTask, drawdownTask, tradeTask, cashFlowTask).ConfigureAwait(false);
 
-        var asOf = GetLastUpdatedAt(run);
+        var asOf = StrategyRunRepositoryOrdering.GetLastUpdatedAt(run);
         var currency = ResolveCurrencyContext(run, await cashFlowTask.ConfigureAwait(false));
 
         return new RunPortfolioDrillInSummary(

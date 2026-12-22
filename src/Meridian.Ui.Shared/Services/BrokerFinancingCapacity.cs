@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Workstation;
 using Meridian.Infrastructure.Adapters.Core;
 
@@ -89,6 +90,23 @@ public static class BrokerFinancingCapacity
             generatedAt, Minutes(staleAfter), currencies, accounts, notReported, notes);
     }
 
+    /// <summary>
+    /// Equity above the maintenance requirement on one report's own figures, and where the figure
+    /// came from: the excess-liquidity figure the sync supplied, or reported equity less reported
+    /// maintenance margin. Null without a report time and a currency, or when neither basis is reported.
+    /// </summary>
+    public static (decimal? Headroom, BrokerHeadroomBasisDto Basis) MaintenanceHeadroom(BrokerReportedAccountStateDto state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.ReportedAt is null || string.IsNullOrWhiteSpace(state.Currency))
+            return (null, BrokerHeadroomBasisDto.NotAvailable);
+        if (state.ExcessLiquidity is { } excess)
+            return (excess, BrokerHeadroomBasisDto.ExcessLiquidityFromSync);
+        return state.Equity is { } equity && state.MaintenanceMargin is { } maintenance
+            ? (equity - maintenance, BrokerHeadroomBasisDto.EquityLessMaintenanceMargin)
+            : (null, BrokerHeadroomBasisDto.NotAvailable);
+    }
+
     private static BrokerFinancingAccountDto BuildAccount(
         BrokerReportedAccountStateDto state, DateTimeOffset generatedAt, TimeSpan staleAfter, bool counted)
     {
@@ -96,22 +114,15 @@ public static class BrokerFinancingCapacity
         // Without a report time or a denomination no amount can be placed in time or in a currency.
         var reported = state.ReportedAt is not null && currency is not null;
         // A report dated further ahead than clocks differ cannot be placed in time, so it is not current.
-        var futureDated = reported && state.ReportedAt!.Value - generatedAt > BrokeragePortfolioSyncService.MaximumProviderFutureSkew;
-        var freshness = !reported
-            ? BrokerObservationFreshnessDto.NotReported
-            : futureDated || generatedAt - state.ReportedAt!.Value > staleAfter
-                ? BrokerObservationFreshnessDto.Stale
-                : BrokerObservationFreshnessDto.Current;
+        var futureDated = reported && BrokerObservationFreshness.IsFutureDated(state.ReportedAt!.Value, generatedAt);
+        var freshness = reported
+            ? BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter)
+            : BrokerObservationFreshnessDto.NotReported;
 
         decimal? Amount(decimal? value) => reported ? value : null;
         var equity = Amount(state.Equity);
         var maintenance = Amount(state.MaintenanceMargin);
-        var excess = Amount(state.ExcessLiquidity);
-        var (headroom, basis) = excess is not null
-            ? (excess, BrokerHeadroomBasisDto.ExcessLiquidityFromSync)
-            : equity is not null && maintenance is not null
-                ? (equity - maintenance, BrokerHeadroomBasisDto.EquityLessMaintenanceMargin)
-                : ((decimal?)null, BrokerHeadroomBasisDto.NotAvailable);
+        var (headroom, basis) = MaintenanceHeadroom(state);
         var borrowed = Amount(state.MarginDebit);
 
         var notes = new List<string>(4);

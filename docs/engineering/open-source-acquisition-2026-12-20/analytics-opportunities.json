@@ -1,0 +1,942 @@
+[
+  {
+    "id": "OP-ANA-01",
+    "title": "Scenario-tail-loss allocation through the existing HiGHS engine",
+    "pass": "C",
+    "program": "3 / Universal Financial Optimization",
+    "candidate_ids": [
+      "ANA-20",
+      "ANA-15",
+      "ANA-16"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/ContinuousOptimality.cs",
+      "src/Meridian.QuantScript"
+    ],
+    "gap": "No scenario-return CVaR allocation workflow at baseline; the existing LP/verification seam is ready.",
+    "implementation": "Add bounded weighted-scenario CVaR minimization, explicit confidence/probabilities, budget/asset/group/return limits, independent tail recomputation and QuantScript examples. Reuse HiGHS algorithms through the current package.",
+    "simpler_alternative": "Evaluate supplied allocations with a read-only expected-shortfall calculator; easier, but cannot find constrained allocations.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 5,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 5,
+      "maintainability": 5,
+      "licensing": 5,
+      "readiness": 5,
+      "performance": 4
+    },
+    "weighted_score": 97,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–7 engineer-days",
+    "acceptance_tests": [
+      "Two-scenario analytic optimum wA=1/3 and ES=1/30",
+      "Weighted fractional tail ES=.064",
+      "All-positive returns give negative ES without clamping",
+      "Target infeasible, solver unavailable, cancellation, bad probability sum and mutated solution withheld"
+    ],
+    "recommendation": "Selected-batch candidate",
+    "batch": "Tail-loss allocation",
+    "upstream_evidence": [
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_c_api.h",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/LICENSE.txt",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/riskfolio/src/Portfolio.py",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/tests/test_portfolio.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/discrete_allocation.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/efficient_frontier/efficient_frontier.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/tests/test_discrete_allocation.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/efficient_frontier/efficient_cvar.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-02",
+    "title": "QLNet floating-coupon schedule and pricing cross-check",
+    "pass": "A",
+    "program": "1 / Financial Instrument Analytics",
+    "candidate_ids": [
+      "ANA-01"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs",
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.ObservedFixings.cs"
+    ],
+    "gap": "Declared-term checker currently restricts itself to fixed/zero bonds while floating analytics and retained fixings exist.",
+    "implementation": "Map one supported floating contract to QLNet FloatingRateBond/IborCoupon using explicit past fixings, forward curve, calendar and spread; return Agreed/Diverged/NotComparable.",
+    "simpler_alternative": "Use independent hand-calculated single-period fixtures only; less dependency work but narrower model comparison.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 90,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 1–3 engineer-weeks",
+    "acceptance_tests": [
+      "100 face, 5% fixing plus 1% spread for .25 year gives 1.5 coupon",
+      "Past fixing cannot be replaced by a forward",
+      "Payment lag and gearing/cap/floor semantics",
+      "Mutated reset date, currency or spread rejected/diverged"
+    ],
+    "recommendation": "Recommend next native verification batch",
+    "batch": "Bond verification",
+    "upstream_evidence": [
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs"
+    ]
+  },
+  {
+    "id": "OP-ANA-05",
+    "title": "Cash-aware discrete allocation of proposed portfolio weights",
+    "pass": "C",
+    "program": "3 / Financial Optimization",
+    "candidate_ids": [
+      "ANA-20",
+      "ANA-16"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/LotRelief/LotReliefOptimizer.cs"
+    ],
+    "gap": "Minimum-variance produces weights; tax-lot relief chooses disposals, not a general purchase allocation with price/lot/cash constraints.",
+    "implementation": "Reuse HiGHS MIP to minimize target-weight deviation plus cash residual under explicit unit increments, multipliers and costs; independently verify every proposed quantity in decimal.",
+    "simpler_alternative": "Greedy rounded allocation with explicit cash residual and no optimality claim.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 5,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 90,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 2–3 engineer-weeks",
+    "acceptance_tests": [
+      "Hand-enumerated three-instrument optimum",
+      "Fractional lot/multiplier and mixed-currency refusal",
+      "Fees and residual cash independently recomputed",
+      "Infeasible minimum sizes and bad solver rounded output"
+    ],
+    "recommendation": "Recommend after tail-loss allocation",
+    "batch": "Allocation proposals",
+    "upstream_evidence": [
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_c_api.h",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/discrete_allocation.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/efficient_frontier/efficient_frontier.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/tests/test_discrete_allocation.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-14",
+    "title": "Contract-to-ledger consistency fixture pipeline",
+    "pass": "B/G/H/T",
+    "program": "7 / Independent Financial Verification",
+    "candidate_ids": [
+      "ANA-11",
+      "ANA-09",
+      "ANA-10"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "src/Meridian.Application/DirectLending/LoanAccountingProjector.cs",
+      "src/Meridian.Application/DirectLending/DirectLendingJournalLines.Events.cs"
+    ],
+    "gap": "External schedule checks alone cannot prove that observed loan events map to the correct governed ledger effects.",
+    "implementation": "Generate synthetic contracted cash flows with a reviewed independent schedule oracle, feed explicitly observed servicing events through Meridian tests, and compare principal/interest/fee balances and postings against separate decimal expectations.",
+    "simpler_alternative": "Hand-authored purchase/payment/fee examples without external oracle.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 5,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 3,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 85,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 2–4 engineer-weeks after selected schedule oracle",
+    "acceptance_tests": [
+      "Incorrect debit/credit category deliberately detected",
+      "Duplicate payment cannot double principal relief",
+      "Partial repayment and accrued-interest split",
+      "No projected event treated as observed posting",
+      "Replay balances match original scope"
+    ],
+    "recommendation": "Recommend coherent verification batch",
+    "batch": "Loan verification",
+    "upstream_evidence": [
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/LICENSE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/NOTICE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/LICENSE.md",
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/tests/actus-tests-pam.json",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/LICENSE.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/README.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/actus-techspecs.tex"
+    ]
+  },
+  {
+    "id": "OP-ANA-06",
+    "title": "Explain infeasible ALM/portfolio models using HiGHS conflict evidence",
+    "pass": "C/T",
+    "program": "3 / Financial Optimization",
+    "candidate_ids": [
+      "ANA-20"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/OptimizationResult.cs",
+      "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
+      "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs"
+    ],
+    "gap": "Current outcome classifies infeasibility; inspected adapter does not expose HiGHS conflict/ray evidence with original financial row names.",
+    "implementation": "Investigate pinned C API IIS/dual-ray access and return a bounded conflict explanation mapped back to dated liability, cost and group limits; never relax mandates automatically.",
+    "simpler_alternative": "Report each input limit and simple bound contradictions without solver conflict extraction.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 5,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 84,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 1–3 engineer-weeks after wrapper capability review",
+    "acceptance_tests": [
+      "Infeasible budget/target conflict identified",
+      "IIS status not conflated with unique minimal explanation",
+      "Unavailable certificate leaves result infeasible",
+      "Constraint IDs/version retained"
+    ],
+    "recommendation": "Recommend follow-up; C# exposure prerequisite unresolved",
+    "batch": "Allocation proposals",
+    "upstream_evidence": [
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_c_api.h",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp"
+    ]
+  },
+  {
+    "id": "OP-ANA-15",
+    "title": "Numerical error budgets expressed in financial units",
+    "pass": "O/T",
+    "program": "7 / Independent Financial Verification",
+    "candidate_ids": [
+      "ANA-12",
+      "ANA-20",
+      "ANA-01"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/QuadraticMatrixAnalysis.cs",
+      "src/Meridian.Optimization/SolutionVerifier.cs",
+      "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs"
+    ],
+    "gap": "Existing per-measure/solver tolerances are strong but disparate; users need to understand the monetary effect of an allowed numerical difference.",
+    "implementation": "For bounded existing analytics, record numerical tolerance, quantity/notional scale and independently recomputed financial residual in the result evidence; add native EVD/solver/version attribution already present.",
+    "simpler_alternative": "Document tolerance constants without additional result fields.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 5,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 84,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 1–2 engineer-weeks",
+    "acceptance_tests": [
+      "Same per-unit error at small/large notional distinguished",
+      "No mixed-currency tolerance aggregation",
+      "NaN/overflow cannot produce verified badge",
+      "No unsupported exactness claim"
+    ],
+    "recommendation": "Recommend after selected allocation workflow; avoid universal framework",
+    "batch": "Numerical verification",
+    "upstream_evidence": [
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/LICENSE.md",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics/RootFinding/Brent.cs",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics.Tests/RootFindingTests/BrentTest.cs",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_c_api.h",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs"
+    ]
+  },
+  {
+    "id": "OP-ANA-03",
+    "title": "Independent loan schedule verification with Fineract's embeddable module",
+    "pass": "B/H",
+    "program": "2 / Contract Lifecycle and 7 / Verification",
+    "candidate_ids": [
+      "ANA-11"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "src/Meridian.FSharp.DirectLending.Aggregates/ServicingSchedule.fs",
+      "src/Meridian.Application/DirectLending/DirectLendingSchedulePeriods.cs"
+    ],
+    "gap": "Existing generalized cash-flow/lending schedules have no Fineract comparison in the inspected paths.",
+    "implementation": "Create an optional JVM verification worker using the embeddable schedule generator; compare dated principal/interest/final balances while retaining Meridian terms and posting authority.",
+    "simpler_alternative": "Add more independent decimal schedules directly to existing tests.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 81,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–5 engineer-weeks after isolated dependency closure",
+    "acceptance_tests": [
+      "Zero-rate installment principal sums to original",
+      "Month-end clamping versus anchored rolling",
+      "Independently calculated partial-period interest",
+      "Deliberate final residual and payment-date mutation detected",
+      "Worker absent is unavailable"
+    ],
+    "recommendation": "Recommend after JVM packaging investigation",
+    "batch": "Loan verification",
+    "upstream_evidence": [
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/LICENSE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/NOTICE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/build.gradle"
+    ]
+  },
+  {
+    "id": "OP-ANA-04",
+    "title": "Holiday-aware lending reset observation conformance",
+    "pass": "H/O",
+    "program": "2 / Contract Lifecycle",
+    "candidate_ids": [
+      "ANA-01",
+      "ANA-02"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.FSharp.DirectLending.Aggregates/ServicingSchedule.fs"
+    ],
+    "gap": "fixingObservationDate explicitly counts weekdays without a holiday calendar; this is documented in source.",
+    "implementation": "Use pinned QLNet/QuantLib calendars as independent comparison inputs and add a governed holiday-calendar option through existing schedule contracts after approval.",
+    "simpler_alternative": "Keep weekday semantics explicit and add a refusal for products requiring an unavailable holiday calendar.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 81,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 1–2 engineer-weeks plus governed-calendar contract review",
+    "acceptance_tests": [
+      "Monday holiday versus ordinary weekday lookback",
+      "Economic reset and observation dates separately retained",
+      "Calendar version change alters evidence",
+      "Historical schedule behavior preserved for old terms"
+    ],
+    "recommendation": "Recommend narrow correctness follow-up; coordinate calendar workstream",
+    "batch": "Loan verification",
+    "upstream_evidence": [
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/LICENSE.TXT",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/ql/pricingengines/bond/bondfunctions.cpp",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/test-suite/bonds.cpp"
+    ]
+  },
+  {
+    "id": "OP-ANA-19",
+    "title": "Model assumption drift comparisons across bond engines",
+    "pass": "A/O/T",
+    "program": "1 / Analytics and 7 / Verification",
+    "candidate_ids": [
+      "ANA-01",
+      "ANA-02",
+      "ANA-03",
+      "ANA-05"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs",
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs"
+    ],
+    "gap": "Existing checks detect numeric disagreement; a retained structured convention comparison can explain differences between nominal/periodic discounting, ex-dividend handling and stubs.",
+    "implementation": "Add bounded assumption summaries to existing independent-check evidence, then compare a small approved engine pair under identical terms and intentionally changed conventions.",
+    "simpler_alternative": "Add textual diagnostics for currently supported QLNet mismatch cases.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 3,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 81,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 2–3 engineer-weeks for existing QLNet path; other engines separately reviewed",
+    "acceptance_tests": [
+      "Same economics under aligned conventions agrees",
+      "Deliberately different ex-dividend ownership is NotComparable",
+      "Old evidence retains exact engine/model version",
+      "No discount spread mislabeled option-model OAS"
+    ],
+    "recommendation": "Recommend with native bond verification batch",
+    "batch": "Bond verification",
+    "upstream_evidence": [
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/LICENSE.TXT",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/ql/pricingengines/bond/bondfunctions.cpp",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/test-suite/bonds.cpp",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/LICENSE.txt",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/pom.xml",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/LICENSE",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/financepy/products/bonds/bond.py",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/tests/unit/test_bond.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-11",
+    "title": "Model-comparison CDS pricing with Strata",
+    "pass": "A/F",
+    "program": "1 / Instrument Analytics and 6 / Risk",
+    "candidate_ids": [
+      "ANA-03",
+      "ANA-13"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+    ],
+    "gap": "No Strata/official-model CDS checker in inspected integration; CDS expansion requires a bounded model contract.",
+    "implementation": "Expose analytical CDS upfront/par-spread comparison using Strata in an optional worker with pinned recovery, survival/discount curves and accrual-on-default formula; keep official ISDA as future oracle after lawful source acquisition.",
+    "simpler_alternative": "Price deterministic protection/fee-leg toy cases only.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 75,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 4–6 engineer-weeks",
+    "acceptance_tests": [
+      "Zero-hazard and zero-recovery boundaries",
+      "Par coupon near-zero upfront",
+      "Fee-leg accrual and settlement dates",
+      "Sensitivity finite differences",
+      "Unsupported curve/model explicit"
+    ],
+    "recommendation": "Defer until credit-contract/curve inputs are governed",
+    "batch": "Advanced risk workers",
+    "upstream_evidence": [
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/LICENSE.txt",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/pom.xml",
+      "https://www.cdsmodel.com/download.html",
+      "https://www.cdsmodel.com/cds-disclaimer.html",
+      "https://www.cdsmodel.com/documentation.html"
+    ]
+  },
+  {
+    "id": "OP-ANA-20",
+    "title": "Use existing upstream cooperative solver interruption",
+    "pass": "C / P",
+    "program": "3 / Universal Financial Optimization",
+    "candidate_ids": [
+      "ANA-20"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
+      "src/Meridian.Optimization/OptimizationEngine.cs"
+    ],
+    "gap": "The current adapter checks cancellation around a bounded native solve but calls the parameterless run method; cancellation can discard the completed result without interrupting the native work.",
+    "implementation": "In a subsequent focused batch, propagate a cancellation token through the backend seam and reuse HighsLpSolver.run(CancellationToken) at the existing reviewed pin. Preserve Cancelled and no-solution outcomes and native callback lifetime safety.",
+    "simpler_alternative": "Retain the current TimeLimit and post-solve result discard; simpler but does not recover compute promptly.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 3,
+      "correctness": 4,
+      "expansion": 2,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 75,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 1–3 engineer-days",
+    "acceptance_tests": [
+      "Cancel a bounded but nontrivial native solve and verify no published allocation",
+      "Race completion with cancellation without callback disposal or native lifetime faults",
+      "Show unrelated solves remain usable after interruption",
+      "Retain missing-runtime, timeout and pre-cancel behavior"
+    ],
+    "recommendation": "Subsequent batch; excluded from current CVaR scope",
+    "batch": "Optimization operational controls",
+    "upstream_evidence": [
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_csharp_api.cs",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestCSharpCancellation.cs"
+    ]
+  },
+  {
+    "id": "OP-ANA-08",
+    "title": "Brent root conformance and financial residual budget",
+    "pass": "O",
+    "program": "1 / Analytics and 7 / Verification",
+    "candidate_ids": [
+      "ANA-12",
+      "ANA-01"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs",
+      "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondPricingCheck.cs"
+    ],
+    "gap": "Current bond solver uses bounded bisection and repricing guards; no measured evidence yet justifies replacement.",
+    "implementation": "Benchmark a pinned Math.NET Brent comparison over synthetic negative/zero/positive-yield schedules, retain price/yield residual budgets, and change production solver only if benefit survives historical rounding tests.",
+    "simpler_alternative": "Keep bisection and expand deterministic edge fixtures.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 3,
+      "correctness": 5,
+      "expansion": 2,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 74,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–7 engineer-days",
+    "acceptance_tests": [
+      "Known single-payment yield",
+      "Near-zero yield and lower discount-base boundary",
+      "No bracket/nonconvergence refuse",
+      "Measure elapsed calls including adapter cost",
+      "Independently reprice every output"
+    ],
+    "recommendation": "Recommend evidence experiment, not automatic algorithm replacement",
+    "batch": "Numerical verification",
+    "upstream_evidence": [
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/LICENSE.md",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics/RootFinding/Brent.cs",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics.Tests/RootFindingTests/BrentTest.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs"
+    ]
+  },
+  {
+    "id": "OP-ANA-09",
+    "title": "Contract vocabulary crosswalk from ACTUS dictionary",
+    "pass": "B/Q",
+    "program": "2 / Contract Lifecycle",
+    "candidate_ids": [
+      "ANA-08",
+      "ANA-10"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs"
+    ],
+    "gap": "Meridian has generalized contracts, but standardized external terms need a lossless governed mapping and explicit unsupported outcomes.",
+    "implementation": "Define a bounded PAM/LAM/ANN import/export crosswalk using reviewed dictionary/spec versions, preserve original external terms as evidence and validate semantic units.",
+    "simpler_alternative": "Document a manual mapping checklist without executable interchange.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 2,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 74,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 2–4 engineer-weeks after content-license review",
+    "acceptance_tests": [
+      "Round-trip principal/currency/rates/dates",
+      "Unknown term retained and unsupported",
+      "Missing-versus-zero distinguished",
+      "No event auto-posting",
+      "Version drift detected"
+    ],
+    "recommendation": "Recommend design first; no ACTUS core acquisition claim",
+    "batch": "Contract interoperability",
+    "upstream_evidence": [
+      "https://github.com/actusfrf/actus-dictionary/blob/356f7663f26091105cc4fef4ae3496942dcf0ebf/LICENSE.md",
+      "https://github.com/actusfrf/actus-dictionary/blob/356f7663f26091105cc4fef4ae3496942dcf0ebf/actus-dictionary-terms.json",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/LICENSE.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/README.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/actus-techspecs.tex"
+    ]
+  },
+  {
+    "id": "OP-ANA-12",
+    "title": "Counterparty exposure profiles using ORE",
+    "pass": "F",
+    "program": "6 / Risk and Exposure",
+    "candidate_ids": [
+      "ANA-04"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs",
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+    ],
+    "gap": "Current inspected risk lane provides bounded linear account stress and margin proposals rather than ORE multi-date exposure/XVA.",
+    "implementation": "Import reviewed portfolio/netting/CSA snapshots into an offline ORE job and retain scenario cube, model versions and reconciliation of trade-level outputs to input scope.",
+    "simpler_alternative": "Deterministic shocked valuation grid with explicit no-PFE/XVA coverage.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 2,
+      "maintainability": 2,
+      "licensing": 3,
+      "readiness": 2,
+      "performance": 2
+    },
+    "weighted_score": 73,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 6–12 engineer-weeks",
+    "acceptance_tests": [
+      "Single-trade exposure reconciliation",
+      "Zero-volatility deterministic limit",
+      "Netting/currency boundaries",
+      "Collateral threshold and MPOR",
+      "Missing runtime and incomplete cube"
+    ],
+    "recommendation": "Strategic later program",
+    "batch": "Advanced risk workers",
+    "upstream_evidence": [
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/aggregation/xvacalculator.cpp",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/engine/valuationengine.cpp",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/license.txt"
+    ]
+  },
+  {
+    "id": "OP-ANA-10",
+    "title": "ACTUS event oracle after core provenance resolution",
+    "pass": "B/H",
+    "program": "2 / Contract Lifecycle",
+    "candidate_ids": [
+      "ANA-07",
+      "ANA-09"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs"
+    ],
+    "gap": "Reference wrapper source exists but actus-core source/artifact/license cannot currently be verified.",
+    "implementation": "After normal source acquisition, run an optional typed event oracle with explicit as-of/horizon, supported terms, risk-factor availability and retained version.",
+    "simpler_alternative": "Use the open specifications plus independently calculated fixtures, without claiming code reuse.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 2,
+      "maintainability": 2,
+      "licensing": 1,
+      "readiness": 1,
+      "performance": 3
+    },
+    "weighted_score": 71,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: Blocked; 4–8 engineer-weeks after access/license closure",
+    "acceptance_tests": [
+      "No implicit current-time horizon",
+      "PAM event principal conservation",
+      "Missing risk factor/base=0 failure",
+      "Partial contracts fail individually",
+      "Exact core source recorded"
+    ],
+    "recommendation": "Blocked by core access/licensing",
+    "batch": "Contract interoperability",
+    "upstream_evidence": [
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/LICENSE",
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/LICENSE.md",
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/src/main/java/org/actus/webapp/controllers/EventController.java",
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/LICENSE.md",
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/tests/actus-tests-pam.json"
+    ]
+  },
+  {
+    "id": "OP-ANA-17",
+    "title": "Cost-aware multi-period rebalancing research",
+    "pass": "C/H",
+    "program": "3 / Optimization and 10 / Research",
+    "candidate_ids": [
+      "ANA-18"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.QuantScript",
+      "src/Meridian.Execution"
+    ],
+    "gap": "No multi-period objective/cost system in the inspected native optimization workflows.",
+    "implementation": "After licensing review, provide an isolated cvxportfolio policy experiment producing proposals, with hard constraints preserved and each period's cash, borrow and trading costs independently reconstructed.",
+    "simpler_alternative": "Single-period allocation repeated with explicit costs; no global optimality claim.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 2,
+      "maintainability": 2,
+      "licensing": 1,
+      "readiness": 2,
+      "performance": 2
+    },
+    "weighted_score": 71,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 4–8 engineer-weeks plus GPL review",
+    "acceptance_tests": [
+      "Zero cost single-period collapse",
+      "Self-financing across dates",
+      "Borrow/turnover fee units",
+      "Infeasible hard constraints remain infeasible",
+      "No live order authority"
+    ],
+    "recommendation": "Defer: licensing and horizon/input readiness",
+    "batch": "Research allocation",
+    "upstream_evidence": [
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/LICENSE",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/policies.py",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/costs.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-16",
+    "title": "Walk-forward allocation model comparisons with skfolio",
+    "pass": "C/K",
+    "program": "10 / Automated Quantitative Research",
+    "candidate_ids": [
+      "ANA-17"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.QuantScript",
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs"
+    ],
+    "gap": "Native allocation tools lack the inspected upstream estimator/pipeline ecosystem for repeated model comparison.",
+    "implementation": "Add a typed optional research job comparing a small set of skfolio estimators on retained point-in-time train/test splits, with turnover and costs declared.",
+    "simpler_alternative": "Run fixed native strategies over manually chosen splits.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 3,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 70,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–5 engineer-weeks",
+    "acceptance_tests": [
+      "Training cutoff precedes each prediction",
+      "Universe exits disclosed as liquidation assumption",
+      "Model/version/seed retention",
+      "Test-set leakage rejection",
+      "Cost-aware comparison against equal weight"
+    ],
+    "recommendation": "Later research batch",
+    "batch": "Research allocation",
+    "upstream_evidence": [
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/LICENSE",
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/src/skfolio/optimization/convex/_mean_risk.py",
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/tests/test_optimization/test_convex/test_mean_risk.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-13",
+    "title": "Seeded swap exposure research with finmath",
+    "pass": "A/F",
+    "program": "6 / Risk and 10 / Quantitative Research",
+    "candidate_ids": [
+      "ANA-06"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs",
+      "src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs"
+    ],
+    "gap": "Canonical swap references exist, but inspected source is not a stochastic valuation engine.",
+    "implementation": "Run a restricted vanilla-swap Monte Carlo experiment with explicit seeds, paths, grids and convergence diagnostics; return analytical projections only.",
+    "simpler_alternative": "Use deterministic fixed/forward cash-flow scenarios through native engine.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 3,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 2
+    },
+    "weighted_score": 68,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–6 engineer-weeks",
+    "acceptance_tests": [
+      "Zero-volatility versus deterministic PV",
+      "Receiver/payer sign inversion",
+      "Path/seed replay",
+      "Sampling error shrinks with path count",
+      "Unavailable calibration blocks result"
+    ],
+    "recommendation": "Defer until model-input retention exists",
+    "batch": "Advanced risk workers",
+    "upstream_evidence": [
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/LICENSE.txt",
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/src/main/java/net/finmath/montecarlo/interestrate/products/Swap.java",
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/pom.xml"
+    ]
+  },
+  {
+    "id": "OP-ANA-07",
+    "title": "Independent QP solution conformance with OSQP",
+    "pass": "C/O",
+    "program": "7 / Independent Financial Verification",
+    "candidate_ids": [
+      "ANA-22",
+      "ANA-21"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/ContinuousOptimality.cs"
+    ],
+    "gap": "Existing numerical verifier recomputes feasibility/KKT from HiGHS evidence; independent solver comparison can detect mapping or dual-sign regressions.",
+    "implementation": "Run tiny synthetic convex QPs through an isolated OSQP backend and compare economic objectives/constraints, accepting different valid weights in degenerate optima.",
+    "simpler_alternative": "Analytical QP fixtures and existing KKT verifier only.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 3,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 67,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 2–4 engineer-weeks",
+    "acceptance_tests": [
+      "Diagonal two-asset analytical solution",
+      "Degenerate multiple optima compared by objective",
+      "Primal infeasibility and iteration-limit outcomes",
+      "Different native solver lineage retained"
+    ],
+    "recommendation": "Defer until independent solver benefit exceeds runtime cost",
+    "batch": "Numerical verification",
+    "upstream_evidence": [
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/LICENSE",
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/include/public/osqp_api_functions.h",
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/src/osqp_api.c",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/LICENSE",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/problems/problem.py",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/tests/test_conic_solvers.py"
+    ]
+  },
+  {
+    "id": "OP-ANA-18",
+    "title": "Independent conic model validation with Clarabel",
+    "pass": "C/O",
+    "program": "3 / Optimization and 7 / Verification",
+    "candidate_ids": [
+      "ANA-24",
+      "ANA-21"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Optimization/OptimizationProblem.cs",
+      "src/Meridian.Optimization/ContinuousOptimality.cs"
+    ],
+    "gap": "Existing native model contract supports linear/MIP/convex QP, not second-order/exponential cones.",
+    "implementation": "Start as a small offline verification experiment for one conic risk constraint; introduce a conic contract only after multiple real requirements justify it.",
+    "simpler_alternative": "Represent the first use case as a bounded linear approximation or keep it unsupported.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 3,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 2,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 67,
+    "score_basis": "Subjective prioritization judgment, not measured evidence. User weights applied to 1–5 scores.",
+    "effort_estimate": "Estimate, not measured: 3–5 engineer-weeks",
+    "acceptance_tests": [
+      "Hand-calculated norm constraint",
+      "Primal/dual infeasible cases",
+      "Reduced-accuracy result cannot appear certified",
+      "Original financial units rechecked"
+    ],
+    "recommendation": "Defer; no universal optimization framework expansion now",
+    "batch": "Advanced optimization",
+    "upstream_evidence": [
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/LICENSE.md",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/src/solver/implementations/default/solver.rs",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/src/solver/implementations/default/settings.rs",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/LICENSE",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/problems/problem.py",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/tests/test_conic_solvers.py"
+    ]
+  }
+]

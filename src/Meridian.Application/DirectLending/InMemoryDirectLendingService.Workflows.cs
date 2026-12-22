@@ -399,6 +399,11 @@ public sealed partial class InMemoryDirectLendingService
                 var index = bucket.FindIndex(item => item.JournalEntryId == journalEntryId);
                 if (index >= 0)
                 {
+                    // Posting is recorded once; a repeat returns the original posting time.
+                    if (bucket[index].Status == JournalEntryStatus.Posted)
+                        return Task.FromResult<JournalEntryDto?>(bucket[index]);
+                    if (bucket[index].Status != JournalEntryStatus.Draft)
+                        throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Conflict, $"Journal '{journalEntryId}' is {bucket[index].Status} and cannot be posted."));
                     bucket[index] = bucket[index] with { PostedAt = DateTimeOffset.UtcNow, Status = JournalEntryStatus.Posted };
                     return Task.FromResult<JournalEntryDto?>(bucket[index]);
                 }
@@ -464,12 +469,21 @@ public sealed partial class InMemoryDirectLendingService
 
     public Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, ResolveReconciliationExceptionRequest request, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        if (DirectLendingServiceSupport.ValidateExceptionResolution(request) is { } invalid)
+            throw new DirectLendingCommandException(invalid);
         lock (_gate)
         {
             var index = _reconciliationExceptions.FindIndex(item => item.ExceptionId == exceptionId);
             if (index < 0)
             {
                 return Task.FromResult<ReconciliationExceptionDto?>(null);
+            }
+
+            if (_reconciliationExceptions[index] is { ResolvedAt: not null } retained)
+            {
+                ReconciliationExceptionResolution.EnsureSame(retained, request.ResolutionNote, request.AssignedTo);
+                return Task.FromResult<ReconciliationExceptionDto?>(retained);
             }
 
             _reconciliationExceptions[index] = _reconciliationExceptions[index] with

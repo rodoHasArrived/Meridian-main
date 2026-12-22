@@ -140,6 +140,11 @@ scope. Only the original maker stages; the reviewer must differ from maker and s
 cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
 [operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
 
+The picker projects only the frozen request ID, manifest timestamp, source system and roster count.
+It takes the newest 200 joined batches in the tenant before matching the manifest company. Missing
+or duplicate outcomes for a frozen item fail the read. Opening a batch still resolves current
+revision and workflow authority.
+
 Replay, posting and impact comparison share `SecurityCashFlowRowValidation` in Contracts.
 Comparison uses only the retained schedules. Posting additionally requires matching lot
 history and retains its own accounting checks.

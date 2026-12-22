@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGetJson, apiPostJson } from "@/lib/api";
-import { createSecurityImpactPreview, getSecurityCashFlowDiff, getSecurityImpactPreview } from "./security-impact-preview.api";
+import { getImpactReportReferences, createSecurityImpactPreview, getSecurityCashFlowDiff, getSecurityImpactPreview } from "./security-impact-preview.api";
 
 vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn(), apiPostJson: vi.fn() }));
 const receipt = () => ({ contentSha256: "a".repeat(64), dependencyFingerprint: "b".repeat(64),
@@ -39,5 +39,18 @@ describe("retained cash-flow comparison", () => {
   it("rejects a comparison for another receipt", async () => {
     vi.mocked(apiGetJson).mockResolvedValue({ receiptId: "c".repeat(64), status: "Available", periods: [] });
     await expect(getSecurityCashFlowDiff("a".repeat(64))).rejects.toThrow("does not match");
+  });
+});
+
+describe("current report references", () => {
+  it("binds visible report evidence to this receipt without fixture fallback", async () => {
+    const controller = new AbortController();
+    const id = "a".repeat(64);
+    vi.mocked(apiGetJson).mockResolvedValue({ receiptId: "b".repeat(64), lines: [], unknownImpact: [] });
+    await expect(getImpactReportReferences(id, controller.signal)).rejects.toThrow("Invalid report reference");
+    expect(apiGetJson).toHaveBeenCalledWith(`/api/security-master/impact-previews/${id}/report-references`,
+      { allowDevelopmentFallback: false, signal: controller.signal });
+    vi.mocked(apiGetJson).mockResolvedValue({ receiptId: id, lines: [{ reportId: "unverified" }], unknownImpact: [] });
+    await expect(getImpactReportReferences(id, controller.signal)).rejects.toThrow("Invalid report reference");
   });
 });

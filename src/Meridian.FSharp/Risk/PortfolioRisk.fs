@@ -11,6 +11,13 @@ type HistoricalLoss =
       ValueAtRisk: double
       ExpectedShortfall: double }
 
+/// Expected shortfall split across the input columns. TailWeights follow the input rows and sum
+/// to one: each is the share of the tail mean that row carries. A hedge can contribute negatively.
+type TailAttribution =
+    { Loss: HistoricalLoss
+      TailWeights: double array
+      Contributions: double array }
+
 /// Entries follow the input column order. Correlation is unavailable for a
 /// constant series. Euler contributions are undefined for a riskless portfolio.
 type DiversificationReport =
@@ -100,6 +107,32 @@ module PortfolioRisk =
 
     let WeightedHistory (weights: decimal array, returns: double[,], confidence: decimal) =
         Historical(weightedReturns weights returns, confidence)
+
+    /// Expected shortfall of the weighted history and each column's part of it: the tail-weighted
+    /// mean of -w_j * r_tj over the same tail Historical averages. Rows tied at the cutoff share its
+    /// remaining mass equally, so the split does not depend on row order.
+    let TailContributions (weights: decimal array, returns: double[,], confidence: decimal) =
+        let combined = weightedReturns weights returns
+        let loss = Historical(combined, confidence)
+        let mass = double (decimal combined.Length * (1m - confidence))
+        let mutable below, tied = 0, 0
+        for value in combined do
+            if value < loss.LowerReturnQuantile then below <- below + 1
+            elif value = loss.LowerReturnQuantile then tied <- tied + 1
+        let boundary = (mass - double below) / double tied / mass
+        let tail =
+            combined |> Array.map (fun value ->
+                if value < loss.LowerReturnQuantile then 1.0 / mass
+                elif value = loss.LowerReturnQuantile then boundary
+                else 0.0)
+        let contributions =
+            Array.init weights.Length (fun j ->
+                let exposure = double weights[j]
+                let mutable total = 0.0
+                for t = 0 to tail.Length - 1 do
+                    if tail[t] > 0.0 then total <- total - tail[t] * exposure * returns[t,j]
+                total)
+        { Loss = loss; TailWeights = tail; Contributions = contributions }
 
     /// Sample covariance and Euler contributions w_i * Cov(r_i, p) / volatility(p).
     /// Center the combined series directly so near-offsetting positions do not

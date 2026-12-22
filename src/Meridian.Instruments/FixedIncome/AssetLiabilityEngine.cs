@@ -35,6 +35,18 @@ public static class AlmEconomics
         => assetValue == 0m ? null : assetDuration - liabilityValue / assetValue * liabilityDuration;
 
     /// <summary>
+    /// Effective convexity from equal up and down revaluations by <paramref name="shiftBps"/>;
+    /// null for a zero value or shift.
+    /// </summary>
+    public static decimal? Convexity(decimal value, decimal up, decimal down, decimal shiftBps)
+        => value == 0m || shiftBps == 0m ? null : (up + down - 2m * value) / value / (shiftBps / 10_000m) / (shiftBps / 10_000m);
+
+    /// <summary>The factor of a flat annual-effective rate over ACT/365 days; 1 on or before the valuation date.</summary>
+    public static decimal FlatDiscountFactor(decimal annualEffectiveRate, DateOnly valuationDate, DateOnly paymentDate)
+        => paymentDate <= valuationDate ? 1m
+            : (decimal)Math.Pow((double)(1m + annualEffectiveRate), -(paymentDate.DayNumber - valuationDate.DayNumber) / 365d);
+
+    /// <summary>
     /// The scenario discount multiplier shared with the bond model: a continuously compounded
     /// zero-rate shift over ACT/365 years from the valuation date.
     /// </summary>
@@ -132,6 +144,9 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 
     /// <summary>Named funding stresses re-run on the contractual ladder; empty skips them.</summary>
     public IReadOnlyList<AlmFundingStressDto> FundingStresses { get; init; } = [];
+
+    /// <summary>Asset spread widening carried by the assets' spread scenario; null skips it.</summary>
+    public decimal? AssetSpreadWideningBps { get; init; }
 }
 
 /// <summary>
@@ -141,11 +156,14 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 /// </summary>
 public static class AssetLiabilityEngine
 {
-    public const string MethodologyVersion = "alm-analysis-v4";
+    public const string MethodologyVersion = "alm-analysis-v5";
 
     /// <summary>The key-rate bump in basis points; DV01s are central differences of ±1bp.</summary>
     public const decimal KeyRateBumpBps = 1m;
     public const int MaxLiabilityFlows = 5000;
+
+    /// <summary>The bond risk model's scenario that widens calibrated credit spreads and holds rates.</summary>
+    public const string SpreadScenario = "spread-widening";
 
     private static readonly string[] ParallelScenarios = ["parallel-up", "parallel-down"];
 
@@ -214,6 +232,9 @@ public static class AssetLiabilityEngine
             ["parallel-down"] = ValueLiabilities(inputs, -inputs.ParallelShiftBps, null),
             ["steepening"] = ValueLiabilities(inputs, 0m, inputs.SteepeningPillars)
         };
+        // The liability discount basis is held fixed: this isolates spread risk that rate matching does not cover.
+        if (inputs.AssetSpreadWideningBps is not null)
+            scenarioLiabilities[SpreadScenario] = liabilities;
         var keyRateLiabilities = inputs.KeyRates.Select((_, index) => (
             Down: ValueLiabilities(inputs, 0m, AlmEconomics.KeyRatePillars(inputs.KeyRates, index, -KeyRateBumpBps)),
             Up: ValueLiabilities(inputs, 0m, AlmEconomics.KeyRatePillars(inputs.KeyRates, index, KeyRateBumpBps)))).ToArray();
@@ -232,16 +253,20 @@ public static class AssetLiabilityEngine
         var limitations = new List<string>
         {
             "Economic values are modeled present values; they are not book values, recognized accounting liabilities, statutory surplus or regulatory capital.",
+            "Surplus, funding ratio, scenarios and duration measures count bond holdings only. Settled opening cash is added at face value, without rate sensitivity, only in the measures labelled as including cash.",
             "Liability valuation uses only the selected discount basis; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
             "First-order surplus change is a DV01 approximation; scenario rows are full revaluations of both sides.",
             "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed. The funding ladder and its checks exclude reinvestment income.",
             "Reserve checks use end-of-day liquidity. Same-day receipts and payments are netted; intraday settlement order is unknown. Opening settled cash precedes start-date liability payments and includes any settled start-date asset receipts.",
             "Currencies are never netted or converted; each currency is funded only by its own settled cash and receipts.",
+            "Convexity comes from the full parallel up and down revaluations. It is a local second-order measure and is not option-adjusted.",
             "Meeting every immunization check does not eliminate credit, reinvestment, liquidity, basis or liability-assumption risk.",
             "This analysis is hypothetical: it creates no order, transfer, journal or mandate change."
         };
         if (inputs.KeyRates.Count > 0)
             limitations.Add($"Key-rate DV01s use ±{KeyRateBumpBps}bp triangular bumps between the {string.Join(", ", inputs.KeyRates.Select(k => k.Tenor))} vertices on both sides. They are first-order, sum approximately to the parallel DV01 and exclude spread, basis and option effects.");
+        if (inputs.AssetSpreadWideningBps is { } widening)
+            limitations.Add($"The spread scenario widens every holding's calibrated credit spread by {widening}bp and leaves the liability discount basis unchanged. If that basis itself carries credit spread, the liability value would also move and this scenario overstates the surplus loss.");
         if (inputs.Reinvestment.Count > 0)
             limitations.Add("Reinvestment paths are hypothetical: positive balances grow at the declared annual-effective rate (ACT/365) and deficits are neither funded nor charged. The rate is an assumption, not an available yield.");
         if (inputs.FundingStresses.Count > 0)
@@ -477,11 +502,13 @@ public static class AssetLiabilityEngine
             ? AlmEconomics.FirstOrderSurplusChange(x2, y2, inputs.ParallelShiftBps) : null;
 
         var rows = new List<AlmScenarioDto>();
+        var revalued = new Dictionary<string, (decimal? Assets, decimal? Liabilities)>(StringComparer.Ordinal);
         foreach (var (name, flows) in scenarios)
         {
             decimal? scenarioAssets = assets.Length == 0 ? 0m : assets.Select(a => a.Scenarios.FirstOrDefault(s => s.Scenario == name)?.PresentValue)
                 .Aggregate((decimal?)0m, (total, value) => total is null || value is null ? null : total + value);
             var scenarioLiabilities = Sum(flows, currency);
+            revalued[name] = (scenarioAssets, scenarioLiabilities);
             decimal? scenarioSurplus = scenarioAssets is { } sa && scenarioLiabilities is { } sl ? sa - sl : null;
             rows.Add(new(name, Money(scenarioAssets, currency), Money(scenarioLiabilities, currency), Money(scenarioSurplus, currency),
                 Money(scenarioSurplus - surplus, currency)));
@@ -491,9 +518,25 @@ public static class AssetLiabilityEngine
         if (assets.Any(a => !a.IsCurveDiscounted))
             issues.Add($"At least one {currency} asset is risk-measured on its own yield rather than a discount curve; asset and liability DV01 are not fully comparable.");
 
+        var cashRows = inputs.OpeningLiquidity.Where(o => o.Currency == currency).ToArray();
+        decimal? cash = cashRows.Length == 1 ? cashRows[0].Amount : null;
+        var (up, down) = (revalued["parallel-up"], revalued["parallel-down"]);
+        decimal? assetCurvature = up.Assets + down.Assets - 2m * assetValue;
+        decimal? liabilityCurvature = up.Liabilities + down.Liabilities - 2m * liabilityValue;
         return new(currency, Money(assetValue, currency), Money(liabilityValue, currency), Money(surplus, currency), Round(ratio),
             Round(assetDv01), Round(liabilityDv01), Round(netDv01), Round(assetDuration), Round(liabilityDuration), Round(gap),
-            Money(firstOrder, currency), rows, issues.Count == 0 && surplus is not null && netDv01 is not null, issues);
+            Money(firstOrder, currency), rows, issues.Count == 0 && surplus is not null && netDv01 is not null, issues)
+        {
+            SettledCash = cash,
+            SurplusIncludingCash = Money(surplus + cash, currency),
+            FundingRatioIncludingCash = assetValue + cash is { } resources && liabilityValue is { } owed
+                ? Round(AlmEconomics.FundingRatio(resources, owed)) : null,
+            AssetConvexity = assetValue is { } av && up.Assets is { } au && down.Assets is { } dn
+                ? Round(AlmEconomics.Convexity(av, au, dn, inputs.ParallelShiftBps)) : null,
+            LiabilityConvexity = liabilityValue is { } lv && up.Liabilities is { } lu && down.Liabilities is { } ldn
+                ? Round(AlmEconomics.Convexity(lv, lu, ldn, inputs.ParallelShiftBps)) : null,
+            SymmetricShockSurplusChange = Money(assetCurvature - liabilityCurvature, currency)
+        };
     }
 
     /// <summary>A requested key-rate profile with an unavailable vertex leaves the position incomplete.</summary>
@@ -746,6 +789,13 @@ public static class AssetLiabilityEngine
             : new(currency, "Present-value coverage", position.AssetValue >= position.LiabilityValue ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
                 $"Assets {position.AssetValue} vs liabilities {position.LiabilityValue}.");
 
+        // Bonds alone can fall short while cash already held covers the rest; report both rather than redefine the first.
+        if (position.SettledCash is { } cash && cash != 0m)
+            yield return position.SurplusIncludingCash is not { } total
+                ? new(currency, "Present-value coverage including settled cash", AlmCheckStatus.Unavailable, "Asset or liability economic value is unavailable.")
+                : new(currency, "Present-value coverage including settled cash", total >= 0m ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                    $"Assets {position.AssetValue} plus settled cash {cash} vs liabilities {position.LiabilityValue}.");
+
         if (position.AssetDv01 is null || position.LiabilityDv01 is null || assets.Any(a => !a.IsCurveDiscounted))
             yield return new(currency, "Dollar-duration match", AlmCheckStatus.Unavailable,
                 "Comparable curve-based asset and liability DV01 are not both available.");
@@ -772,10 +822,21 @@ public static class AssetLiabilityEngine
             }
         }
 
-        foreach (var name in ParallelScenarios.Append("steepening"))
+        yield return position.SymmetricShockSurplusChange is not { } curvature || assets.Any(a => !a.IsCurveDiscounted)
+            ? new(currency, "Asset convexity covers liability convexity", AlmCheckStatus.Unavailable,
+                "Comparable curve-based revaluations of both sides are not all available.")
+            : new(currency, "Asset convexity covers liability convexity", curvature >= 0m ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                $"Equal ±{inputs.ParallelShiftBps}bp shocks change surplus by {curvature} in total. This second-order condition supports immunization only together with a dollar-duration match.");
+
+        foreach (var name in ParallelScenarios.Append("steepening").Concat(inputs.AssetSpreadWideningBps is null ? [] : [SpreadScenario]))
         {
             var row = position.Scenarios.FirstOrDefault(s => s.Scenario == name);
-            var label = name == "steepening" ? "Surplus under non-parallel (steepening) shift" : $"Surplus under {name} {inputs.ParallelShiftBps}bp";
+            var label = name switch
+            {
+                "steepening" => "Surplus under non-parallel (steepening) shift",
+                SpreadScenario => $"Surplus under asset spread widening {inputs.AssetSpreadWideningBps}bp",
+                _ => $"Surplus under {name} {inputs.ParallelShiftBps}bp"
+            };
             yield return row?.Surplus is null
                 ? new(currency, label, AlmCheckStatus.Unavailable, "Full revaluation of both sides is unavailable.")
                 : new(currency, label, row.Surplus >= 0m ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
@@ -848,7 +909,6 @@ public static class AssetLiabilityRunHistory
             notes.Add($"Liability profile {baseline.LiabilityProfileId} was revised ({baseline.LiabilityProfileVersion} → {compare.LiabilityProfileVersion}); the earlier run keeps its original projection.");
         if (!holdingsChanged && !profileChanged && !discountChanged && !dateChanged)
             notes.Add("Holdings, liability profile, discount basis and economic date are identical; differences come from model, curve or scenario inputs.");
-        notes.Add("Changes are reported per currency and are not attributed quantitatively to individual inputs.");
         if (!baseline.IsComplete || !compare.IsComplete)
             notes.Add("At least one run is incomplete; unavailable measures are not compared.");
         return new(baseline.RunId, compare.RunId, holdingsChanged, profileChanged, discountChanged, dateChanged, deltas, notes);

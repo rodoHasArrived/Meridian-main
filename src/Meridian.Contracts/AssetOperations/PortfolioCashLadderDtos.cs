@@ -107,6 +107,21 @@ public sealed record PortfolioCashLiquidityDto(
     decimal AdditionalFundingRequired);
 
 /// <summary>
+/// One continuous projected shortfall in ladder base currency. Opening precedes that
+/// date's settlements. Null recovery means still below threshold at horizon end.
+/// The funding gap is a peak requirement, never additive across episodes.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+public sealed record PortfolioCashLiquidityEpisodeDto(
+    DateOnly StartDate,
+    bool StartsAtOpening,
+    DateOnly MinimumCashDate,
+    bool MinimumAtOpening,
+    decimal MinimumCash,
+    decimal AdditionalFundingRequired,
+    DateOnly? RecoveryDate);
+
+/// <summary>
 /// Portfolio-wide dated cash ladder: instrument obligations aggregated across
 /// held positions, joined with opening cash and capital activity, bucketed over
 /// the horizon with a cumulative balance line and minimum-balance breaches.
@@ -136,6 +151,10 @@ public sealed record PortfolioCashLadderDto(
     /// <summary>Absent on blocked, illustrative mixed-currency and historical v1–v3 account ladders.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PortfolioCashLiquidityDto? Liquidity { get; init; }
+
+    /// <summary>Portfolio projections only. Empty means no breach, absent means unavailable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PortfolioCashLiquidityEpisodeDto>? LiquidityEpisodes { get; init; }
 }
 
 /// <summary>Query parameters for the portfolio cash ladder read model.</summary>

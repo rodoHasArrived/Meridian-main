@@ -50,9 +50,48 @@ export function StatementImportPreviewDetails({
           selectedKind={selectedKindSummary?.kind ?? null}
           onSelectKind={onSelectKind}
         />
+        {!preview.rows?.length && selectedKindSummary?.sampleRecords.map((record, index) =>
+          <StatementJournalPreview key={index} record={record} />)}
         <StatementIssueList preview={preview} />
       </CardContent>
     </Card>
+  );
+}
+
+export function StatementJournalPreview({ record }: {
+  record: StatementImportPreview["kindSummaries"][number]["sampleRecords"][number];
+}) {
+  const draft = record.journalPreview;
+  if (!draft) return null;
+  const cash = draft.cash;
+  const rows = [...draft.components, cash].map(part => ({
+    part,
+    line: draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId)
+  }));
+  return (
+    <section aria-label="Journal preview" className="space-y-2 rounded-md border p-3 text-sm">
+      <h3 className="font-semibold">{record.account} · {cash.sourceTransactionId} · Revision {cash.sourceRevision}</h3>
+      <p>{record.tradeDate} · {record.symbol} · {record.activityType} · Proposed {draft.classification} · {draft.ruleId}</p>
+      {draft.reviewReason && <p role="alert">Review required · {draft.reviewReason}</p>}
+      <DenseDataTable
+        ariaLabel="Source measurements and proposed journal lines"
+        caption="Source measurements and proposed journal lines"
+        emptyText="No source measurements"
+        maxVisibleRows={null}
+        rows={rows}
+        getRowId={row => row.part.componentId}
+        columns={[
+          { id: "sourceField", label: "Source field", rowHeader: true, className: "font-mono", render: ({ part }) => part.sourceField },
+          { id: "component", label: "Component", render: ({ part }) => part.componentId.replace("component.", "") },
+          { id: "sourceAmount", label: "Source amount", render: ({ part }) => part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}` },
+          { id: "account", label: "Account", render: ({ line }) => line?.accountPath },
+          { id: "debit", label: "Debit", render: ({ line }) => line?.side === "Debit" && line.amount },
+          { id: "credit", label: "Credit", render: ({ line }) => line?.side === "Credit" && line.amount }
+        ]}
+      />
+      <p>Remaining cash difference · {draft.remainingCashDifference == null
+        ? VALUE_STATE_LABELS.unavailable : `${draft.remainingCashDifference} ${cash.currency}`}</p>
+    </section>
   );
 }
 

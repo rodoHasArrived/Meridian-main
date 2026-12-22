@@ -82,12 +82,16 @@ function enumLabel(value: string | number | null | undefined, names: string[], f
   return label || fallback;
 }
 
-function currencyLabel(value: LoanCurrency | null | undefined): string {
+export function loanCurrencyLabel(value: LoanCurrency | null | undefined): string {
   return enumLabel(value, CURRENCY_NAMES, "Unknown currency");
 }
 
+export function loanStatusLabel(status: LoanStatusName | null | undefined): string {
+  return enumLabel(status, STATUS_NAMES, "Unknown");
+}
+
 function normalizeStatus(status: LoanStatusName | null | undefined): string {
-  return enumLabel(status, STATUS_NAMES, "Unknown").toLowerCase().replace(/\s+/g, "");
+  return loanStatusLabel(status).toLowerCase().replace(/\s+/g, "");
 }
 
 export function loanStatusTone(status: LoanStatusName | null | undefined): LoanBookTone {
@@ -114,7 +118,7 @@ function dateLabel(value: string | null | undefined): string {
 }
 
 export function buildLoanBookRow(loan: LoanSummary): LoanBookRowViewModel {
-  const currency = currencyLabel(loan.baseCurrency);
+  const currency = loanCurrencyLabel(loan.baseCurrency);
   const missing: string[] = [];
 
   if (!isReportedNumber(loan.commitmentAmount)) missing.push("Commitment");
@@ -122,7 +126,7 @@ export function buildLoanBookRow(loan: LoanSummary): LoanBookRowViewModel {
   if (!isReportedNumber(loan.interestAccruedUnpaid)) missing.push("Interest accrued");
   if (!isReportedNumber(loan.availableToDraw)) missing.push("Available to draw");
 
-  const statusLabel = enumLabel(loan.status, STATUS_NAMES, "Unknown");
+  const statusLabel = loanStatusLabel(loan.status);
   const facilityName = (loan.facilityName ?? "").trim() || "Unnamed facility";
   const borrowerName = (loan.borrowerName ?? "").trim() || "Unknown borrower";
 
@@ -197,7 +201,7 @@ export function buildLoanBookViewModel(summary: LoanPortfolioSummary | null): Lo
       "Direct-lending facilities, outstanding principal, accrued interest, and undrawn commitment.",
     tableAriaLabel: "Direct lending facilities",
     emptyText:
-      "No direct-lending facilities are recorded. Facilities appear here once loans are originated in the lending service."
+      "No direct-lending facilities are recorded. Set up a facility to start servicing it here."
   };
 
   if (!summary) {
@@ -228,7 +232,7 @@ export function buildLoanBookViewModel(summary: LoanPortfolioSummary | null): Lo
   ];
 
   for (const total of totals) {
-    const currency = currencyLabel(total.currency);
+    const currency = loanCurrencyLabel(total.currency);
     const fields = [
       ["principal-outstanding", "Principal outstanding", total.totalPrincipalOutstanding],
       ["available-to-draw", "Available to draw", total.totalAvailableToDraw],
@@ -257,7 +261,7 @@ export function buildLoanBookViewModel(summary: LoanPortfolioSummary | null): Lo
     ...base,
     loaded: true,
     metrics,
-    currencyNotice: totals.some(total => !/^[a-z]{3}$/i.test(currencyLabel(total.currency)))
+    currencyNotice: totals.some(total => !/^[a-z]{3}$/i.test(loanCurrencyLabel(total.currency)))
       ? "Totals for unspecified currencies are unavailable. No FX conversion has been applied."
       : totals.length > 1
       ? "Totals are grouped by currency. No FX conversion has been applied."

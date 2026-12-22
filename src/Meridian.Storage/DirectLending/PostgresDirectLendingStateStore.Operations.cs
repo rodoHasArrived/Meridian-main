@@ -523,8 +523,11 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("journal_entry")}
             set posted_at = @posted_at,
                 status = @status
-            where journal_entry_id = @journal_entry_id;
+            where journal_entry_id = @journal_entry_id
+              and status = @draft_status;
             """;
+        // A posted journal keeps its original posting time; the caller reads back the retained row.
+        update.Parameters.AddWithValue("draft_status", JournalEntryStatus.Draft.ToString());
         update.Parameters.AddWithValue("posted_at", postedAt.UtcDateTime);
         update.Parameters.AddWithValue("status", JournalEntryStatus.Posted.ToString());
         update.Parameters.AddWithValue("journal_entry_id", journalEntryId);
@@ -852,16 +855,20 @@ public sealed partial class PostgresDirectLendingStateStore
                 assigned_to = @assigned_to,
                 resolution_note = @resolution_note,
                 resolved_at = @resolved_at
-            where exception_id = @exception_id;
+            where exception_id = @exception_id
+              and resolved_at is null;
             """;
         command.Parameters.AddWithValue("status", "Resolved");
         command.Parameters.AddWithValue("assigned_to", (object?)assignedTo ?? DBNull.Value);
         command.Parameters.AddWithValue("resolution_note", resolutionNote);
         command.Parameters.AddWithValue("resolved_at", resolvedAt.UtcDateTime);
         command.Parameters.AddWithValue("exception_id", exceptionId);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        var resolved = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-        return (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        var retained = (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        if (resolved == 0 && retained is not null)
+            ReconciliationExceptionResolution.EnsureSame(retained, resolutionNote, assignedTo);
+        return retained;
     }
 
     public async Task<ServicerReportBatchDto> SaveServicerBatchAsync(ServicerReportBatchDto batch, IReadOnlyList<ServicerPositionReportLineDto> positionLines, IReadOnlyList<ServicerTransactionReportLineDto> transactionLines, CancellationToken ct = default)
@@ -1196,7 +1203,13 @@ public sealed partial class PostgresDirectLendingStateStore
         return results;
     }
 
-    public async Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: false, ct);
+
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingTenantOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: true, ct);
+
+    private async Task<IReadOnlyList<DirectLendingOutboxMessage>> ClaimOutboxMessagesAsync(int take, bool requireTenant, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -1207,6 +1220,7 @@ public sealed partial class PostgresDirectLendingStateStore
                 from {Qualified("outbox_message")}
                 where processed_at is null
                   and visible_after <= now()
+                  and (not @require_tenant or headers ->> 'tenantId' is not null)
                 order by occurred_at
                 limit @take
                 for update skip locked
@@ -1227,6 +1241,7 @@ public sealed partial class PostgresDirectLendingStateStore
                       message.last_error;
             """;
         command.Parameters.AddWithValue("take", take);
+        command.Parameters.AddWithValue("require_tenant", requireTenant);
 
         var results = new List<DirectLendingOutboxMessage>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);

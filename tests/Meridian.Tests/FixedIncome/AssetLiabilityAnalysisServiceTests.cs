@@ -224,6 +224,77 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RetainedRuns_AttributeTheSurplusChangeOnTheExactBaseCurve_AndReportAMissingOrAlteredCurve()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic scheduled obligations", "v1", "synthetic fixture", [],
+            [new("y2", new DateOnly(2028, 1, 1), "USD", 900m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 50m, "synthetic settled statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2028, 1, 1), AlmBucketFrequency.Annual)
+        { RunId = "base" };
+        var first = await service.AnalyzeAsync(f.Scope, request);
+        var second = await service.AnalyzeAsync(f.Scope, request with
+        {
+            RunId = "later",
+            Context = f.Context with { SettlementDate = new DateOnly(2026, 7, 2) },
+            Liabilities = profile with { Version = "v2", Flows = [profile.Flows[0] with { Amount = 1_000m }] }
+        });
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", "base", new AssetLiabilityAnalysisSnapshotDto(request, first));
+        var reopened = (await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", "base"))!.Result;
+
+        var comparison = await service.CompareAsync(reopened, second);
+
+        var attribution = comparison.SurplusAttribution!.Single();
+        attribution.IsAvailable.Should().BeTrue();
+        var effects = attribution.Effects.ToDictionary(e => e.Effect, e => e.Amount);
+        effects[AlmSurplusEffect.LiabilityRevision].Should().Be(-90m, "100 more in two years at the retained 0.90 factor");
+        // July 2 is 182 of 365 days to the 0.95 pillar: the factor to that date is 1 - 0.05 × 182/365.
+        var toStart = 1m - 0.05m * 182m / 365m;
+        effects[AlmSurplusEffect.LiabilityTimePassage].Should().Be(decimal.Round(-(1_000m * 0.90m / toStart - 900m), 2, MidpointRounding.AwayFromZero));
+        effects[AlmSurplusEffect.LiabilityDiscountBasis].Should().Be(0m, "both runs use the same curve version");
+        effects[AlmSurplusEffect.HoldingsChange].Should().Be(0m);
+        effects[AlmSurplusEffect.SettledCash].Should().Be(0m);
+        attribution.Effects.Sum(e => e.Amount).Should().Be(attribution.Change);
+
+        var altered = await service.CompareAsync(reopened with
+        { LiabilityDiscount = reopened.LiabilityDiscount! with { CurveContentSha256 = new string('0', 64) } }, second);
+        altered.SurplusAttribution!.Single().Notes.Single().Should().Contain("no longer matches its retained hash");
+        var missing = await service.CompareAsync(reopened with
+        { LiabilityDiscount = reopened.LiabilityDiscount! with { CurveVersionId = Guid.NewGuid() } }, second);
+        missing.SurplusAttribution!.Single().Notes.Single().Should().Contain("no longer available");
+        missing.Currencies.Single().SurplusChange.Should().NotBeNull("the measured difference does not depend on the attribution");
+    }
+
+    [Fact]
+    public async Task AssetSpreadWidening_RepricesTheCalibratedHoldingAndHoldsTheLiability()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y2", new DateOnly(2028, 1, 1), "USD", 900m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2028, 1, 1), AlmBucketFrequency.Annual)
+        { AssetSpreadWideningBps = 100m };
+
+        var result = await service.AnalyzeAsync(f.Scope, request);
+
+        // The accepted 825 price fixes x = e^-spread in 40×0.95·x + 840×0.90·x² = 825; widening multiplies x by e^-0.01.
+        var x = (-38d + Math.Sqrt(38d * 38d + 4d * 756d * 825d)) / (2d * 756d) * Math.Exp(-0.01);
+        var row = result.EconomicPositions.Single().Scenarios.Single(s => s.Scenario == "spread-widening");
+        row.AssetValue!.Value.Should().BeApproximately((decimal)(38d * x + 756d * x * x), 0.01m);
+        row.LiabilityValue.Should().Be(810m);
+        row.SurplusChange.Should().BeNegative();
+
+        foreach (var invalid in new[] { 0m, -5m, 1_001m })
+        {
+            var act = () => service.AnalyzeAsync(f.Scope, request with { AssetSpreadWideningBps = invalid });
+            await act.Should().ThrowAsync<ArgumentException>();
+        }
+    }
+
+    [Fact]
     public async Task CurveRecordedAfterTheKnowledgeCutoff_IsRefusedRatherThanUsed()
     {
         var f = Fixture.Create(curveRecordedLater: true);
@@ -258,7 +329,7 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
 
         var result = await service.AnalyzeAsync(f.Scope, request);
 
-        result.MethodologyVersion.Should().Be("alm-analysis-v4");
+        result.MethodologyVersion.Should().Be("alm-analysis-v5");
         var usd = result.EconomicPositions.Single();
         var keyRates = usd.KeyRates!;
         keyRates.Select(k => (k.Tenor, k.Date)).Should().Equal(("1Y", new DateOnly(2027, 1, 1)), ("2Y", new DateOnly(2028, 1, 1)));

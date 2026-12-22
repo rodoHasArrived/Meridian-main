@@ -47,6 +47,14 @@ export const COMBINATION_STALE_DETAIL = "The definition, the backtest settings, 
 
 export const PERIOD_STALE_DETAIL = "The definition, the backtest settings or the period have changed since this study ran. Run it again to see results for what is entered now.";
 
+export const PLACEBO_STALE_DETAIL = "The definition, the backtest settings, the number of draws or the seed have changed since this comparison ran. Run it again to see results for what is entered now.";
+
+export const PLACEBO_RUNNING_STATUS = "The comparison is running. It runs the backtest once and then draws the random entry dates; the page can be left open.";
+
+export const PLACEBO_LIMITS =
+  "This describes the timing of past trades in this sample only. It ignores costs, capital limits and overlapping positions, treats trades as independent, "
+  + "and does not correct for how many rule variants were tried: use the sweep's selection evidence for that. It is not a forecast and gives no authority to trade.";
+
 export const STUDY_STALE_DETAIL = "The definition has changed since this study ran. Run it again to see results for what is in the editor now.";
 
 export const USE_STORED_DIVIDENDS_HINT =

@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 691. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 693. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto["CaptureBookFxSettlementLegRequestDto"] {
+        +Guid CommandId
+        +string ExpectedPlanHashSha256
+        +BookFxSettlementLegDto Leg
+    }
+    class Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto["CaptureClosePlanTemplateRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string? Actor
+        +ClosePreparationCalendarDto Calendar
+        +IReadOnlyList~CloseDeadlineRuleDto~ DeadlineRules
+        +string Name
+        +Guid SourceWorkflowId
+        +Guid? TemplateId
+    }
     class Meridian_Contracts_Ledger_CertifyAccountingReportPackageRequestDto["CertifyAccountingReportPackageRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor
@@ -674,14 +688,8 @@ classDiagram
         +bool IsActive
         +decimal TotalCommitment
     }
-    class Meridian_Contracts_Ledger_CurrencyMinorUnits["CurrencyMinorUnits"] {
-    }
-    class Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest["DecideIntercompanyAccrualScheduleRequest"] {
-        +IntercompanyAccrualScheduleActionDto Action
-        +long ExpectedVersion
-        +string? Reason
-        +Guid RequestId
-    }
+    Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
+    Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
     Meridian_Contracts_Ledger_CloseCalendarMilestoneDto --> Meridian_Contracts_Ledger_CloseTaskStatusDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAnchorDto

@@ -7,6 +7,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -73,6 +74,7 @@ public static partial class WorkstationEndpoints
             parts.Add(bookScopeFailed
                 ? (Agenda.SourceStatus(Agenda.BondIncome, "ReadFailed", "Ledger book authority could not be read."), [])
                 : await ReadBondIncomeAsync(context, ledgerBookId, bookScope.Scope, bookScope.Error, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
+            parts.Add(await ReadCapitalCallsAsync(context, ledgerBookId, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
             parts.Add(await ReadDividendsAsync(context, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
             parts.Add((Agenda.SettlementsWithoutAuthority(), []));
             parts.Add(bookScopeFailed
@@ -128,6 +130,42 @@ public static partial class WorkstationEndpoints
         {
             logger?.LogWarning(ex, "Obligation agenda could not read {Source}", Agenda.BondIncome);
             return (Agenda.SourceStatus(Agenda.BondIncome, "ReadFailed", "Retained receipt runs could not be read."), []);
+        }
+    }
+
+    /// <summary>
+    /// Investor capital-call funding for the chosen book, read through the private-capital routes' own
+    /// scope rules (direct-lending management or administrator, fund owner, legal-entity book). Reading
+    /// the workbench never issues, funds or posts anything.
+    /// </summary>
+    private static async Task<AgendaPart> ReadCapitalCallsAsync(HttpContext context, Guid? ledgerBookId, DateOnly asOf, int horizon,
+        int dueSoon, ILogger? logger, CancellationToken ct)
+    {
+        if (ledgerBookId is null)
+            return (Agenda.SourceStatus(Agenda.CapitalCalls, "RequiresLedgerBook", "Choose a ledger book to include its capital calls."), []);
+        if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance))
+            return (Agenda.SourceStatus(Agenda.CapitalCalls, "NotAuthorized", "Reading capital calls requires the direct-lending management permission."), []);
+        var service = context.RequestServices.GetService<PrivateCapitalLifecycleService>();
+        try
+        {
+            var (scope, _, refusal) = await LedgerEndpoints.ResolvePrivateCapitalScopeAsync(context, ledgerBookId.Value, service is not null).ConfigureAwait(false);
+            if (refusal is not null || scope is null)
+                return (Agenda.SourceStatus(Agenda.CapitalCalls,
+                    refusal is IStatusCodeHttpResult { StatusCode: 503 } ? "NotConfigured" : "NotAuthorized",
+                    refusal is IStatusCodeHttpResult { StatusCode: 503 }
+                        ? "Durable private-capital authority is not configured."
+                        : "The ledger book's capital calls cannot be read in this scope."), []);
+            var workbench = await service!.GetWorkbenchAsync(scope, ct).ConfigureAwait(false);
+            return Agenda.FromCapitalCalls(workbench, asOf, horizon, dueSoon);
+        }
+        catch (InvalidOperationException)
+        {
+            return (Agenda.SourceStatus(Agenda.CapitalCalls, "Unavailable", "Capital calls are kept only for legal-entity ledger books."), []);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Obligation agenda could not read {Source}", Agenda.CapitalCalls);
+            return (Agenda.SourceStatus(Agenda.CapitalCalls, "ReadFailed", "Capital calls could not be read."), []);
         }
     }
 

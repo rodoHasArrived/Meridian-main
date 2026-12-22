@@ -21,6 +21,8 @@ export interface AssetLiabilityAnalysisRequest {
   reinvestment?: AlmReinvestmentAssumption[];
   /** Named hypothetical funding stresses re-run on the contractual ladder only. */
   fundingStresses?: AlmFundingStress[];
+  /** Widens every holding's calibrated credit spread while the liability basis stays fixed. */
+  assetSpreadWideningBps?: BondDecimal;
 }
 
 export interface AlmFundingStress {
@@ -70,6 +72,9 @@ export interface AlmEconomicPosition {
   assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null; assetDuration: BondDecimal | null; liabilityDuration: BondDecimal | null;
   durationGap: BondDecimal | null; firstOrderSurplusChange: BondDecimal | null; scenarios: AlmScenario[]; isComplete: boolean; issues: string[];
   keyRates?: AlmKeyRateExposure[] | null;
+  /** Absent before alm-analysis-v5. */
+  settledCash?: BondDecimal | null; surplusIncludingCash?: BondDecimal | null; fundingRatioIncludingCash?: BondDecimal | null;
+  assetConvexity?: BondDecimal | null; liabilityConvexity?: BondDecimal | null; symmetricShockSurplusChange?: BondDecimal | null;
 }
 export interface AlmImmunizationCheck { currency: string; condition: string; status: AlmCheckStatus; detail: string }
 export interface AlmDiscountBasis { kind: string; currency: string; description: string; curveId: string | null; curveVersionId: string | null; curveContentSha256: string | null; curveAsOf: string | null; flatAnnualEffectiveRate: BondDecimal | null }
@@ -88,7 +93,14 @@ export interface AssetLiabilityAnalysisResult {
 
 export interface AlmCurrencyHeadline { currency: string; surplus: BondDecimal | null; fundingRatio: BondDecimal | null; netDv01: BondDecimal | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null }
 export interface AssetLiabilityRunSummary { runId: string; generatedAt: string; analysisStart: string; liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; isComplete: boolean; currencies: AlmCurrencyHeadline[] }
+export type AlmSurplusEffectKind = "HoldingsChange" | "AssetRevaluation" | "SettledCash" | "LiabilitiesDue" | "LiabilityRevision" | "LiabilityTimePassage" | "LiabilityDiscountBasis" | "Rounding";
+export interface AlmSurplusAttribution {
+  methodologyVersion: string; currency: string; isAvailable: boolean; includesSettledCash: boolean;
+  surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; change: BondDecimal | null;
+  effects: Array<{ effect: AlmSurplusEffectKind; amount: BondDecimal; detail: string }>; notes: string[];
+}
 export interface AssetLiabilityRunComparison {
+  surplusAttribution?: AlmSurplusAttribution[] | null;
   baseRunId: string; compareRunId: string; holdingsChanged: boolean; liabilityProfileChanged: boolean; discountBasisChanged: boolean; economicDateChanged: boolean;
   currencies: Array<{ currency: string; surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; surplusChange: BondDecimal | null; fundingRatioBase: BondDecimal | null; fundingRatioCompare: BondDecimal | null; netDv01Base: BondDecimal | null; netDv01Compare: BondDecimal | null; largestShortfallBase: BondDecimal | null; largestShortfallCompare: BondDecimal | null }>;
   notes: string[];

@@ -6,6 +6,7 @@ import { getAssetMarketValuation, getRetainedAssetMarketValuation, listRetainedA
 import { formatTaxDecimal as formatExactDecimal } from "@/lib/ledger-tax-results-format";
 import type { AssetMarketValuationQuery } from "@/lib/workstation-endpoints";
 import type { AssetPositionMarketValuation, RetainedAssetPositionValuation } from "@/types/asset-market-valuation";
+import { TimeText } from "@/components/ui/time-text";
 
 export function AssetMarketValuation({
   securityId,
@@ -235,7 +236,7 @@ export function AssetMarketValuation({
                 <p>{bond.rounding}</p>
                 <ul aria-label="Accounting contribution evidence" className="space-y-2">
                   {bond.accountingContributions.map(line => <li key={`${line.journalEntryId}-${line.entryId}`}>
-                    {line.component} · {line.ledgerAccountName} · {line.currency} debit {formatExactDecimal(line.debit)} / credit {formatExactDecimal(line.credit)} · effective {line.effectiveDate} · recorded {line.recordedAt} · journal {line.journalEntryId} · line {line.entryId} · period {line.periodId} · sequence {line.globalSequence} · policy {line.accountingPolicyId} / {line.accountingPolicyVersion} · source SHA-256 {line.sourceContentSha256 ?? "unavailable"}
+                    {line.component} · {line.ledgerAccountName} · {line.currency} debit {formatExactDecimal(line.debit)} / credit {formatExactDecimal(line.credit)} · effective {line.effectiveDate} · recorded <TimeText value={line.recordedAt} precision="second" /> · journal {line.journalEntryId} · line {line.entryId} · period {line.periodId} · sequence {line.globalSequence} · policy {line.accountingPolicyId} / {line.accountingPolicyVersion} · source SHA-256 {line.sourceContentSha256 ?? "unavailable"}
                   </li>)}
                 </ul>
                 {bond.inputEvidence ? <details><summary className="cursor-pointer">Exact retained input snapshot</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap font-mono">{JSON.stringify(bond.inputEvidence, null, 2)}</pre></details> : null}

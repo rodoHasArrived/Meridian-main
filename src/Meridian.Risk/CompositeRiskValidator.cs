@@ -385,6 +385,8 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             {
                 Violations = Ordered(),
 
+                Evaluations = Evaluations(),
+
                 // Ownership of the reserved capacity moves to the caller here, and only here.
                 // Passing the gate is not the same as routing — client-order-id registration,
                 // journaling, or the gateway submit can still fail — so committing inside the
@@ -422,8 +424,20 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         RiskValidationResult Block(RiskValidationResult result)
         {
             RollbackAll(reservations);
-            return result with { Violations = Ordered() };
+            return result with { Violations = Ordered(), Evaluations = Evaluations() };
         }
+
+        // One entry per rule evaluated, in evaluation order, passes included. Read from what each
+        // rule returned; nothing here feeds back into the decision above.
+        IReadOnlyList<RiskRuleEvaluation> Evaluations() => evaluated
+            .Select(entry => new RiskRuleEvaluation(
+                entry.Rule.RuleName,
+                OutcomeOf(entry.Rule, entry.Result, releasedEntries),
+                entry.Result.Code,
+                entry.Result.ObservedValue,
+                entry.Result.LimitValue,
+                entry.Result.Measure))
+            .ToList();
 
         // Severity descending, then the declaring rule's priority ascending — the order
         // RiskValidationResult.Violations documents, and the order BlockingViolation relies on to
@@ -458,6 +472,36 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
     /// Stable code recorded when a rule itself fails, rather than reporting a breach.
     /// </summary>
     public const string EvaluationFailedCode = "RISK_RULE_EVALUATION_FAILED";
+
+    /// <summary>
+    /// What one rule concluded, for the retained evidence. Mirrors the decision pass above and
+    /// feeds nothing back into it. <see cref="RiskRuleOutcome.Escalated"/> means the rule asked for
+    /// approval; whether the order was parked or refused on another rule is the result's verdict.
+    /// </summary>
+    private static RiskRuleOutcome OutcomeOf(
+        IRiskRule rule, RiskValidationResult result, IReadOnlyList<RiskEscalationEntry> releasedEntries)
+    {
+        if (result.IsApproved)
+        {
+            return result.IsNotApplicable
+                ? RiskRuleOutcome.NotApplicable
+                : result.Warnings.Count > 0 ? RiskRuleOutcome.PassedWithWarning : RiskRuleOutcome.Passed;
+        }
+
+        if (result.IsUnmeasurable || IsEvaluationFailure(result))
+            return RiskRuleOutcome.NotMeasured;
+
+        if ((result.RequiresApproval || rule.Severity == RiskRuleSeverity.Escalate) && rule.Severity != RiskRuleSeverity.Critical)
+        {
+            return releasedEntries.Any(entry => string.Equals(entry.RuleName, rule.RuleName, StringComparison.Ordinal))
+                ? RiskRuleOutcome.ReleasedByApproval
+                : RiskRuleOutcome.Escalated;
+        }
+
+        return rule.Severity is RiskRuleSeverity.Info or RiskRuleSeverity.Warning
+            ? RiskRuleOutcome.Flagged
+            : RiskRuleOutcome.Refused;
+    }
 
     /// <summary>
     /// True when the rule could not be evaluated at all — it threw, or it overran the per-rule

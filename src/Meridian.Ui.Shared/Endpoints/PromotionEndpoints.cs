@@ -49,6 +49,56 @@ public static class PromotionEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope();
 
+        group.MapPost("/readiness", async (PromotionApprovalRequest request, HttpContext context) =>
+        {
+            if (TryAuthorizePromotionRead(context) is { } authorizationFailure)
+                return authorizationFailure;
+
+            var service = context.RequestServices.GetService<PromotionService>();
+            if (service is null)
+                return Results.Problem("Promotion service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+
+            if (string.IsNullOrWhiteSpace(request.RunId))
+                return Results.BadRequest(new { error = "Enter the run to check." });
+
+            // A live target's checks disclose facts about the run's fund account (its broker
+            // connection, its overrides, its paper review). Only someone who could make the
+            // approval may read them, and nobody else is told that nothing would refuse it.
+            var scope = ResolveStrategyRunScope(context);
+            var authorityScope = await service.GetPromotionAuthorityScopeAsync(request.RunId, scope, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (authorityScope.TargetsLive &&
+                (!HasPromotionMutationPermission(context) || !IsHumanReviewer(context) ||
+                 authorityScope.FundAccountId is not { } account ||
+                 !await CanAuthorizeAccountAsync(context, account).ConfigureAwait(false)))
+                return EndpointHelpers.Forbidden();
+
+            // The approval records the authenticated actor, whatever the body says; check the same.
+            var draft = EndpointAuthorization.TryResolveActor(context, out var actor)
+                ? request with { ApprovedBy = actor }
+                : request;
+            var readiness = await service.PreviewApprovalAsync(
+                    draft,
+                    scope,
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+
+            return readiness.Found
+                ? Results.Json(readiness, jsonOptions)
+                : Results.Json(readiness, jsonOptions, statusCode: StatusCodes.Status404NotFound);
+        })
+        .WithName("PreviewPromotionApprovalReadiness")
+        .DeclareNonMutating("Runs the approval checks over a draft and reports them; PreviewApprovalAsync reserves no decision, writes no audit entry and creates no run.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<PromotionApprovalReadiness>(200)
+        .Produces(400)
+        .Produces(401)
+        .Produces(403)
+        .Produces<PromotionApprovalReadiness>(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
         group.MapPost("/approve", async (PromotionApprovalRequest request, HttpContext context) =>
         {
             if (TryAuthorizePromotionMutation(context, jsonOptions) is { } authorizationFailure)
@@ -186,6 +236,11 @@ public static class PromotionEndpoints
 
             if (request is null)
                 return Results.BadRequest(new { error = "Walk-forward evidence payload is required." });
+
+            // Evidence that gates live promotion must point at the retained walk-forward report it
+            // was taken from, so a reviewer can trace the figures instead of trusting typed numbers.
+            if (string.IsNullOrWhiteSpace(request.SourceReference))
+                return Results.BadRequest(new { error = "Walk-forward evidence requires a source reference to the retained walk-forward report." });
 
             var evidence = new StrategyRunWalkForwardEvidence(
                 OutOfSampleSharpeRatio: request.OutOfSampleSharpeRatio,

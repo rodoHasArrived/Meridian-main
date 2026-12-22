@@ -40,7 +40,9 @@ mass, including a fractional boundary observation. A 95% calculation needs at le
 20 observations. `WeightedHistory` accepts signed, fixed weights and a row per
 synchronous period. Residual cash earns zero. Compensated sums and a rounding
 bound relative to gross exposure keep exact hedges from acquiring spurious tail
-losses or volatility contributions. `Diversification` returns annual
+losses or volatility contributions. `TailContributions` splits that expected shortfall
+across the input columns using the same tail, with rows tied at the cutoff sharing its
+remaining mass equally, so the parts add up to the whole. `Diversification` returns annual
 sample covariance, correlation and signed Euler contributions to annual volatility
 in input column order. A hedge can contribute negatively. A constant column has no
 correlation, and contributions are undefined for a portfolio with zero volatility.
@@ -54,6 +56,12 @@ weights. Greeks are grouped by underlying and quote currency. Delta and gamma re
 the local spot. Vega, theta and rho are translated to base money. Estimated exit costs
 are half the stressed spread, reported separately from mark P&L. Zero capacity withholds
 the aggregate exit estimate. The result is advisory and cannot authorize orders.
+
+`HoldingScenarios` values one unit of a share or option after a price, volatility, rate and time
+change. `Effects` moves each factor alone and reports what is left as an interaction, never spread over
+the factors. `FindBreach` steps outward from no price move because options can make a loss rise and fall
+again, then halves the first step that reaches it. Both modules change option terms through one
+internal function.
 
 ## API contract notes
 

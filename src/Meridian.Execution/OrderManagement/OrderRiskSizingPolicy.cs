@@ -67,7 +67,7 @@ internal static class OrderRiskSizingPolicy
         // or dispatch — so ModifyOrderAsync raises instead of returning a structured refusal.
         var effectivePrice = usesFaceValuePercentageOfPar ? resolved / 100m : resolved;
         return Math.Abs(quantity) * effectivePrice
-            * (contractMultiplier > 0m ? contractMultiplier : 1m);
+            * ContractSizing.MultiplierOrOne(contractMultiplier);
     }
 
     /// <summary>
