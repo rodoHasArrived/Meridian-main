@@ -21,7 +21,7 @@ export function RetainedRuns({ runs, error, verification, onOpen, onVerify, onRe
       {runs.length === 0 && !error ? <p className="text-xs text-muted-foreground">No stress runs are retained yet.</p> : null}
       <ul className="flex flex-col gap-1.5">
         {runs.map((summary) => (
-          <li key={summary.runId} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-border p-2 text-xs">
+          <li key={summary.runId} className="flex flex-wrap items-center gap-2 rounded-sm border border-border p-2 text-xs">
             <span className="font-mono">{formatDateTimeLabel(summary.executedAtUtc)}</span>
             <span>{summary.scenarioNames.join(", ")}</span>
             <span className="text-muted-foreground">{summary.accountCount} account(s) · {summary.modeledBreachCount} modeled breach(es){summary.proposalCount ? ` · ${summary.proposalCount} proposal(s)` : ""} · model v{summary.modelVersion}{summary.executedBy ? ` · ${summary.executedBy}` : ""}</span>
@@ -35,7 +35,7 @@ export function RetainedRuns({ runs, error, verification, onOpen, onVerify, onRe
         ))}
       </ul>
       {verification ? (
-        <div className="rounded-[2px] border border-border p-3 text-xs" aria-label="Stress run verification">
+        <div className="rounded-sm border border-border p-3 text-xs" aria-label="Stress run verification">
           <p>
             <Badge variant={verification.reproductionStatus === "Reproduced" ? "success" : "warning"}>{verification.reproductionStatus}</Badge>{" "}
             Run <span className="font-mono">{verification.runId}</span> recomputed from its retained baselines with model v{verification.currentModelVersion} (retained with v{verification.retainedModelVersion}).

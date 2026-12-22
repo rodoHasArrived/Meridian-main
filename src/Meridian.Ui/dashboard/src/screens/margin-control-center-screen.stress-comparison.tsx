@@ -81,7 +81,7 @@ export function RetainedScenarioComparison({ runs, referenceRun, candidateRun }:
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-[2px] border border-border p-3" aria-label="Compare retained scenarios">
+    <section className="flex flex-col gap-3 rounded-sm border border-border p-3" aria-label="Compare retained scenarios">
       <h3 className="text-sm font-semibold">Compare retained scenarios</h3>
       <p className="text-xs text-muted-foreground">Choose one scenario from each retained run. Changes are candidate minus reference, with separate native-currency totals. The server checks that the complete account baselines and model match before returning any differences.</p>
       {options.length === 0 ? <p className="text-xs">Retain a run to compare saved scenarios.</p> : <>
@@ -104,7 +104,7 @@ function ScenarioSelector({ label, value, runs, onChange }: {
   label: string; value: Selection; runs: MarginStressRunSummary[]; onChange: (selection: Selection) => void;
 }) {
   const run = runs.find((item) => item.runId === value.runId);
-  return <fieldset className="grid gap-2 rounded-[2px] border border-border p-2" aria-label={`${label} selection`}>
+  return <fieldset className="grid gap-2 rounded-sm border border-border p-2" aria-label={`${label} selection`}>
     <label className="text-xs font-medium">{label} run
       <Select className="mt-1" value={value.runId} onChange={(event) => {
         const selected = runs.find((item) => item.runId === event.target.value);

@@ -1,5 +1,6 @@
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { formatMoney, formatNumber, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import { cureLabel } from "@/screens/margin-control-center-screen.stress-proposals";
@@ -14,7 +15,7 @@ export function StressResults({ run, selected, onSelect }: { run: MarginStressRu
   const rows: ResultRow[] = run.scenarios.flatMap((scenario) => scenario.accounts.map((account) => ({ scenario: scenario.scenario.name, account })));
   return (
     <section className="flex flex-col gap-3" aria-label="Stress results">
-      <div className="rounded-[2px] border border-amber-300/70 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+      <div className="rounded-sm border border-amber-300/70 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
         {run.authorityNote}{" "}
         <span className="font-medium">Run</span> {run.runId} · model {run.modelId} v{run.modelVersion} · {formatDateTimeLabel(run.executedAtUtc)}
         {run.retained ? " · retained" : " · not retained"}
@@ -60,7 +61,7 @@ export function StressResults({ run, selected, onSelect }: { run: MarginStressRu
           rows={rows}
           columns={[
             { id: "scenario", label: "Scenario", exportValue: (row) => row.scenario, render: (row) => <>{row.scenario}</> },
-            { id: "account", label: "Account", exportValue: (row) => `${row.account.providerId}/${row.account.accountId}`, render: (row) => <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(row)}>{row.account.providerId} · {row.account.accountId}</button> },
+            { id: "account", label: "Account", exportValue: (row) => `${row.account.providerId}/${row.account.accountId}`, render: (row) => <Button type="button" variant="ghost" size="sm" className="h-auto min-h-0 justify-start px-0 py-0 text-left font-normal underline-offset-2 hover:underline" onClick={() => onSelect(row)}>{row.account.providerId} · {row.account.accountId}</Button> },
             { id: "currency", label: "Currency", exportValue: (row) => row.account.currency, render: (row) => <>{row.account.currency || "Not reported"}</> },
             { id: "coverage", label: "Coverage", exportValue: (row) => row.account.coverage, render: (row) => <Badge variant={row.account.coverage === "Complete" ? "success" : "warning"}>{row.account.coverage}</Badge> },
             { id: "baseline-equity", label: "Reported equity", exportValue: (row) => row.account.baselineEquity, render: (row) => <>{money(row.account.baselineEquity, row.account.currency)}</> },
@@ -117,9 +118,9 @@ function HeadroomChart({ rows }: { rows: ResultRow[] }) {
         return (
           <div key={`${row.scenario}:${row.account.providerId}:${row.account.accountId}`} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-2 text-xs">
             <span className="truncate">{row.scenario} · {row.account.accountId}</span>
-            <span className="relative h-3 rounded-[2px] bg-muted" aria-hidden="true">
-              {row.account.baselineModeledHeadroom != null ? <span className="absolute inset-y-0 left-0 rounded-[2px] bg-muted-foreground/30" style={{ width: `${Math.max(0, row.account.baselineModeledHeadroom) / scale * 100}%` }} /> : null}
-              {stressed != null ? <span className={stressed < 0 ? "absolute inset-y-0.5 left-0 rounded-[2px] bg-destructive" : "absolute inset-y-0.5 left-0 rounded-[2px] bg-primary"} style={{ width: `${Math.abs(stressed) / scale * 100}%` }} /> : null}
+            <span className="relative h-3 rounded-sm bg-muted" aria-hidden="true">
+              {row.account.baselineModeledHeadroom != null ? <span className="absolute inset-y-0 left-0 rounded-sm bg-muted-foreground/30" style={{ width: `${Math.max(0, row.account.baselineModeledHeadroom) / scale * 100}%` }} /> : null}
+              {stressed != null ? <span className={stressed < 0 ? "absolute inset-y-0.5 left-0 rounded-sm bg-destructive" : "absolute inset-y-0.5 left-0 rounded-sm bg-primary"} style={{ width: `${Math.abs(stressed) / scale * 100}%` }} /> : null}
             </span>
             <span className="font-mono tabular-nums">{money(stressed, row.account.currency)}</span>
           </div>
