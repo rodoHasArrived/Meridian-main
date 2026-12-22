@@ -594,11 +594,11 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         var recordsById = IndexBySecurityId(projections.Concat(existingCandidates));
 
         int newConflicts = 0;
-        var openedIds = await RecordDetectedIdentifierConflictsAsync(connection, transaction, candidates, recordsById, ct)
+        var insertedIds = await RecordDetectedIdentifierConflictsAsync(connection, transaction, candidates, recordsById, ct)
             .ConfigureAwait(false);
         foreach (var conflict in candidates)
         {
-            if (openedIds.Remove(conflict.ConflictId))
+            if (insertedIds.Remove(conflict.ConflictId))
             {
                 openedIds?.Add(conflict.ConflictId);
                 newConflicts++;
