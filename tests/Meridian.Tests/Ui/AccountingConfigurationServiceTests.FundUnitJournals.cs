@@ -192,7 +192,7 @@ public sealed partial class AccountingConfigurationServiceTests
         var activity = (await fund.OpenWithFirstDealingAsync()).Activities.Single();
         var original = await fund.PrepareAndPostAsync(activity.ActivityId);
 
-        var reversal = (await fund.ActAsync(await fund.DraftAsync(original), JournalEntryLifecycleActionDto.Reverse, "controller", "reversal")).GeneratedJournalEntries.Single();
+        var reversal = (await fund.ActAsync(await fund.DraftAsync(original), JournalEntryLifecycleActionDto.Reverse, "supervisor", "reversal")).GeneratedJournalEntries.Single();
         // The reversal is only a draft, so the original still stands and nothing replaces it yet.
         var early = () => fund.PrepareAsync(activity.ActivityId);
         await early.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already posted*");
