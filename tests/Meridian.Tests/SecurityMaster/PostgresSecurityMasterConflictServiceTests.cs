@@ -906,6 +906,37 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task GetOpenConflictsAsync_MoreConflictsThanOneWriteBatch_PersistsEachOnceAndKeepsDispositions()
+    {
+        // 46 claimants of one identifier form 1,035 pairs, which is more than one write batch.
+        var claimants = Enumerable.Range(0, 46)
+            .Select(index => MakeProjection(Guid.NewGuid(), "Isin", $"BATCH{Guid.NewGuid():N}", $"provider-{index}"))
+            .ToArray();
+        var shared = $"SHARED{Guid.NewGuid():N}";
+        claimants = claimants.Select(claimant => claimant with
+        {
+            Identifiers = [claimant.Identifiers[0] with { Value = shared }]
+        }).ToArray();
+        var ids = claimants.Select(static claimant => claimant.SecurityId.ToString()).ToHashSet();
+        var service = NewService(StoreReturning(claimants));
+
+        var first = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
+        first.Should().HaveCount(46 * 45 / 2);
+        first.Select(static conflict => conflict.ConflictId).Should().OnlyHaveUniqueItems();
+        var dismissed = first[^1];
+        await service.ResolveAsync(new ResolveConflictRequest(
+            dismissed.ConflictId, "Dismiss", "operator@meridian.test", "Reviewed duplicate."), CancellationToken.None);
+
+        var second = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
+
+        second.Select(static conflict => conflict.ConflictId).Should().BeEquivalentTo(
+            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId));
+
+        SecurityMasterConflict[] Mine(IReadOnlyList<SecurityMasterConflict> conflicts)
+            => conflicts.Where(conflict => ids.Contains(conflict.ValueA)).ToArray();
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ConcurrentRefreshAndIngest_LeaveOneOpenConflict()
     {
         var value = $"RACE-{Guid.NewGuid():N}";

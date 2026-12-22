@@ -100,9 +100,8 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var existing = (await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false))
-                .FirstOrDefault(candidate => candidate.FillId == record.FillId);
-            if (existing is not null)
+            var fills = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            if (fills.TryGetValue(record.FillId, out var existing))
             {
                 return new PaperSessionFillAppendResult(
                     string.Equals(existing.CanonicalHash, record.CanonicalHash, StringComparison.Ordinal)
@@ -116,7 +115,14 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 persisted,
                 ExecutionJsonContext.Default.PaperSessionFillRecord);
-            await AppendLineUnderLockAsync(FillsPath(sessionId), json, ct).ConfigureAwait(false);
+            await AppendIndexedLineUnderLockAsync(sessionId, FillsPath(sessionId), json, fills, () =>
+            {
+                // Index what a reload would read back, not what the caller passed in.
+                var retained = JsonSerializer.Deserialize(json, ExecutionJsonContext.Default.PaperSessionFillRecord)
+                    ?? throw new InvalidDataException("A paper-session fill envelope was null.");
+                retained.Validate();
+                fills.Add(retained.FillId, retained with { IsApplied = false });
+            }, ct).ConfigureAwait(false);
             return new PaperSessionFillAppendResult(PaperSessionFillAppendStatus.Added);
         }
         finally
@@ -139,8 +145,8 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var records = await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false);
-            var fill = records.FirstOrDefault(candidate => candidate.FillId == fillId)
+            var fills = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var fill = fills.GetValueOrDefault(fillId)
                 ?? throw new InvalidDataException(
                     $"Cannot acknowledge unknown paper-session fill '{fillId:D}'.");
             if (!string.Equals(fill.CanonicalHash, canonicalHash, StringComparison.Ordinal))
@@ -160,7 +166,8 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 acknowledgement,
                 ExecutionJsonContext.Default.PaperSessionFillAppliedRecord);
-            await AppendLineUnderLockAsync(FillApplicationsPath(sessionId), json, ct).ConfigureAwait(false);
+            await AppendIndexedLineUnderLockAsync(sessionId, FillApplicationsPath(sessionId), json, fills,
+                () => fills[fillId] = fill with { IsApplied = true }, ct).ConfigureAwait(false);
         }
         finally
         {
