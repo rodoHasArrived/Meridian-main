@@ -2,6 +2,13 @@
 // JSON is camelCase and enums are strings. The server rejects unknown properties on a
 // definition, so `StrategyDefinition` lists exactly what may be sent.
 
+import type {
+  StrategyBuilderDiscoveryFact,
+  StrategyBuilderDiscoveryFundamental,
+  StrategyBuilderDiscoveryInput,
+  StrategyBuilderDiscoveryReportedEvidence
+} from "@/types/strategy-builder-fundamentals.types";
+
 export type StrategyOrderType = "Market" | "Limit";
 export type StrategyLegSide = "Buy" | "Sell";
 
@@ -1581,50 +1588,7 @@ export type StrategyBuilderDiscoveryMetric =
   | "ReportedGrowth"
   | "ReportedRatio"
   | "EarningsYield";
-/** Shape of a reported period: fiscal year, fiscal quarter, or a balance at one date. */
-export type EdgarReportingPeriod = "Annual" | "Quarterly" | "Instant";
 
-/** Which issuer-reported EDGAR value a fundamental term reads. Nothing is converted or substituted. */
-export interface StrategyBuilderDiscoveryFact {
-  concept: string;
-  /** Reported unit, e.g. "USD" or "USD/shares"; the threshold is in this unit. */
-  unit: string;
-  period?: EdgarReportingPeriod;
-  taxonomy?: string;
-  /** Days the latest period may have ended before the screen date; 456 annual / 200 otherwise when omitted. */
-  maxPeriodAgeDays?: number | null;
-  /** The value divided by; required for `ReportedRatio`, not allowed otherwise. Same unit as the numerator. */
-  denominator?: StrategyBuilderDiscoveryFact | null;
-}
-
-/** One amount a calculated fundamental metric was worked out from. */
-export interface StrategyBuilderDiscoveryInput {
-  role: string;
-  name: string;
-  value: number;
-  unit: string;
-  date: string;
-  reported?: StrategyBuilderDiscoveryReportedEvidence | null;
-}
-
-/** A fundamental metric to compare candidates on. */
-export interface StrategyBuilderDiscoveryFundamental {
-  metric: StrategyBuilderDiscoveryMetric;
-  fact: StrategyBuilderDiscoveryFact;
-}
-
-/** The filing a reported value was read from. */
-export interface StrategyBuilderDiscoveryReportedEvidence {
-  cik: string;
-  datasetId: string;
-  form?: string | null;
-  accessionNumber?: string | null;
-  filedDate?: string | null;
-  periodStart?: string | null;
-  periodEnd: string;
-  fiscalYear?: number | null;
-  fiscalPeriod?: string | null;
-}
 export type StrategyBuilderDiscoveryPriceBasis = "AsTraded" | "Adjusted";
 export type StrategyBuilderDiscoveryComparison = "AtLeast" | "AtMost" | "Between";
 export type StrategyBuilderDiscoveryMissingPolicy = "Exclude" | "KeepAsUnverified";
