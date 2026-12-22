@@ -26,6 +26,7 @@ import type {
 import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
 import type { StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
 import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
+import { useStrategyBuilderTrialCount } from "@/screens/strategy-builder-trial-count";
 import {
   buildCombinationRequest,
   MAX_SLEEVES,
@@ -76,10 +77,12 @@ function viewSlot<T>(
   };
 }
 
-type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved">;
+type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved"> & Partial<Pick<StrategyBuilderState, "identity">>;
 
 export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const { definition, fingerprint, backtestForm, busy, summary, checkedBacktestRequest, runStudy, saved } = builder;
+  /** The saved definition these runs are variants of; null while the definition is unsaved. */
+  const countedDefinitionId = builder.identity?.definitionId ?? null;
 
   const [rangeDrafts, setRangeDrafts] = useState<ParameterRangeDrafts>({});
   const [sweepObjective, setSweepObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
@@ -197,10 +200,10 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
         parameters: parameterPlan.ranges,
         objective: sweepObjective,
         ...(priorTrials.value > 0 ? { priorTrials: priorTrials.value } : {})
-      }, { signal }),
+      }, { signal, countFor: countedDefinitionId }),
       "The sweep could not be run."
     );
-  }, [parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
+  }, [countedDefinitionId, parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
 
   const runWalkForward = useCallback(() => {
     const settings = walkForwardPlan.settings;
@@ -270,7 +273,11 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     );
   }, [combinationInputs, combinationPlan, sharedBlocker, start]);
 
+  // Read again whenever a command starts or finishes: a backtest or a sweep may have added variants.
+  const trialCount = useStrategyBuilderTrialCount(countedDefinitionId, busy ?? "idle");
+
   return {
+    trialCount,
     walkScope: {
       from: backtestForm.from, to: backtestForm.to, sealed: Boolean(backtestForm.workingSetId?.trim()),
       hasRules: definition.rules.length > 0

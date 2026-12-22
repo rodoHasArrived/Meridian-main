@@ -402,7 +402,9 @@ definition model) to the workstation:
       weekends unchanged and those days are not observations; they therefore differ from the
       headline Sharpe ratio. The runs are treated as independent, which overstates the level
       for related parameter values. A request may declare `priorTrials`, runs already made on
-      the same data, since the service keeps no record of earlier studies. When a requirement
+      the same data. A sweep run through `StrategyBuilderTrialService` against a saved
+      definition also adds the distinct variants counted for it (`countedPriorTrials`); the
+      plain sweep keeps no record of earlier studies. When a requirement
       is not met (fewer than 30 returns, one run, no spread across runs) the status says why
       and no figure is returned. A sweep whose probability is below 95% adds a warning.
     - `stability` lists the runs one grid step from the best along each parameter and the

@@ -797,7 +797,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                         Metadata: BuildOrderSubmittedAuditMetadata(
                             operatorControlDecision,
                             liveOrderReadinessDecision,
-                            RetainedAuthority(prepared))), CancellationToken.None).ConfigureAwait(false);
+                            RetainedAuthority(prepared),
+                            riskDecision)), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
