@@ -77,6 +77,13 @@ database (see the December 6 record below). TRX validation
 runs after failures and rejects missing required suite prefixes, failed/skipped/unknown
 outcomes and every file with zero discovered tests. Coverage and schema evidence retain the
 existing certification artifact contract (90 days); CI companion evidence is retained 14 days.
+Each suite keeps one Cobertura report per process, in the collector's `<guid>/` directory. The TRX
+logger also copies every report into `<run>/In/<machine>/`; once every process has finished, the
+runner deletes each copy whose bytes match a kept report, and keeps any copy without one. On run
+51159795649 (December 22) that removed 629 MiB of the 1.3 GB evidence: the artifact fell from
+70.7 MB to 36.0 MB and local receipt hashing from 64 s to 38 s, with identical suite verdicts. The
+TRX files' attachment links to `In/` then point at removed files. To roll back, revert the
+`remove_trx_coverage_copies` call in `build/scripts/ci/run-service-backed-integrations.py`.
 
 Demo Smoke uses the focused `Meridian.Demo.Tests` project for the same 26 demo cases, avoiding
 compilation of the unrelated monolithic test sources. The solution and canonical runner retain
