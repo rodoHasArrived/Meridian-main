@@ -12,6 +12,7 @@ import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
 import type { MarginBorrowFinancing, MarginControlAccount, MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { BrokerAccountChangesPanel } from "@/screens/margin-control-center-screen.broker-changes";
 import { BrokerFinancingPanel } from "@/screens/margin-control-center-screen.broker-financing";
 import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
@@ -92,6 +93,8 @@ export function MarginControlCenterScreen() {
       ) : null}
 
       <BrokerFinancingPanel />
+
+      <BrokerAccountChangesPanel />
 
       <FinancingCostPanel />
 
