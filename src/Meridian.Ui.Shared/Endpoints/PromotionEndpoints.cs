@@ -187,6 +187,11 @@ public static class PromotionEndpoints
             if (request is null)
                 return Results.BadRequest(new { error = "Walk-forward evidence payload is required." });
 
+            // Evidence that gates live promotion must point at the retained walk-forward report it
+            // was taken from, so a reviewer can trace the figures instead of trusting typed numbers.
+            if (string.IsNullOrWhiteSpace(request.SourceReference))
+                return Results.BadRequest(new { error = "Walk-forward evidence requires a source reference to the retained walk-forward report." });
+
             var evidence = new StrategyRunWalkForwardEvidence(
                 OutOfSampleSharpeRatio: request.OutOfSampleSharpeRatio,
                 OutOfSampleMaxDrawdownPercent: request.OutOfSampleMaxDrawdownPercent,
