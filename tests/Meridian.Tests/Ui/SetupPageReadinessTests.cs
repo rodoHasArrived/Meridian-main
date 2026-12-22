@@ -36,11 +36,20 @@ public sealed class SetupPageReadinessTests
     [InlineData("/reporting/run", "governed-reporting")]
     [InlineData("/portfolio", "portfolio-records")]
     [InlineData("/trading", "paper-execution")]
+    [InlineData("/portfolio/loan-book", "loan-servicing")]
+    [InlineData("/portfolio/obligations", "loan-servicing")]
+    [InlineData("/accounting/approvals/inbox", "investment-accounting")]
     public void Resolve_UsesTheMostSpecificDeclaration(string page, string capabilityId) =>
         SetupPageCapabilities.Resolve(page).Should().Equal(capabilityId);
 
     [Theory]
-    [InlineData("/portfolio/loan-book")]
+    [InlineData("/accounting/approvals", "payment-approvals")]
+    [InlineData("/accounting/factor-paydown", "asset-operations")]
+    public void Resolve_PageReadingTwoStores_NamesBoth(string page, string second) =>
+        SetupPageCapabilities.Resolve(page).Should().Equal("investment-accounting", second);
+
+    [Theory]
+    [InlineData("/portfolio/nav")]
     [InlineData("/accounting/margin-control")]
     [InlineData("/accountingx")]
     [InlineData("/settings")]
@@ -116,6 +125,48 @@ public sealed class SetupPageReadinessTests
 
         detail.Should().Contain(consequence);
         detail.Should().NotContain("in memory", "none of these stores is a plain in-memory store in a composed host");
+    }
+
+    [Theory]
+    [InlineData("direct-lending", "loan-servicing")]
+    [InlineData("banking", "payment-approvals")]
+    [InlineData("money-market", "money-market-funds")]
+    [InlineData("asset-operations", "asset-operations")]
+    public void MemoryBackedStore_WarnsOfDataLoss_AndIsReadyOnlyOnItsOwnSchemaEvidence(string domain, string capabilityId)
+    {
+        SetupAssistantPlanDto Plan(string[] domains, SetupSchemaEvidence schemas) => SetupAssistantPlanner.Build(
+            Evidence(domains, schemas), SetupAssistantProgress.Empty with { AdditionalCapabilityIds = [capabilityId] }, Now);
+        SetupCapabilityStatus Status(SetupAssistantPlanDto plan) => plan.Capabilities.Single(item => item.Id == capabilityId).Status;
+
+        var missing = Plan([], new SetupSchemaEvidence(true, true, true));
+        Status(missing).Should().Be(SetupCapabilityStatus.NotConfigured);
+        var step = missing.Plan.Should().ContainSingle(item => item.UnblocksCapabilityIds.Contains(capabilityId)).Subject;
+        step.PrerequisiteId.Should().Be($"persistence-{domain}");
+        step.Detail.Should().Contain("lost when the host restarts");
+
+        // Every other schema is attested, so only this domain's own evidence can make it ready.
+        var all = new SetupSchemaEvidence(true, true, true, true, true, true, true);
+        var others = domain switch
+        {
+            "direct-lending" => all with { DirectLendingReady = false },
+            "banking" => all with { BankingReady = false },
+            "money-market" => all with { MoneyMarketReady = false },
+            _ => all with { AssetOperationsReady = false }
+        };
+        Status(Plan([domain], others)).Should().Be(SetupCapabilityStatus.ConfigurationInvalid);
+        Status(Plan([domain], all)).Should().Be(SetupCapabilityStatus.Ready);
+    }
+
+    [Fact]
+    public void ComposedHostWithoutDatabases_HoldsTheseStoresInMemory_AsTheReadinessTextSays()
+    {
+        var registration = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "Meridian.Application",
+            "Composition", "Features", "StorageFeatureRegistration.cs"));
+
+        registration.Should().Contain("TryAddSingleton<IDirectLendingService, InMemoryDirectLendingService>");
+        registration.Should().Contain("TryAddSingleton<InMemoryBankingService>");
+        registration.Should().Contain("TryAddSingleton<InMemoryMoneyMarketFundService>");
+        registration.Should().Contain("TryAddSingleton<InMemoryAssetOperationsProjectionStore>");
     }
 
     [Fact]

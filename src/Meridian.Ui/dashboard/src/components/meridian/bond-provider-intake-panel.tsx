@@ -6,6 +6,7 @@ import { FormGrid, FormRow } from "@/components/ui/form";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { discoverBondIdentifier, importBondFredObservations } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { BondFredIntakeResult, BondIdentifierDiscoveryResult } from "@/types/bond-workflow.types";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -40,7 +41,21 @@ export function BondProviderIntakePanel({ discover = discoverBondIdentifier, imp
     <FormRow label="Bond identifier type" labelFor={`${id}-kind`}><Select id={`${id}-kind`} value={kind} onChange={(event) => edit(() => setKind(event.target.value as "ISIN" | "CUSIP"))}><option value="ISIN">ISIN</option><option value="CUSIP">CUSIP</option></Select></FormRow>
     <FormRow label="OpenFIGI market sector (optional)" labelFor={`${id}-sector`}><Input id={`${id}-sector`} value={sector} onChange={(event) => edit(() => setSector(event.target.value))} /></FormRow>
   </FormGrid><Button type="submit" variant="outline" disabled={pending}>Discover bond identifier candidates</Button>
-    {candidates ? <section aria-label="Bond identifier candidates" className="space-y-2"><StatusBanner tone={candidates.isAmbiguous ? "warning" : "info"} title={candidates.isAmbiguous ? "Multiple bond candidates require source selection" : "Bond identifier discovery returned"} detail={`Verification evidence: ${candidates.evidenceStatus}. No identity was written.`} /><div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="sr-only">OpenFIGI bond identifier candidates</caption><thead><tr>{["FIGI", "Name", "Security type", "Market sector", "Ticker / exchange"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead><tbody>{candidates.candidates.map((row, index) => <tr className="border-t border-border" key={index}><th className="p-2 font-normal">{row.figi}</th><td className="p-2">{row.name ?? "Unavailable"}</td><td className="p-2">{row.securityType ?? "Unavailable"}</td><td className="p-2">{row.marketSector ?? "Unavailable"}</td><td className="p-2">{row.ticker ?? "Unavailable"} · {row.exchangeCode ?? "Unavailable"}</td></tr>)}</tbody></table>{!candidates.candidates.length ? <p>No bond candidates returned.</p> : null}</div></section> : null}
+    {candidates ? <section aria-label="Bond identifier candidates" className="space-y-2"><StatusBanner tone={candidates.isAmbiguous ? "warning" : "info"} title={candidates.isAmbiguous ? "Multiple bond candidates require source selection" : "Bond identifier discovery returned"} detail={`Verification evidence: ${candidates.evidenceStatus}. No identity was written.`} /><DenseDataTable
+        ariaLabel="OpenFIGI bond identifier candidates"
+        caption="OpenFIGI bond identifier candidates"
+        emptyText="No bond candidates returned."
+        maxVisibleRows={null}
+        rows={candidates.candidates.map((row, index) => ({ row, index }))}
+        getRowId={({ index }) => String(index)}
+        columns={[
+          { id: "figi", label: "FIGI", rowHeader: true, render: ({ row }) => row.figi },
+          { id: "name", label: "Name", render: ({ row }) => row.name ?? "Unavailable" },
+          { id: "securityType", label: "Security type", render: ({ row }) => row.securityType ?? "Unavailable" },
+          { id: "marketSector", label: "Market sector", render: ({ row }) => row.marketSector ?? "Unavailable" },
+          { id: "ticker", label: "Ticker / exchange", render: ({ row }) => <>{row.ticker ?? "Unavailable"} · {row.exchangeCode ?? "Unavailable"}</> }
+        ]}
+      /></section> : null}
   </form></details>
     <details><summary className="cursor-pointer text-sm font-medium">Import typed FRED observations</summary><form aria-label="Reviewed FRED observation intake" onSubmit={(event) => { event.preventDefault(); void run(true); }} className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">Use an accepted provider-trust/fred binding. The reviewed binding supplies the index identity and units. Importing observations does not construct a discount curve.</p><FormGrid columns={2}>
       <FormRow label="Reviewed FRED binding evidence URI" labelFor={`${id}-fred-evidence`}><Input id={`${id}-fred-evidence`} value={evidence} onChange={(event) => edit(() => setEvidence(event.target.value))} /></FormRow>

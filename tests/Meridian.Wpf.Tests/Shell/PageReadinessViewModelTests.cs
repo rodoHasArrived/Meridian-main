@@ -12,6 +12,7 @@ public sealed class PageReadinessViewModelTests
     [InlineData("PortfolioShell", "/portfolio")]
     [InlineData("AccountPortfolio", "/portfolio/AccountPortfolio")]
     [InlineData("SecurityMaster", "/accounting/security-master")]
+    [InlineData("DirectLending", "/portfolio/loan-book")]
     [InlineData("SymbolMapping", "/accounting/security-master")]
     [InlineData("NotARegisteredPage", null)]
     [InlineData(null, null)]

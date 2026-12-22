@@ -325,6 +325,12 @@ public sealed record AssetLiabilityAnalysisResult(string RunId, string Methodolo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AlmArrangementLiabilityEvidenceDto? ArrangementLiability { get; init; }
 
+    /// <summary>
+    /// Some accepted holdings were unavailable or excluded. Absent on runs retained before it was recorded.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HoldingsPopulationIncomplete { get; init; }
+
     /// <summary>Funding stress outcomes; absent when none were requested.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmFundingStressResultDto>? FundingStresses { get; init; }

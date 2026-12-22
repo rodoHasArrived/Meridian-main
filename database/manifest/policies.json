@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 336,
-    "warning": 336
+    "total": 335,
+    "warning": 335
   },
   "failed": false,
   "findings": [
@@ -3386,20 +3386,6 @@
     {
       "details": {
         "columns": [
-          "security_id"
-        ],
-        "constraint": "security_aliases_security_id_fkey",
-        "schema": "security_master",
-        "table": "security_aliases"
-      },
-      "message": "Foreign key security_master.security_aliases.security_aliases_security_id_fkey is not covered by a left-prefix index.",
-      "object": "security_master.security_aliases.security_aliases_security_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
           "loan_id"
         ],
         "constraint": "servicer_position_report_line_loan_id_fkey",
@@ -3736,5 +3722,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "33454a4bbe9c7ab3b969484046561570bb139d6fe6f52bbd3576844adee79de2"
+  "fingerprint": "f00af382616cb492ead6b3d0e39ce729cca7652da0ead011e1ecd33a2ac85909"
 }

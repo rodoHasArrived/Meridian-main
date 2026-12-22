@@ -366,6 +366,7 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IBondComparisonService>(new BondComparisonService(_model));
             services.AddSingleton<IAssetLiabilityAnalysisService>(new AssetLiabilityAnalysisService(
                 new BondPortfolioRiskService(_holdings, _model, Substitute.For<IBondReferenceService>()), _model));
+            services.AddSingleton<IAssetLiabilityAlternativeService>(new AssetLiabilityAlternativeService(_model));
             services.AddSingleton<IAssetLiabilityDedicationService>(new AssetLiabilityDedicationService(
                 new BondPortfolioRiskService(_holdings, _model, Substitute.For<IBondReferenceService>()), _model,
                 Meridian.Optimization.OptimizationEngine.CreateDefault()));

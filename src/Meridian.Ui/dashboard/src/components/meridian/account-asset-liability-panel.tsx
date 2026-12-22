@@ -267,7 +267,21 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
       <Button type="button" variant="outline" disabled={pending} onClick={() => void loadHistory()}>Load retained analyses</Button>
     </div>
     {error ? <StatusBanner role="alert" tone="danger" title="Asset-liability analysis unavailable" detail={error} /> : null}
-    {history ? <section aria-label="Retained asset-liability analyses" className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Retained analyses, newest first</caption><thead><tr>{["Run", "Generated", "Liability profile", "Coverage", "Surplus by currency", ""].map((label, index) => <th key={index} className="p-2">{label}</th>)}</tr></thead><tbody>{history.map((row) => <tr key={row.runId} className="border-t border-border"><td className="break-all p-2 font-mono">{row.runId}</td><td className="p-2"><TimeText value={row.generatedAt} precision="second" /></td><td className="p-2">{row.liabilityProfileId} {row.liabilityProfileVersion}</td><td className="p-2">{row.isComplete ? "Complete" : "Incomplete"}</td><td className="p-2">{row.currencies.map((c) => `${c.currency} ${bondDecimalText(c.surplus)}`).join(" · ")}</td><td className="p-2"><Button type="button" variant="outline" disabled={pending} onClick={() => void reopen(row.runId)}>Open</Button></td></tr>)}</tbody></table></section> : null}
+    {history ? <section aria-label="Retained asset-liability analyses"><p className="mb-2 text-left text-xs">Retained analyses, newest first</p><DenseDataTable
+      ariaLabel="Retained analyses, newest first"
+      emptyText="No retained analyses"
+      maxVisibleRows={null}
+      rows={history}
+      getRowId={row => row.runId}
+      columns={[
+        { id: "run", label: "Run", className: "break-all font-mono", render: row => row.runId },
+        { id: "generated", label: "Generated", render: row => <TimeText value={row.generatedAt} precision="second" /> },
+        { id: "profile", label: "Liability profile", render: row => <>{row.liabilityProfileId} {row.liabilityProfileVersion}</> },
+        { id: "coverage", label: "Coverage", render: row => row.isComplete ? "Complete" : "Incomplete" },
+        { id: "surplus", label: "Surplus by currency", render: row => row.currencies.map((c) => `${c.currency} ${bondDecimalText(c.surplus)}`).join(" · ") },
+        { id: "actions", label: "", srLabel: "Actions", render: row => <Button type="button" variant="outline" disabled={pending} onClick={() => void reopen(row.runId)}>Open</Button> }
+      ]}
+    /></section> : null}
     {result ? <section aria-label="Asset-liability analysis result" className="space-y-3">
       <p className="text-sm font-medium">{result.isComplete ? "Complete coverage" : "Incomplete coverage — unavailable values are not treated as zero"} · run {result.runId} · {result.methodologyVersion}</p>
       <p className="break-all text-xs text-muted-foreground">Start {result.analysisStart} · horizon {result.horizonEnd} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion} · discount {result.liabilityDiscount?.description ?? "not selected"} · holdings {result.holdingsBatchId ?? "unavailable"}</p>
@@ -303,7 +317,21 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
         ]}
       />
       <SurplusResources positions={result.economicPositions} />
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Full-revaluation scenarios</caption><thead><tr>{["Currency", "Scenario", "Assets", "Liabilities", "Surplus", "Change"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.economicPositions.flatMap((p) => p.scenarios.map((s) => <tr key={`${p.currency}-${s.scenario}`} className="border-t border-border"><td className="p-2">{p.currency}</td><td className="p-2">{s.scenario}</td><td className="p-2 font-mono">{bondDecimalText(s.assetValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.liabilityValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplus)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplusChange)}</td></tr>))}</tbody></table></div>
+      <div><p className="mb-2 text-left text-xs">Full-revaluation scenarios</p><DenseDataTable
+        ariaLabel="Full-revaluation scenarios"
+        emptyText="No revaluation scenarios"
+        maxVisibleRows={null}
+        rows={result.economicPositions.flatMap((p) => p.scenarios.map((s) => ({ p, s })))}
+        getRowId={({ p, s }) => `${p.currency}-${s.scenario}`}
+        columns={[
+          { id: "currency", label: "Currency", render: ({ p }) => p.currency },
+          { id: "scenario", label: "Scenario", render: ({ s }) => s.scenario },
+          { id: "assets", label: "Assets", className: "font-mono", render: ({ s }) => bondDecimalText(s.assetValue) },
+          { id: "liabilities", label: "Liabilities", className: "font-mono", render: ({ s }) => bondDecimalText(s.liabilityValue) },
+          { id: "surplus", label: "Surplus", className: "font-mono", render: ({ s }) => bondDecimalText(s.surplus) },
+          { id: "change", label: "Change", className: "font-mono", render: ({ s }) => bondDecimalText(s.surplusChange) }
+        ]}
+      /></div>
       {result.economicPositions.some((p) => p.keyRates?.length) ? <DenseDataTable
         ariaLabel="Key-rate DV01 profile" caption="Key-rate DV01 profile · value lost per +1bp at each vertex · net is assets minus liabilities"
         emptyText="No key-rate profile." rows={result.economicPositions.flatMap((p) => (p.keyRates ?? []).map((k) => ({ ...k, currency: p.currency })))}
@@ -368,7 +396,19 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
       />{result.fundingStresses.flatMap((s) => s.currencies.map((row) =>
         <StressEvidence key={JSON.stringify([result.runId, s.definition.name, row.currency])} scenario={s.definition.name} row={row} />
       ))}{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Immunization checks · meeting every check is not a guarantee</caption><thead><tr>{["Currency", "Condition", "Status", "Detail"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.immunization.map((c, index) => <tr key={index} className="border-t border-border"><td className="p-2">{c.currency}</td><td className="p-2">{c.condition}</td><td className="p-2">{statusLabel[c.status]}</td><td className="p-2">{c.detail}</td></tr>)}</tbody></table></div>
+      <div><p className="mb-2 text-left text-xs">Immunization checks · meeting every check is not a guarantee</p><DenseDataTable
+        ariaLabel="Immunization checks · meeting every check is not a guarantee"
+        emptyText="No immunization checks"
+        maxVisibleRows={null}
+        rows={result.immunization.map((c, index) => ({ c, index }))}
+        getRowId={({ index }) => String(index)}
+        columns={[
+          { id: "currency", label: "Currency", render: ({ c }) => c.currency },
+          { id: "condition", label: "Condition", render: ({ c }) => c.condition },
+          { id: "status", label: "Status", render: ({ c }) => statusLabel[c.status] },
+          { id: "detail", label: "Detail", render: ({ c }) => c.detail }
+        ]}
+      /></div>
       <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
       <FormRow label="Compare with retained run ID" labelFor={`${id}-compare`} hint="Open the earlier run, then enter the later run to see why the surplus changed."><Input id={`${id}-compare`} value={compareRunId} onChange={(e) => { setComparison(null); setCompareRunId(e.target.value); }} /></FormRow>
       <Button type="button" variant="outline" disabled={pending} onClick={() => void compareRuns()}>Compare retained runs</Button>

@@ -5,6 +5,7 @@ import { apiGetJson, apiPostJson } from "@/lib/api";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { Button } from "@/components/ui/button";
 import type { FirstRunStatus, SampleWorkspace } from "./types";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
@@ -239,23 +240,22 @@ function SampleWorkspacePanel({ workspace, onOpen }: { workspace: SampleWorkspac
             <h3 className="text-sm font-semibold text-foreground">Sample portfolio <span className="font-normal text-muted-foreground">(illustrative)</span></h3>
             <button type="button" className="text-xs text-[var(--interaction-link)] hover:text-[var(--interaction-link-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--interaction-focus)]" onClick={() => onOpen("/portfolio")}>Explore the Portfolio desk →</button>
           </div>
-          <div className="mt-2 overflow-x-auto rounded-[var(--radius-card)] border border-border">
-            <table className="w-full min-w-[26rem] text-left text-sm">
-              <thead className="bg-[var(--ws-surface-subtle)] text-xs uppercase tracking-wide text-muted-foreground">
-                <tr><th className="px-3 py-2">Symbol</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Mark</th><th className="px-3 py-2 text-right">Value</th><th className="px-3 py-2 text-right">Unreal. P&L</th></tr>
-              </thead>
-              <tbody>
-                {workspace.holdings.map((holding) => (
-                  <tr key={holding.symbol} className="border-t border-border">
-                    <td className="px-3 py-2 font-medium text-foreground">{holding.symbol}</td>
-                    <td className="px-3 py-2 text-right text-[var(--ws-text-secondary)]">{holding.quantity.toLocaleString()}</td>
-                    <td className="px-3 py-2 text-right text-[var(--ws-text-secondary)]">{formatUsd(holding.lastPrice)}</td>
-                    <td className="px-3 py-2 text-right text-[var(--ws-text-secondary)]">{formatUsd(holding.marketValue)}</td>
-                    <td className={`px-3 py-2 text-right ${pnlToneClass(holding.unrealizedPnl)}`}>{formatSignedUsd(holding.unrealizedPnl)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-2">
+            <DenseDataTable
+              ariaLabel="Sample portfolio holdings"
+              emptyText="No sample holdings"
+              maxVisibleRows={null}
+              tableClassName="min-w-[26rem]"
+              rows={workspace.holdings}
+              getRowId={holding => holding.symbol}
+              columns={[
+                { id: "symbol", label: "Symbol", className: "font-medium text-foreground", render: holding => holding.symbol },
+                { id: "quantity", label: "Qty", numeric: true, render: holding => holding.quantity.toLocaleString() },
+                { id: "mark", label: "Mark", numeric: true, render: holding => formatUsd(holding.lastPrice) },
+                { id: "value", label: "Value", numeric: true, render: holding => formatUsd(holding.marketValue) },
+                { id: "pnl", label: "Unreal. P&L", numeric: true, render: holding => <span className={pnlToneClass(holding.unrealizedPnl)}>{formatSignedUsd(holding.unrealizedPnl)}</span> }
+              ]}
+            />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">Illustrative holdings. Open the Portfolio desk to inspect its account data.</p>
           <p className="mt-1 text-xs text-muted-foreground">Watchlist: {workspace.watchlist.join(", ")} · {workspace.marketHistory.sessions} sessions of sample history for {workspace.marketHistory.symbols.join(", ")}</p>

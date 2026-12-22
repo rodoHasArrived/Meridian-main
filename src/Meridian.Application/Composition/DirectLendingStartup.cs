@@ -67,6 +67,7 @@ internal static class DirectLendingStartup
         }
 
         await migrationRunner.EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        serviceProvider.GetService<DatabaseMigrationReadinessReceipt>()?.MarkDirectLendingReady();
         logger?.LogInformation("Direct Lending persistence is ready under the Security Master storage lane.");
     }
 

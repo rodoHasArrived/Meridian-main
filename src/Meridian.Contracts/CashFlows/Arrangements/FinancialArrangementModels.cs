@@ -146,7 +146,23 @@ public sealed record FinancialArrangementDefinition(
 /// </summary>
 public sealed record ArrangementDelayedDrawTerms(
     [property: JsonRequired] DateOnly CommitmentTerminationDate,
-    IReadOnlyList<ArrangementDraw> Draws);
+    IReadOnlyList<ArrangementDraw> Draws)
+{
+    /// <summary>
+    /// Stated permanent reductions of the undrawn commitment before it terminates. Omitted from JSON when
+    /// absent, so definitions without a reduction keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ArrangementCommitmentReduction>? Reductions { get; init; }
+}
+
+/// <summary>
+/// A permanent cancellation of <paramref name="Amount"/> of the undrawn commitment from
+/// <paramref name="Date"/>. It moves no cash and never changes the outstanding balance; it lowers what
+/// can still be drawn and the base of a commitment fee. <paramref name="Reason"/> records whether the
+/// agreement schedules it or the borrower elects it.
+/// </summary>
+public sealed record ArrangementCommitmentReduction(DateOnly Date, [property: JsonRequired] decimal Amount, string Reason);
 
 /// <summary>An assumed advance of <paramref name="Amount"/> principal, accruing interest from <paramref name="Date"/>.</summary>
 public sealed record ArrangementDraw(DateOnly Date, [property: JsonRequired] decimal Amount);
@@ -201,7 +217,7 @@ public sealed record ArrangementSpreadStep(DateOnly EffectiveDate, decimal Sprea
 public sealed record ArrangementRateFixing(DateOnly ResetDate, decimal Rate, string Source);
 
 /// <remarks>
-/// <para><c>InterestOnlyPeriods</c>: Leading periods with no principal; required for <see cref="ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal"/>.</para>
+/// <para><c>InterestOnlyPeriods</c>: Leading periods with no principal; required for <see cref="ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal"/>. With delayed draws, the first repayment must fall after the commitment terminates, and the installments repay the total drawn.</para>
 /// <para><c>Schedule</c>: Explicit principal repayments; any residual is a balloon at maturity.</para>
 /// </remarks>
 public sealed record ArrangementRepaymentTerms(
