@@ -452,7 +452,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         }
     }
 
-    private static CorporateActionDto ReadCorporateAction(NpgsqlDataReader reader)
+    private static CorporateActionDto ReadCorporateAction(NpgsqlDataReader reader, bool includeRecordedAt = false)
     {
         var payDate = reader.IsDBNull(4) ? (DateTime?)null : reader.GetDateTime(4);
         var recordDate = reader.IsDBNull(14) ? (DateTime?)null : reader.GetDateTime(14);
@@ -476,10 +476,24 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
             SupersedesCorpActId: reader.IsDBNull(16) ? null : reader.GetGuid(16),
             RedemptionPricePercentOfPar: reader.IsDBNull(17) ? null : reader.GetDecimal(17),
             Payload: reader.IsDBNull(18) ? null : ParsePayload(reader.GetString(18)),
-            PayloadSchemaVersion: reader.GetInt32(19));
+            PayloadSchemaVersion: reader.GetInt32(19))
+        {
+            // Record time is attached only for revision queries so the ordinary load keeps the
+            // serialized, compared and hashed form of stored corporate actions unchanged.
+            RecordedAtUtc = includeRecordedAt ? reader.GetFieldValue<DateTimeOffset>(20) : null
+        };
     }
 
-    public async Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
+    public Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
+        => LoadCorporateActionsCoreAsync(securityId, includeRecordedAt: false, ct);
+
+    public Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
+        => LoadCorporateActionsCoreAsync(securityId, includeRecordedAt: true, ct);
+
+    private async Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionsCoreAsync(
+        Guid securityId,
+        bool includeRecordedAt,
+        CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -504,7 +518,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
                    supersedes_corp_act_id,
                    redemption_price_percent_of_par,
                    payload,
-                   payload_schema_version
+                   payload_schema_version, recorded_at
             from {Qualified("corporate_actions")}
             where security_id = @security_id
             order by ex_date;
@@ -515,7 +529,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(ReadCorporateAction(reader));
+            results.Add(ReadCorporateAction(reader, includeRecordedAt));
         }
 
         return results;
@@ -617,7 +631,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
                    currency, split_ratio, new_security_id, distribution_ratio,
                    acquirer_security_id, exchange_ratio, subscription_price_per_share,
                    rights_per_share, record_date, lifecycle_state, supersedes_corp_act_id,
-                   redemption_price_percent_of_par, payload, payload_schema_version
+                   redemption_price_percent_of_par, payload, payload_schema_version, recorded_at
             from {Qualified("corporate_actions")}
             where event_type = @event_type
             order by corp_act_id

@@ -107,6 +107,20 @@ public sealed class BacktestProxyRealismTests
     }
 
     [Fact]
+    public void CorporateActionCutoff_ReachesRequestAndRunIdentity()
+    {
+        var cutoff = new DateTimeOffset(2024, 1, 5, 2, 0, 0, TimeSpan.FromHours(2));
+        var proxy = CreateProxy().WithCorporateActionInformation(new(cutoff));
+        proxy.BuildRequest().CorporateActions.RecordedThroughUtc.Should().Be(cutoff);
+        proxy.RealismDescriptor.CorporateActionRecordedThroughUtc.Should().Be(cutoff.ToUniversalTime());
+        proxy.BuildRequest().ApplyStoredCorporateActions.Should().BeFalse();
+        var restated = proxy.WithCorporateActionInformation(CorporateActionInformation.EndOfPeriodRestated).BuildRequest();
+        restated.ApplyStoredCorporateActions.Should().BeFalse();
+        restated.ToRealismDescriptor().CorporateActionRecordedThroughUtc.Should().BeNull();
+        CreateProxy().BuildRequest().ApplyStoredCorporateActions.Should().BeTrue();
+    }
+
+    [Fact]
     public void BuildRequest_CarriesEveryConfiguredRealismSetting()
     {
         var request = CreateProxy()
