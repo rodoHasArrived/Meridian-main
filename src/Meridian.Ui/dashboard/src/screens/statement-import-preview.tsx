@@ -233,37 +233,23 @@ function StatementKindSummarySection({
         ))}
       </div>
       {selected && selected.sampleRecords.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs" aria-label={`Sample ${selected.kind} records`}>
-            <caption className="sr-only">Sample records parsed for the {selected.kind} kind</caption>
-            <thead>
-              <tr className="border-b border-border text-left font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                <th scope="col" className="px-2 py-1.5">Account</th>
-                <th scope="col" className="px-2 py-1.5">Symbol</th>
-                <th scope="col" className="px-2 py-1.5">Activity</th>
-                <th scope="col" className="px-2 py-1.5">Trade date</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Quantity</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Price</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Cash</th>
-              </tr>
-            </thead>
-            <tbody>
-              {selected.sampleRecords.map((record, index) => (
-                <tr key={`${record.externalTransactionId ?? record.symbol}-${index}`} className="border-b border-border/60">
-                  <td className="px-2 py-1.5 font-mono">{record.account}</td>
-                  <td className="px-2 py-1.5 font-mono">{record.symbol}</td>
-                  <td className="px-2 py-1.5" title={record.providerActivityCode ?? undefined}>
-                    {record.activitySubtype ?? record.activityType}
-                  </td>
-                  <td className="px-2 py-1.5 font-mono">{record.tradeDate}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.quantity}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.price}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.cashAmount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DenseDataTable
+          ariaLabel={`Sample ${selected.kind} records`}
+          caption={`Sample records parsed for the ${selected.kind} kind`}
+          emptyText="No sample records"
+          maxVisibleRows={null}
+          rows={selected.sampleRecords.map((record, index) => ({ record, index }))}
+          getRowId={({ record, index }) => `${record.externalTransactionId ?? record.symbol}-${index}`}
+          columns={[
+            { id: "account", label: "Account", className: "font-mono", render: ({ record }) => record.account },
+            { id: "symbol", label: "Symbol", className: "font-mono", render: ({ record }) => record.symbol },
+            { id: "activity", label: "Activity", render: ({ record }) => <span title={record.providerActivityCode ?? undefined}>{record.activitySubtype ?? record.activityType}</span> },
+            { id: "tradeDate", label: "Trade date", className: "font-mono", render: ({ record }) => record.tradeDate },
+            { id: "quantity", label: "Quantity", numeric: true, className: "font-mono", render: ({ record }) => record.quantity },
+            { id: "price", label: "Price", numeric: true, className: "font-mono", render: ({ record }) => record.price },
+            { id: "cash", label: "Cash", numeric: true, className: "font-mono", render: ({ record }) => record.cashAmount }
+          ]}
+        />
       ) : null}
     </div>
   );

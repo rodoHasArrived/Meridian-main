@@ -169,7 +169,7 @@ internal sealed partial class SimulatedPortfolio
         _lastPrices[symbol] = price;
         _priceVersion++;
         if (_cachedPositionsCore is not null)
-            _repricedSinceCachedPositions.Add(symbol);
+            _changedSinceCachedPositions.Add(symbol);
     }
 
     // ── Order fill processing ────────────────────────────────────────────────
@@ -191,7 +191,16 @@ internal sealed partial class SimulatedPortfolio
         var (newQty, cashImpact, projectedCash) = ProjectFill(account, fill, existingQty, account.Cash);
 
         var allocation = TradeAccounting.AllocateFill(existingQty, qty, commission, CommissionAllocation.Proportional);
+        var positionsViewCurrent = _cachedPositionsCore is not null && _cachedPositionsVersion == _stateVersion;
         _stateVersion++;
+        if (positionsViewCurrent && existingQty != 0 && newQty != 0 && _cachedPositionsCore!.ContainsKey(symbol))
+        {
+            // The symbol stays open in this account, so its key keeps its place in every account's
+            // position map and no other symbol's state changes: the aggregate view can re-mark this
+            // one symbol, as a price tick does, instead of being rebuilt. See SimulatedPortfolio.Views.
+            _cachedPositionsVersion = _stateVersion;
+            _changedSinceCachedPositions.Add(symbol);
+        }
         account.Cash = projectedCash;
         RecordUnsettledProceeds(account, fill, cashImpact);
         account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
