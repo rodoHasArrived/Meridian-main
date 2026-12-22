@@ -223,8 +223,9 @@
     <PackageVersion Include="System.Formats.Asn1" Version="8.0.2" />
     
     <!-- System.Security.Cryptography.Pkcs: Fix GHSA-555c-2p6r-68mm (High) - CVE-2023-29331 DoS
-         Fixed in 6.0.3+ for .NET 6, 7.0.2+ for .NET 7 -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+         Fixed in 6.0.3+ for .NET 6, 7.0.2+ for .NET 7. Sharpino 7.x reaches Pkcs >= 9.0.21 through
+         Microsoft.Extensions.Caching.SqlServer, so keep this pin on the net10 servicing line. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     
     <!-- System.Text.RegularExpressions: Fix GHSA-cmhx-cq75-c4mj (High) - ReDoS (CVE-2019-0820)
          Transitive dependency from several packages resolving to 4.3.0.
