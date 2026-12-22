@@ -27370,6 +27370,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RunAttributionSummary"
     },
     {
@@ -27977,6 +28001,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveStates"
     },
     {
       "kind": "contract-set-member",
@@ -29483,6 +29525,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SyncValidationResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SystemEventDto"
     },
     {
       "kind": "contract-set-member",
@@ -71841,6 +71889,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RunAttributionSummary",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
     },
@@ -72563,6 +72623,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
       "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto"
     },
     {
       "kind": "contract-reference",
@@ -115608,6 +115674,30 @@
       "label": "Meridian.Contracts.Workstation.RevokePreparerAttestationRequestDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomBoardDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomTokens"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.RunAttributionSummary",
       "kind": "contract-type",
@@ -116218,6 +116308,24 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityWindowInterest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveBoardDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveStates",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveStates"
     },
     {
       "classification": "request",
@@ -117724,6 +117832,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SyncValidationResult",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SyncValidationResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SystemEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SystemEventDto"
     },
     {
       "classification": "dto",

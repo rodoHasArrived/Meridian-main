@@ -27,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { RiskHeadroomBoard } from "@/components/ui/risk-headroom-board";
+import { RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { Input } from "@/components/ui/input";
 import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-authorization-revoke";
 import { OverflowMenu } from "@/components/ui/overflow-menu";

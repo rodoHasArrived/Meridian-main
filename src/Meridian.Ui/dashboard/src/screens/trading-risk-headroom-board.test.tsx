@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { describeRoom, RiskHeadroomBoard } from "@/components/ui/risk-headroom-board";
+import { describeRoom, RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { getRiskHeadroom } from "@/lib/api/live-limits.api";
 import type { RiskHeadroomBoard as Board, RiskHeadroomLimit } from "@/types/risk-headroom";
 
