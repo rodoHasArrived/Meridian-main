@@ -54,22 +54,36 @@ public static class ReconciliationServiceRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
 
+        return services.AddStatementReconciliationServices(_ => dataRoot);
+    }
+
+    /// <summary>
+    /// Registers the same file-backed statement reconciliation stack over a data root that is resolved
+    /// when the first store is built. Hosts whose root is loaded after composition (the WPF desktop's
+    /// configured data root) use this so they read the same retained evidence as the server.
+    /// </summary>
+    public static IServiceCollection AddStatementReconciliationServices(
+        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(resolveDataRoot);
+
         services.TryAddSingleton<IAccountingCalendar>(sp =>
-            FileAccountingCalendar.Load(dataRoot, sp.GetService<ILogger<BusinessDayAccountingCalendar>>()));
+            FileAccountingCalendar.Load(resolveDataRoot(sp), sp.GetService<ILogger<BusinessDayAccountingCalendar>>()));
         AddSharedServices(services);
-        services.TryAddSingleton<FileAccountCashReconciliationStore>(_ => new FileAccountCashReconciliationStore(dataRoot));
+        services.TryAddSingleton<FileAccountCashReconciliationStore>(sp => new FileAccountCashReconciliationStore(resolveDataRoot(sp)));
         services.TryAddSingleton<IStatementReconciliationCheckpointStore>(sp =>
             new FileStatementReconciliationCheckpointStore(
-                dataRoot,
+                resolveDataRoot(sp),
                 sp.GetService<ILogger<FileStatementReconciliationCheckpointStore>>()));
-        services.TryAddSingleton<ICanonicalStatementStore>(sp => new JsonCanonicalStatementStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IReconciliationCaseStore>(sp => new JsonReconciliationCaseStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IReconciliationBreakStore>(sp => new JsonReconciliationBreakStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IStatementRunRecoveryRepository>(_ => new FileStatementRunRecoveryRepository(dataRoot));
-        services.TryAddSingleton<IStatementRunMatchArtifactStore>(sp => new FileStatementRunMatchArtifactStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
-        services.TryAddSingleton<IStatementCaseworkCommitStore>(sp => new FileStatementCaseworkCommitStore(dataRoot, sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<ICanonicalStatementStore>(sp => new JsonCanonicalStatementStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IReconciliationCaseStore>(sp => new JsonReconciliationCaseStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IReconciliationBreakStore>(sp => new JsonReconciliationBreakStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IStatementRunRecoveryRepository>(sp => new FileStatementRunRecoveryRepository(resolveDataRoot(sp)));
+        services.TryAddSingleton<IStatementRunMatchArtifactStore>(sp => new FileStatementRunMatchArtifactStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
+        services.TryAddSingleton<IStatementCaseworkCommitStore>(sp => new FileStatementCaseworkCommitStore(resolveDataRoot(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         AddBrokerStatementServices(services);
-        AddConnectorServices(services, _ => dataRoot);
+        AddConnectorServices(services, resolveDataRoot);
         return services;
     }
 

@@ -294,6 +294,9 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             sp.GetService<IWorkstationTenantContextAccessor>(),
             () => sp.GetService<IOperationsReportPackAuthority>(),
             () => sp.GetService<IBookOfRecordGuard>()));
+        // Close readiness requires a retained source-coverage decision; without this reader every
+        // desktop close reported source coverage as undeclared and stayed blocked.
+        services.AddDesktopSourceCoverage(DesktopSourceCoverageRegistration.ResolveConfiguredDataRoot);
         services.TryAddSingleton<IFinancialOperationsCommandCenterReadService>(sp =>
             new FinancialOperationsCommandCenterReadService(
                 sp.GetRequiredService<IOperationsContinuityWorkflowService>(),

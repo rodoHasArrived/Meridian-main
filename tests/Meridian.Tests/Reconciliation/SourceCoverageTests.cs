@@ -106,6 +106,36 @@ public sealed class SourceCoverageTests
     }
 
     [Fact]
+    public void DeferredDataRootComposesTheCoverageStackWhenFirstResolved()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var resolutions = 0;
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddStatementReconciliationServices(_ =>
+            {
+                resolutions++;
+                return root.FullName;
+            });
+            services.AddSingleton(Substitute.For<IStatementReconciliationIntakeAuthority>());
+            services.AddSingleton(sp => StatementReconciliationIntakeAuthority.CoverageSourceAuthorization(
+                sp.GetRequiredService<IStatementReconciliationIntakeAuthority>()));
+            services.AddSingleton<StatementCoverageService>();
+            using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
+
+            resolutions.Should().Be(0, "a host such as the desktop loads its data root after composition");
+            provider.GetRequiredService<StatementCoverageService>().Should().NotBeNull();
+            resolutions.Should().BePositive();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task RetainedEvidenceAndDispositionSurviveRestart()
     {
         var root = Directory.CreateTempSubdirectory();

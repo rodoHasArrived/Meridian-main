@@ -433,6 +433,11 @@ account in the fund, book and period**. An undeclared selected account blocks cl
    Add `snapshotId` to the scoped GET to read the retained decision. Preserve
    `reconciliation/source-coverage.json` alongside the statement artifacts when backing up the workstation.
 
+The WPF desktop evaluates the same coverage in its close readiness. It reads the declarations, imports
+and dispositions under its configured data root, so point the desktop at the workstation's storage root.
+A desktop that cannot bind a declared source to its accounting scope reports the source as unbound and
+close stays blocked.
+
 ### Continue the browser close handoff
 
 After a successful file import, the browser shows a **Trusted close handoff** only when the server
