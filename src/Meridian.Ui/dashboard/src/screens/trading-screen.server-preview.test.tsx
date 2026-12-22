@@ -8,6 +8,12 @@ import { useOrderTicketViewModel } from "./trading-screen.view-model";
 import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import type { OrderResult } from "@/types";
 
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 const account = "8c6b0029-9422-4961-ad61-a0ab6cbb242d";
 function preview(canSubmit = true): ServerOrderPreview {
   return { fingerprint: "request-1", evaluatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30_000).toISOString(),
@@ -142,12 +148,79 @@ describe("authoritative ticket preview", () => {
     await act(async () => result.current.refreshServerPreview());
     expect(fetchMock).toHaveBeenCalledWith(`/api/execution/journal/orders/${submitted.clientOrderId}?accountId=${submitted.fundAccountId}`, expect.anything());
     expect(result.current.serverPreviewError).toContain(submitted.clientOrderId);
+    expect(result.current.journalFeedback?.state).toBe("failed");
+    expect(result.current.serverPreviewError).toContain("No journal record found");
     await act(async () => result.current.refreshServerPreview());
     expect(result.current.serverPreviewError).toContain(submitted.clientOrderId);
     expect(result.current.orderId).toBeNull();
+    expect(result.current.serverPreviewError).toContain("could not verify");
+    expect(result.current.canSubmit).toBe(false);
     await act(async () => result.current.refreshServerPreview());
     await waitFor(() => expect(result.current.orderId).toBe(submitted.clientOrderId));
   });
+  it.each(["Filled", "Rejected", "Cancelled", "Expired"])("keeps the hold through checks until a matching %s outcome", async status => {
+    const services = { submitOrder: vi.fn().mockRejectedValue(new Error("Lost reply")), previewOrder: vi.fn(checkedTicket) };
+    const refresh = vi.fn().mockRejectedValue(new Error("Refresh failed"));
+    const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account, onOrderAccepted: refresh }));
+    act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
+    await waitFor(() => expect(result.current.serverPreview?.canSubmit).toBe(true));
+    act(() => result.current.setAcknowledged(true));
+    await act(async () => result.current.submitOrder());
+    const id = services.submitOrder.mock.calls[0][0].clientOrderId;
+    const response = (orderId: string, value: string) => new Response(JSON.stringify({ orderId, accountId: account, status: value }));
+    const pending = deferredResponse();
+    const fetchMock = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("Network failed"))
+      .mockResolvedValueOnce(response("another-order", status))
+      .mockResolvedValueOnce(response(id, status));
+    vi.stubGlobal("fetch", fetchMock);
+    act(() => { result.current.refreshServerPreview(); result.current.refreshServerPreview(); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.journalFeedback?.state).toBe("loading");
+    expect(result.current.statusAnnouncement).toContain("Checking the journal");
+    expect(result.current.canSubmit).toBe(false);
+    await act(async () => pending.resolve(response(id, "PartiallyFilled")));
+    expect(result.current.journalFeedback?.state).toBe("nonterminal");
+    expect(result.current.statusAnnouncement).toContain("PartiallyFilled");
+    expect(result.current.statusAnnouncement).toContain("Do not resubmit");
+    expect(result.current.acknowledgement.disabled).toBe(true);
+    await act(async () => result.current.refreshServerPreview());
+    expect(result.current.statusAnnouncement).toContain("Journal lookup failed");
+    await act(async () => result.current.refreshServerPreview());
+    expect(result.current.statusAnnouncement).toContain("could not verify");
+    expect(result.current.controls.symbol.value).toBe("SPY");
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => result.current.refreshServerPreview());
+    expect(result.current.journalFeedback?.state).toBe("terminal");
+    expect(result.current.statusAnnouncement).toContain(`${id}: ${status}`);
+    expect(result.current.phase).toBe(status === "Filled" ? "submitted" : "error");
+    expect(result.current.controls.symbol.value).toBe("");
+    expect(result.current.canSubmit).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(services.submitOrder).toHaveBeenCalledTimes(1);
+    act(() => result.current.updateField("symbol", "MSFT"));
+    expect(result.current.journalFeedback).toBeNull();
+  });
+
+  it("discards a delayed terminal response after closing a ticket", async () => {
+    const services = { submitOrder: vi.fn().mockRejectedValue(new Error("Lost reply")), previewOrder: vi.fn(checkedTicket) };
+    const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account }));
+    act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
+    await waitFor(() => expect(result.current.serverPreview?.canSubmit).toBe(true));
+    act(() => result.current.setAcknowledged(true));
+    await act(async () => result.current.submitOrder());
+    const id = services.submitOrder.mock.calls[0][0].clientOrderId;
+    const pending = deferredResponse();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending.promise));
+    act(() => result.current.refreshServerPreview());
+    act(() => result.current.closeTicket());
+    act(() => result.current.openTicket());
+    await act(async () => pending.resolve(new Response(JSON.stringify({ orderId: id, accountId: account, status: "Filled" }))));
+    expect(result.current.journalFeedback?.state).toBe("unconfirmed");
+    expect(result.current.statusAnnouncement).toContain(id);
+    expect(result.current.canSubmit).toBe(false);
+  });
+
   it("recovers the original journal identity after the account workspace remounts", async () => {
     const services = {
       submitOrder: vi.fn().mockRejectedValue(new TypeError("Connection lost")),
@@ -163,8 +236,9 @@ describe("authoritative ticket preview", () => {
         }}>Draft</button>
         <button disabled={ticket.acknowledgement.disabled} onClick={() => ticket.setAcknowledged(true)}>Review</button>
         <button disabled={!ticket.canSubmit} onClick={() => void ticket.submitOrder()}>Submit</button>
-        <button onClick={ticket.refreshServerPreview}>Check journal</button>
-        <output>{ticket.serverPreviewError ?? ticket.orderId}</output>
+        <ServerOrderPreviewPanel journal={ticket.journalFeedback} preview={ticket.serverPreview} error={ticket.serverPreviewError}
+          loading={ticket.serverPreviewLoading} expired={ticket.serverPreviewExpired} sessionIntent={ticket.sessionIntent}
+          onSessionIntent={ticket.setSessionIntent} onRefresh={ticket.refreshServerPreview} />
       </>;
     }
     const workspace = (id: string) => (
@@ -179,14 +253,27 @@ describe("authoritative ticket preview", () => {
     const { clientOrderId } = services.submitOrder.mock.calls[0][0];
     expect(screen.getByRole("status")).toHaveTextContent(clientOrderId);
     rerender(workspace("53bf0251-17f6-4fb7-8dbe-6fb4966e2749"));
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status")).not.toHaveTextContent(clientOrderId);
+    expect(screen.queryByText("Check journal")).not.toBeInTheDocument();
     rerender(workspace(account));
     expect(screen.getByRole("status")).toHaveTextContent(clientOrderId);
     expect(screen.getByText("Submit")).toBeDisabled();
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ orderId: clientOrderId, accountId: account, status: "Filled" })));
+    const pending = deferredResponse();
+    const fetchMock = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ orderId: clientOrderId, accountId: account, status: "Filled" })));
     vi.stubGlobal("fetch", fetchMock);
     fireEvent.click(screen.getByText("Check journal"));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toEqual(clientOrderId));
+    expect(screen.getByRole("status")).toHaveTextContent("Checking the journal");
+    expect(screen.getByRole("button", { name: /Checking journal/ })).toBeDisabled();
+    await act(async () => pending.resolve(new Response(JSON.stringify({ orderId: clientOrderId, accountId: account, status: "Working" }))));
+    expect(screen.getByRole("status")).toHaveTextContent("Working");
+    fireEvent.click(screen.getByText("Check journal"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Journal lookup failed"));
+    expect(screen.getByText("Submit")).toBeDisabled();
+    fireEvent.click(screen.getByText("Check journal"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`Retained outcome for ${clientOrderId}: Filled`));
+    expect(screen.queryByText("Check journal")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(`/api/execution/journal/orders/${clientOrderId}?accountId=${account}`, expect.anything());
     expect(services.submitOrder).toHaveBeenCalledTimes(1);
   });

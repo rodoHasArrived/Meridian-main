@@ -11,6 +11,7 @@ import { IncomeMovementWaterfall } from "@/components/meridian/income-movement-w
 import { buildIncomeWaterfall, formatIncomeAmount as amount } from "@/lib/income-movement-waterfall";
 import { createIncomeComparison, getIncomeComparison, getIncomeComparisonCandidates, getIncomeContributionSupport } from "@/lib/reporting-income-comparison-api";
 import type { IncomeComparison, IncomeComparisonRun, IncomeContributionSupport } from "@/types/reporting-income-comparison";
+import { TimeText } from "@/components/ui/time-text";
 
 const cellClass = "px-3 py-2 text-left align-top";
 
@@ -249,7 +250,7 @@ function ComparisonExplanation({ comparison: c, onSupport }: { comparison: Incom
         <AmountFact label="Total movement" value={amount(c.movement, currency)} />
         <AmountFact label="Supported contributions" value={amount(c.explainedAmount, currency)} />
         <AmountFact label="Unexplained residual" value={amount(c.residualAmount, currency)} />
-        <div><dt className="text-xs text-muted-foreground">Retained on</dt><dd className="mt-1 break-all font-mono text-sm">{c.retainedAtUtc}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Retained on</dt><dd className="mt-1 break-all font-mono text-sm"><TimeText value={c.retainedAtUtc} precision="second" /></dd></div>
       </dl>
       <IncomeMovementWaterfall comparison={c} onSupport={onSupport} />
       {c.warnings.length ? <ul aria-label="Comparison warnings" className="space-y-1 text-sm text-warning">{c.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}

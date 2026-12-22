@@ -98,3 +98,19 @@ test("the command fails closed without evidence and accepts the real file roster
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("named failures from rejected batches are carried into the combined verdict", () => {
+  const expected = ["src/a.test.ts", "src/b.test.ts"];
+  const failure = { file: "src/b.test.ts", test: "b fails", message: "AssertionError: nope" };
+  const rejected = shard(2, [expected[1]], { exitCode: 1, results: [{ files: [expected[1]], exitCode: 1,
+    error: "Browser report records a failure.", failedTests: [failure], failedTestTotal: 1 }] });
+  const combined = merge([shard(1, [expected[0]]), rejected], 2, expected);
+  assert.equal(combined.accepted, false);
+  assert.deepEqual(combined.failedTests, [failure]);
+  assert.equal(combined.failedTestTotal, 1);
+  assert.match(render(combined, 2), /- Failed tests: 1 /);
+
+  const clean = merge([shard(1, [expected[0]]), shard(2, [expected[1]])], 2, expected);
+  assert.equal("failedTests" in clean, false);
+  assert.doesNotMatch(render(clean, 2), /Failed tests/);
+});

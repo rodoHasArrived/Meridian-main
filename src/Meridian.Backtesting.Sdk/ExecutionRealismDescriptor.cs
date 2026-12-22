@@ -67,6 +67,14 @@ public sealed record ExecutionRealismDescriptor(
     /// <summary>Null preserves the canonical fingerprint of descriptors retained before this option existed.</summary>
     public bool? ApplyStoredCorporateActions { get; init; }
 
+    /// <summary>Broker fee schedule id for <see cref="BacktestCommissionKind.BrokerSchedule"/> runs; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleId { get; init; }
+
+    /// <summary>Pinned broker fee schedule version; a rate-table change produces a different fingerprint.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleVersion { get; init; }
+
     /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
@@ -85,6 +93,13 @@ public sealed record ExecutionRealismDescriptor(
         Append(builder, nameof(CommissionRate), Canonical(CommissionRate));
         Append(builder, nameof(CommissionMinimum), Canonical(CommissionMinimum));
         Append(builder, nameof(CommissionMaximum), Canonical(CommissionMaximum));
+        // Emitted only when present so descriptors retained before broker schedules existed keep
+        // their original canonical form. The version is part of identity: the same schedule id with
+        // a different rate table is a different experiment.
+        if (CommissionScheduleId is not null)
+            Append(builder, nameof(CommissionScheduleId), CommissionScheduleId);
+        if (CommissionScheduleVersion is not null)
+            Append(builder, nameof(CommissionScheduleVersion), CommissionScheduleVersion);
         Append(builder, nameof(SlippageBasisPoints), Canonical(SlippageBasisPoints));
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));

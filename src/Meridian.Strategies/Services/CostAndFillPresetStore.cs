@@ -163,7 +163,9 @@ public sealed class CostAndFillPresetStore
         dto.MarketImpactCoefficient,
         dto.MaxParticipationRate,
         Enum.Parse<FillTiming>(dto.FillTiming),
-        Enum.Parse<FillConservatism>(dto.FillConservatism));
+        Enum.Parse<FillConservatism>(dto.FillConservatism),
+        dto.CommissionScheduleId,
+        dto.CommissionScheduleVersion);
 
     public static CostAndFillSettingsDto ToDto(CostAndFillSettings settings) => new(
         settings.CommissionKind.ToString(),
@@ -174,7 +176,9 @@ public sealed class CostAndFillPresetStore
         settings.MarketImpactCoefficient,
         settings.MaxParticipationRate,
         settings.FillTiming.ToString(),
-        settings.FillConservatism.ToString());
+        settings.FillConservatism.ToString(),
+        settings.CommissionScheduleId,
+        settings.CommissionScheduleVersion);
 
     private async Task<CostAndFillPresetDto> MutateAsync(
         string actor, Func<StoredState, (StoredState State, string PresetId)> change, CancellationToken ct)
@@ -266,7 +270,8 @@ public sealed class CostAndFillPresetStore
             throw new CostAndFillPresetException("invalid_settings", "Choose a known commission type, fill timing, and limit and stop fill rule.");
 
         var settings = new CostAndFillSettings(commissionKind, dto.CommissionRate, dto.CommissionMinimum, dto.CommissionMaximum,
-            dto.SlippageBasisPoints, dto.MarketImpactCoefficient, dto.MaxParticipationRate, fillTiming, conservatism);
+            dto.SlippageBasisPoints, dto.MarketImpactCoefficient, dto.MaxParticipationRate, fillTiming, conservatism,
+            dto.CommissionScheduleId, dto.CommissionScheduleVersion);
         var problems = settings.Validate();
         if (problems.Count > 0)
             throw new CostAndFillPresetException("invalid_settings", string.Join(" ", problems));

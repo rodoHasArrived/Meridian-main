@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
 import type { SetupAssistantPlanDto, SetupCapabilityDto, SetupPlanStepDto } from "@/types";
-import { SetupAssistantPanel, describeSaveFailure, type SetupAssistantApi } from "./setup-assistant-panel";
+import { SetupAssistantPanel, defaultSetupAssistantApi, describeSaveFailure, type SetupAssistantApi } from "./setup-assistant-panel";
 import { buildSetupAssistantViewModel, toggleDeferralRequest } from "./setup-assistant.view-model";
 
 function capability(overrides: Partial<SetupCapabilityDto>): SetupCapabilityDto {
@@ -206,6 +206,52 @@ describe("SetupAssistantPanel", () => {
     expect(api.load).toHaveBeenCalledTimes(2);
     expect(api.recheck).not.toHaveBeenCalled();
     expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: 206 },
+    { status: 200, headers: { "x-meridian-dev-fixture": "true" } },
+    { status: 200, headers: { "content-range": "bytes 0-10/20" } }
+  ] as ResponseInit[])("refuses incomplete or fixture evidence for both reads", async init => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", init));
+    try {
+      await expect(defaultSetupAssistantApi.load()).rejects.toThrow();
+      await expect(defaultSetupAssistantApi.assessUpgrade!()).rejects.toThrow();
+      expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ cache: "no-store" }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("invalidates upgrade evidence after a storage save and fails closed when refreshing the plan", async () => {
+    const api = fakeApi(plan());
+    const user = userEvent.setup();
+    const preview = {
+      status: "CanApply", proposedValue: "next", currentValue: "data", findings: [],
+      affectedCapabilityIds: [], summary: "Save new location", requiresHostRestart: true
+    };
+    let fail!: (error: Error) => void;
+    const refresh = new Promise<SetupAssistantPlanDto>((_, reject) => { fail = reject; });
+    api.load = vi.fn().mockResolvedValueOnce(plan()).mockReturnValueOnce(refresh);
+    api.assessUpgrade = vi.fn().mockResolvedValue({
+      status: "NeedsAttention", summary: "Prior evidence", checks: [], notices: [], evaluatedAtUtc: plan().evaluatedAtUtc
+    });
+    api.previewDataRoot = vi.fn().mockResolvedValue(preview);
+    api.applyDataRoot = vi.fn().mockResolvedValue({ applied: true, message: "Saved.", preview });
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await user.click(await screen.findByRole("button", { name: "Assess upgrade readiness" }));
+    expect(await screen.findByText("Prior evidence")).toBeInTheDocument();
+    await user.click(screen.getByText("Change the data directory"));
+    await user.type(screen.getByLabelText("New data directory"), "next");
+    await user.click(screen.getByRole("button", { name: "Preview change" }));
+    await user.click(await screen.findByRole("button", { name: "Save data directory" }));
+    expect(await screen.findByText("Refreshing storage evidence…")).toBeInTheDocument();
+    expect(screen.queryByText(/Prior evidence|^Ready$/)).not.toBeInTheDocument();
+    fail(new Error("Password=synthetic-secret"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is shown as ready");
+    expect(screen.queryByText(/synthetic-secret|Prior evidence|^Ready$/)).not.toBeInTheDocument();
+    expect(api.assessUpgrade).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the previous plan when a progress update fails", async () => {

@@ -11,6 +11,7 @@ import { EntityOperationTable, MutationFeedback, OperationError, OperationField,
 import { CounterpartRepricing } from "./accounting-screen.entity-counterpart-repricing";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 function resolvedTarget(proposal: IntercompanyProposal) {
   return { bookId: proposal.resolvedTargetBookId ?? proposal.latestLink?.targetBookId ?? proposal.targetBookId,
     journalId: proposal.resolvedTargetJournalId ?? proposal.latestLink?.targetJournalId ?? proposal.targetJournalId };
@@ -71,7 +72,7 @@ export function EntityCounterpartProposals({ scope }: { scope: EntityOperationSc
           <div><dt>Canonical legal agreement</dt><dd>{proposal.source.intercompanyAgreementId || VALUE_STATE_LABELS.unavailable}</dd></div><div><dt>Approved legal agreement version</dt><dd>{proposal.source.intercompanyAgreementVersion && proposal.source.intercompanyAgreementVersion > 0 ? proposal.source.intercompanyAgreementVersion : VALUE_STATE_LABELS.unavailable}</dd></div>
           <div><dt>Legal agreement payload hash</dt><dd>{proposal.source.intercompanyAgreementPayloadHash || VALUE_STATE_LABELS.unavailable}</dd></div><div><dt>Source digest</dt><dd>{proposal.sourceDigest}</dd></div>
           <div><dt>Original delivered book</dt><dd>{proposal.targetBookId ?? "No original delivery receipt"}</dd></div><div><dt>Original delivered journal</dt><dd>{proposal.targetJournalId ?? "No original delivery receipt"}</dd></div>
-          {proposal.latestLink ? <><div><dt>Resolved posted counterpart</dt><dd>{proposal.latestLink.targetBookId} · {proposal.latestLink.targetJournalId}</dd></div><div><dt>Resolution actor and time</dt><dd>{proposal.latestLink.actor} · {proposal.latestLink.recordedAt}</dd></div><div><dt>Resolution reason</dt><dd>{proposal.latestLink.reason}</dd></div>{proposal.latestLink.rejectedDraftId ? <div><dt>Rejected generated draft</dt><dd>{proposal.latestLink.rejectedDraftId} · version {proposal.latestLink.rejectedDraftVersion}</dd></div> : null}</> : null}
+          {proposal.latestLink ? <><div><dt>Resolved posted counterpart</dt><dd>{proposal.latestLink.targetBookId} · {proposal.latestLink.targetJournalId}</dd></div><div><dt>Resolution actor and time</dt><dd>{proposal.latestLink.actor} · <TimeText value={proposal.latestLink.recordedAt} precision="second" /></dd></div><div><dt>Resolution reason</dt><dd>{proposal.latestLink.reason}</dd></div>{proposal.latestLink.rejectedDraftId ? <div><dt>Rejected generated draft</dt><dd>{proposal.latestLink.rejectedDraftId} · version {proposal.latestLink.rejectedDraftVersion}</dd></div> : null}</> : null}
         </dl></TechnicalDetails> }
       ]} />
     <h4 className="text-sm font-semibold">Booking breaks</h4><p className="text-xs text-muted-foreground">Aging uses the retained basis below. FX availability, translation and rounding differences are reported separately in consolidation.</p>

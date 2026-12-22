@@ -402,6 +402,44 @@ public sealed class BatchBacktestServiceTests
         }
     }
 
+    [Fact]
+    public void ApplyParameters_CommissionKindAwayFromBrokerSchedule_DropsBaseSchedule()
+    {
+        var baseRequest = CreateBaseRequest() with
+        {
+            CommissionKind = BacktestCommissionKind.BrokerSchedule,
+            CommissionScheduleId = "lean-ibkr-us-equity",
+            CommissionScheduleVersion = "1"
+        };
+
+        var request = BatchBacktestService.ApplyParameters(
+            baseRequest,
+            new Dictionary<string, object> { [nameof(BacktestRequest.CommissionKind)] = nameof(BacktestCommissionKind.PerShare) });
+
+        Assert.Equal(BacktestCommissionKind.PerShare, request.CommissionKind);
+        Assert.Null(request.CommissionScheduleId);
+        Assert.Null(request.CommissionScheduleVersion);
+        Assert.Empty(CommissionScheduleSelection.Validate(request.CommissionKind, request.CommissionScheduleId, request.CommissionScheduleVersion));
+    }
+
+    [Fact]
+    public void ApplyParameters_CommissionKindBrokerSchedule_KeepsBaseSchedule()
+    {
+        var baseRequest = CreateBaseRequest() with
+        {
+            CommissionKind = BacktestCommissionKind.BrokerSchedule,
+            CommissionScheduleId = "lean-ibkr-us-equity",
+            CommissionScheduleVersion = "1"
+        };
+
+        var request = BatchBacktestService.ApplyParameters(
+            baseRequest,
+            new Dictionary<string, object> { [nameof(BacktestRequest.CommissionKind)] = BacktestCommissionKind.BrokerSchedule });
+
+        Assert.Equal("lean-ibkr-us-equity", request.CommissionScheduleId);
+        Assert.Equal("1", request.CommissionScheduleVersion);
+    }
+
     private static BatchBacktestRequest CreateBatchRequest(int runCount, int maxConcurrency) => new()
     {
         BaseRequest = CreateBaseRequest(),

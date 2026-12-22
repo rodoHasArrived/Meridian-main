@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-11-30
+**Reviewed:** 2026-12-21
 
 This map gives maintainers a quick layer-oriented view of Meridian.
 
@@ -65,6 +65,7 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 | Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` (F# kernels for other domains: `src/Meridian.FSharp`, `src/Meridian.FSharp.Trading`, `src/Meridian.FSharp.DirectLending.Aggregates`) | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
 | Financial Operations | `src/Meridian.FinancialOperations` | Own close, reconciliation, accounting-basis workflows, and preparation of governed ledger instructions |
 | Instruments | `src/Meridian.Instruments` | Own instrument economics, Security Master-keyed Asset Operations, cash-flow projections, and factor-paydown projections |
+| Pricing kernel | `src/Meridian.FSharp.Pricing` | Value options and dated cash flows from caller-supplied observations, terms and model choice; references only `Meridian.Contracts` and has no service, broker, clock or persistence dependency. Consumers include `Instruments`, `Backtesting.Sdk`, `Infrastructure` (synthetic provider), `Application`, `FSharp` and `FSharp.Trading` |
 | Reference Data | `src/Meridian.ReferenceData` | Own asset-class/instrument-kind mapping, profile catalog contracts, and seeded approved asset-profile templates |
 | Reporting | `src/Meridian.Reporting` | Own template-governance lifecycle and access policy, governed report-pack behavior, report-writer grids, filters, formulas, lineage, publication, restatement, and report-generation semantics |
 | Reporting read models | `src/Meridian.Reporting.ReadModels` | Own leaf reporting and journal-backed readers over Contracts, Ledger, Reporting, and Storage.Accounting, with no UI, host, or provider implementation reference |

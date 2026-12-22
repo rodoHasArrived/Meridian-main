@@ -173,6 +173,9 @@ and hashes their bytes on the server. `AddSecurityMasterOperatorWorkflows` regis
 store, revision workflow authority and service only when PostgreSQL Security Master and ledger
 stores are present; otherwise the endpoints report the service unavailable.
 
+The recent list accepts `GET /api/security-master/rate-repairs?summary=true` for picker labels.
+Omitting the flag preserves the full list contract. Selection reads the existing batch detail route.
+
 Tenant-scoped endpoints create a retained Security Master impact receipt for a draft or submitted
 revision (`POST /api/security-master/{securityId}/revisions/{revisionId}/impact-preview`, Modify
 permission) and read one back by content hash (`GET /api/security-master/impact-previews/{receiptId}`).

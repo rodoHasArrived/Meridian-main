@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Backtesting.FillModels;
 using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Portfolio;
+using Meridian.Backtesting.Portfolio.BrokerFees;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
@@ -80,6 +81,9 @@ public sealed partial class BacktestEngine(
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
         if (rawCanonical && request.PopulateAssetEventsFromSecurityMaster)
             throw new InvalidOperationException("Canonical settlement mode cannot be combined with PopulateAssetEventsFromSecurityMaster; select one source accounting mode.");
+        // Resolve a broker fee schedule before any data is read, so an unknown, re-versioned or
+        // non-equity schedule refuses the run instead of falling back to another commission model.
+        var feeSchedule = BrokerFeeScheduleSelection.Resolve(request);
         await using var rawCapture = new CanonicalReplayCapture();
 
         var startedUtc = DateTimeOffset.UtcNow;
@@ -188,7 +192,14 @@ public sealed partial class BacktestEngine(
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
             };
-            var successorSymbols = request.AssetEvents.Where(static item => item.TargetSymbol is not null)
+        }
+
+        // Resolve explicit population before freezing the replay universe. Keep the original
+        // request intact so generated events are never fingerprinted as manual overrides.
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
+        {
+            var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
                 .Select(static item => item.DestinationSymbol).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (successorSymbols.Length > 0)
             {
@@ -260,7 +271,6 @@ public sealed partial class BacktestEngine(
         var symbolOrder = replaySymbols.Select((symbol, rank) => (symbol, rank))
             .ToDictionary(static pair => pair.symbol, static pair => pair.rank, StringComparer.OrdinalIgnoreCase);
 
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
         var portfolioActionAccounting = !rawCanonical && (storedActionSource is not null || resolvedAssetEvents is { Count: > 0 });
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
@@ -271,7 +281,9 @@ public sealed partial class BacktestEngine(
         }
 
         // 3. Set up portfolio, fill models, context
-        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request), lotConventions);
+        if (feeSchedule is not null)
+            BrokerFeeScheduleSelection.RequireShareLots(feeSchedule, lotConventions);
+        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request, feeSchedule), lotConventions);
         // Backtest books are bound to the posting chart: unknown accounts and lines without
         // functional-currency detail are hard errors rather than silently accepted postings.
         var ledger = new BacktestLedger(LedgerPolicy.Trading());
@@ -1474,9 +1486,13 @@ public sealed partial class BacktestEngine(
         };
     }
 
-    private static ICommissionModel BuildCommissionModel(BacktestRequest request) =>
+    private static ICommissionModel BuildCommissionModel(BacktestRequest request, IBrokerFeeSchedule? feeSchedule) =>
         request.CommissionKind switch
         {
+            BacktestCommissionKind.BrokerSchedule => new BrokerFeeScheduleCommissionModel(
+                feeSchedule ?? throw new InvalidOperationException("A broker fee schedule run reached replay without a resolved schedule."),
+                BrokerFeeScheduleSelection.NativeMarket,
+                BrokerFeeScheduleSelection.NativeCurrency),
             BacktestCommissionKind.Free => new FixedCommissionModel(0m),
             BacktestCommissionKind.Percentage => new PercentageCommissionModel(
                 basisPoints: request.CommissionRate,
