@@ -32,6 +32,7 @@ public sealed class RiskEndpointTests : EndpointIntegrationTestBase, IDisposable
 
     [Theory]
     [InlineData("/api/risk/rules")]
+    [InlineData("/api/risk/headroom")]
     [InlineData("/api/risk/rules/DrawdownCircuitBreaker/status")]
     [InlineData("/api/risk/rules/DrawdownCircuitBreaker/config")]
     public async Task RiskReads_ForOrderManagerWithoutViewTrades_ShouldBeServed(string route)
