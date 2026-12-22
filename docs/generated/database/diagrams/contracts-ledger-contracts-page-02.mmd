@@ -110,14 +110,14 @@ classDiagram
         +string Actor
         +TrialBalanceFileBalanceScopeDto BalanceScope
         +TrialBalanceFileClassificationDto Classification
+        +IReadOnlyDictionary~string__string~? ColumnMap
         +string? CompanyId
         +string ContentSha256
         +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
         +string FileName
+        +DateOnly? FiscalYearStart
         +string FundProfileId
         +string ImportId
-        +string InterpretationSha256
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto["TrialBalanceFileRequestDto"] {
         +TrialBalanceFileBalanceScopeDto BalanceScope

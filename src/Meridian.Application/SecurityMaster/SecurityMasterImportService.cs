@@ -6,6 +6,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
+/// <summary>Optional create capability for writers that can report post-commit conflict outcomes.</summary>
+public interface ISecurityMasterImportWriter
+{
+    Task<SecurityMasterCreateResult> CreateWithConflictsAsync(CreateSecurityRequest request, CancellationToken ct);
+}
+
+public sealed record SecurityMasterCreateResult(SecurityDetailDto Security, IReadOnlyList<Guid>? ConflictIds);
+
 /// <summary>
 /// Defines the import result for bulk Security Master imports.
 /// </summary>
@@ -13,13 +21,13 @@ public sealed record SecurityMasterImportResult(
     int Imported,
     int Skipped,
     int Failed,
-    int ConflictsDetected,
+    int? ConflictsDetected,
     IReadOnlyList<string> Errors)
 {
     /// <summary>A refusal of the entire input file, before any row can be processed.</summary>
     public string? FileError { get; init; }
 
-    /// <summary>True for a completed before/after comparison, false on refresh failure, null when unconfigured.</summary>
+    /// <summary>True when both conflict refreshes succeeded, false on refresh failure, null when unconfigured. Independent of row attribution.</summary>
     public bool? ConflictComparisonAvailable { get; init; }
     public IReadOnlyList<SecurityMasterImportRowReceipt> Rows { get; init; } = [];
     public int UnconfirmedWrites => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.Unconfirmed);
@@ -146,12 +154,11 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
 
         // Preserve the pre-write gate. A failed baseline can be retried without
         // resubmitting any successful writes. Post-write refresh is handled separately.
-        var conflictsBefore = 0;
         if (_conflictService is not null)
         {
             try
             {
-                conflictsBefore = (await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
+                await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -186,10 +193,23 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     try
                     {
                         inFlight = new(row.SourceRowNumber, SecurityMasterImportOutcome.Unconfirmed, request.SecurityId);
-                        var created = await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+                        SecurityDetailDto created;
+                        IReadOnlyList<Guid>? conflictIds = null;
+                        if (_securityMasterService is ISecurityMasterImportWriter writer)
+                        {
+                            var outcome = await writer.CreateWithConflictsAsync(request, ct).ConfigureAwait(false);
+                            created = outcome.Security;
+                            conflictIds = outcome.ConflictIds;
+                        }
+                        else
+                        {
+                            created = await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+                        }
+
                         if (created is null || created.SecurityId == Guid.Empty || created.SecurityId != request.SecurityId || created.Version <= 0)
                             throw new InvalidOperationException("The create response did not confirm the requested security and a valid stream version.");
-                        receipts.Add(new(row.SourceRowNumber, SecurityMasterImportOutcome.Created, created.SecurityId, created.Version));
+                        receipts.Add(new(row.SourceRowNumber, SecurityMasterImportOutcome.Created, created.SecurityId, created.Version)
+                        { ConflictIds = conflictIds });
                         inFlight = null;
                         imported++;
                         _logger.LogDebug("Imported security {Ticker}", request.Identifiers.FirstOrDefault()?.Value ?? "?");
@@ -245,30 +265,34 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 }
             }
 
-            var conflictsDetected = 0;
+            // Queue refreshes can include unrelated writes and resolutions. Only confirmed
+            // create receipts can attribute an opening to this import.
+            var accepted = receipts.Where(row => row.Outcome == SecurityMasterImportOutcome.Created);
+            int? conflictsDetected = accepted.Any(row => row.ConflictIds is null)
+                ? null
+                : accepted.SelectMany(row => row.ConflictIds!).Distinct().Count();
             bool? compared = null;
             if (_conflictService is not null)
             {
                 try
                 {
-                    var openAfter = await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
-                    conflictsDetected = Math.Max(0, openAfter.Count - conflictsBefore);
+                    await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
                     compared = true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     compared = false;
-                    _logger.LogWarning(ex, "Security Master import {ImportId} completed but conflict comparison failed. Refresh conflicts without repeating confirmed writes.", importId);
+                    _logger.LogWarning(ex, "Security Master import {ImportId} completed but conflict refresh failed. Refresh conflicts without repeating confirmed writes.", importId);
                 }
             }
 
             _logger.LogInformation(
-                "Imported {Imported} securities from {Format} ({Failed} failed, {Skipped} skipped, open conflict increase {Conflicts})",
+                "Imported {Imported} securities from {Format} ({Failed} failed, {Skipped} skipped, attributed conflicts {Conflicts})",
                 imported,
                 normalizedFileExtension,
                 failed,
                 skipped,
-                compared == true ? conflictsDetected : (int?)null);
+                conflictsDetected?.ToString() ?? "unknown");
 
             var result = new SecurityMasterImportResult(imported, skipped, failed, conflictsDetected, errors)
             {

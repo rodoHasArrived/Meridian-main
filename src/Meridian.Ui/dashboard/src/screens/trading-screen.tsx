@@ -102,6 +102,7 @@ import {
 } from "@/screens/trading-screen.view-model";
 import { ExecutionControlsHeader } from "@/screens/trading-screen.execution-controls-header";
 import { BrokerageRecoveryPanel } from "@/screens/trading-screen.brokerage-recovery";
+import { PromotionReadinessPanel } from "@/screens/trading-screen.promotion-readiness-panel";
 import { ExecutionJourneyPanel } from "@/screens/execution-journey";
 import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
@@ -1776,6 +1777,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </div>
               </div>
             )}
+            <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} resetToken={promotionGate.outcome ?? promotionGate.evaluation} />
             {promotionGate.outcome && (
               <p role="status" className={cn("text-xs", promotionOutcomeTone[promotionGate.outcome.level])}>
                 {promotionGate.outcome.message}

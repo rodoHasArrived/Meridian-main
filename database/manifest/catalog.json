@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "7999e79c9969a7c0967f270b0ae90de9ec479371451434628e8a0a91da167bd8",
+  "database_fingerprint": "2797bbecaf7fb4e3bf4120c8aa61c03791d4dd26d35e0b87e6fd0d2bdad47733",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -44971,6 +44971,10 @@
       "object": "index:security_master.ix_security_aliases_normalized_lookup"
     },
     {
+      "fingerprint": "480877f3b3b1ace879e3a3a75269ac52baca03d7773922fbd90ee1c70f818dd8",
+      "object": "index:security_master.ix_security_aliases_security_id"
+    },
+    {
       "fingerprint": "b63b0653fd6336c298770174de17b367a511a446d55b077ba44fff3b93a7c639",
       "object": "index:security_master.ix_security_cashflow_sources_source_kind"
     },
@@ -47227,7 +47231,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "d8a4c816dda9256bf1f08d0d11517ee5ec45fd20dab03d2185e339d4a5aa3d70",
+      "fingerprint": "6a9ae9a6c6616fbfad17bfbc37f096dd94bb0408c6532d7cbb6b5a30bcc61226",
       "object": "schema:security_master"
     },
     {
@@ -48435,7 +48439,7 @@
       "object": "table:security_master.security_alias_revisions"
     },
     {
-      "fingerprint": "b417bfb4fc802217d5919a9d5b3d1d0947e53de6e48b0ea41bfcd30aba385b67",
+      "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
       "object": "table:security_master.security_aliases"
     },
     {
@@ -226170,7 +226174,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "d8a4c816dda9256bf1f08d0d11517ee5ec45fd20dab03d2185e339d4a5aa3d70",
+      "fingerprint": "6a9ae9a6c6616fbfad17bfbc37f096dd94bb0408c6532d7cbb6b5a30bcc61226",
       "foreign_tables": [],
       "functions": [
         {
@@ -263468,7 +263472,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b417bfb4fc802217d5919a9d5b3d1d0947e53de6e48b0ea41bfcd30aba385b67",
+          "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -263513,6 +263517,28 @@
               "live": true,
               "method": "btree",
               "name": "ix_security_aliases_normalized_lookup",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_aliases_security_id ON security_master.security_aliases USING btree (security_id)",
+              "expression": null,
+              "fingerprint": "480877f3b3b1ace879e3a3a75269ac52baca03d7773922fbd90ee1c70f818dd8",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_aliases_security_id",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -319605,7 +319631,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b417bfb4fc802217d5919a9d5b3d1d0947e53de6e48b0ea41bfcd30aba385b67",
+          "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -319650,6 +319676,28 @@
               "live": true,
               "method": "btree",
               "name": "ix_security_aliases_normalized_lookup",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_aliases_security_id ON security_master.security_aliases USING btree (security_id)",
+              "expression": null,
+              "fingerprint": "480877f3b3b1ace879e3a3a75269ac52baca03d7773922fbd90ee1c70f818dd8",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_aliases_security_id",
               "options": [],
               "owner": "meridian",
               "predicate": null,

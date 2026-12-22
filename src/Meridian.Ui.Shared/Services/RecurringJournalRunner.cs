@@ -111,7 +111,10 @@ public sealed class RecurringJournalRunner(
                         if (index > 0 && dependent is { DependsOnPostedHistory: true })
                             await RequirePreviousOccurrenceSettledAsync(session, definition, schedule.EffectiveDateFor(index - 1), ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
-                            index == 0 ? period.StartDate : schedule.EffectiveDateFor(index - 1).AddDays(1), ct).ConfigureAwait(false);
+                            index == 0 ? period.StartDate : schedule.EffectiveDateFor(index - 1).AddDays(1),
+                            FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
+                                ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
+                            ct).ConfigureAwait(false);
                         if (outcome.EconomicObligationKeys.Count > 0)
                         {
                             try
@@ -268,7 +271,8 @@ public sealed class RecurringJournalRunner(
     }
 
     private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
-        RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart, CancellationToken ct)
+        RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
+        FixedAssetDepreciationHistory? depreciationHistory, CancellationToken ct)
     {
         if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
             throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
@@ -276,7 +280,8 @@ public sealed class RecurringJournalRunner(
         var schedule = definition.Schedule.ToSchedule();
         var context = new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
             windowStart, new DateTimeOffset(claim.EffectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero),
-            period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence);
+            period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence)
+        { DepreciationHistory = depreciationHistory };
         RecurringJournalCalculationResult outcome;
         try
         {

@@ -40,6 +40,7 @@ import {
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
+  runStrategyBuilderPlacebo,
   runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
@@ -227,6 +228,21 @@ describe("research studies", () => {
     const result = await runStrategyBuilderCostSensitivity(request);
     expect(result.breakevenSlippageBasisPoints).toBe(7.5);
     expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, method: "POST", body: request });
+  });
+
+  it("posts a placebo study to its generated route and returns a refusal as an answer", async () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.placebo).toBe("/api/workstation/strategy/builder/placebo");
+
+    const request = { backtest, draws: 500, seed: 7 };
+    let fetchMock = respond(200, { validation, result: { tradesCompared: 12, pValue: 0.02, reading: "BeatsRandomTiming" } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPlacebo(request)).resolves.toMatchObject({ result: { tradesCompared: 12, reading: "BeatsRandomTiming" } });
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.placebo, method: "POST", body: request });
+
+    const refused = { validation, error: "A placebo comparison needs at least 10 closed trades; this run closed 3." };
+    fetchMock = respond(400, refused);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPlacebo({ backtest })).resolves.toEqual(refused);
   });
 
   it("posts a period study and a combination to their generated routes", async () => {

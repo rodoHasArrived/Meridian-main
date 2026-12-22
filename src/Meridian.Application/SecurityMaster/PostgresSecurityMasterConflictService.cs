@@ -14,10 +14,11 @@ namespace Meridian.Application.SecurityMaster;
 /// are persisted so a resolution and its chosen winner survive process recycles and are visible across
 /// every instance — the audit guarantee the in-memory store could not provide.
 /// </summary>
-public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConflictService
+public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConflictService, IIdentifierConflictRecorder
 {
     private const string ConflictsTable = "security_master_conflicts";
     private const long IdentifierConflictAdvisoryLock = 0x534D_4944_4346;
+    private const int ConflictWriteBatchSize = 1_000;
 
     private readonly ISecurityMasterStore _store;
     private readonly SecurityMasterOptions _options;
@@ -54,16 +55,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         // index built once, not rescan the universe per pair while the advisory lock blocks
         // ingest.
         var recordsById = IndexBySecurityId(all);
-        foreach (var conflict in detected)
-        {
-            await ReconcileLegacyIdentifierConflictIdAsync(
-                connection,
-                transaction,
-                conflict,
-                FindLegacyIdentifierConflictIds(conflict, recordsById),
-                ct).ConfigureAwait(false);
-            await UpsertDetectedIdentifierConflictAsync(connection, transaction, conflict, ct).ConfigureAwait(false);
-        }
+        await RecordDetectedIdentifierConflictsAsync(connection, transaction, detected, recordsById, ct).ConfigureAwait(false);
 
         if (detected.Count > 0)
         {
@@ -542,8 +534,21 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
     public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct)
         => await RecordConflictsForProjectionsAsync([projection], ct).ConfigureAwait(false);
 
-    public async Task RecordConflictsForProjectionsAsync(
+    public async Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct)
+    {
+        var openedIds = new List<Guid>();
+        await RecordProjectionsAsync([projection], openedIds, ct).ConfigureAwait(false);
+        return openedIds;
+    }
+
+    public Task RecordConflictsForProjectionsAsync(
         IReadOnlyList<SecurityProjectionRecord> projections,
+        CancellationToken ct)
+        => RecordProjectionsAsync(projections, null, ct);
+
+    private async Task RecordProjectionsAsync(
+        IReadOnlyList<SecurityProjectionRecord> projections,
+        List<Guid>? openedIds,
         CancellationToken ct)
     {
         if (projections.Count == 0)
@@ -589,17 +594,13 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         var recordsById = IndexBySecurityId(projections.Concat(existingCandidates));
 
         int newConflicts = 0;
+        var newlyOpenedIds = await RecordDetectedIdentifierConflictsAsync(connection, transaction, candidates, recordsById, ct)
+            .ConfigureAwait(false);
         foreach (var conflict in candidates)
         {
-            await ReconcileLegacyIdentifierConflictIdAsync(
-                connection,
-                transaction,
-                conflict,
-                FindLegacyIdentifierConflictIds(conflict, recordsById),
-                ct).ConfigureAwait(false);
-            var opened = await UpsertDetectedIdentifierConflictAsync(connection, transaction, conflict, ct).ConfigureAwait(false);
-            if (opened)
+            if (newlyOpenedIds.Remove(conflict.ConflictId))
             {
+                openedIds?.Add(conflict.ConflictId);
                 newConflicts++;
                 _logger.LogWarning(
                     "Ingest-time conflict detected: {FieldPath} already assigned to security {ExistingId} (new: {NewId})",
@@ -1053,12 +1054,107 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> UpsertDetectedIdentifierConflictAsync(
+    /// <summary>
+    /// Migrates legacy rows where any exist, then opens or reopens every detected conflict, all under
+    /// the caller's conflict lock. Returns the ids that this call inserted or reopened.
+    /// </summary>
+    private async Task<HashSet<Guid>> RecordDetectedIdentifierConflictsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
-        SecurityMasterConflict conflict,
+        IReadOnlyList<SecurityMasterConflict> detected,
+        IReadOnlyDictionary<Guid, SecurityProjectionRecord> recordsById,
         CancellationToken ct)
     {
+        var opened = new HashSet<Guid>();
+        if (detected.Count == 0)
+        {
+            return opened;
+        }
+
+        var legacyIdsByConflict = detected
+            .Select(conflict => FindLegacyIdentifierConflictIds(conflict, recordsById))
+            .ToArray();
+        var retainedLegacyIds = await FindRetainedConflictIdsAsync(
+            connection,
+            transaction,
+            legacyIdsByConflict.SelectMany(static ids => ids).Distinct().ToArray(),
+            ct).ConfigureAwait(false);
+
+        // A row this call writes could itself carry another conflict's legacy id.
+        retainedLegacyIds.UnionWith(detected.Select(static conflict => conflict.ConflictId));
+
+        // Detected conflicts are written in batches. One with a retained legacy row is reconciled in
+        // its original position, after the batch before it, because reconciliation reads and moves rows.
+        var pending = new List<SecurityMasterConflict>();
+        for (var index = 0; index < detected.Count; index++)
+        {
+            if (legacyIdsByConflict[index].Any(retainedLegacyIds.Contains))
+            {
+                await FlushAsync().ConfigureAwait(false);
+                await ReconcileLegacyIdentifierConflictIdAsync(
+                    connection,
+                    transaction,
+                    detected[index],
+                    legacyIdsByConflict[index],
+                    ct).ConfigureAwait(false);
+            }
+
+            pending.Add(detected[index]);
+            if (pending.Count == ConflictWriteBatchSize)
+            {
+                await FlushAsync().ConfigureAwait(false);
+            }
+        }
+
+        await FlushAsync().ConfigureAwait(false);
+        return opened;
+
+        async Task FlushAsync()
+        {
+            if (pending.Count == 0)
+            {
+                return;
+            }
+
+            opened.UnionWith(await UpsertDetectedIdentifierConflictsAsync(connection, transaction, pending, ct).ConfigureAwait(false));
+            pending.Clear();
+        }
+    }
+
+    private async Task<HashSet<Guid>> FindRetainedConflictIdsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid[] conflictIds,
+        CancellationToken ct)
+    {
+        var retained = new HashSet<Guid>();
+        if (conflictIds.Length == 0)
+        {
+            return retained;
+        }
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"select conflict_id from {Qualified(ConflictsTable)} where conflict_id = any(@conflict_ids);";
+        command.Parameters.AddWithValue("conflict_ids", conflictIds);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            retained.Add(reader.GetGuid(0));
+        }
+
+        return retained;
+    }
+
+    private async Task<IReadOnlyList<Guid>> UpsertDetectedIdentifierConflictsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IReadOnlyList<SecurityMasterConflict> conflicts,
+        CancellationToken ct)
+    {
+        // One statement may touch a row once. A repeat of an id would have found the row already
+        // open and changed nothing, so the first occurrence decides.
+        var rows = conflicts.DistinctBy(static conflict => conflict.ConflictId).ToArray();
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -1067,10 +1163,16 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
                 conflict_id, security_id, conflict_kind, field_path,
                 provider_a, value_a, provider_b, value_b, detected_at, status,
                 resolved_winner_source, resolved_by, resolved_reason, resolved_at)
-            values (
-                @canonical_id, @security_id, @conflict_kind, @field_path,
-                @provider_a, @value_a, @provider_b, @value_b, @detected_at, 'Open',
-                null, null, null, null)
+            select
+                conflict_id, security_id, conflict_kind, field_path,
+                provider_a, value_a, provider_b, value_b, detected_at, 'Open',
+                null, null, null, null
+            from unnest(
+                @conflict_ids, @security_ids, @conflict_kinds, @field_paths,
+                @providers_a, @values_a, @providers_b, @values_b, @detected_ats)
+                as source(
+                    conflict_id, security_id, conflict_kind, field_path,
+                    provider_a, value_a, provider_b, value_b, detected_at)
             on conflict (conflict_id) do update
             set security_id = excluded.security_id,
                 field_path = excluded.field_path,
@@ -1085,17 +1187,33 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
                 resolved_reason = null,
                 resolved_at = null
             where {Qualified(ConflictsTable)}.status = 'Superseded'
-              and {Qualified(ConflictsTable)}.conflict_kind = @conflict_kind
+              and {Qualified(ConflictsTable)}.conflict_kind = excluded.conflict_kind
               and {Qualified(ConflictsTable)}.resolved_reason = @detector_reason
               and {Qualified(ConflictsTable)}.resolved_by is null
-              and {Qualified(ConflictsTable)}.resolved_winner_source is null;
+              and {Qualified(ConflictsTable)}.resolved_winner_source is null
+            returning conflict_id;
             """;
-        AddConflictIdentityParameters(command, conflict);
-        command.Parameters.AddWithValue("detected_at", conflict.DetectedAt.UtcDateTime);
+        command.Parameters.AddWithValue("conflict_ids", rows.Select(static row => row.ConflictId).ToArray());
+        command.Parameters.AddWithValue("security_ids", rows.Select(static row => row.SecurityId).ToArray());
+        command.Parameters.AddWithValue("conflict_kinds", rows.Select(static row => row.ConflictKind).ToArray());
+        command.Parameters.AddWithValue("field_paths", rows.Select(static row => row.FieldPath).ToArray());
+        command.Parameters.AddWithValue("providers_a", rows.Select(static row => row.ProviderA).ToArray());
+        command.Parameters.AddWithValue("values_a", rows.Select(static row => row.ValueA).ToArray());
+        command.Parameters.AddWithValue("providers_b", rows.Select(static row => row.ProviderB).ToArray());
+        command.Parameters.AddWithValue("values_b", rows.Select(static row => row.ValueB).ToArray());
+        command.Parameters.AddWithValue("detected_ats", rows.Select(static row => row.DetectedAt.UtcDateTime).ToArray());
         command.Parameters.AddWithValue(
             "detector_reason",
             SecurityMasterConflictService.IdentifierNoLongerDetectedReason);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+
+        var opened = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            opened.Add(reader.GetGuid(0));
+        }
+
+        return opened;
     }
 
     private static void AddConflictIdentityParameters(NpgsqlCommand command, SecurityMasterConflict conflict)

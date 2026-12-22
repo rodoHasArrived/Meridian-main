@@ -66,6 +66,7 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
 | `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
 | `HLS` | Holdings risk and cross-domain product review | 2026-12-21 | 28 | 4 built (holdings loss study); the rest open: [review](../reviews/holdings-loss-study-2026-12-21.md) | — |
+| `HSC` | Forward-looking scenarios and financial resilience | 2026-12-22 | 24 | 5 built (holdings scenario); the rest open: [review](../reviews/holdings-scenario-2026-12-22.md) | — |
 | `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)

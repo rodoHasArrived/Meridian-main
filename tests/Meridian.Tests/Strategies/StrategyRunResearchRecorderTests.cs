@@ -481,6 +481,41 @@ public sealed class StrategyRunResearchRecorderTests
     }
 
     [Fact]
+    public async Task RecordAsync_ReloadsCorporateActionDecisionAndCutoff()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-cutoff-");
+        try
+        {
+            StrategyRunStore OpenStore() => new(new FileOperationalCaseHistoryStore(root.FullName));
+            var recorder = new StrategyRunResearchRecorder(OpenStore(), NullLogger<StrategyRunResearchRecorder>.Instance);
+            var cutoff = new DateTimeOffset(2026, 6, 20, 12, 0, 0, TimeSpan.Zero);
+            var information = new CorporateActionInformation(cutoff);
+            var result = Result();
+            var request = result.Request with { CorporateActions = information };
+            var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+            var id = Guid.NewGuid();
+            var decision = new CorporateActionDecision(information, through, Guid.NewGuid(), id, id, null,
+                cutoff.AddDays(-1), request.To, "StockSplit", "Confirmed", 2m, null, "Split");
+            var runId = await recorder.RecordAsync(
+                new ResearchRunDescriptor("split", "Split", ExecutionRealism: request.ToRealismDescriptor()),
+                result with
+                {
+                    Request = request,
+                    CorporateActionPlans = [new("SPY", through, information, "test-version", [decision])]
+                });
+
+            runId.Should().NotBeNull();
+            var recorded = await OpenStore().GetRunByIdAsync(runId!);
+            recorded!.ExecutionRealism!.CorporateActionRecordedThroughUtc.Should().Be(cutoff);
+            recorded.Metrics!.CorporateActionPlans.Single().Decisions.Single().Should().Be(decision);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RecordAsync_RetainsLineageForFillDenseResult()
     {
         var dataRoot = Path.Combine(Path.GetTempPath(), "meridian-research-recorder", Guid.NewGuid().ToString("N"));

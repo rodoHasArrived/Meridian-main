@@ -149,9 +149,10 @@ public sealed class DeclarativeInstrumentUnresolvedException(string message, Dec
     : DeclarativeResponseRejectedException(message, acquisition);
 
 /// <summary>
-/// Historical-bar provider instance driven entirely by a validated
-/// <see cref="DeclarativeConnectorSpec"/>. It is an ordinary <see cref="IHistoricalDataProvider"/>,
-/// so backfill, composite failover and every downstream consumer use it without changes.
+/// Provider instance driven entirely by a validated <see cref="DeclarativeConnectorSpec"/>. When the
+/// definition declares historical bars it is an ordinary <see cref="IHistoricalDataProvider"/>, so
+/// backfill, composite failover and every downstream consumer use it without changes. An instance
+/// that declares only other capabilities is never registered as a historical provider.
 /// </summary>
 /// <remarks>
 /// Admission rules: a row with a missing or non-numeric price or volume, inconsistent OHLC, an
@@ -212,7 +213,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         PermittedUses = permittedUses;
         Capabilities = new HistoricalDataCapabilities
         {
-            AdjustedPrices = spec.PriceBasis != HistoricalPriceBasis.Raw,
+            AdjustedPrices = spec.HistoricalBars is not null && spec.PriceBasis != HistoricalPriceBasis.Raw,
             SupportedMarkets = spec.Markets.ToList()
         };
 
@@ -233,9 +234,14 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     /// <inheritdoc />
     public override string DisplayName => $"{_spec.DisplayName} ({_provenance.InstanceId})";
 
+    /// <summary>The bar capability. Members that acquire bars refuse an instance that declares none before using it.</summary>
+    private DeclarativeHistoricalBarsSpec Bars => _spec.HistoricalBars
+        ?? throw new NotSupportedException($"{Name} does not declare the historical-bar capability.");
+
     /// <inheritdoc />
-    public override string Description =>
-        $"Declarative connector '{_spec.ConnectorId}' v{_spec.ConnectorVersion}: daily {_spec.PriceBasis} bars in {_spec.Currency} from {_spec.BaseUri.Host}.";
+    public override string Description => _spec.HistoricalBars is null
+        ? $"Declarative connector '{_spec.ConnectorId}' v{_spec.ConnectorVersion}: no historical bars, from {_spec.BaseUri.Host}."
+        : $"Declarative connector '{_spec.ConnectorId}' v{_spec.ConnectorVersion}: daily {_spec.PriceBasis} bars in {_spec.Currency} from {_spec.BaseUri.Host}.";
 
     /// <inheritdoc />
     protected override string HttpClientName => "declarative-connector";
@@ -335,6 +341,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
         ThrowIfDisposed();
+        _ = Bars;
         ValidateSymbol(symbol);
         if (from is { } start && to is { } end && start > end)
             throw new ArgumentException("from must not be after to.", nameof(from));
@@ -348,7 +355,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         var rows = new List<(int Index, JsonElement Row, PresentedSegment Segment)>();
         var documents = new List<JsonDocument>();
         var pageDigests = new List<string>();
-        var pageLimit = _spec.CursorPath is null ? MaxAcquisitionPages : _spec.MaxPages;
+        var pageLimit = Bars.CursorPath is null ? MaxAcquisitionPages : Bars.MaxPages;
         var bytesReceived = 0L;
         var pages = 0;
         try
@@ -375,10 +382,10 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
                         throw Reject("The acquisition exceeded its aggregate response size limit.", symbol, providerSymbol,
                             from, to, pages, rows.Count, "acquisition-byte-limit");
 
-                    if (_spec.ResponseFormat == DeclarativeResponseFormat.Csv)
+                    if (Bars.ResponseFormat == DeclarativeResponseFormat.Csv)
                     {
                         // CSV pages are presented as JSON rows keyed by field name, so admission is identical.
-                        if (!DeclarativeCsv.TryConvert(bodyBytes, _spec.CsvDelimiter, _spec.CsvColumns, MaxAcquisitionRows - rows.Count + 1,
+                        if (!DeclarativeCsv.TryConvert(bodyBytes, Bars.CsvDelimiter, Bars.CsvColumns, MaxAcquisitionRows - rows.Count + 1,
                                 out var converted, out var csvError))
                             throw Reject($"Response page {pages} from {Name}: {csvError}", symbol, providerSymbol, from, to, pages, rows.Count);
                         bodyBytes = converted;
@@ -401,8 +408,8 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
                     }
 
                     documents.Add(document);
-                    if (!_spec.RowsPath.TryRead(document.RootElement, out var rowArray) || rowArray.ValueKind != JsonValueKind.Array)
-                        throw Reject($"Response page {pages} from {Name} has no array at '{_spec.RowsPath}'. The provider's response shape no longer matches the definition.",
+                    if (!Bars.RowsPath.TryRead(document.RootElement, out var rowArray) || rowArray.ValueKind != JsonValueKind.Array)
+                        throw Reject($"Response page {pages} from {Name} has no array at '{Bars.RowsPath}'. The provider's response shape no longer matches the definition.",
                             symbol, providerSymbol, from, to, pages, rows.Count);
 
                     if (rowArray.GetArrayLength() > MaxAcquisitionRows - rows.Count)
@@ -413,7 +420,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
                         rows.Add((rows.Count, row, segment));
 
                     cursor = null;
-                    if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next))
+                    if (Bars.CursorPath is not null && Bars.CursorPath.TryRead(document.RootElement, out var next))
                     {
                         cursor = next.ValueKind switch
                         {
@@ -553,9 +560,9 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             if ((segment.From.HasValue && date < segment.From.Value) || (segment.To.HasValue && date > segment.To.Value))
                 continue; // Outside the request part: not an observation of what was asked for under this identifier.
 
-            if (_spec.SymbolField is not null)
+            if (Bars.SymbolField is not null)
             {
-                var rowSymbol = ReadString(row, _spec.SymbolField);
+                var rowSymbol = ReadString(row, Bars.SymbolField);
                 if (rowSymbol is null)
                 {
                     rejections.Add(new(index, date, "missing-field", "The mapped instrument field is absent; the row cannot be attributed."));
@@ -570,9 +577,9 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
                 }
             }
 
-            if (_spec.CurrencyField is not null)
+            if (Bars.CurrencyField is not null)
             {
-                var currency = ReadString(row, _spec.CurrencyField);
+                var currency = ReadString(row, Bars.CurrencyField);
                 if (!string.Equals(currency, _spec.Currency, StringComparison.OrdinalIgnoreCase))
                 {
                     rejections.Add(new(index, date, "currency-mismatch",
@@ -582,11 +589,11 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             }
 
             string? fieldError = null;
-            var open = ReadDecimal(row, _spec.OpenField, "open", ref fieldError);
-            var high = ReadDecimal(row, _spec.HighField, "high", ref fieldError);
-            var low = ReadDecimal(row, _spec.LowField, "low", ref fieldError);
-            var close = ReadDecimal(row, _spec.CloseField, "close", ref fieldError);
-            var volume = ReadDecimal(row, _spec.VolumeField, "volume", ref fieldError);
+            var open = ReadDecimal(row, Bars.OpenField, "open", ref fieldError);
+            var high = ReadDecimal(row, Bars.HighField, "high", ref fieldError);
+            var low = ReadDecimal(row, Bars.LowField, "low", ref fieldError);
+            var close = ReadDecimal(row, Bars.CloseField, "close", ref fieldError);
+            var volume = ReadDecimal(row, Bars.VolumeField, "volume", ref fieldError);
             if (fieldError is not null)
             {
                 rejections.Add(new(index, date, fieldError.StartsWith("missing", StringComparison.Ordinal) ? "missing-field" : "non-numeric", fieldError));
@@ -646,18 +653,18 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     {
         date = default;
         error = string.Empty;
-        if (!_spec.DateField.TryRead(row, out var value) || value.ValueKind == JsonValueKind.Null)
+        if (!Bars.DateField.TryRead(row, out var value) || value.ValueKind == JsonValueKind.Null)
         {
             error = "The mapped date field is absent.";
             return false;
         }
 
-        if (_spec.TimestampMeaning == DeclarativeTimestampMeaning.SessionDate)
+        if (Bars.TimestampMeaning == DeclarativeTimestampMeaning.SessionDate)
         {
             var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
-            if (text is not null && DateOnly.TryParseExact(text, _spec.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            if (text is not null && DateOnly.TryParseExact(text, Bars.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
                 return true;
-            error = $"Date '{text}' does not match the declared format {_spec.DateFormat}.";
+            error = $"Date '{text}' does not match the declared format {Bars.DateFormat}.";
             return false;
         }
 
@@ -667,7 +674,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         {
             if (seconds is > -62_135_596_800 and < 253_402_300_800)
             {
-                var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(seconds), _spec.ExchangeTimeZone!);
+                var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(seconds), Bars.ExchangeTimeZone!);
                 date = DateOnly.FromDateTime(local.DateTime);
                 return true;
             }
@@ -780,7 +787,7 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     }
 
     internal string BuildUrl(string providerSymbol, DateOnly? from, DateOnly? to, string? cursor)
-        => BuildUrl(_spec.PathTemplate, _spec.QueryTemplate, _spec.RequestDateFormat, _spec.CursorParameter, providerSymbol, from, to, cursor);
+        => BuildUrl(Bars.PathTemplate, Bars.QueryTemplate, Bars.RequestDateFormat, Bars.CursorParameter, providerSymbol, from, to, cursor);
 
     private string BuildUrl(
         string pathTemplate,

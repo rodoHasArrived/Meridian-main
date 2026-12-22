@@ -1697,6 +1697,7 @@
         ]
       }
     ],
+    "/api/accounting-system/trial-balance-files/receipts": [],
     "/api/accounting-system/import/latest": {
       "summary": {
         "importId": "qbo-fixture-20260131",
@@ -2149,6 +2150,95 @@
         "accountingPolicyVersion": "1"
       }
     ],
+    "/api/ledger/fixed-assets/depreciation": {
+      "fundProfileId": "fund-alpha",
+      "ledgerBookId": "00000000-0000-0000-0000-0000000000aa",
+      "currency": "USD",
+      "canManage": true,
+      "canSetUpScheduling": false,
+      "schedulingIssue": null,
+      "assets": [
+        {
+          "currency": "USD",
+          "method": "StraightLine",
+          "decliningBalanceFactor": 2,
+          "retiredOn": null,
+          "withdrawn": 0,
+          "chargedAfterRetirement": 0,
+          "issue": null,
+          "registeredBy": "demo.controller",
+          "registeredAtUtc": "2026-05-04T09:00:00Z",
+          "revisions": [],
+          "salvageValue": 0,
+          "awaitingPosting": 1000,
+          "assetId": "00000000-0000-0000-0000-0000000000f1",
+          "displayName": "Office server",
+          "cost": 36000,
+          "inServiceDate": "2026-01-01",
+          "usefulLifeMonths": 36,
+          "depreciatedThrough": "2026-04-30",
+          "recordedBefore": 4000,
+          "posted": 0,
+          "netBookValue": 32000,
+          "remaining": 31000,
+          "evidenceUri": "evidence://demo/server-invoice"
+        },
+        {
+          "currency": "USD",
+          "method": "StraightLine",
+          "decliningBalanceFactor": 2,
+          "retiredOn": null,
+          "withdrawn": 0,
+          "chargedAfterRetirement": 0,
+          "issue": null,
+          "registeredBy": "demo.controller",
+          "registeredAtUtc": "2026-05-04T09:00:00Z",
+          "revisions": [],
+          "salvageValue": 0,
+          "awaitingPosting": 1000,
+          "assetId": "00000000-0000-0000-0000-0000000000f2",
+          "displayName": "Meeting room fit-out",
+          "cost": 60000,
+          "inServiceDate": "2025-07-01",
+          "usefulLifeMonths": 60,
+          "depreciatedThrough": "2026-04-30",
+          "recordedBefore": 10000,
+          "posted": 0,
+          "netBookValue": 50000,
+          "remaining": 49000,
+          "evidenceUri": "evidence://demo/fit-out-invoice"
+        }
+      ],
+      "schedules": [
+        {
+          "scheduleId": "depreciation:000000000000000000000000000000aa:20260531",
+          "version": 1,
+          "entityId": "demo-entity",
+          "cadence": "Monthly",
+          "firstRunOn": "2026-05-31",
+          "endsOn": null,
+          "monthEnd": true,
+          "createdBy": "demo.controller",
+          "createdAtUtc": "2026-05-04T09:10:00Z"
+        }
+      ],
+      "runs": [
+        {
+          "occurrenceId": "demo-depreciation-202605",
+          "scheduleId": "depreciation:000000000000000000000000000000aa:20260531",
+          "effectiveDate": "2026-05-31",
+          "state": "Drafted",
+          "amount": 2000,
+          "assetCount": 2,
+          "journalEntryId": "demo-depreciation-journal",
+          "journalStatus": "Draft",
+          "periodId": "11111111-1111-1111-1111-111111111111",
+          "reason": null,
+          "lockOwner": null,
+          "reopenPath": null
+        }
+      ]
+    },
     "/api/ledger/periods": [
       {
         "periodId": "11111111-1111-1111-1111-111111111111",
@@ -3856,6 +3946,12 @@
           "createdAt": "2026-04-01T00:00:00Z"
         }
       ]
+    },
+    "/api/workstation/setup-assistant/page-readiness": {
+      "evaluatedAtUtc": "2026-04-05T12:00:00Z",
+      "evaluatedBy": "host",
+      "page": "/",
+      "capabilities": []
     },
     "/api/workstation/settings/feature-capabilities": {
       "capabilities": [

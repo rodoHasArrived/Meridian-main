@@ -94,6 +94,11 @@ public sealed class WorkstationTableViewRegistrationTests
     }
 
     [Fact]
+    public void TrialBalanceFileSavedViews_UseTheReconciliationReadPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
+            .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
+
+    [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {
         WorkstationEndpoints.WorkstationTablePermissions["family-office-relationship-evidence"]

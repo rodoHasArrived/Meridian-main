@@ -27,6 +27,9 @@ public sealed record RecurringJournalCalculationContext(
     IReadOnlyDictionary<string, string> Inputs,
     IReadOnlyList<JournalEvidenceReference> Evidence)
 {
+    /// <summary>What other occurrences settled for this book; supplied only to the depreciation calculation.</summary>
+    public FixedAssetDepreciationHistory? DepreciationHistory { get; init; }
+
     /// <summary>The first day of the accrual window; fails closed when the period has no start date.</summary>
     public DateOnly RequireWindowStart()
         => WindowStart ?? throw new InvalidOperationException(
@@ -311,15 +314,13 @@ public sealed class FundExpenseAccrualCalculation : IRecurringJournalCalculation
 }
 
 /// <summary>
-/// Depreciation of every asset the fixed-asset register holds for the fund book: the scheduled
-/// charges whose period end falls inside the accrual window, in one draft. Each scheduled period
-/// belongs to exactly one window, so an asset's life is depreciated once. Units-of-production
-/// assets need period output that the register does not hold, so they block the occurrence.
+/// Depreciation of every asset the fixed-asset register holds for the fund book, in one draft. Each
+/// asset period is charged once: an occurrence owns the periods it drafts, whichever schedule ran it.
+/// Units-of-production assets need period output that the register does not hold, so they block it.
 /// </summary>
 public sealed class FixedAssetDepreciationCalculation(IFixedAssetRegister? register = null) : IRecurringJournalCalculation
 {
-    public const string CalculationKind = "fixed-asset-depreciation";
-    private static readonly DepreciationScheduleCalculator Schedules = new();
+    public const string CalculationKind = FixedAssetDepreciationPlanner.CalculationKind;
 
     public string Kind => CalculationKind;
 
@@ -333,31 +334,23 @@ public sealed class FixedAssetDepreciationCalculation(IFixedAssetRegister? regis
         if (entries.Count == 0)
             return RecurringJournalCalculationResult.NothingDue("The fixed-asset register holds no assets for this fund book.");
 
-        var charges = new List<DepreciationInput>();
-        foreach (var entry in entries)
-        {
-            var asset = entry.Asset;
-            if (!string.Equals(asset.Currency?.Trim(), scope.Currency, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Fixed asset '{asset.DisplayName}' is carried in {asset.Currency}, not the book currency {scope.Currency}.");
-            if (asset.Method == DepreciationMethod.UnitsOfProduction)
-                throw new InvalidOperationException($"Fixed asset '{asset.DisplayName}' depreciates by units of production, which needs period output the register does not hold.");
-            // An asset stops depreciating the day it is retired.
-            var through = entry.RetiredOn is { } retired && retired < context.EffectiveDate ? retired : context.EffectiveDate;
-            var charge = Schedules.BuildSchedule(asset)
-                .Where(period => period.PeriodEnd >= windowStart && period.PeriodEnd <= through)
-                .Sum(period => period.DepreciationAmount);
-            if (charge > 0m)
-                charges.Add(new DepreciationInput(asset.AssetId, LedgerAccounts.FixedAssetCostFor(asset.AssetId.ToString("D")), charge,
-                    asset.FinancialAccountId, $"Depreciation for {asset.DisplayName}"));
-        }
-
+        var planned = FixedAssetDepreciationPlanner.Plan(scope, entries, windowStart, context.EffectiveDate, context.DepreciationHistory);
+        var charges = planned.Select(charge => new DepreciationInput(charge.Entry.Asset.AssetId,
+            LedgerAccounts.FixedAssetCostFor(charge.Entry.Asset.AssetId.ToString("D")), charge.Amount,
+            charge.Entry.Asset.FinancialAccountId, $"Depreciation for {charge.Entry.Asset.DisplayName}")).ToArray();
         var draft = FixedAssetDepreciationDraftBuilder.BuildDraft(context.EffectiveDate, context.OccurredAtUtc, charges, scope.FundProfileId);
         if (draft is null)
             return RecurringJournalCalculationResult.NothingDue(
-                $"No registered asset has a depreciation period ending between {windowStart:yyyy-MM-dd} and {context.EffectiveDate:yyyy-MM-dd}.");
+                $"No registered asset has uncharged depreciation for {windowStart:yyyy-MM-dd} to {context.EffectiveDate:yyyy-MM-dd}.");
+        var earlier = planned.Sum(static charge => charge.EarlierAmount);
         var description = FormattableString.Invariant(
-            $"{draft.Description}; {charges.Count} of {entries.Count} registered asset(s), {RecurringJournalCalculationMath.Money(draft.TotalDebits)} for {windowStart:yyyy-MM-dd} to {context.EffectiveDate:yyyy-MM-dd}");
-        return new(draft with { Description = description }, description);
+            $"{draft.Description}; {charges.Length} of {entries.Count} registered asset(s), {RecurringJournalCalculationMath.Money(draft.TotalDebits)} for {windowStart:yyyy-MM-dd} to {context.EffectiveDate:yyyy-MM-dd}");
+        if (earlier > 0m)
+            description += FormattableString.Invariant($", including {RecurringJournalCalculationMath.Money(earlier)} for earlier periods not charged before");
+        return new(draft with { Description = description }, description)
+        {
+            EconomicObligationKeys = context.DepreciationHistory is null ? [] : planned.SelectMany(static charge => charge.ObligationKeys).ToArray()
+        };
     }
 }
 

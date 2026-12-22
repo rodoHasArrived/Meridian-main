@@ -64,7 +64,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             throw new ArgumentException("Asset spread widening must be above 0bp and at most 1000bp; omit it to skip the scenario.", nameof(request));
 
         var issues = new List<string>();
-        var discount = await ResolveDiscountAsync(request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
+        var discount = await ResolveDiscountAsync(curves, request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
 
         var portfolio = await risk.CalculateAsync(scope, new BondPortfolioRiskRequest(request.Context, request.ParallelShiftBps,
                 request.AssetSpreadWideningBps ?? 0m, pillars), ct)
@@ -74,43 +74,10 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         foreach (var position in portfolio.Positions)
         {
             ct.ThrowIfCancellationRequested();
-            var local = new List<string>(position.Issues);
-            var flows = new List<AlmAssetCashFlowDto>();
-            var cashFlowsUnavailable = true;
-            var optional = false;
-            var curveDiscounted = false;
-            var sign = Math.Sign(position.SignedOriginalFace);
-            if (position.HoldingTermsConflict)
-                local.Add("The accepted holding conflicts with the modeled terms; its scheduled receipts cannot be established.");
-            else if (position.CalculationRequest is null)
-                local.Add("No retained calculation request is available for scheduled receipts.");
-            else
-            {
-                var model = await bonds.CalculateAsync(position.CalculationRequest, ct).ConfigureAwait(false);
-                if (model is null || model.IsBlocked)
-                    local.Add("Scheduled receipts are unavailable from the retained bond calculation.");
-                else
-                {
-                    cashFlowsUnavailable = false;
-                    optional = model.ExerciseScenarios.Count > 0;
-                    curveDiscounted = model.Inputs.Any(i => i.Kind == "Curve:Discount");
-                    flows.AddRange(model.CashFlows.Where(f => f.PaymentDate > start)
-                        .Select(f => new AlmAssetCashFlowDto(position.SecurityId, f.PaymentDate, model.Currency,
-                            sign * f.Interest, sign * f.Principal, f.IsForecast)));
-                    if (optional)
-                        local.Add("Embedded exercise rights: receipts are scheduled to final maturity; an exercise would change timing and amount.");
-                    if (model.CashFlows.Any(f => f.IsForecast))
-                        local.Add("Some receipts are projected from forward or index curves and are labelled forecast.");
-                }
-            }
-            var keyRateDv01s = curveDiscounted && position.PresentValue is not null && position.CalculationRequest is { } calculation
-                ? await AssetKeyRatesAsync(calculation, sign, keyRates, local, ct).ConfigureAwait(false)
-                : null;
-            if (cashFlowsUnavailable)
+            var asset = await BuildAssetAsync(bonds, position, start, keyRates, ct).ConfigureAwait(false);
+            if (asset.CashFlowsUnavailable)
                 issues.Add($"Security {position.SecurityId}: scheduled receipts are unavailable; its currency ladder is incomplete.");
-            assets.Add(new(position.SecurityId, position.Currency, position.SignedOriginalFace, position.PresentValue, position.Dv01,
-                position.Scenarios, flows, optional, curveDiscounted, local)
-            { CashFlowsUnavailable = cashFlowsUnavailable, KeyRateDv01s = keyRateDv01s });
+            assets.Add(asset);
         }
 
         var runId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim();
@@ -127,6 +94,47 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             AssetSpreadWideningBps = request.AssetSpreadWideningBps
         });
         return result with { ArrangementLiability = arrangement };
+    }
+
+    /// <summary>One held or hypothetical position as engine input: its model values plus the scheduled receipts of the same calculation.</summary>
+    internal static async Task<AlmAssetPositionDto> BuildAssetAsync(IBondWorkflowService bonds, BondPortfolioRiskPosition position,
+        DateOnly start, IReadOnlyList<AlmKeyRateDto> keyRates, CancellationToken ct)
+    {
+        var local = new List<string>(position.Issues);
+        var flows = new List<AlmAssetCashFlowDto>();
+        var cashFlowsUnavailable = true;
+        var optional = false;
+        var curveDiscounted = false;
+        var sign = Math.Sign(position.SignedOriginalFace);
+        if (position.HoldingTermsConflict)
+            local.Add("The accepted holding conflicts with the modeled terms; its scheduled receipts cannot be established.");
+        else if (position.CalculationRequest is null)
+            local.Add("No retained calculation request is available for scheduled receipts.");
+        else
+        {
+            var model = await bonds.CalculateAsync(position.CalculationRequest, ct).ConfigureAwait(false);
+            if (model is null || model.IsBlocked)
+                local.Add("Scheduled receipts are unavailable from the retained bond calculation.");
+            else
+            {
+                cashFlowsUnavailable = false;
+                optional = model.ExerciseScenarios.Count > 0;
+                curveDiscounted = model.Inputs.Any(i => i.Kind == "Curve:Discount");
+                flows.AddRange(model.CashFlows.Where(f => f.PaymentDate > start)
+                    .Select(f => new AlmAssetCashFlowDto(position.SecurityId, f.PaymentDate, model.Currency,
+                        sign * f.Interest, sign * f.Principal, f.IsForecast)));
+                if (optional)
+                    local.Add("Embedded exercise rights: receipts are scheduled to final maturity; an exercise would change timing and amount.");
+                if (model.CashFlows.Any(f => f.IsForecast))
+                    local.Add("Some receipts are projected from forward or index curves and are labelled forecast.");
+            }
+        }
+        var keyRateDv01s = curveDiscounted && position.PresentValue is not null && position.CalculationRequest is { } calculation
+            ? await AssetKeyRatesAsync(bonds, calculation, sign, keyRates, local, ct).ConfigureAwait(false)
+            : null;
+        return new(position.SecurityId, position.Currency, position.SignedOriginalFace, position.PresentValue, position.Dv01,
+            position.Scenarios, flows, optional, curveDiscounted, local)
+        { CashFlowsUnavailable = cashFlowsUnavailable, KeyRateDv01s = keyRateDv01s };
     }
 
     public async Task<AssetLiabilityRunComparisonDto> CompareAsync(AssetLiabilityAnalysisResult baseline,
@@ -162,7 +170,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
     /// Fully reprices one holding under ±1bp triangular key-rate bumps with the same retained calculation
     /// request as its baseline. A blocked repricing leaves that key rate unavailable rather than zero.
     /// </summary>
-    private async Task<IReadOnlyList<AlmKeyRateValueDto>?> AssetKeyRatesAsync(BondWorkflowRequest calculation, int sign,
+    private static async Task<IReadOnlyList<AlmKeyRateValueDto>?> AssetKeyRatesAsync(IBondWorkflowService bonds, BondWorkflowRequest calculation, int sign,
         IReadOnlyList<AlmKeyRateDto> keyRates, List<string> issues, CancellationToken ct)
     {
         if (keyRates.Count == 0)
@@ -229,7 +237,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         return new(preview.DefinitionHash, projection.Evidence, profile);
     }
 
-    private async Task<AlmResolvedDiscount?> ResolveDiscountAsync(AlmLiabilityDiscountDto? selection, DateOnly start,
+    internal static async Task<AlmResolvedDiscount?> ResolveDiscountAsync(ISecurityCurveStore? curves, AlmLiabilityDiscountDto? selection, DateOnly start,
         DateTimeOffset knownAt, List<string> issues, CancellationToken ct)
     {
         if (selection is null)

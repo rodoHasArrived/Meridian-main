@@ -31,9 +31,8 @@ public sealed class SecurityMasterProjectionService
         var seedRecords = await _store.LoadAllAsync(ct).ConfigureAwait(false);
         var rebuiltRecords = new List<SecurityProjectionRecord>(seedRecords.Count);
 
-        foreach (var seed in seedRecords)
+        await foreach (var (seed, rebuiltEconomic) in _rebuilder.RebuildEconomicDefinitionsAsync(seedRecords, ct).ConfigureAwait(false))
         {
-            var rebuiltEconomic = await _rebuilder.RebuildEconomicDefinitionAsync(seed.SecurityId, seed, ct).ConfigureAwait(false);
             var rebuilt = rebuiltEconomic is null
                 ? null
                 : SecurityEconomicDefinitionAdapter.ToProjection(rebuiltEconomic, seed.Aliases);

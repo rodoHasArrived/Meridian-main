@@ -674,8 +674,8 @@ public sealed class FileReportingRunStore : IReportingRunStore, INonProductionOn
         {
             var json = File.ReadAllText(SnapshotPath);
             using var document = JsonDocument.Parse(json);
-            EnsureNoDuplicateProperties(document.RootElement, "reporting run snapshot");
-            if (!TryGetPropertyIgnoreCase(document.RootElement, "schemaVersion", out _))
+            ReportingSnapshotJson.EnsureNoDuplicateProperties(document.RootElement, "reporting run snapshot");
+            if (!ReportingSnapshotJson.TryGetPropertyIgnoreCase(document.RootElement, "schemaVersion", out _))
             {
                 return LoadLegacyStoreState(document.RootElement);
             }
@@ -728,8 +728,8 @@ public sealed class FileReportingRunStore : IReportingRunStore, INonProductionOn
 
     private ReportingRunStoreState LoadLegacyStoreState(JsonElement root)
     {
-        EnsureLegacyRootShape(root, "runs", "reporting run snapshot");
-        if (!TryGetPropertyIgnoreCase(root, "runs", out var runsElement)
+        ReportingSnapshotJson.EnsureLegacyRootShape(root, "runs", "reporting run snapshot");
+        if (!ReportingSnapshotJson.TryGetPropertyIgnoreCase(root, "runs", out var runsElement)
             || runsElement.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidDataException("Legacy reporting run snapshot has no run collection.");
@@ -757,7 +757,7 @@ public sealed class FileReportingRunStore : IReportingRunStore, INonProductionOn
             throw new InvalidDataException("Legacy reporting run snapshot contains a non-object run.");
         }
 
-        EnsureNoDuplicateProperties(element, "legacy reporting run");
+        ReportingSnapshotJson.EnsureNoDuplicateProperties(element, "legacy reporting run");
         var rawPayload = element.GetRawText();
         var run = JsonSerializer.Deserialize<ReportingRunSnapshot>(rawPayload, _jsonOptions)
             ?? throw new InvalidDataException("Legacy reporting run deserialized to null.");
@@ -1080,73 +1080,8 @@ public sealed class FileReportingRunStore : IReportingRunStore, INonProductionOn
     private static string CanonicalizeJson(string rawJson)
     {
         using var document = JsonDocument.Parse(rawJson);
-        EnsureNoDuplicateProperties(document.RootElement, "legacy reporting payload");
+        ReportingSnapshotJson.EnsureNoDuplicateProperties(document.RootElement, "legacy reporting payload");
         return JsonSerializer.Serialize(document.RootElement);
-    }
-
-    private static void EnsureLegacyRootShape(
-        JsonElement root,
-        string collectionProperty,
-        string description)
-    {
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidDataException($"Legacy {description} root is not an object.");
-        }
-
-        var properties = root.EnumerateObject().ToArray();
-        if (properties.Length != 1
-            || !string.Equals(
-                properties[0].Name,
-                collectionProperty,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(
-                $"Unversioned {description} does not match the committed v1 root shape.");
-        }
-    }
-
-    private static bool TryGetPropertyIgnoreCase(
-        JsonElement element,
-        string propertyName,
-        out JsonElement value)
-    {
-        foreach (var property in element.EnumerateObject())
-        {
-            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
-            {
-                value = property.Value;
-                return true;
-            }
-        }
-
-        value = default;
-        return false;
-    }
-
-    private static void EnsureNoDuplicateProperties(JsonElement element, string description)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                {
-                    throw new InvalidDataException(
-                        $"{description} contains duplicate JSON property '{property.Name}'.");
-                }
-
-                EnsureNoDuplicateProperties(property.Value, description);
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                EnsureNoDuplicateProperties(item, description);
-            }
-        }
     }
 
     internal static string ComputeCertifiedRowsHash(

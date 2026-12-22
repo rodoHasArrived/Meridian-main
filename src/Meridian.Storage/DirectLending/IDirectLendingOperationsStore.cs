@@ -129,6 +129,22 @@ public interface IDirectLendingOperationsStore
 
     Task<IReadOnlyList<ReconciliationExceptionDto>> GetReconciliationExceptionsAsync(CancellationToken ct = default);
 
+    // Batch forms of the reads above, by loan or run id. Every requested id has an entry, in the
+    // same row order as the single read; an id without rows has an empty list.
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<CashTransactionDto>>> GetCashTransactionsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<PaymentAllocationDto>>> GetPaymentAllocationsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProjectionRunDto>>> GetProjectionRunsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProjectedCashFlowDto>>> GetProjectedCashFlowsByRunAsync(IReadOnlyCollection<Guid> projectionRunIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<JournalEntryDto>>> GetJournalEntriesByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ReconciliationRunDto>>> GetReconciliationRunsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ReconciliationResultDto>>> GetReconciliationResultsByRunAsync(IReadOnlyCollection<Guid> reconciliationRunIds, CancellationToken ct = default);
+
     Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, string resolutionNote, string? assignedTo, CancellationToken ct = default);
 
     Task<ServicerReportBatchDto> SaveServicerBatchAsync(

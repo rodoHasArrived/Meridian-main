@@ -71,6 +71,54 @@ module BinomialTree =
                     { Price = price; Delta = delta; Gamma = gamma; Theta = theta
                       Vega = vega / (2.0 * dv); Rho = rho / (2.0 * dr) }
 
+    /// The premium alone, from the same tree. Scenario grids need no sensitivities.
+    [<CompiledName("Price")>]
+    let price (spec: OptionSpec) steps =
+        BlackScholes.validate spec
+        if steps < 2 || steps > 2048 then invalidArg (nameof steps) "Use 2 to 2048 tree steps."
+        if spec.Years = 0.0 then (BlackScholes.european spec).Price
+        else
+            let struct (value, _, _, _, _) = roll spec steps (Array.zeroCreate (steps + 1))
+            value
+
+    /// Volatilities at or below this leave the tree without risk-neutral probabilities.
+    [<CompiledName("LowestVolatility")>]
+    let lowestVolatility rate dividendYield years steps =
+        max BlackScholes.MinVolatility (1.001 * abs (rate - dividendYield) * sqrt (years / double steps))
+
+    /// Bisection on the tree's own premium, so repricing at the answer returns the market price.
+    /// Tolerance is in price units. A premium at or below exercise value identifies no volatility.
+    [<CompiledName("ImpliedVolatility")>]
+    let impliedVolatility kind market spot strike rate dividendYield years steps tolerance =
+        let failed status = { Volatility = Nullable(); Status = status; Iterations = 0 }
+        if not (BlackScholes.validTerms kind spot strike rate dividendYield years) || years = 0.0
+           || steps < 2 || steps > 2048 || not (Double.IsFinite market && Double.IsFinite tolerance) || tolerance <= 0.0 then
+            failed CalibrationStatus.InvalidInput
+        else
+            let intrinsic = max 0.0 (BlackScholes.direction kind * (spot - strike))
+            let upper = if kind = OptionKind.Call then spot else strike
+            if market <= intrinsic || market >= upper then failed CalibrationStatus.OutsideArbitrageBounds
+            else
+                let error sigma =
+                    price { Kind = kind; Spot = spot; Strike = strike; Rate = rate; DividendYield = dividendYield
+                            Volatility = sigma; Years = years } steps - market
+                let mutable low = lowestVolatility rate dividendYield years steps
+                // Beyond this width the outer nodes leave the numerical range on long maturities.
+                let mutable high = min BlackScholes.MaxVolatility (600.0 / sqrt (years * double steps))
+                if low >= high || error low > 0.0 || error high < 0.0 then failed CalibrationStatus.OutsideSearchRange
+                else
+                    let mutable count = 0
+                    let mutable answer = failed CalibrationStatus.IterationLimit
+                    while count < 200 && not answer.Volatility.HasValue do
+                        count <- count + 1
+                        let middle = 0.5 * (low + high)
+                        let difference = error middle
+                        if abs difference <= tolerance || middle <= low || middle >= high then
+                            answer <- { Volatility = Nullable middle; Status = CalibrationStatus.Solved; Iterations = count }
+                        elif difference > 0.0 then high <- middle
+                        else low <- middle
+                    answer
+
 /// Zero steps selects European exercise. Each strategy refers to one underlying and currency.
 [<Struct>]
 type OptionLeg =

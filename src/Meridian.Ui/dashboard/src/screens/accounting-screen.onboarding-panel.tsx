@@ -14,6 +14,7 @@ import type {
 import { Checkbox } from "@/components/ui/checkbox";
 import { OnboardingShadowPanel } from "./accounting-screen.onboarding-shadow-panel";
 import { TimeText } from "@/components/ui/time-text";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 const split = (value: FormDataEntryValue | null) => String(value ?? "").split(/[,\n]/).map(item => item.trim()).filter(Boolean);
 const field = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
@@ -183,7 +184,7 @@ function WorkspaceDetail({ workspace, onChanged }: { workspace: OnboardingWorksp
     {workspace.readiness.missingDates.length ? <p className="text-sm">Missing required dates: {workspace.readiness.missingDates.join(", ")}</p> : null}
     {workspace.readiness.missingSources.length ? <ul className="list-disc pl-5 text-sm" aria-label="Missing sources">{workspace.readiness.missingSources.map((item, index) => <li key={index}>{item.sourceKind} · {item.accountId ?? "Book"}: {item.message}</li>)}</ul> : null}
     {workspace.readiness.unresolvedDifferences.length ? <TechnicalDetails label="Unresolved differences across required dates">
-      {workspace.readiness.unresolvedDifferences.map(item => <div className="mb-3" key={`${item.comparisonId}-${item.difference.differenceKey}`}><h4 className="text-sm font-semibold">{item.asOfDate}</h4><DifferenceTable differences={[item.difference]} /></div>)}
+      {workspace.readiness.unresolvedDifferences.map(item => <div className="mb-3" key={`${item.comparisonId}-${item.difference.differenceKey}`}><h4 className="text-sm font-semibold">{item.asOfDate}</h4><DifferenceTable differences={[item.difference]} scope={`unresolved ${item.asOfDate} ${item.difference.differenceKey}`} /></div>)}
     </TechnicalDetails> : null}
     {error ? <StatusBanner tone="danger" role="alert" title="Onboarding action failed" detail={error} /> : null}
     {message ? <p role="status" className="text-sm">{message}</p> : null}
@@ -244,7 +245,7 @@ function WorkspaceDetail({ workspace, onChanged }: { workspace: OnboardingWorksp
     <section className="space-y-3" aria-label="Current difference ownership">
       <h4 className="text-sm font-semibold">Current differences and ownership</h4>
       {workspace.currentDifferences.length ? workspace.currentDifferences.map(item => <TechnicalDetails key={item.differenceKey} label={`${item.status} · ${item.kind} · ${item.accountId} · ${item.instrumentId ?? item.currency} · owner ${item.ownerId || "Unassigned"}`}>
-        <DifferenceTable differences={[item]} />
+        <DifferenceTable differences={[item]} scope={`current ${item.differenceKey}`} />
         <form aria-label={`Assign ${item.kind} difference`} className="mt-3 space-y-3" onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); void mutate(signal => api.assignOnboardingDifference(workspace.workspaceId, item.differenceKey, {
           expectedVersion: workspace.version, ownerId: field(data, "ownerId"), notes: field(data, "notes"), evidenceIds: split(data.get("evidenceIds"))
         }, { signal }), "Difference owner and supporting evidence retained."); }}>
@@ -288,23 +289,28 @@ function WorkspaceDetail({ workspace, onChanged }: { workspace: OnboardingWorksp
   </section>;
 }
 
-function DifferenceTable({ differences }: { differences: OnboardingDifference[] }) {
-  return <div className="overflow-x-auto"><table className="w-full text-left text-xs" aria-label="Retained balance position and NAV differences">
-    <thead><tr>{["State / kind", "Account / instrument", "Meridian", "External", "Difference / tolerance", "Owner / evidence"].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-    <tbody>{differences.map(item => <tr key={item.differenceKey} className="border-t border-border">
-      <th scope="row" className="p-2 font-normal">{item.status} · {item.kind}</th>
-      <td className="p-2">{item.accountId}<br />{item.instrumentId ?? item.currency}</td>
-      <td className="p-2 font-mono">{amount(item.meridianAmount)}</td><td className="p-2 font-mono">{amount(item.externalAmount)}</td>
-      <td className="p-2 font-mono">{amount(item.difference)} / {item.tolerance}<p>{item.missingReason}</p></td>
-      <td className="max-w-xs break-all p-2">{item.ownerId || "Unassigned"}<p>Evidence: {item.evidenceIds.join(", ") || "None retained"}</p></td>
-    </tr>)}</tbody>
-  </table></div>;
+function DifferenceTable({ differences, scope }: { differences: OnboardingDifference[]; scope: string }) {
+  return <DenseDataTable
+    ariaLabel={`Retained balance position and NAV differences, ${scope}`}
+    emptyText="No differences"
+    maxVisibleRows={null}
+    rows={differences}
+    getRowId={item => item.differenceKey}
+    columns={[
+      { id: "state", label: "State / kind", rowHeader: true, render: item => <>{item.status} · {item.kind}</> },
+      { id: "account", label: "Account / instrument", render: item => <>{item.accountId}<br />{item.instrumentId ?? item.currency}</> },
+      { id: "meridian", label: "Meridian", className: "font-mono", render: item => amount(item.meridianAmount) },
+      { id: "external", label: "External", className: "font-mono", render: item => amount(item.externalAmount) },
+      { id: "difference", label: "Difference / tolerance", className: "font-mono", render: item => <>{amount(item.difference)} / {item.tolerance}<p>{item.missingReason}</p></> },
+      { id: "owner", label: "Owner / evidence", className: "max-w-xs break-all", render: item => <>{item.ownerId || "Unassigned"}<p>Evidence: {item.evidenceIds.join(", ") || "None retained"}</p></> }
+    ]}
+  />;
 }
 
 function ComparisonDetail({ comparison }: { comparison: OnboardingComparison }) {
   return <div className="space-y-3">
     <p className="text-sm">{comparison.asOfDate} · {comparison.coveragePercent}% coverage · Captured by {comparison.actorId} at <TimeText value={comparison.capturedAtUtc} precision="second" /></p>
-    {comparison.differences.length ? <DifferenceTable differences={comparison.differences} /> : <p className="text-sm">No differences in this retained comparison.</p>}
+    {comparison.differences.length ? <DifferenceTable differences={comparison.differences} scope={`comparison ${comparison.asOfDate}`} /> : <p className="text-sm">No differences in this retained comparison.</p>}
     <TechnicalDetails label="Exact source snapshots and mapping" description="These retained inputs belong to this comparison; selecting a historical run never reads today's sources.">
       <dl className="space-y-2 break-all text-xs">
         <dt className="font-semibold">Import / mapping</dt><dd>{comparison.providerId} · {comparison.importId} · {comparison.mappingProfileId} · {comparison.mappingVersion}</dd>
@@ -346,7 +352,7 @@ function PacketDetail({ packet }: { packet: OnboardingReadinessPacket }) {
     <p className="text-sm">{packet.content.readiness.unresolvedDifferenceCount} unresolved differences · {packet.content.readiness.missingSources.length} missing sources · {packet.content.reviews.length} reviewer decisions</p>
     <p className="mt-2 break-all text-xs">{packet.hashAlgorithm}: {packet.contentHash}</p>
     {packet.content.readiness.unresolvedDifferences.length ? <TechnicalDetails className="mt-3" label="Frozen unresolved differences">
-      {packet.content.readiness.unresolvedDifferences.map(item => <div className="mb-3" key={`${item.comparisonId}-${item.difference.differenceKey}`}><h4 className="text-sm font-semibold">{item.asOfDate}</h4><DifferenceTable differences={[item.difference]} /></div>)}
+      {packet.content.readiness.unresolvedDifferences.map(item => <div className="mb-3" key={`${item.comparisonId}-${item.difference.differenceKey}`}><h4 className="text-sm font-semibold">{item.asOfDate}</h4><DifferenceTable differences={[item.difference]} scope={`frozen packet ${item.asOfDate} ${item.difference.differenceKey}`} /></div>)}
     </TechnicalDetails> : null}
     {packet.content.readiness.missingDates.length ? <p className="mt-3 text-sm">Missing dates at freeze: {packet.content.readiness.missingDates.join(", ")}</p> : null}
     {packet.content.readiness.missingSources.length ? <ul className="mt-3 list-disc pl-5 text-sm" aria-label="Frozen missing sources">{packet.content.readiness.missingSources.map((item, index) => <li key={index}>{item.sourceKind} · {item.accountId ?? "Book"}: {item.message}</li>)}</ul> : null}

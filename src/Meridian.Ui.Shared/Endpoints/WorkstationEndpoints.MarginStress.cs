@@ -20,6 +20,41 @@ public static partial class WorkstationEndpoints
     /// </summary>
     private static void MapMarginStressEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationMarginStressCompare), async (
+            MarginStressRunComparisonRequestDto request,
+            HttpContext context,
+            [FromServices] MarginStressScenarioService? stress) =>
+        {
+            if (stress is null)
+                return StatementConnectorsNotRegistered();
+            var visibleAccounts = await ResolveTenantMarginAccountIdsAsync(context).ConfigureAwait(false);
+            if (visibleAccounts is null)
+                return EndpointHelpers.Forbidden();
+
+            try
+            {
+                var result = await stress.CompareAsync(request,
+                    owner => IsMarginEvidenceVisible(visibleAccounts, new MarginEvidenceOwner(owner.FundAccountId, owner.ProviderId, owner.AccountId)),
+                    context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (InvalidDataException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["comparison"] = [ex.Message] });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "A selected stress run is not retained or not visible." });
+            }
+        })
+        .WithName("CompareMarginStressRuns").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
+        .Produces<MarginStressRunComparisonDto>(200)
+        .ProducesValidationProblem()
+        .Produces(403)
+        .Produces(404)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .RequireWorkstationTenantCompanyScope();
+
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationMarginStressRuns), async (
             MarginStressRunRequestDto request,
             HttpContext context,

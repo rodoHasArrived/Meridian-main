@@ -132,8 +132,8 @@ public sealed class UiServer : IAsyncDisposable
             {
                 Serilog.Log.Warning(
                     "PERSISTENCE: {PersistenceMode} — store domains without a database: {MissingDomains}. " +
-                    "Journal entries, reconciliations, and approvals in these domains are held in memory and will be " +
-                    "lost on restart. Set MERIDIAN_DATABASE_URL (or the per-domain MERIDIAN_*_CONNECTION_STRING variables) to persist them.",
+                    "Each is unavailable, or kept only in local files or in memory. " +
+                    "Set MERIDIAN_DATABASE_URL (or the per-domain MERIDIAN_*_CONNECTION_STRING variables) to persist them.",
                     persistenceStatus.Mode.ToUpperInvariant(),
                     string.Join(", ", persistenceStatus.MissingDomains));
             }
@@ -1190,7 +1190,7 @@ public sealed class UiServer : IAsyncDisposable
                         $"PERSISTENCE: PARTIAL — store domains without a database: {string.Join(", ", persistence.MissingDomains)}."),
                     _ => new RuntimeReadinessCheckResult(
                         LifecycleCheckStatus.Degraded,
-                        "PERSISTENCE: NONE — every money-path store is in-memory and loses data on restart. " +
+                        "PERSISTENCE: NONE — no store has a database; each is unavailable, or kept only in local files or in memory. " +
                         "Set MERIDIAN_DATABASE_URL to enable persistence.")
                 });
             }));
