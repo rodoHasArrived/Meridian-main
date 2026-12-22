@@ -1,6 +1,5 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Microsoft.Extensions.Logging;
 
@@ -123,9 +122,9 @@ public sealed partial class BrokeragePortfolioSyncService
     {
         var key = account.LinkId is { } linkId
             ? linkId.ToString("N")
-            : "unkeyed-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
+            : "unkeyed-" + Sha256Digest.ComputeUtf8(string.Join('\n',
                 account.ProviderId?.Trim().ToLowerInvariant(), account.ExternalAccountId,
-                account.ConnectionId, account.Environment?.Trim()))))[..32];
+                account.ConnectionId, account.Environment?.Trim()))[..32];
         return Path.Combine(
             _options.RootDirectory, "account-condition-history", account.FundAccountId.ToString("N"), $"{key}.json");
     }
