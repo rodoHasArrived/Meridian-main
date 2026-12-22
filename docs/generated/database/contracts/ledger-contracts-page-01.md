@@ -450,6 +450,7 @@ classDiagram
     class Meridian_Contracts_AccountingSystem_AccountingSystemReconciliationStatusDto["AccountingSystemReconciliationStatusDto"] {
     }
     class Meridian_Contracts_AccountingSystem_AccountingSystemReconciliationSummaryDto["AccountingSystemReconciliationSummaryDto"] {
+        +string? AppliedMappingProfileId
         +int BreakCount
         +IReadOnlyList~AccountingSystemReconciliationEvidencePackageDto~ EvidencePackages
         +IReadOnlyList~string~ EvidenceReferences
@@ -458,10 +459,9 @@ classDiagram
         +string? ImportContentHash
         +string ImportId
         +Guid? LedgerBookId
+        +int MappedAccountCount
         +int MatchedCount
         +DateOnly PeriodEnd
-        +DateOnly PeriodStart
-        +string PostingDisabledReason
     }
     class Meridian_Contracts_AccountingSystem_AccountingSystemTrialBalanceBasisDto["AccountingSystemTrialBalanceBasisDto"] {
         +IReadOnlyList~string~ IncomeStatementAccountCodes

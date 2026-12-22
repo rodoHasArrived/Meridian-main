@@ -951,6 +951,10 @@ are enforced by the engine. The run-ledger link opens the existing Strategy simu
 it does not claim that a script execution has been retained as a fund journal. Focused integration
 coverage is in `accounting-integrations.test.tsx` and `quant-lab-screen.test.tsx`.
 
+In Accounting → Security Master, a failed identifier conflict check shows **Not available**
+and keeps the selected record under review. Use **Retry conflicts** in the identifier
+conflicts panel. Only a successful check can establish that there are zero open conflicts.
+
 Bond records in Security Master expose calculated analytics and a convention-migration preview
 under the existing Evidence detail tab. Operators supply dates and a clean price or annual yield;
 the browser displays server-calculated per-100 values, annual-fraction yields, projected payments,
@@ -1036,6 +1040,13 @@ applied financial filter. Trading metrics remain owned by the Trading read model
 Portfolio defaults to Live holdings. The source selector reveals retained run records
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
+
+Portfolio → **Losses on past market days** (`portfolio-loss-study.tsx`) posts to
+`POST /api/portfolio/loss-study` and shows the host's loss figures, their drivers, the worst days and
+the provider comparison. Inputs live in the `loss*` query keys, so an address reopens a study; the
+shell ignores those keys when deciding whether the page changed. The order ticket links to it in a
+new tab with the draft as a trade to try. See the
+[operator guide](../../../docs/operators/holdings-loss-study.md).
 
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to

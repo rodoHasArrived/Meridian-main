@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as arrangementApi from "@/lib/api/financial-arrangement.api";
@@ -114,7 +114,8 @@ describe("FinancialArrangementContingencyPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Project hypothetical calls" }));
     await screen.findByRole("table", { name: "Call scenario rows" });
 
-    expect(onRetainableCallsChange).toHaveBeenLastCalledWith({ discountRate: "5", discountRateUnit: "Percent" });
+    // The selection is published from a passive effect, which can flush after the table is in the DOM.
+    await waitFor(() => expect(onRetainableCallsChange).toHaveBeenLastCalledWith({ discountRate: "5", discountRateUnit: "Percent" }));
     fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "6" } });
     expect(onRetainableCallsChange).toHaveBeenLastCalledWith(null);
   });

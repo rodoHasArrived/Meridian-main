@@ -227,6 +227,34 @@ distributions per unit (`distributionId,exDate,amountPerUnit`). Regression scena
 commitment register, dealing register or bank feeds (the panel takes pasted inputs), issuing calls,
 posting payables, FX translation, notice-period or gate modelling, and WPF parity.
 
+## Retained unit register (2026-12-22)
+
+The previews above take pasted inputs and keep nothing. The unit register keeps a share class's
+dealings, distributions and statements, and supplies the units and prior orders itself. Operator
+steps are in the [investor unit register guide](../../operators/investor-unit-register.md).
+
+| Concern | Contract |
+| --- | --- |
+| Authority | The register owns units. The ledger owns money. `FundUnitRegisterService.TieOutAsync` compares them by fund event and adjusts neither. |
+| Scope | Tenant, company, entity, fund and currency come from the ledger book named by `ledgerBookId`, under the existing private-capital permission checks. |
+| Pricing | `FundDealingStrikeCalculator`, `FundUnitDistributionCalculator` and `FundInvestorUnitStatementBuilder`, unchanged. `FundUnitRegisterState` adds ordering, correction and review rules only. |
+| Storage | Append-only events of kind `fund-unit-register-event` in the existing `IPrivateCapitalRecordStore` (file or PostgreSQL). No migration. Each event carries the digest of the one before it. That detects an altered event or a gap, but not removal of the newest events. |
+| Concurrency | Every command carries a command ID and the expected revision. A repeated command returns the current register; a stale one is refused. |
+| Approval | Proposed activity has no effect. Approval needs a different operator and prices the proposal again; a different input digest is refused. |
+| Duplicates | An order ID deals once per ledger book, and a cash receipt reference pays for one order per ledger book. |
+| Corrections | A correction names the approved activity it replaces and keeps its date. Later activity is not repriced; it is flagged while its own inputs would give different figures. A withdrawal takes an activity out of effect without a replacement. |
+| History | `asOf` selects the ownership date and `knownAt` the events recorded by then. |
+| Statements | Retained as built. Reading one rebuilds the period from today's register and lists who differs. |
+
+Routes sit under `/api/ledger/private-capital/unit-registers`. Rolling back the application leaves
+the events unread and changes no other record.
+
+Accounting assumptions for review: single class, single currency, forward pricing on net assets
+before the orders, six-decimal units and prices, half-even rounding, distributions as payables from
+the record date, and no fees or equalisation. Receipt references are operator statements; the
+register does not verify them against the bank feed. Synthetic tests are not accounting or regulatory
+certification. WPF parity, distribution tie-out, payment tracking and report-pack publication remain open.
+
 ## Later capability candidates
 
 Research supports the following sequence after the first slice. These are proposed follow-ups under

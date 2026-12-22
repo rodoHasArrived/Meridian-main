@@ -1966,7 +1966,8 @@ update and moves `visible_after` forward as a short lease before returning work 
 That keeps multiple hosted workers from processing the same message concurrently while still
 allowing abandoned messages to become visible again after the lease window. Outbox inserts are
 idempotent on `(topic, message_key)` so retried loan saves do not enqueue duplicate dispatcher work
-for the same domain event. The Application-owned dispatcher also bounds configured batch size and
+for the same domain event. A repeated insert changes one thing: a pending message with no retained
+tenant takes the tenant of the later command, so a strict-tenant host can claim it. The Application-owned dispatcher also bounds configured batch size and
 poll interval values before calling this store so bad environment overrides cannot make the
 database-backed worker ineffective or spin in a tight retry loop.
 

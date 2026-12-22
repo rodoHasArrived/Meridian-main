@@ -1418,6 +1418,12 @@ public sealed record AccountingSystemReconciliationSummaryDto(
     public string TotalMeridianDebitsExact => TotalMeridianDebits.ToString(CultureInfo.InvariantCulture);
     public string TotalMeridianCreditsExact => TotalMeridianCredits.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>The certified mapping profile used to pair accounts; null when accounts were paired by code only.</summary>
+    public string? AppliedMappingProfileId { get; init; }
+
+    /// <summary>External accounts paired through <see cref="AppliedMappingProfileId"/> rather than by code.</summary>
+    public int MappedAccountCount { get; init; }
+
     public IReadOnlyList<AccountingSystemReconciliationEvidencePackageDto> EvidencePackages { get; init; } = [];
 }
 

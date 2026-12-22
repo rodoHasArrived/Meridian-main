@@ -92,6 +92,68 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         return stage;
     }
 
+    /// <summary>Headers of the most recently staged files in this scope, so a stage can be found again without its id.</summary>
+    public async Task<AccountActivityStageList> ListStagesAsync(string tenantId, string companyId, int? limit = null, CancellationToken ct = default)
+    {
+        var (stages, truncated, unreadable) = await ExchangeStageListing.ReadAsync(Path.Combine(Root(tenantId, companyId), "stages"),
+            tenantId, companyId, limit, AccountActivityJsonContext.Default.AccountActivityStageSummary, ct);
+        return new AccountActivityStageList(stages, truncated, unreadable);
+    }
+
+    /// <summary>The latest revision of every saved profile, after the built-in canonical profile.</summary>
+    public async Task<AccountActivityProfileList> ListProfilesAsync(string tenantId, string companyId, CancellationToken ct = default)
+    {
+        var profiles = new List<AccountActivityProfileRecord> { AccountActivityProfiles.CanonicalRecord };
+        var unreadable = 0;
+        var directory = Path.Combine(Root(tenantId, companyId), "profiles");
+        if (Directory.Exists(directory))
+        {
+            foreach (var path in Directory.GetFiles(directory, "*.json").Order(StringComparer.Ordinal))
+            {
+                try
+                {
+                    if ((await ReadProfileHistoryAsync(path, ct)).LastOrDefault() is { } latest)
+                        profiles.Add(latest);
+                    else
+                        unreadable++;
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    unreadable++;
+                }
+            }
+        }
+        return new AccountActivityProfileList(profiles, unreadable);
+    }
+
+    /// <summary>
+    /// Whether this preview is retained, still retainable, or outdated, derived from the register and the
+    /// current profile revision. Read-only: <see cref="RetainAsync"/> repeats every check under its leases.
+    /// </summary>
+    public async Task<AccountActivityStageRetention> GetRetentionAsync(AccountActivityStage stage, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(stage);
+        if (stage.Status == ActivityStageStatus.Blocked || stage.AccountId is null)
+            return new(stage.StageId, AccountActivityRetentionState.Blocked,
+                "The stage has file-level blocking diagnostics; correct the file and restage.", 0, null);
+        var register = await ReadRegisterAsync(RegisterPath(stage.TenantId, stage.CompanyId, stage.SourceSystem, stage.AccountId), ct);
+        var entries = register.Entries.Count;
+        if (PriorReceipt(stage, register) is { } receipt)
+            return new(stage.StageId, AccountActivityRetentionState.Retained,
+                "This stage's new transactions and corrections are in the account's activity register.", entries, receipt);
+        var profile = await GetProfileAsync(stage.TenantId, stage.CompanyId, stage.ProfileId, null, ct);
+        if (profile is null || profile.Revision != stage.ProfileRevision || profile.ProfileHash != stage.ProfileHash)
+            return new(stage.StageId, AccountActivityRetentionState.Outdated,
+                $"Mapping profile {stage.ProfileId} changed after this preview; restage the file and review it again.", entries, null);
+        if (!Sha256Digest.FixedEquals(register.HeadHash, stage.RegisterHeadHash))
+            return new(stage.StageId, AccountActivityRetentionState.Outdated,
+                "The account's activity register changed after this preview; restage the file so its rows are classified against the current register.", entries, null);
+        return stage.Rows.Any(r => r.IsRetainable)
+            ? new(stage.StageId, AccountActivityRetentionState.Open, "Nothing from this stage has been retained yet.", entries, null)
+            : new(stage.StageId, AccountActivityRetentionState.NothingToRetain,
+                "The stage holds no new transaction, correction or higher revision, so retaining it would append nothing.", entries, null);
+    }
+
     /// <summary>
     /// Appends exactly the previewed new transactions and corrections to the account's register.
     /// The caller's stage hash, the profile's current revision and the register head the preview was
@@ -131,13 +193,10 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
         var register = await ReadRegisterAsync(path, ct);
-        var unchanged = stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Unchanged && !r.IsRetainable);
+        if (PriorReceipt(stage, register) is { } prior)
+            return prior;
         var retainable = stage.Rows.Where(r => r.IsRetainable).ToArray();
-        var excluded = stage.Rows.Count(r => r.Disposition != ActivityRowDisposition.Superseded) - retainable.Length - unchanged;
-        if (register.Entries.Where(e => e.StageId == stage.StageId).ToArray() is { Length: > 0 } prior)
-            return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, true,
-                prior.Count(e => e.SupersedesContentHash is null), prior.Count(e => e.SupersedesContentHash is not null), unchanged, excluded,
-                prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc);
+        var (unchanged, excluded) = UnappendedCounts(stage);
         if (!Sha256Digest.FixedEquals(register.HeadHash, stage.RegisterHeadHash))
             throw new InvalidOperationException(
                 "The account's activity register changed after this preview; restage the file so new, unchanged and corrected rows are classified against the current register.");
@@ -160,7 +219,34 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, false,
             retainable.Count(r => r.Classification == ActivityRegisterClassification.New),
             retainable.Count(r => r.Classification == ActivityRegisterClassification.Revision),
-            unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at);
+            unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at)
+        {
+            AcknowledgedRevisions = retainable.Count(r => r.Classification == ActivityRegisterClassification.Unchanged)
+        };
+    }
+
+    /// <summary>Rows a retention does not append: unchanged observations, and rows excluded by a diagnostic.</summary>
+    private static (int Unchanged, int Excluded) UnappendedCounts(AccountActivityStage stage)
+    {
+        var unchanged = stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Unchanged && !r.IsRetainable);
+        var retainable = stage.Rows.Count(r => r.IsRetainable);
+        return (unchanged, stage.Rows.Count(r => r.Disposition != ActivityRowDisposition.Superseded) - retainable - unchanged);
+    }
+
+    /// <summary>The receipt of an earlier retention of this stage, rebuilt from its register entries; null when there is none.</summary>
+    private static AccountActivityRetentionReceipt? PriorReceipt(AccountActivityStage stage, AccountActivityRegisterSnapshot register)
+    {
+        var prior = register.Entries.Where(e => e.StageId == stage.StageId).ToArray();
+        if (prior.Length == 0)
+            return null;
+        var (unchanged, excluded) = UnappendedCounts(stage);
+        return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId!, true,
+            prior.Count(e => e.Row.Classification == ActivityRegisterClassification.New),
+            prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Revision), unchanged, excluded,
+            prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc)
+        {
+            AcknowledgedRevisions = prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Unchanged)
+        };
     }
 
     public Task<AccountActivityRegisterSnapshot> GetRegisterAsync(
@@ -294,6 +380,10 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
 [JsonSerializable(typeof(AccountActivityProfileRecord))]
 [JsonSerializable(typeof(AccountActivityProfileRecord[]))]
 [JsonSerializable(typeof(AccountActivityStage))]
+[JsonSerializable(typeof(AccountActivityStageSummary))]
+[JsonSerializable(typeof(AccountActivityStageList))]
+[JsonSerializable(typeof(AccountActivityProfileList))]
+[JsonSerializable(typeof(AccountActivityStageRetention))]
 [JsonSerializable(typeof(AccountActivityRegisterEntry))]
 [JsonSerializable(typeof(AccountActivityRegisterEntry[]))]
 [JsonSerializable(typeof(AccountActivityRetainRequest))]

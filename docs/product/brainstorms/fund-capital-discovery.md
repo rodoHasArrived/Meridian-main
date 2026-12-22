@@ -2,7 +2,7 @@
 
 **Status:** draft opportunity assessment
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-22
 
 > Indexed in the [brainstorm register](README.md), which tracks the state of this document's "next"
 > opportunities (`CAP-1`…`CAP-5`) at its latest source baseline.
@@ -151,3 +151,63 @@ previews; (4 Later) notice periods and gates on redemption requests once terms a
 (5 Later) an FX-translated consolidated ladder once a governed rate authority is named;
 (6 Experiment) sleeve reservations drawn against the contractual ladder balance rather than spot
 settled cash.
+
+## 2026-12-22 follow-up: retained unit register
+
+Review basis: `origin/main` at `7c90d53f`. No open pull request touched fund capital, private capital
+or the unit register. The calculators for dealing, distribution and statements existed, but each took
+its register from the caller and kept nothing, so the spreadsheet remained the ownership record.
+
+| Challenge case | Independent expectation | Before | After |
+| --- | --- | --- | --- |
+| Two investors subscribe, one after appreciation | 200,000 at 10 is 20,000 units; no part of an earlier gain | Calculated from pasted units | Retained and tested |
+| Partial redemption at 11 | 10,000 units owe 110,000; price unchanged | Calculated | Retained and tested |
+| Subscription cash not confirmed | No units; deals later at the later price | Status in one response, then lost | Pending list, tested |
+| Same order or same cash receipt twice | Refused | Caller supplied the prior IDs | Register supplies them, tested |
+| Missing valuation | No price, no proposal | Blocked preview | Proposal refused, tested |
+| Proposer approves own dealing | Refused, nothing stored | No approval existed | Tested over HTTP |
+| Two operators propose at once | One succeeds | Not applicable | Tested on files and PostgreSQL |
+| NAV corrected after a statement is retained | Retained figures unchanged; −1,000 for one investor named | Caller supplied both versions | Tested |
+| Earlier dealing corrected, later ones already dealt | Later prices kept and flagged | Not covered | Tested |
+| Distribution of 11,000 over 90,000 and 20,000 units | 9,000 and 2,000 | Calculated | Retained and tested |
+| Partly funded call (500,000 / 100,000 / 80,000) | 400,000 uncalled, 20,000 unpaid, 420,000 unfunded | Already covered | Unchanged |
+| Two sleeves want 60,000 each of 100,000 | One is refused | Already covered as a preview | Unchanged |
+
+### Opportunities considered
+
+| # | Opportunity and smallest useful increment | Owner and reuse | Main tradeoff or rejection test | Effort | Horizon |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Retained unit register with approval | Ledger; dealing, distribution and statement calculators | Reject if it stores money balances | M | Now, built |
+| 2 | Corrections that flag later activity | Unit register | Must not reprice dealt orders | S | Now, built |
+| 3 | Retained statements compared with today's register | Statement comparer | Publication stays with report packs | S | Now, built |
+| 4 | Order-to-journal comparison | Ledger journal store | Never adjusts either side | S | Now, built |
+| 5 | Feed the liquidity ladder from the register and commitments (`CAP-1`) | Liquidity ladder | Needs payment terms for redemptions | M | Next |
+| 6 | Payment evidence for redemption and distribution payables | Reviewed bank observations | Needs a source-line link | M | Next |
+| 7 | Prefill subscription and redemption journal drafts from an approved dealing | Manual journal workbench | Drafts only; approval unchanged | M | Next |
+| 8 | Publish a retained statement through the report pack | Report-pack workflow | Needs recipient policy | M | Next |
+| 9 | WPF unit register (`CAP-3`) | Shared endpoints | Needs Windows validation | M | Next |
+| 10 | Suggest dealing valuation lines from a hard-closed ledger period | Close snapshots | Reject if dates differ from the dealing | M | Next |
+| 11 | Management fee accrual on class net assets | Existing fee journals | Needs signed rate, basis and day count | M | Later |
+| 12 | Class high-water-mark state from retained dealings | Share-class economics | Needs crystallisation terms | L | Later |
+| 13 | Equalisation or series accounting | Equalisation blueprint | Contract-specific; do not infer | L | Later |
+| 14 | Several classes sharing one portfolio | Amount allocator | Needs an approved class allocation method | L | Later |
+| 15 | Transfers between investors | Unit register | Needs price and tax treatment | M | Later |
+| 16 | Distribution reinvestment as a later dealing | Dealing and distribution | Needs an election record | M | Later |
+| 17 | Redemption notice periods and gates | Dealing | Needs governed fund terms | M | Later |
+| 18 | Shared expense workpaper tied to posted lines | Amount allocator, journals | Must not post a second expense | M | Later |
+| 19 | Capital close checklist from register and comparison | Close cockpit | Must not close periods | M | Next |
+| 20 | Investor concentration and redemption impact | Unit register, ladder | Inspection only | S | Experiment |
+| 21 | Durable sleeve budgets for a personal portfolio | Sleeve planner | Needs one authority shared with orders | L | Experiment |
+| 22 | Sleeve statement using the unit method | Unit register | Must be labelled virtual, not legal ownership | M | Experiment |
+| 23 | Allocate financing cost to sleeves | Journal dimensions | Must sum to the posted charge | L | Experiment |
+| 24 | Master-feeder and umbrella structures | None | No demonstrated need | L | Leave unchanged |
+| 25 | Investor portal or transfer agency | None | Outside product scope | L | Leave unchanged |
+
+Items 1 to 4 were chosen together because each is weak alone: a register nobody can correct is a
+trap, and one nobody can compare with the ledger is a second book. They ranked above fees and
+equalisation, whose contractual terms are not available, and above durable sleeves, which need an
+authority shared with order management.
+
+The recommended next batch is 7, 6 and 5: draft journals from approved dealings, evidence of payment,
+then the ladder fed from both. Ordinary portfolios stay valid without a register, and the preview
+routes, commitment workflow and hard-close reconciliation remain as they were.

@@ -35,7 +35,6 @@ export function owner(file) {
   if (first === "design-system" && Object.hasOwn(layerEdges, second)) return second;
   if (first === "design-system") {
     if (second === "tokens.ts" || second === "fonts.css" || second === "label-case.ts") return "foundations";
-    if (second === "primitives.tsx") return "adapters"; // Compatibility barrel.
     if (["masthead.tsx", "nav-rail.tsx", "trust-strip.tsx"].includes(second)) return "workstation";
     if (second === "assets.ts") return "adapters";
     return "primitives";

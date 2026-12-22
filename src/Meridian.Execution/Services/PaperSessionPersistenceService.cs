@@ -684,41 +684,6 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Converts a lightweight <see cref="ExecutionFill"/> into an <see cref="ExecutionReport"/>
-    /// and records it against the session via <see cref="RecordFillAsync"/>.
-    /// </summary>
-    public async Task RecordPaperFillAsync(
-        string sessionId,
-        ExecutionFill fill,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(fill);
-
-        var report = new ExecutionReport
-        {
-            OrderId = "paper-fill",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = fill.Symbol,
-            Side = fill.Quantity >= 0m ? OrderSide.Buy : OrderSide.Sell,
-            OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
-            OrderQuantity = Math.Abs(fill.Quantity),
-            FilledQuantity = Math.Abs(fill.Quantity),
-            FillPrice = fill.FillPrice,
-            Timestamp = fill.FilledAt
-        };
-
-        // ExecutionFill carries no venue or client execution id. Derive a stable synthetic order
-        // id from the exact report content it does carry so retrying this convenience path cannot
-        // mint a second paper-session FillId.
-        report = report with
-        {
-            OrderId = $"paper-{PaperSessionFillRecord.ComputeCanonicalFillId(report):N}"
-        };
-
-        await RecordFillAsync(sessionId, report, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Verifies that the current session portfolio matches the replayed fill-log state,
     /// optionally asserting that at least <paramref name="expectedFillCount"/> fills and
     /// <paramref name="expectedOrderCount"/> orders were persisted.

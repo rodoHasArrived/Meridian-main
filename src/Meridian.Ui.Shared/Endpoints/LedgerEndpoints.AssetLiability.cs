@@ -87,7 +87,8 @@ public static partial class LedgerEndpoints
                     context.RequestAborted).ConfigureAwait(false);
                 return baseline is null || compare is null
                     ? Results.NotFound()
-                    : Results.Json(AssetLiabilityRunHistory.Compare(baseline.Result, compare.Result), BondWorkflowEndpoints.Json);
+                    : Results.Json(await context.RequestServices.GetRequiredService<IAssetLiabilityAnalysisService>()
+                        .CompareAsync(baseline.Result, compare.Result, context.RequestAborted).ConfigureAwait(false), BondWorkflowEndpoints.Json);
             }).ConfigureAwait(false)).WithName("CompareAccountAssetLiabilityRuns"));
         OversightRead(app.MapPost(UiApiRoutes.LedgerAccountAssetLiabilityDedication, async (
             Guid ledgerBookId, Guid accountId, HttpContext context) =>
