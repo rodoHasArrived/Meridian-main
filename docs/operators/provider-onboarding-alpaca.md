@@ -115,6 +115,15 @@ fills and process restarts revoke readiness. Incomplete or inconsistent evidence
 The current execution portfolio lane supports Alpaca USD equities and standard US equity options;
 unsupported assets or missing provider fields block rather than supply guessed exposure.
 
+When the panel reports that retained orders still require broker recovery, **Orders awaiting
+broker evidence** lists each one: its local and broker order identity (or that no acknowledgement
+was retained), the question still open (submission, cancel or replace not confirmed, a working
+order not verified since it was retained, or an order finished here that the broker has not
+confirmed), the fill already booked here, and the last known quantity less that fill. Those figures are the last state this host processed, not the broker's. The list is a
+read: it does not resolve an order, release its reserved quantity or send anything. Synchronize
+and reconcile asks the broker about each order; until it answers, the order is not sent again. If
+the order book cannot be read the panel says so instead of showing an empty list.
+
 Broker dispatch identities and processed order watermarks are retained under the configured data
 root's `execution` directory and bound to the verified broker account/environment. Keep these files
 with the durable execution inbox. Do not delete them to clear a blocked order or share a data root

@@ -433,6 +433,127 @@ public sealed class FundAccountEndpointAuthorizationTests
         }
     }
 
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ShouldRequireTradeViewing()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ShouldRequireTenantAndCompanyScope()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task BrokerAccountChangesRoute_WithoutBrokerageSync_SaysSoInsteadOfReportingNoChanges()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
+    // Two accounts are synced twice through the real sync service, and both lose short selling on
+    // the second sync. The caller may see one, and is told of that account's change only.
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ReturnsChangesForVisibleAccountsOnly()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-account-changes-{Guid.NewGuid():N}");
+        try
+        {
+            var start = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var clock = new MovableClock(start);
+            var adapter = new ShortingPermissionAdapter(clock);
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            CreateAccountRequest Brokerage(Guid id, string code) => new(
+                id, AccountTypeDto.Brokerage, code, "Test brokerage", "USD", start.AddDays(-1), "tests");
+            await using var app = await CreateAppAsync(
+                [Brokerage(visible, "PA-VISIBLE"), Brokerage(hidden, "PA-HIDDEN")],
+                [(AccessScopeKindDto.Account, visible)],
+                UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton<TimeProvider>(clock);
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [adapter],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var sync = app.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+            foreach (var shortingEnabled in new[] { true, false })
+            {
+                adapter.ShortingEnabled = shortingEnabled;
+                foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+                    await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+                clock.Now = clock.Now.AddMinutes(15);
+            }
+
+            var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var log = document.RootElement;
+            log.GetProperty("attentionCount").GetInt32().Should().Be(1);
+            log.GetProperty("accounts").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            var transition = log.GetProperty("transitions").EnumerateArray().Should().ContainSingle().Subject;
+            transition.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            transition.GetProperty("previousConfirmedAt").GetDateTimeOffset().Should().Be(start);
+            transition.GetProperty("reportedAt").GetDateTimeOffset().Should().Be(start.AddMinutes(15));
+            var change = transition.GetProperty("changes").EnumerateArray().Should().ContainSingle().Subject;
+            change.GetProperty("subject").GetString().Should().Be("Short selling");
+            change.GetProperty("kind").GetString().Should().Be("Narrowed");
+            change.GetProperty("needsAttention").GetBoolean().Should().BeTrue();
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("PA-HIDDEN");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class MovableClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class ShortingPermissionAdapter(MovableClock clock) : IBrokeragePortfolioSync
+    {
+        public bool ShortingEnabled { get; set; }
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                new BrokerageExternalAccountDto(ProviderId, externalAccountId, externalAccountId, "active", "USD", clock.Now),
+                new BrokerageBalanceSnapshotDto(1_000m, 5_000m, 10_000m, "USD"),
+                [],
+                clock.Now,
+                AccountSnapshot: new BrokerageAccountSnapshotDto(ProviderId, externalAccountId, clock.Now, "USD", "active",
+                    BrokerageMarginRegime.RegulationT, Cash: 1_000m, Equity: 5_000m, BuyingPower: 10_000m,
+                    ShortingEnabled: ShortingEnabled),
+                IsComplete: true));
+    }
+
     private sealed class MarginAccountPortfolioAdapter(DateTimeOffset asOf) : IBrokeragePortfolioSync
     {
         public string ProviderId => "alpaca";

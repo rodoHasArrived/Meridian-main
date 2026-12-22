@@ -3,8 +3,8 @@
 **Status:** active assessment; the implemented slice is described in
 [declarative connectors](../development/declarative-connectors.md)
 **Owner:** core-team
-**Reviewed:** 2026-12-14
-**Baseline:** `origin/main` at `052b5b5e`
+**Reviewed:** 2026-12-22
+**Baseline:** `origin/main` at `052b5b5e` (first assessment); batch 7 at `d762cf7e`
 
 This document records an evidence-based assessment of how Meridian integrates external financial
 providers, the opportunities found, the alternatives considered, the target architecture, what the
@@ -90,7 +90,7 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 13 | Connector management API (validate, preview, export, activate) | Configuration only via files | 4.0 | P2 | **Partly implemented** (batch 2: read-only catalog, validate/export, revisions, receipts; batch 4: offline preview against sample responses; no activation) |
 | 14 | Provider Management Center over the shared seam (browser + WPF) | No single view of installed/configured/healthy | 3.9 | P2 | Roadmap |
 | 15 | Schema-generated instance settings UI | Per-provider screens | 3.6 | P3 | Roadmap |
-| 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | **Partly implemented** (batch 5: cash dividends and splits into Security Master ingest; reference data and fixings remain) |
+| 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | **Partly implemented** (batch 5: cash dividends and splits into Security Master ingest; batch 7: exchange-rate fixings into the reference-rate workflow; reference data, interest-rate fixings and curves remain) |
 | 17 | CSV/Parquet file and SFTP transports | Vendor file drops | 3.6 | P3 | **Partly implemented** (batch 6: CSV response pages over REST; Parquet, SFTP and local files remain) |
 | 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
 | 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
@@ -110,6 +110,12 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | **Partly implemented** (batch 4: receipt-derived health API, `failed` receipts for transport failures; batch 6: health orders source resolution and the resolve preview; not yet in Quality Watch) |
 | 34 | Converge declarative acquisition specs with `ProviderIntegrationManifest` templates (shared transport, network policy, revision store, operator activation workflow) | Two configuration-driven REST runtimes | 4.2 | P2 | Roadmap |
 | 33 | Generalize instance identity to built-in historical adapters | Built-ins cannot run two accounts | 3.7 | P3 | Roadmap |
+| 36 | Capability-only definitions | A provider without daily bars could not be described at all | 4.3 | P1 | **Implemented** for exchange-rate fixings (batch 7); corporate actions still need bars |
+| 37 | Explicit exchange-rate quotation direction and quoted units | Only foreign-per-base publishers could be represented | 4.2 | P1 | **Implemented** (batch 7) |
+| 38 | Publisher choice in operator workflows instead of vendor literals | Accounting screen named one publisher in code | 3.9 | P1 | **Implemented** for FX rate sets (batch 7) |
+| 39 | Interest-rate fixings and curves through configuration (`ISecurityRateObservationProvider`) | Loan indices limited to compiled publishers | 4.1 | P2 | Roadmap |
+| 40 | Capability-neutral acquisition receipts, so fixings and corporate actions feed instance health | Receipts are shaped for daily bars | 3.8 | P2 | Roadmap |
+| 41 | Compare two publishers' fixings of one date before a rate set is approved | A single wrong fixing is not visible | 3.6 | P3 | Roadmap |
 
 Challenge against simpler alternatives:
 
@@ -163,6 +169,12 @@ for the named opportunity. The evidence column names the implementation seam on 
 | 33 | ProviderFactory, ProviderConnectionDto | Large | Preserve legacy aliases while binding native instances to explicit accounts. | Two native instances coexist and an old configuration still selects its original source. |
 | 34 | ProviderIntegrationManifest runtime, declarative catalog | Large | Share reviewed transport primitives while preserving staging and synchronous backfill semantics. | Equivalent definitions face equivalent egress checks in both paths. |
 | 35 | ResolvedHistoricalSourceReader | Medium | Record all hard exclusions before ranking. Retain auditable opt-in for legacy consumers. | Pinned unavailable sources yield explicit unavailability without substitution. |
+| 36 | DeclarativeConnectorSpec | Medium | Keep existing definition digests. A provider without bars must not enter backfill. | A fixings-only instance is absent from historical providers and explains why. |
+| 37 | ReferenceFxPairResolver | Small | Never infer direction. Keep the published number in evidence. | A per-100 quote resolves correctly in both directions. |
+| 38 | Reference-rate source list, FX rate-set editor | Small | Keep operator approval. Never choose a publisher for a caller. | A configured publisher fills a quote that still needs approval. |
+| 39 | ISecurityRateObservationProvider, loan index fixings | Medium | Declare rate unit, day meaning and publication lag. Recording stays a separate permission. | A configured index is compared with recorded fixings before recording. |
+| 40 | DeclarativeAcquisitionReceipt | Large | Version the receipt without invalidating sealed ones. | A fixing shape change raises drift for that capability only. |
+| 41 | IReferenceFxFixingSource, upstream lineage | Medium | Show differences; never average or replace a publisher. | Two publishers differing beyond a tolerance are shown before approval. |
 
 ## 4. Alternatives compared
 
@@ -532,6 +544,60 @@ Not done in this batch: CSV corporate actions, CSV pagination, Parquet, SFTP and
 transports; health for compiled adapters; health in composite failover without a policy and in
 Quality Watch; browser or WPF display of health findings.
 
+## 6f. Batch 7 (December 22): exchange-rate publishers through configuration
+
+Baseline `origin/main` at `d762cf7e`. Open PRs were checked: none changes the declarative runtime, the
+reference-rate contracts or the FX rate-set editor. #4572 (broker entitlement verdicts), #4518
+(provider differences) and #4382 (source coverage for close) are adjacent.
+
+The first six batches let a new *price* vendor in without code. They did not let in any other kind of
+provider: a definition without `historicalBars` was refused, and the exchange-rate workflow had one
+compiled publisher whose name was written into the accounting screen.
+
+| Pass | Evidence at this baseline | Consequence for this batch |
+| --- | --- | --- |
+| A | `accounting-screen.entity-fx-rates.tsx` sent `source: "ecb"`; `IReferenceFxFixingSource` had one implementation, registered by hand in `ReferenceRateServiceRegistration`. | The screen lists connected publishers; configured instances register through the same contract. |
+| B | Instance identity, environment and secret reference already exist for declarative instances. | Reuse them. The instance ID is the publisher name; `ecb` and `nyfed` are reserved. |
+| C | `DeclarativeConnectorSpec` held every bar field as required, so one capability defined the whole type. | Move bar settings to `DeclarativeHistoricalBarsSpec`; each capability is optional and typed. |
+| D | Schema v1 required `historicalBars`. | At least one of `historicalBars` or `fxFixings`. |
+| E | Assembly plugins and process isolation are unchanged. | Not needed for a read-only JSON publisher. |
+| F | Instances are activated with the backfill set. | A fixings instance is activated by its first request; a missing secret is reported on each request. |
+| G | Budgets with scope `instance` lived inside one adapter. | An instance with both capabilities shares one registry budget. |
+| H | The FX endpoints used the only source when none was named. | With several, an unnamed source is refused with the list. Publishers are never ranked or substituted. |
+| I | `ReferenceFxPairResolver` matched only fixings whose base side was the publisher's base currency, so "1 USD = 4.05 PLN" from a Polish publisher could not be expressed. | Direction is declared, both directions resolve, and per-100 quotes are stated for one unit without losing the published number. |
+| J | Two publishers can legitimately differ. | No cross-publisher comparison yet (#41). |
+| K | An approved rate stores its evidence text durably. | The text carries the instance revision, which is retained first; failure to retain returns nothing. |
+| L | `PermittedUses` was enforced for bars and exports only. | Fixings need `valuation` before anything is sent. |
+| M | The rate-set editor had one button for one vendor. | Publisher choice with the publisher's own description. No WPF rate-set editor exists to align. |
+| N | No change. | AI drafting remains optional. |
+| O | Host confinement, redirects, size limits and secret handling live in the shared fetch path. | Fixings use that path; no new egress or permission. |
+| P | The preview ran bars only. | The preview runs fixings too. |
+| Q | Alternatives below. | Extend existing seams; no new assembly or registry. |
+
+Alternatives considered:
+
+- *Write another compiled publisher per central bank.* Each is a core change, and each would hit the
+  quotation-direction limit in the resolver.
+- *Route fixings through the staging manifest runtime.* It stages records for later review; the
+  rate-set editor needs a synchronous answer for one pair and date, and already has its own approval.
+- *Infer the direction from the rate's size.* Rates near one make this unsafe, and a wrong guess
+  silently inverts an accounting rate.
+- *Invert at admission so every fixing has the ECB's shape.* It would round a published number and
+  replace it in the evidence.
+
+Implemented: `DeclarativeFxFixings.cs` (contract and validation), `DeclarativeHistoricalBarsSpec`,
+`DeclarativeHistoricalDataProvider.FxFixings.cs`, `DeclarativeReferenceFxSource`,
+`ProviderServiceExtensions.AddDeclarativeReferenceFxSources`, `ReferenceFxFixingDto.QuotedUnits`, both
+directions in `ReferenceFxPairResolver`, offline preview of fixings, and the publisher choice.
+
+Compatibility: existing definitions export the same text, so their revisions and receipts are
+unchanged. ECB results are unchanged. `quotedUnits` is a new response field with value 1 for existing
+sources. `GET /api/reference-rates/fx/*` without `source` still works with one publisher and is
+refused with several. Definitions or instances named `ecb` or `nyfed` are now refused.
+
+Not done: pagination, CSV and receipts for fixings; interest-rate fixings; comparison between
+publishers; activation without restart.
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
@@ -539,7 +605,7 @@ Quality Watch; browser or WPF display of health findings.
 | 1 | Contract and identity convergence: one instance identity for built-in and declarative historical providers, bound to `ProviderConnectionService` | Batch 1 | Two accounts of any vendor | Built-in adapters run as instances; routing names instances | Credential scoping, migration of existing names |
 | 2 | Dynamic registration and discovery API, converged with the `ProviderIntegrationManifest` activation workflow (#34) | 1 | Validate/preview/activate without restart | Hot add/remove with config revision recorded | Config tampering, approvals |
 | 3 | Runtime lifecycle: health per instance from acquisition evidence (receipt-derived health API delivered in batch 4; health-ordered source resolution delivered in batch 6; Quality Watch, composite failover and compiled-adapter health remain) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
-| 4 | Declarative capabilities beyond bars (corporate actions delivered in batch 5 for dividends and splits; CSV pages for daily bars delivered in batch 6; reference data, fixings, capability-only definitions and file transports remain) | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
+| 4 | Declarative capabilities beyond bars (corporate actions delivered in batch 5 for dividends and splits; CSV pages for daily bars delivered in batch 6; exchange-rate fixings and definitions without bars delivered in batch 7; reference data, interest-rate fixings, curves and file transports remain) | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
 | 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (delivered in batch 3 for daily bars, including backfill source policies and compiled-provider declarations; a host-wide default policy remains) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
 | 7 | Reconciliation intelligence with upstream lineage (lineage-counted corporate-action confirmation delivered in batch 5; daily-bar agreement remains) | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |

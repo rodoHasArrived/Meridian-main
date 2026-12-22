@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Backtesting.FillModels;
 using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Portfolio;
+using Meridian.Backtesting.Portfolio.BrokerFees;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
@@ -80,6 +81,9 @@ public sealed partial class BacktestEngine(
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
         if (rawCanonical && request.PopulateAssetEventsFromSecurityMaster)
             throw new InvalidOperationException("Canonical settlement mode cannot be combined with PopulateAssetEventsFromSecurityMaster; select one source accounting mode.");
+        // Resolve a broker fee schedule before any data is read, so an unknown, re-versioned or
+        // non-equity schedule refuses the run instead of falling back to another commission model.
+        var feeSchedule = BrokerFeeScheduleSelection.Resolve(request);
         await using var rawCapture = new CanonicalReplayCapture();
 
         var startedUtc = DateTimeOffset.UtcNow;
@@ -277,7 +281,9 @@ public sealed partial class BacktestEngine(
         }
 
         // 3. Set up portfolio, fill models, context
-        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request), lotConventions);
+        if (feeSchedule is not null)
+            BrokerFeeScheduleSelection.RequireShareLots(feeSchedule, lotConventions);
+        var commissionModel = FaceValueQuotedCommissionModel.Wrap(BuildCommissionModel(request, feeSchedule), lotConventions);
         // Backtest books are bound to the posting chart: unknown accounts and lines without
         // functional-currency detail are hard errors rather than silently accepted postings.
         var ledger = new BacktestLedger(LedgerPolicy.Trading());
@@ -721,28 +727,6 @@ public sealed partial class BacktestEngine(
             }
 
             yield return evt;
-        }
-    }
-
-    /// <summary>
-    /// Applies a prepared immutable corporate-action plan to HistoricalBar events while preserving
-    /// streaming for the execution pass.
-    /// </summary>
-    internal static async IAsyncEnumerable<MarketEvent> ApplyCorporateActionPlanAsync(
-        IAsyncEnumerable<MarketEvent> source,
-        string symbol,
-        CorporateActionAdjustmentPlan adjustmentPlan,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(adjustmentPlan);
-
-        await foreach (var evt in source.WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (evt.Payload is HistoricalBar bar)
-                yield return evt with { Symbol = symbol, Payload = adjustmentPlan.Apply(bar) };
-            else
-                yield return evt;
         }
     }
 
@@ -1480,9 +1464,13 @@ public sealed partial class BacktestEngine(
         };
     }
 
-    private static ICommissionModel BuildCommissionModel(BacktestRequest request) =>
+    private static ICommissionModel BuildCommissionModel(BacktestRequest request, IBrokerFeeSchedule? feeSchedule) =>
         request.CommissionKind switch
         {
+            BacktestCommissionKind.BrokerSchedule => new BrokerFeeScheduleCommissionModel(
+                feeSchedule ?? throw new InvalidOperationException("A broker fee schedule run reached replay without a resolved schedule."),
+                BrokerFeeScheduleSelection.NativeMarket,
+                BrokerFeeScheduleSelection.NativeCurrency),
             BacktestCommissionKind.Free => new FixedCommissionModel(0m),
             BacktestCommissionKind.Percentage => new PercentageCommissionModel(
                 basisPoints: request.CommissionRate,

@@ -385,9 +385,29 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
         {
             SpreadDv01 = spreadDv01,
             IndependentCheck = IndependentCheck(request, priceFlows, convention, paymentsPerYear, yield, measures, ct),
-            // Floating coupons are projected from retained fixings and curves, so there is no declared fixed contract to rebuild.
-            IndependentScheduleCheck = IndependentScheduleCheck(request, null, ct)
+            IndependentScheduleCheck = IndependentScheduleCheck(request, () => new(issue, maturity, settlement, 0m, false,
+                dayCount, declared.Conventions.CouponCashBasis, declared.Spec!, convention, paymentsPerYear, yield, accrued,
+                clean, measures, flows)
+            {
+                Compatibility = model.Compatibility,
+                Floating = new(indexName, economicDate, leg.SpreadBps.GetValueOrDefault(), leg.RateUnit, leg.CapRate, leg.FloorRate,
+                    RetainedFixings(leg, observedFixings.Receipts), curve, spreadDv01)
+            }, ct)
         };
+    }
+
+    /// <summary>Every retained fixing in its source's own unit: declared rows and scalars use the leg's unit, receipts are fractions.</summary>
+    private static BondScheduleObservedFixing[] RetainedFixings(StructuredCashFlowLeg leg,
+        IReadOnlyDictionary<DateOnly, BondObservedFixingReceipt> receipts)
+    {
+        var fixings = (leg.ResetSchedule ?? []).Where(static row => row.FixingRate is not null)
+            .Select(row => new BondScheduleObservedFixing(row.ResetDate, row.FixingRate!.Value, leg.RateUnit)).ToList();
+        if (!leg.HasDeclaredResetSchedule && leg is { CurrentIndexResetDate: { } resetDate, CurrentIndexRate: { } rate }
+            && !string.IsNullOrWhiteSpace(leg.CurrentIndexRateSource) && fixings.All(fixing => fixing.ResetDate != resetDate))
+            fixings.Add(new(resetDate, rate, leg.RateUnit));
+        fixings.AddRange(receipts.Select(static receipt =>
+            new BondScheduleObservedFixing(receipt.Key, receipt.Value.Fixing.RateFraction, SecurityCouponRateUnit.Fraction)));
+        return [.. fixings];
     }
 
     private static bool TryBuildFloating(Guid securityId, StructuredCashFlowLeg leg, DeclaredScheduleResolution declared,
@@ -492,21 +512,17 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
     }
 
     /// <summary>
-    /// Runs the opt-in schedule-level engine from the declared contract terms (null for floating bonds,
-    /// which have none to rebuild). Like the pricing check, any engine failure is reported in the check
-    /// and never alters or blocks the Meridian result.
+    /// Runs the opt-in schedule-level engine from the declared contract terms. Like the pricing check,
+    /// any engine failure is reported in the check and never alters or blocks the Meridian result.
     /// </summary>
     private BondScheduleIndependentCheckResult? IndependentScheduleCheck(BondAnalyticsRequest request,
-        Func<BondScheduleIndependentCheckInput>? input, CancellationToken ct)
+        Func<BondScheduleIndependentCheckInput> input, CancellationToken ct)
     {
         if (!request.IncludeIndependentCheck)
             return null;
         if (_scheduleCheck is null)
             return BondScheduleIndependentCheckResult.Unavailable("None", null,
                 "No independent schedule engine is registered on this host.");
-        if (input is null)
-            return BondScheduleIndependentCheckResult.NotComparable(_scheduleCheck.GetType().Name, null, string.Empty,
-                "Floating coupons are projected from retained fixings and curves; the schedule-level check re-derives fixed and zero-coupon contracts only.");
         try
         {
             return _scheduleCheck.Check(input(), ct);

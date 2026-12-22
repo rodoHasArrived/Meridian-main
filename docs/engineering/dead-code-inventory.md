@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-20
+**Reviewed:** 2026-12-21
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -321,7 +321,7 @@ Checked and kept:
 | `Meridian.Execution.TaxLotAccounting` (`ITaxLotSelector`, `TaxLotSelectors`, `TaxLotAccountingMethod`) | No production caller, and a fourth FIFO/LIFO/HIFO ordering beside `OpenLotReliefService`, `SimulatedPortfolio` and `PaperPosition`. | Retain. `CanonicalLotReliefParityTests` uses it as the execution leg of the three-way relief parity check, and the 2026-12-14 open-source acquisition plan (NO03) names `TaxLotSelectors.SpecificId` as its relief entry point. |
 | `Meridian.Execution.Allocation` (`IAllocationEngine`, `ProportionalAllocationEngine`, `BlockTradeAllocator`) | Tests only. `BlockTradeAllocator` posts ledger lines directly, outside the governed fill-posting path. | Owner decision. The 2026-12-11 session-fill review describes block allocation as an existing capability, so removing it is a product statement, not cleanup. If it is wired, route its postings through the fill-accounting handoff. |
 | `CanonicalOpenLotAdapter`, `CanonicalTaxLotAdapter` | Called only by tests. | Retain: documented shadow-cutover guards for the canonical lot contract. |
-| `ExecutionFill` and `FillType` | Reached only through `PaperSessionPersistenceService.RecordPaperFillAsync`, whose callers are tests. | Candidate. It sits on the persisted paper-session path, so confirm no stored record needs it first. |
+| `ExecutionFill` and `FillType` | Reached only through `PaperSessionPersistenceService.RecordPaperFillAsync`, whose callers are tests. | Removed 2026-12-21; see the third pass of that date below. |
 | `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one is registered only by the WPF feature module). | Candidates for a separate change; the WPF registration needs a Windows build. |
 | `ICarryForecastOverlay` and `CarryTradeBacktestStrategy` | The interface has no implementation and the strategy is never constructed. | Candidate. Public Backtesting SDK surface. |
 
@@ -395,6 +395,81 @@ Deferred candidates from the audits (not changed here):
 | Five `benchmarks/*` probe projects | Outside `Meridian.sln` and built by no workflow. |
 | Duplicate make targets | `collect-debug-minimal`, `doctor-fix`, `diagnose-build` and `install-docker` repeat another target's recipe. |
 | Reporting helpers in `Meridian.Ui.Shared` | `ResolveReportWriterGridValidationChecks` (3 copies), `EnsureNoDuplicateProperties` / `EnsureLegacyRootShape` (2 each) and the strategy-briefing formatters shared by the web endpoint and the WPF service. |
+
+### 2026-12-21 second pass: shared rollout rules, small duplicate helpers and unrun script suites
+
+Baseline `d9348c87`. The first 2026-12-21 pass is pull request #4549 (report-writer grid checks,
+unused package references, make targets); nothing below repeats it. Candidates came from a rerun
+of the identical-static-helper scan (310 groups across `src`) and from running the Python suites
+that no lane discovered.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `MissingCanonicalProductionDimensions` | 93 identical lines in `AccountingMigrationRunArtifactStore` (refuses to retain a certified dimensional backfill without full coverage) and `AccountingProductionReadinessService` (reports the same gap for retained artifacts). Two copies of the list of eighteen canonical production dimensions. | Consolidated into `Meridian.Ui.Shared.Services.AccountingMigrationRolloutRules`. Names, order and messages are unchanged; `AccountingMigrationRolloutRulesTests` pins them. |
+| `MigrationKindCode` | Two identical copies (readiness and run execution) of the code retained in issue codes, run identifiers and `evidence://migration/...` references. | `AccountingMigrationRolloutRules.KindCode`. The test pins each code and fails when a new kind has no explicit code. |
+| `NormalizeLimit`, `DefaultRecentRunLimit`, `MaxRecentRunLimit` | Four identical copies in the provider-integration monitoring, staging-review, quarantine-review and identity-preview services. | `ProviderIntegrationRecentRunLimit` (`Default`, `Max`, `Normalize`). |
+| `UniqueSheetName`, `SanitizeSheetName` | Identical in `ClientGradeReportRenderer` and `FinancialReportDocumentRenderer`. | `Meridian.Documents.ExcelSheetNames`; `ExcelSheetNamesTests` pins the 31-character rule. |
+| `TryResolveFundProfileIdFromFundEventId` | Identical in `EvidenceSubjectResolver` and `PrivateCapitalFundEventEvidenceContributor`. | Moved to the existing `EvidenceContributionHelpers`. |
+| `GetArgValue` | Private copies in `DeploymentContext` and `StartupSummary` beside the public `CliModeResolver.GetArgValue` in the same folder. | Both call `CliModeResolver.GetArgValue`. |
+| `build/scripts/tests`, `build/scripts/docs/tests`, `build/scripts/ai/tests` | Of 30 Python test modules (298 tests), 28 ran in no lane: `run-script-tests.py` discovered only `tests/scripts`, and two workflows each run one module by name. Open since the 2026-12-07 review. Run by hand, two tests failed: seven dated plan and review documents had no row in their owning register. | `run-script-tests.py` now visits the three directories after `tests/scripts`, each through a fresh runner process because four module names repeat. Two of the 30 modules are written for pytest, which the lane does not install: the runner names them and prints them on every run instead of running them. `test_validate_budget` is run by the pipeline-benchmark workflow; `test_audit_provider_integration_actors` still runs in no lane. `test_run_script_tests.py` fails when a `tests` directory under `build/` is outside the lane. The seven rows are added to `docs/engineering/blueprints/README.md` and `docs/product/review-history.md`. This adds checks to the `verify-workflows` lane: a CI change for owner review. |
+| `AccountingReportPackageService.EvidenceReferencesReportIdentifier` | Found by review of the boundary matchers: this copy of `IsEvidenceTokenBoundary` had no guard for an index before the start, so an evidence link that begins with the package, certification or period identifier read `reference[-1]` and threw `IndexOutOfRangeException`. The copies in `ManualJournalEntryWorkbenchService` and `AccountingSystemIntegrationService` have the guard. | Fixed: the start of the link is a boundary. `AccountingReportPackageEvidenceIdentifierTests` covers it. |
+| `.agents/skills/fluentassertions/` | FluentAssertions 8.12.1 copies its own agent skill into the checkout on every local build (its `buildTransitive` target skips build servers). `check-ai-inventory` then reports drift and `regen` fails locally. | `Directory.Build.props` sets the package's documented opt-out, `FluentAssertionsSkill=false`. |
+
+`SharedRuleOwnershipRatchetTests` fails when a source file other than the owner declares one of
+the removed helpers again under its old name. Like the PostgreSQL identifier ratchet it is a
+tripwire for the spellings found so far, not a proof: the same rule under a new name passes.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `MigrationKindLabel` in the same two services | The copies differ: readiness says "Ledger-book migration scope" and "Close and reporting evidence migration", run execution says "Ledger-book scope" and "Close and reporting evidence". | Retain both; each is display text for its own message. |
+| `ReferencesScopedValue` / `IsEvidenceTokenBoundary` | Six matchers decide whether an evidence link names a scope value. The loop is identical in `AccountingMigrationRunArtifactStore`, `AccountingReportPackageService` and `AccountingPostingCandidatePostService`, but the boundary sets are not: the posting service does not treat `:` as the end of a value, `ManualJournalEntryWorkbenchService` and `AccountingMigrationRunExecutionService` also accept `=`, and `AccountingSystemIntegrationService` uses a different search. | Retain. One shared matcher changes which evidence links a posting or certification accepts. Candidate for a reviewed accounting change that first decides the boundary set. |
+| `FirstNonEmpty` in five corporate-action providers | Finnhub, Nasdaq Data Link and Twelve Data trim the value; Alpha Vantage and Tiingo return it untrimmed. | Retain; merging changes parsed provider values. |
+| `EnsureEnvironmentDefaults` in seven `*Startup` classes (an eighth, `DirectLendingStartup`, also calls the Security Master one) | Six lines each that default one schema variable. | Retain; a shared helper saves little and hides which variable each domain owns. |
+| `BuildUniqueSheetNames` / `SanitizeSheetName` in `Meridian.Ledger.BuiltInLedgerReportBinaryRenderer` | A third copy of the worksheet-name rule, one layer below `Meridian.Documents`. `XlsxWorkbookWriter.SanitizeSheetName` in `Meridian.Storage` is a different variant. | Deferred: one owner means a public type in `Meridian.Ledger` or a new friend assembly. |
+| Structured-export helpers in `FundOperationsWorkspaceReadService.StructuredExports` and `ReportPackRunReadService` | `BuildStructuredExportValidationChecks`, `ComputeStructuredExportRowHash`, `ResolveStructuredExportRowKey` and `BuildStructuredRow` are identical pairs. | Deferred: pull request #4549 edits `ReportPackRunReadService`. Take after it lands. |
+
+Sharper detail on a deferred item:
+
+| Area | Finding |
+| --- | --- |
+| Environment name resolution | Ten sites, not five. `HostStartup`, `ProductionServiceRegistrationPolicy.IsProductionEnvironment` and `NyseCredentialAccessPolicy` read `ASPNETCORE_ENVIRONMENT` first; `StorageFeatureRegistration.IsInMemoryGovernanceProfileEnabled` and `DemoWorkspaceCli` read `DOTNET_ENVIRONMENT` first; `ConfigurationResolutionRules` and `DeploymentContext` read `MDC_ENVIRONMENT` then `DOTNET_ENVIRONMENT`; `UserProfileRegistry` and `FileProviderCredentialStore` accept either variable saying Development or Test; the WPF fallback host reads `DOTNET_ENVIRONMENT` only. With `DOTNET_ENVIRONMENT=Development` and `ASPNETCORE_ENVIRONMENT=Production` the host environment is Production and `IsProductionEnvironment` is true, while the in-memory governance opt-in check and the two development-like checks see Development. Not traced: what each permissive answer then allows. These are fail-closed security decisions, so unifying them needs owner review and is not cleanup. |
+
+### 2026-12-21 third pass: one owner for two order rules, and the test-only fill model
+
+Baseline `a466050f`. An architectural-subtraction review of strategy, backtest, portfolio, order and
+execution code. Candidates came from a scan for identical helper bodies and inlined status sets, and
+a whole-word reference index over C#, F#, XAML, TypeScript, JSON and docs. No file below adds a use
+of a removed name on any open pull request. No booked amount, order decision, serialized
+contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| "Working order" status set (`PendingNew`, `Accepted`, `PartiallyFilled`, `PendingCancel`) | Written out five times: `OrderManagementSystem.GetOpenOrders`, the kill-switch sweep targets, the reducing-order reservation sum and two filters in `BrokerOrderSweep`. A sixth site in `BrokerageExecutionReconciliationService` spelled the same four plus `Cancelled` and `Expired`. `OrderStatusFacts` owned only the terminal set. | Consolidated into `OrderStatusFacts.IsWorking`. The reconciliation filter is now `IsWorking` or cancelled or expired. `SharedOrderRulesTests` classifies all nine statuses by hand and fails when the enum grows. |
+| Non-positive contract multiplier valued as 1 | `m > 0m ? m : 1m` in nine places across margin, risk sizing, trade gross value, the position tracker, session TCA, live run metrics and the aggregate exposure read models. | Consolidated into `ContractSizing.MultiplierOrOne` in `Meridian.Execution.Sdk`. Only the scalar floor moved; each caller keeps its own multiplication order. `SharedOrderRulesTests` holds hand-calculated option, future and outright gross values. |
+| `ExecutionFill`, `FillType`, `PaperSessionPersistenceService.RecordPaperFillAsync` | A second fill model beside `ExecutionReport`, with a conversion method on the persisted paper-session service that only tests called. The conversion ignored `FillType`, so a `Commission` or `Dividend` fill would have been booked as a trade. Nothing serialized or stored the type. | Removed. The 14 test sites build the same report through `tests/Shared/Execution/PaperFillReports.Trade` and call `RecordFillAsync`. |
+| `IsCoveredCallStrategy` and its two constants in `StrategyRunReadService` | A copy of `StrategyRunRepositoryVisibility.IsCoveredCall`, which already says visibility and promotion ask the same question. | Removed; the read service calls the owner. |
+| `RequireTerminalOutcome` in `LiveStrategyRunSession` and `StrategyLifecycleManager`; `RetainedScopeOf` in `StrategyRunReviewService` and `StrategyDeploymentDraftService` | Two pairs of identical private helpers. | One copy each, on `StrategyRunStore` and `StrategyRunRepositoryVisibility`. |
+| Private forwarders: `StrategyRunReadService.MapStatus` and `GetLastUpdatedAt`, `StrategyRunStore.ComputeRealismBoundInputHash`, `WalkForwardService.FormatParameterLabel` | Each only called the same-named method on its owner. The store's copy carried two contradicting summaries. | Removed; callers name the owner. |
+| `BacktestEngine.ApplyCorporateActionPlanAsync`, `OrderAuditMetadata.BuildRiskWarningsAuditMetadata`, `SecurityMasterAccountingEventSourceAdapter.ResolveAccountId`, `FillProcessingProgress.CumulativeFilledQuantity` | Internal or private members with no caller in `src`, `tests`, `benchmarks` or `tools`. `ResolveAccountId` would have returned `"unscoped-account"` as a fallback. | Removed. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `OrderManagementSystem.GetCompletedOrders` | Terminal statuses plus `PartiallyFilled`, so a partially filled order is in both the open and the completed list. | Retain. Narrowing it changes what the blotter and the brokerage sync read; needs its own reviewed change. |
+| `OrderManagementSystem.KillSwitch` reducing-order sum | Uses `Math.Abs(Quantity - FilledQuantity)`; the other remaining-quantity computations clamp at zero, so an over-filled order counts as remaining only here. | Retain; unifying it changes a kill-switch close-only decision. |
+| Multiplier checks in `PaperPosition`, `PaperTradingPortfolio` and `LedgerPostingConsumer` | They refuse a non-positive multiplier or use the raw value. | Retain. Booking must not value through a missing multiplier. |
+| Alpaca order-status mapping | The REST path (`MapAlpacaStatus`) and the trade-updates stream map `pending_new`, `pending_cancel` and unknown values differently (`PendingNew` / `PendingCancel` against `Accepted`). | Candidate for a reviewed behaviour change, not a merge. |
+| Alpaca and Robinhood side parsing | Some sites compare `"sell"` case-sensitively, others ignore case; an upper-case value reads as a buy at the former. | Candidate for a reviewed behaviour change. |
+| `LinearAccountStressModel` OCC option-symbol regular expression | Accepts digits in the root; `SecurityIdentifierNormalizer` does not. | Candidate; decides whether an adjusted option is stressed as an option. |
+| `PostSimulationTcaReporter` and `SessionTcaReporter` | Share constants, the median block and the commission-bps formula, but backtest notional has no multiplier or face-value scaling and session commission is nullable. | Retain as two reporters. The three shared pieces could move once `Meridian.Execution` and `Meridian.Backtesting` have a common owner for them. |
+| Strategy Designer expressions (`DesignerExpression`) and composed-strategy expressions (`StrategyExpression`) | Two expression languages. The designer grammar is closed and decimal so documents can reach live execution without script isolation; the composed grammar has functions, series and missing values. | Retain. |
+| `BaseBrokerageGateway` | No production subclass; its reconnect loop has no caller. Cited by the open-source acquisition plan. | Owner decision. |
+| `PositionSyncOptions.MaxConsecutiveFailures`, `BackOffInterval` | Describe a back-off that no code applies. | Candidate; public options. |
+| `IExternalStatementSource`, `NullExternalStatementSource`, `ExternalStatementReconciliationSourceAdapter` | A forwarding adapter over a seam whose only implementation returns nothing. | Candidate; it is the plug-in point for a statement provider. |
+| `RiskEscalationQueueService.JoinTokens` | Public forwarder to `RiskEscalationMetadata.JoinTokens` with two source callers and six test callers. | Candidate. |
 
 ## Removal Rules
 

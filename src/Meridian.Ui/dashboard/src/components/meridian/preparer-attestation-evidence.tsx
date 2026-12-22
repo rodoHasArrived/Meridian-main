@@ -6,6 +6,7 @@ import {
   PREPARER_ATTESTATION_DISCLOSURE,
   type AttestationScope
 } from "@/lib/single-principal-attestation-api";
+import { TimeText } from "@/components/ui/time-text";
 import type {
   PreparerAttestationEvidenceProjection,
   PreparerEvidenceAcknowledgment
@@ -41,7 +42,7 @@ export function PreparerAttestationEvidence({ projection, expectedScope, inline 
     <p role={unavailable ? "status" : undefined}>{summary}</p>
     <p className="text-muted-foreground">{boundary}</p>
     {available ? <>
-      <p className="text-xs text-muted-foreground">Assessed at {projection.assessedAt}. Source provenance: {projection.syntheticReceiptCount} synthetic; {projection.unclassifiedReceiptCount} unclassified. Unrevoked does not mean currently supported.</p>
+      <p className="text-xs text-muted-foreground">Assessed at <TimeText value={projection.assessedAt} precision="second" />. Source provenance: {projection.syntheticReceiptCount} synthetic; {projection.unclassifiedReceiptCount} unclassified. Unrevoked does not mean currently supported.</p>
       {projection.acknowledgments.map((entry) => <Acknowledgment key={entry.receipt.receiptId} entry={entry} scope={projection.scope} />)}
     </> : null}
     {projection.warnings?.length ? <ul className="list-disc space-y-1 pl-4" aria-label="Preparer evidence warnings">{projection.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
@@ -66,7 +67,7 @@ function Acknowledgment({ entry, scope }: { entry: PreparerEvidenceAcknowledgmen
     <p className="font-semibold">{known ? PREPARER_ATTESTATION_DISCLOSURE : "Review classification unavailable — unsupported receipt"}</p>
     <p>{applicability}</p>
     {known ? <>
-      <p className="break-words">{receipt.attestedBy} at {receipt.recordedAt}. {receipt.reason}</p>
+      <p className="break-words">{receipt.attestedBy} at <TimeText value={receipt.recordedAt} precision="second" />. {receipt.reason}</p>
       <p className="break-words text-xs">Source provenance: {receipt.sourceProvenance}. Source actor: {receipt.sourceActor ?? "Unrecorded"}.</p>
       <details className="rounded-md border border-border/60 p-2">
         <summary className="cursor-pointer font-semibold">Exact assertion and declaration</summary>
@@ -78,7 +79,7 @@ function Acknowledgment({ entry, scope }: { entry: PreparerEvidenceAcknowledgmen
             <div key={label}><dt className="font-semibold">{label}</dt><dd className="break-all font-mono">{value}</dd></div>)}
         </dl>
       </details>
-      {revocationMatches ? <p className="break-words">Revoked by {revocation.actor} at {revocation.recordedAt}: {revocation.reason}</p> : null}
+      {revocationMatches ? <p className="break-words">Revoked by {revocation.actor} at <TimeText value={revocation.recordedAt} precision="second" />: {revocation.reason}</p> : null}
       <PreparerAttestationProofDownload receiptId={receipt.receiptId} />
     </> : null}
   </article>;

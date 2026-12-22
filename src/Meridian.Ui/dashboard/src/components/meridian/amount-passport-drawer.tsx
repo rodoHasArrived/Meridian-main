@@ -10,6 +10,7 @@ import { amountPassportHref, amountPassportKey, getAmountPassport, parseAmountPa
 import { isApiError } from "@/lib/api-errors";
 import { NUMBER_PASSPORT_SCHEMA_VERSION, type AmountPassport, type AmountPassportIdentity, type AmountPassportReference, type AmountOrigin } from "@/types/amount-passport";
 import type { MarkFreshnessPresentation } from "@/lib/mark-freshness";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 export interface AmountPassportSelection {
   label: string;
@@ -179,7 +180,7 @@ export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, o
           value={width} onChange={event => onWidth(event.currentTarget.valueAsNumber)} />
       </label> : null}
       {baseline ? <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2">
-        <p>Comparison baseline · {baseline.asOf}</p>
+        <p>Comparison baseline · <AsOfText value={baseline.asOf} /></p>
         <Button size="sm" variant="ghost" onClick={onClearPin}>Clear comparison</Button>
       </div> : null}
       {proof && baselineProof && (

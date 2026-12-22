@@ -8,6 +8,7 @@ import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface EquitySeries {
   label: string;
@@ -64,7 +65,7 @@ export function EquityCurve({
   series,
   labels = [],
   drawdown = null,
-  valueFmt = (v) => v.toFixed(0),
+  valueFmt = (v) => formatDecimal(v, 0),
   crosshairIndex = null,
   onCrosshairChange,
   onPointActivate,
@@ -107,8 +108,8 @@ export function EquityCurve({
 
   const x = (i: number) => plotL + i * ((plotR - plotL) / denom);
   const y = (v: number) => eqT + (max - v) * ((eqB - eqT) / (max - min || 1));
-  const line = (pts: number[]) => pts.length === 0 ? "" : pts.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const area = (pts: number[]) => pts.length === 0 ? "" : `${line(pts)} L${x(n - 1).toFixed(1)},${eqB} L${x(0).toFixed(1)},${eqB} Z`;
+  const line = (pts: number[]) => pts.length === 0 ? "" : pts.map((v, i) => `${i === 0 ? "M" : "L"}${formatFixed(x(i), 1)},${formatFixed(y(v), 1)}`).join(" ");
+  const area = (pts: number[]) => pts.length === 0 ? "" : `${line(pts)} L${formatFixed(x(n - 1), 1)},${eqB} L${formatFixed(x(0), 1)},${eqB} Z`;
 
   const vTicks = fitValueTicks(min, max, valueTicks, eqB - eqT);
   const timeTickIndices = new Set(selectTimeTickIndices(Math.min(n, labels.length), plotR - plotL, timeTicks));
@@ -122,9 +123,9 @@ export function EquityCurve({
   const yD = (v: number) => ddT + Math.abs(v) * ((ddB - ddT) / ddSpan);
   const hasDrawdown = !!(drawdown && drawdown.length > 0);
   const ddArea = hasDrawdown
-    ? `M${x(0).toFixed(1)},${yD(0).toFixed(1)} ${drawdown
-        .map((v, i) => `L${x(i).toFixed(1)},${yD(v).toFixed(1)}`)
-        .join(" ")} L${x(n - 1).toFixed(1)},${yD(0).toFixed(1)} Z`
+    ? `M${formatFixed(x(0), 1)},${formatFixed(yD(0), 1)} ${drawdown
+        .map((v, i) => `L${formatFixed(x(i), 1)},${formatFixed(yD(v), 1)}`)
+        .join(" ")} L${formatFixed(x(n - 1), 1)},${formatFixed(yD(0), 1)} Z`
     : "";
 
   return (
@@ -221,8 +222,8 @@ export function EquityCurve({
           <g>
             <path d={ddArea} fill={DRAWDOWN} opacity="0.20" />
             <path
-              d={`M${x(0).toFixed(1)},${yD(drawdown[0]).toFixed(1)} ${drawdown
-                .map((v, i) => `L${x(i).toFixed(1)},${yD(v).toFixed(1)}`)
+              d={`M${formatFixed(x(0), 1)},${formatFixed(yD(drawdown[0]), 1)} ${drawdown
+                .map((v, i) => `L${formatFixed(x(i), 1)},${formatFixed(yD(v), 1)}`)
                 .join(" ")}`}
               fill="none"
               stroke={DRAWDOWN}
@@ -233,7 +234,7 @@ export function EquityCurve({
               0%
             </text>
             <text x={plotL - 8} y={ddB} fill={AXIS} textAnchor="end" style={labelFont}>
-              {ddMin.toFixed(0)}%
+              {formatDecimal(ddMin, 0)}%
             </text>
           </g>
         )}

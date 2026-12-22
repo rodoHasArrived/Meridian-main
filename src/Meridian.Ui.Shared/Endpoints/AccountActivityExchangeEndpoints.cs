@@ -49,6 +49,13 @@ public static class AccountActivityExchangeEndpoints
             return Results.Json(record, AccountActivityJsonContext.Default.AccountActivityProfileRecord);
         }).WithName("SaveAccountActivityProfile").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        group.MapGet("/profiles", async (HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var profiles = await Service(context).ListProfilesAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted);
+            return Results.Json(profiles, AccountActivityJsonContext.Default.AccountActivityProfileList);
+        }).WithName("ListAccountActivityProfiles");
+
         group.MapGet("/profiles/{profileId}", async (string profileId, int? revision, HttpContext context) =>
         {
             var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
@@ -65,6 +72,21 @@ public static class AccountActivityExchangeEndpoints
                 fileName ?? "activity.csv", context.Request.Body, context.RequestAborted);
             return Results.Json(stage, AccountActivityJsonContext.Default.AccountActivityStage);
         }).WithName("StageAccountActivityFile").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapGet("/stages", async (int? limit, HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var stages = await Service(context).ListStagesAsync(scope.TenantId!, scope.CompanyId!, limit, context.RequestAborted);
+            return Results.Json(stages, AccountActivityJsonContext.Default.AccountActivityStageList);
+        }).WithName("ListAccountActivityStages");
+
+        group.MapGet("/stages/{stageId}/retention", async (string stageId, HttpContext context) =>
+        {
+            var stage = await GetStageAsync(context, stageId);
+            return stage is null ? Results.NotFound() : Results.Json(
+                await Service(context).GetRetentionAsync(stage, context.RequestAborted),
+                AccountActivityJsonContext.Default.AccountActivityStageRetention);
+        }).WithName("GetAccountActivityStageRetention");
 
         group.MapGet("/stages/{stageId}", async (string stageId, HttpContext context) =>
         {

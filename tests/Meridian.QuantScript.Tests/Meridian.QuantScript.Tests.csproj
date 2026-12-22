@@ -34,6 +34,8 @@
 
   <ItemGroup>
     <None Include="Indicators\LeanVectors\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\docs\examples\quant-script\expected-shortfall.csx"
+          Link="Examples\expected-shortfall.csx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="..\..\src\Meridian.QuantScript.Worker\QuantScriptWorker.Sidecar.targets" />

@@ -48,7 +48,7 @@ public sealed class OrderNotionalRule : IRiskRule
         var escalateAt = _escalateOrderNotional();
         if (maxNotional is null or <= 0m && escalateAt is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         var context = OrderNotionalResolver.CreateContext(
@@ -63,7 +63,14 @@ public sealed class OrderNotionalRule : IRiskRule
 
         if (decision.Approved)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            // The nearer of the two thresholds is the one the order stayed under.
+            var ceiling = maxNotional is > 0m ? maxNotional : null;
+            var band = escalateAt is > 0m ? escalateAt : null;
+            var nearest = ceiling is { } c && band is { } b ? Math.Min(c, b) : ceiling ?? band;
+            return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+                context.OrderNotional is { } notional ? notional.Value : null,
+                nearest,
+                "order notional"));
         }
 
         var reason = decision.Reasons.FirstOrDefault() ?? "Order notional limit breached.";

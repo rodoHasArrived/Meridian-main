@@ -96,7 +96,7 @@ describe("QuantNotebook", () => {
     expect(trades).toHaveTextContent("Sell");
     expect(trades).toHaveTextContent("90");
     expect(trades).toHaveTextContent("0.25");
-    expect(trades).toHaveTextContent("2026-01-03T14:30:00.0000000+00:00");
+    expect(trades).toHaveTextContent("Jan 3, 2026, 14:30:00 UTC");
   });
 
   it("renders clear-output disabled reasons from the view model", () => {

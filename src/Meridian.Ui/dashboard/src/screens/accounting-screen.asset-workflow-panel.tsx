@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { AssetAccountingWorkflowViewModel } from "./accounting-screen.asset-workflow";
 import { TextArea } from "@/components/ui/text-area";
 import { Checkbox } from "@/components/ui/checkbox";
+import { TimeText } from "@/components/ui/time-text";
 
 export function AssetAccountingWorkflowPanel({ view }: { view: AssetAccountingWorkflowViewModel }) {
   const id = useId();
@@ -25,7 +26,7 @@ export function AssetAccountingWorkflowPanel({ view }: { view: AssetAccountingWo
     </div>
     {view.capability ? <p className="break-all text-xs">Authenticated operator: {view.capability.authenticatedActor}. Reviewed candidate: <span className="font-mono">{view.capability.candidateFingerprint}</span></p> : <p className="text-sm">Approval and posting remain unavailable until a matching supported workflow is loaded.</p>}
     {approval ? <div className="space-y-2 rounded border border-border p-3" aria-label="Retained asset approval receipt"><h5 className="text-sm font-semibold">Retained approval</h5>
-      <dl className="grid gap-2 text-xs sm:grid-cols-2"><div><dt>Approval identity</dt><dd className="break-all font-mono">{approval.approvalId}</dd></div><div><dt>Authenticated approver</dt><dd>{approval.approver}</dd></div><div><dt>Approved at</dt><dd>{approval.approvedAtUtc}</dd></div><div><dt>Evidence subject</dt><dd className="break-all font-mono">{approval.subjectId}</dd></div><div className="sm:col-span-2"><dt>Fund / book / period</dt><dd className="break-all font-mono">{view.capability?.fundProfileId} / {view.capability?.ledgerBookId} / {view.capability?.periodId}</dd></div><div className="sm:col-span-2"><dt>Approval rationale</dt><dd>{view.capability?.approvalDecision?.notes || "No rationale retained."}</dd></div><div className="sm:col-span-2"><dt>Receipt SHA-256</dt><dd className="break-all font-mono">{approval.contentHashSha256}</dd></div></dl>
+      <dl className="grid gap-2 text-xs sm:grid-cols-2"><div><dt>Approval identity</dt><dd className="break-all font-mono">{approval.approvalId}</dd></div><div><dt>Authenticated approver</dt><dd>{approval.approver}</dd></div><div><dt>Approved at</dt><dd><TimeText value={approval.approvedAtUtc} precision="second" /></dd></div><div><dt>Evidence subject</dt><dd className="break-all font-mono">{approval.subjectId}</dd></div><div className="sm:col-span-2"><dt>Fund / book / period</dt><dd className="break-all font-mono">{view.capability?.fundProfileId} / {view.capability?.ledgerBookId} / {view.capability?.periodId}</dd></div><div className="sm:col-span-2"><dt>Approval rationale</dt><dd>{view.capability?.approvalDecision?.notes || "No rationale retained."}</dd></div><div className="sm:col-span-2"><dt>Receipt SHA-256</dt><dd className="break-all font-mono">{approval.contentHashSha256}</dd></div></dl>
       <details className="text-xs"><summary className="cursor-pointer font-semibold">Inspect retained receipt bytes</summary>
         <div className="mt-2 space-y-2"><TextArea rows={2} aria-label="Exact retained approval receipt JSON" className="min-h-24 w-full font-mono" readOnly value={rawReceipt} />
           <div className="flex flex-wrap items-center gap-3"><Button type="button" size="sm" variant="outline" onClick={() => void copyReceipt()}>Copy exact receipt</Button>

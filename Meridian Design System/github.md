@@ -16,7 +16,7 @@ consumers in step:
 | --- | --- | --- |
 | `assets/brand`, `assets/icons`, `assets/fonts`, `tokens/fonts.css` | `src/Meridian.Ui/dashboard/src/assets`, `src/design-system/fonts.css` | `src/Meridian.Ui/dashboard/scripts/sync-design-system-assets.mjs` |
 | `tokens/*.css` | `src/Meridian.Ui/dashboard/src/styles/index.css` | `scripts/check_token_parity.py` |
-| `tokens/*.css` (light values) | `src/Meridian.Wpf/Styles/ThemeTokens.xaml`, `src/Meridian.Ui.Services/Services/ColorPalette.cs` | Hand-maintained; `scripts/check_contrast.py` holds `ColorPalette.cs` to the XAML |
+| `tokens/*.css` (light values) | `src/Meridian.Wpf/Styles/ThemeTokens.xaml`, `src/Meridian.Ui.Services/Services/ColorPalette.cs` | Hand-maintained; `scripts/check_token_parity.py` (pass 6) holds the XAML colours to `tokens/wpf-token-map.json`, and `scripts/check_contrast.py` holds `ColorPalette.cs` to the XAML |
 | `assets/fonts` | `src/Meridian.Wpf/Assets/Fonts` | `tests/Meridian.Wpf.Tests/Views/DesignSystemResourceTests.cs` |
 | `assets/brand` | `src/Meridian.Wpf/Assets/Brand` | Hand-copied |
 | `api/component-contracts.json` | Native React and WPF components | `scripts/generate_families.py`, `docs/COMPONENT_GOVERNANCE.md` |

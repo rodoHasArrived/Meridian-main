@@ -68,6 +68,10 @@ public sealed class QuantScriptGlobals
     public Meridian.Optimization.LotRelief.LotReliefResult OptimizeLotRelief(Meridian.Optimization.LotRelief.LotReliefRequest request) =>
         new Meridian.Optimization.LotRelief.LotReliefOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
 
+    /// <summary>Probability-weighted scenario tail-loss allocation with decimal financial verification and retained research inputs.</summary>
+    public Meridian.Optimization.Portfolio.ExpectedShortfallResult MinimizeExpectedShortfall(Meridian.Optimization.Portfolio.ExpectedShortfallRequest request) =>
+        new Meridian.Optimization.Portfolio.ExpectedShortfallPortfolio(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
     /// <summary>Reports whether the optimisation solver runtime is available, with its version and licence.</summary>
     public Meridian.Optimization.SolverAvailability OptimizerAvailability() => PortfolioBuilder.OptimizerAvailability();
 

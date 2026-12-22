@@ -119,9 +119,10 @@ public static class FinancialArrangementBreakEvenSolver
                 "Arrangements in different currencies are not compared; amounts are never converted without an explicit FX methodology.");
         if (baseline.Perspective != alternative.Perspective)
             Add("PerspectiveMismatch", ArrangementDiagnosticSeverity.Error, "alternative.perspective", "Solve from one perspective (both lender or both borrower).");
-        if (baseline.Principal != alternative.Principal || baseline.StartDate != alternative.StartDate)
+        if (baseline.Principal != alternative.Principal || baseline.StartDate != alternative.StartDate
+            || !FinancialArrangementDelayedDraw.Advances(baseline).SequenceEqual(FinancialArrangementDelayedDraw.Advances(alternative)))
             Add("FundingMismatch", ArrangementDiagnosticSeverity.Error, "alternative",
-                "Break-even compares offers for the same funding: both must advance the same principal on the same start date.");
+                "Break-even compares offers for the same funding: both must advance the same principal on the same dates.");
         decimal? discount = null;
         if (request.DiscountRate is null)
             Add("DiscountRateRequired", ArrangementDiagnosticSeverity.Error, "discountRate", "State the analytical discount rate; no default is assumed.");
@@ -148,7 +149,7 @@ public static class FinancialArrangementBreakEvenSolver
                     "With dated rate revisions, which rate to solve is ambiguous; solve an alternative without revisions.");
                 break;
             case ArrangementBreakEvenTerm.FloatingSpread when template is not { FloatingRate: true }:
-                Add("BreakEvenTermNotApplicable", ArrangementDiagnosticSeverity.Unsupported, "term", "A spread can be solved only for the floating-rate template.");
+                Add("BreakEvenTermNotApplicable", ArrangementDiagnosticSeverity.Unsupported, "term", "A spread can be solved only for a floating-rate template.");
                 break;
             case ArrangementBreakEvenTerm.UpfrontFee when (alternative.Fees ?? []).Any(f => f is not null && f.FeeId == UpfrontFeeId):
                 Add("FeeIdDuplicate", ArrangementDiagnosticSeverity.Error, "alternative.fees", $"The fee identifier {UpfrontFeeId} is reserved for the solved fee.");
@@ -265,7 +266,7 @@ public static class FinancialArrangementBreakEvenSolver
         // A solved fee is rounded to the cent and a solved rate to sixteen decimals of a fraction; a cent per cash date
         // bounds the residual. A result outside the bound is blocking, so it is never offered as solved terms.
         var tolerance = 0.01m * Math.Max(1, achieved.Preview.CashFlows
-            .Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest).Select(l => l.Date).Distinct().Count());
+            .Where(l => l.Component is not (ArrangementCashFlowComponent.CapitalizedInterest or ArrangementCashFlowComponent.Drawdown)).Select(l => l.Date).Distinct().Count());
         if (Math.Abs(residual) > tolerance)
             Add("BreakEvenResidualAboveTolerance", ArrangementDiagnosticSeverity.Error, "term",
                 $"The solved definition misses the baseline by {residual:N4}, more than the {tolerance:N2} bound of a cent per cash date; inspect the alternative for discontinuities.");

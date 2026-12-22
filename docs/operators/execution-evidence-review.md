@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-21
 
 Use this guide to follow an order through Meridian: what risk decided, how it filled, what the
 audit trail recorded, and whether the fill reached a ledger. It also covers the kill switch and
@@ -71,6 +71,37 @@ A rule's severity decides the outcome. **Warning** flags the order, **Error** re
 **Escalate** parks it for approval, and **Critical** rejects it and opens the circuit breaker.
 Read the current thresholds from `GET /api/risk/rules`. Changes go through
 `PUT /api/risk/rules/{ruleName}/config` and need `ManageOrders`.
+
+**Why an order was allowed.** An order that passed pre-trade risk keeps the answer on its
+`OrderSubmitted` audit entry. The entry's metadata records the verdict (`risk.decision`), how many
+rules were evaluated (`risk.rules.evaluated`), and for each rule in evaluation order its name,
+outcome, and the figure and limit it reported (`risk.rule.N.name`, `.outcome`, `.observed`,
+`.limit`, `.measure`). In the browser, open the order's execution journey and expand its
+submission event: the rules appear as a **Pre-trade risk checks** table.
+
+Read the outcomes as follows:
+
+| Outcome | Meaning |
+| --- | --- |
+| `Passed` | The rule admitted the order. With a figure, read it against the limit shown: it is normally under it. An order that reduces a position or a book already over its limit is also admitted, so the figure can be above the limit; the "what was measured" text then says so. Without a figure, the rule decided without quantifying; "not reported" is not zero. |
+| `PassedWithWarning` | Admitted with a warning, for example concentration inside its observe band. |
+| `NotApplicable` | No limit is configured for the rule, or it does not govern this order or account. This is not headroom. |
+| `Flagged` | A warning-severity rule found a breach and the order was admitted with it recorded. |
+| `ReleasedByApproval` | The rule asked for approval and a recorded approval released it. |
+
+`risk.decision` of `NotEvaluated` means the order manager had no risk validator: no rule was
+checked. `risk.rules.evaluated` of `NotReported` means a validator decided without naming its
+rules. Neither is a clean evaluation. Order notional, gross exposure, symbol concentration,
+position limit and broker buying power report figures on a pass; the other rules report an outcome
+only. The position limit reports the size of the projected position, long or short. Figures are
+as measured when the order was admitted. Refused orders keep their breaches under
+`violation.*` on the `OrderRejected` entry as before, and leave no `OrderSubmitted` entry.
+
+The same per-rule list returns to the submitter on the order result (`riskDecision.evaluations`),
+for refused orders as well, so a ticket can show which rules an order cleared. The order preview
+lists each measured figure as a `RISK_RULE_MEASURED` check before the order is sent. Those checks
+are informational and are left out of the preview revision, so a figure that moves while staying
+inside its limit does not make a reviewed ticket stale.
 
 ### 3. Read the fill and the audit trail
 

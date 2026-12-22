@@ -17,7 +17,7 @@ namespace Meridian.Strategies.Services;
 /// records promotion decisions, and creates new run entries for the target mode.
 /// Bridges the gap between promotion evaluation (F# policy) and operational execution.
 /// </summary>
-public sealed class PromotionService
+public sealed partial class PromotionService
 {
     private readonly IStrategyRepository _repository;
     private readonly BacktestToLivePromoter _promoter;
@@ -280,7 +280,9 @@ public sealed class PromotionService
             RequiredManualOverrideKind: requiredManualOverrideKind,
             BlockingReasons: blockingReasonSet)
         {
-            StrategyArtifactId = run.StrategyArtifactId
+            StrategyArtifactId = run.StrategyArtifactId,
+            RequiresWalkForwardEvidence = effectiveCriteria.RequireWalkForwardEvidenceForLive && targetMode == RunType.Live,
+            WalkForwardEvidence = walkForwardEvidence
         };
     }
 
@@ -1924,6 +1926,18 @@ public sealed record PromotionEvaluationResult(
     IReadOnlyList<string>? BlockingReasons = null)
 {
     public string? StrategyArtifactId { get; init; }
+
+    /// <summary>
+    /// True when the policy requires recorded walk-forward/out-of-sample evidence for this
+    /// promotion (paper to live under the default criteria).
+    /// </summary>
+    public bool RequiresWalkForwardEvidence { get; init; }
+
+    /// <summary>
+    /// The walk-forward evidence currently recorded on the source run, so an operator can see
+    /// which out-of-sample figures and retained report the policy judged; null when none is recorded.
+    /// </summary>
+    public StrategyRunWalkForwardEvidence? WalkForwardEvidence { get; init; }
 
     public static PromotionEvaluationResult NotFound(string runId) => new(
         RunId: runId, StrategyId: null, StrategyName: null,

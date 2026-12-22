@@ -5,11 +5,12 @@ import type { ContractualCashFlowResult, RateScenario } from "./contractual-cash
 export type ArrangementRateUnit = "Fraction" | "Percent" | "BasisPoints";
 export type ArrangementRepaymentKind = "Bullet" | "EqualPrincipal" | "LevelPayment" | "InterestOnlyThenEqualPrincipal" | "ExplicitSchedule";
 export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance";
-export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" | "AnnualRateOnLoanAccrualPeriods";
+export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" | "AnnualRateOnLoanAccrualPeriods"
+  | "AnnualRateOnUndrawnCommitment" | "PercentOfCommitment";
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";
-export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee" | "RedemptionPremium";
+export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee" | "RedemptionPremium" | "Drawdown";
 export const ARRANGEMENT_DAY_COUNTS = ["Actual360", "Actual365", "Thirty360", "ActualActualIsda", "ActualActualIcma"] as const;
 
 export interface FinancialArrangementTemplate {
@@ -26,6 +27,8 @@ export interface FinancialArrangementTemplate {
   allowsCapitalizedInterest?: boolean;
   /** Whether holder put rights are accepted. */
   allowsPuts?: boolean;
+  /** Whether principal is a commitment advanced on stated draw dates; such a template requires delayedDraw terms. */
+  usesDelayedDraw?: boolean;
   limitations: string[];
 }
 
@@ -56,6 +59,11 @@ export interface ArrangementFloatingRateTerms {
 /** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
 export interface ArrangementPrincipalRepayment { paymentDate: string; amount: string | number }
 
+/** An assumed advance; interest accrues from its date. Drawing is the borrower's election, never an obligation. */
+export interface ArrangementDraw { date: string; amount: string | number }
+/** Non-revolving commitment: undrawn amounts expire on the termination date, and any commitment fee stops there. */
+export interface ArrangementDelayedDrawTerms { commitmentTerminationDate: string; draws: ArrangementDraw[] }
+
 export interface FinancialArrangementDefinition {
   templateId: string;
   name: string;
@@ -78,6 +86,8 @@ export interface FinancialArrangementDefinition {
   capitalizedInterest?: ArrangementCapitalizedInterestTerms | null;
   /** Omitted when no put right is stated, so earlier definitions keep their hashes. */
   puts?: ArrangementPutProvision[] | null;
+  /** Delayed-draw templates only: principal is then the total commitment. Omitted otherwise. */
+  delayedDraw?: ArrangementDelayedDrawTerms | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }
@@ -100,6 +110,8 @@ export interface ArrangementCashFlowLine {
     rateUnit: ArrangementRateUnit;
     dayCount: string;
     yearFraction: BondDecimal;
+    /** Commitment fees only: day-count-weighted average undrawn commitment. */
+    averageUndrawn?: BondDecimal | null;
   } | null;
 }
 export interface ArrangementCashFlowTotals {
@@ -114,6 +126,27 @@ export interface ArrangementCashFlowTotals {
   lastPaymentDate: string | null;
   /** Present only for a hypothetical call scenario; included in totalPayments. */
   redemptionPremium?: BondDecimal;
+  /** Present only for delayed draws; proceeds, so never included in totalPayments. */
+  drawdowns?: BondDecimal;
+}
+
+export interface ArrangementCommitmentPeriod {
+  periodId: string;
+  accrualStart: string;
+  accrualEnd: string;
+  paymentDate: string;
+  openingUndrawn: BondDecimal;
+  drawn: BondDecimal;
+  expired: BondDecimal;
+  closingUndrawn: BondDecimal;
+}
+/** Period-by-period use of a delayed-draw commitment; every unit is drawn on a stated date or expires. */
+export interface ArrangementCommitmentUtilization {
+  commitment: BondDecimal;
+  totalDrawn: BondDecimal;
+  expiredUndrawn: BondDecimal;
+  commitmentTerminationDate: string;
+  periods: ArrangementCommitmentPeriod[];
 }
 
 export interface FinancialArrangementPreview {
@@ -126,6 +159,8 @@ export interface FinancialArrangementPreview {
   totals: ArrangementCashFlowTotals | null;
   engineResult: ContractualCashFlowResult | null;
   assumptions: string[];
+  /** Present only for a calculated delayed-draw arrangement. */
+  commitment?: ArrangementCommitmentUtilization | null;
   isHypothetical: boolean;
   isPostable: boolean;
   grantsTransactionAuthority: boolean;
