@@ -51,6 +51,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 [JsonSerializable(typeof(StrategyBuilderPeriodResponse))]
 [JsonSerializable(typeof(StrategyBuilderCombinationRequest))]
 [JsonSerializable(typeof(StrategyBuilderCombinationResponse))]
+[JsonSerializable(typeof(StrategyBuilderPlaceboRequest))]
+[JsonSerializable(typeof(StrategyBuilderPlaceboResponse))]
 [JsonSerializable(typeof(StrategyBuilderDividendHistory))]
 [JsonSerializable(typeof(IReadOnlyList<StrategyBuilderDividendSummary>))]
 [JsonSerializable(typeof(StrategyBuilderDividendImportRequest))]

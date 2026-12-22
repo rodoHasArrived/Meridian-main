@@ -226,6 +226,11 @@ finding into implementation work.
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
+- [Strategy, Order Management & Governed Execution Review (2026-12-20)](reviews/strategy-oms-governance-review-2026-12-20.md) —
+  status of the 2026-12-06 remainder at `4e42bf11`, a confirmed defect (the browser's live
+  promotion checklist lacked one required item, so no Paper -> Live approval sent from the browser
+  could succeed), the batch implemented alongside it (random-timing comparison, approval
+  readiness, orders awaiting broker evidence), and the ranked remainder
 - [Strategy, Order Management & Governed Execution Review (2026-12-21)](reviews/strategy-oms-governance-review-2026-12-21.md) —
   findings at `7572e5d5`, the batch implemented alongside it (variants tried on a saved definition
   are counted into the sweep's selection evidence; an admitted order retains each risk rule's

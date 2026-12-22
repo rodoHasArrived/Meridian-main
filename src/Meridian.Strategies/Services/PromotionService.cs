@@ -17,7 +17,7 @@ namespace Meridian.Strategies.Services;
 /// records promotion decisions, and creates new run entries for the target mode.
 /// Bridges the gap between promotion evaluation (F# policy) and operational execution.
 /// </summary>
-public sealed class PromotionService
+public sealed partial class PromotionService
 {
     private readonly IStrategyRepository _repository;
     private readonly BacktestToLivePromoter _promoter;

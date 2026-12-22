@@ -902,6 +902,7 @@ public static class UiApiRoutes
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
+    public const string PromotionApprovalReadiness = "/api/promotion/readiness";
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
@@ -1435,6 +1436,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderProviderSensitivity = "/api/workstation/strategy/builder/provider-sensitivity";
     public const string WorkstationStrategyBuilderPeriods = "/api/workstation/strategy/builder/periods";
     public const string WorkstationStrategyBuilderCombination = "/api/workstation/strategy/builder/combination";
+    public const string WorkstationStrategyBuilderPlacebo = "/api/workstation/strategy/builder/placebo";
     public const string WorkstationStrategyBuilderScanUniverse = "/api/workstation/strategy/builder/scan/universe";
     public const string WorkstationStrategyBuilderScanSignals = "/api/workstation/strategy/builder/scan/signals";
     public const string WorkstationStrategyBuilderScanPairs = "/api/workstation/strategy/builder/scan/pairs";

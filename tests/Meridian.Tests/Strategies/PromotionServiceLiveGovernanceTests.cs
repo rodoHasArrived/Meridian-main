@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Meridian.Tests.Strategies;
 
-public sealed class PromotionServiceLiveGovernanceTests
+public sealed partial class PromotionServiceLiveGovernanceTests
 {
     [Theory]
     [InlineData("expired-trust", "trust evidence is stale")]
