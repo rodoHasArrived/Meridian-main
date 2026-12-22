@@ -81,6 +81,8 @@ public sealed partial class PromotionServiceTests
     [InlineData("evidence-not-retained")]
     [InlineData("seeded")]
     [InlineData("live-authorization-on-paper")]
+    [InlineData("deployment-draft-unreadable")]
+    [InlineData("deployment-draft-malformed")]
     public async Task PreviewApproval_AgreesWithTheApprovalItPreviews(string draft)
     {
         var service = BuildService(out var store, CreateTempRoot());
@@ -106,6 +108,13 @@ public sealed partial class PromotionServiceTests
             {
                 LiveAuthorization = new StrategyLiveAuthorizationRequest("artifact", ["SPY"], 1_000m, "USD", DateTimeOffset.UtcNow.AddDays(1))
             },
+            // This host has no deployment-draft reader, so the approval refuses any cited draft.
+            "deployment-draft-unreadable" => new PromotionApprovalRequest(
+                run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
+                EvidenceReferences: [.. CreateEvidenceReferences(RunType.Paper), "DEPLOYMENT_DRAFT:deployment-draft/draft-1@1"]),
+            "deployment-draft-malformed" => new PromotionApprovalRequest(
+                run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
+                EvidenceReferences: [.. CreateEvidenceReferences(RunType.Paper), "NOTE:see deployment-draft/draft-1@1"]),
             _ => new PromotionApprovalRequest(
                 run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
                 EvidenceReferences: CreateEvidenceReferences(RunType.Paper))

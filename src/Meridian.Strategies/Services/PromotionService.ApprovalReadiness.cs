@@ -130,6 +130,7 @@ public sealed partial class PromotionService
         var invalidEvidence = GetInvalidEvidenceReferences(targetRunType, evidenceReferences, request.ManualOverrideId)
             .Concat(GetInvalidSourceRunEvidenceReferences(run, targetRunType, evidenceReferences))
             .Concat(await GetInvalidPaperReviewReferencesAsync(run, targetRunType, evidenceReferences, scope, ct).ConfigureAwait(false))
+            .Concat(await GetInvalidDeploymentDraftReferencesAsync(run, targetRunType, evidenceReferences, scope, ct).ConfigureAwait(false))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var items = required
