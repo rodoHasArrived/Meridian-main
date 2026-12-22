@@ -63,45 +63,46 @@ public sealed class DirectLendingOperationsReadService
         var closeBlockers = new List<DirectLendingOperationsCloseBlockerDto>();
         var resultLoanMap = new Dictionary<Guid, LoanSummaryDto>();
 
-        foreach (var loan in portfolio.Loans)
+        var book = _directLendingService as IDirectLendingBookEvidenceReader;
+        foreach (var group in portfolio.Loans.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            ct.ThrowIfCancellationRequested();
-            var servicing = await _directLendingService.GetServicingStateAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var contract = await _directLendingService.GetLoanAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var unscopedJournals = await _directLendingService.GetJournalsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
-            var runs = await _directLendingService.GetReconciliationRunsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var projections = await _directLendingService.GetProjectionsAsync(loan.LoanId, ct).ConfigureAwait(false);
-
-            healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
-            collateralRows.Add(BuildCollateralCoverage(loan, servicing));
-            postureRows.Add(BuildStatusPosture(loan, contract, servicing));
-            calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
-            evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
-            journalRows.Add(BuildJournalPosture(loan, journals));
-
-            foreach (var run in runs)
+            var evidence = book is null
+                ? null
+                : await book.ReadOperationsEvidenceAsync(group.Select(static loan => loan.LoanId).ToArray(), ct).ConfigureAwait(false);
+            foreach (var loan in group)
             {
-                var results = await _directLendingService.GetReconciliationResultsAsync(run.ReconciliationRunId, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var (servicing, contract, unscopedJournals, runs, results, projections) = evidence is null
+                    ? await LoanOperationsEvidence.ReadAsync(_directLendingService, loan.LoanId, ct).ConfigureAwait(false)
+                    : evidence[loan.LoanId];
+                var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
+
+                healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
+                collateralRows.Add(BuildCollateralCoverage(loan, servicing));
+                postureRows.Add(BuildStatusPosture(loan, contract, servicing));
+                calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
+                evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
+                journalRows.Add(BuildJournalPosture(loan, journals));
+
                 foreach (var result in results)
                 {
                     resultLoanMap[result.ReconciliationResultId] = loan;
                 }
-            }
 
-            closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
-            if (_ledgerJournalStore is not null && servicing is not null)
-            {
-                // Subledger-to-GL tie-out: the loan's servicing balances against the control
-                // accounts the authoritative ledger holds for it.
-                var generalLedgerEntries = await _ledgerJournalStore
-                    .QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, AggregateId: loan.LoanId), ct)
-                    .ConfigureAwait(false);
-                closeBlockers.AddRange(BuildSubledgerTieOutBlockers(
-                    loan.LoanId,
-                    loan.FacilityName,
-                    servicing,
-                    generalLedgerEntries.SelectMany(static record => record.Entry.Lines).ToArray()));
+                closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
+                if (_ledgerJournalStore is not null && servicing is not null)
+                {
+                    // Subledger-to-GL tie-out: the loan's servicing balances against the control
+                    // accounts the authoritative ledger holds for it.
+                    var generalLedgerEntries = await _ledgerJournalStore
+                        .QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, AggregateId: loan.LoanId), ct)
+                        .ConfigureAwait(false);
+                    closeBlockers.AddRange(BuildSubledgerTieOutBlockers(
+                        loan.LoanId,
+                        loan.FacilityName,
+                        servicing,
+                        generalLedgerEntries.SelectMany(static record => record.Entry.Lines).ToArray()));
+                }
             }
         }
 
