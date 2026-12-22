@@ -1,0 +1,2673 @@
+{
+  "schema": "meridian.acquisition-publication-overlap.v1",
+  "repository": "rodoHasArrived/Meridian-main",
+  "snapshot_started_at_utc": "2026-12-21T03:36:25Z",
+  "snapshot_completed_at_utc": "2026-12-21T03:40:33Z",
+  "snapshot_completed_at_local": "2026-12-20T20:40:33-07:00",
+  "time_zone": "America/Phoenix",
+  "review_mode": "Read-only GitHub/source overlap review. No git fetch, merge, rebase, ref update, push or GitHub mutation.",
+  "baseline": {
+    "sha": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+    "commit_date": "2026-12-21T02:47:10Z",
+    "commit_message": "Merge pull request #4481 from rodoHasArrived/automation/web-screenshot-capture-50714882682-1",
+    "local_head": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+    "local_branch": "codex/open-source-financial-verification"
+  },
+  "live_main": {
+    "sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+    "confirmed_final_ref_sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+    "commit_date": "2026-12-21T03:13:39Z",
+    "commit_message": "Merge pull request #4480 from rodoHasArrived/codex/sm02-polygon-backfill",
+    "comparison": {
+      "repository_full_name": "rodoHasArrived/Meridian-main",
+      "base": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+      "head": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "status": "ahead",
+      "ahead_by": 3,
+      "behind_by": 0,
+      "total_commits": 3,
+      "too_large": null,
+      "base_commit": {
+        "sha": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+        "url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/commit/ead94e5918cab13d6f59a82480c7d6f9a6380a7e"
+      },
+      "merge_base_commit": {
+        "sha": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+        "url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+        "html_url": "https://github.com/rodoHasArrived/Meridian-main/commit/ead94e5918cab13d6f59a82480c7d6f9a6380a7e"
+      },
+      "files": [
+        {
+          "filename": "database/manifest/catalog.json",
+          "status": "modified",
+          "additions": 703,
+          "deletions": 3,
+          "changes": 706,
+          "previous_filename": null
+        },
+        {
+          "filename": "database/manifest/dependencies.json",
+          "status": "modified",
+          "additions": 36,
+          "deletions": 0,
+          "changes": 36,
+          "previous_filename": null
+        },
+        {
+          "filename": "database/manifest/migrations.json",
+          "status": "modified",
+          "additions": 11,
+          "deletions": 2,
+          "changes": 13,
+          "previous_filename": null
+        },
+        {
+          "filename": "database/manifest/policies.json",
+          "status": "modified",
+          "additions": 13,
+          "deletions": 3,
+          "changes": 16,
+          "previous_filename": null
+        },
+        {
+          "filename": "database/manifest/schemas/asset_operations.json",
+          "status": "modified",
+          "additions": 617,
+          "deletions": 1,
+          "changes": 618,
+          "previous_filename": null
+        },
+        {
+          "filename": "docs/generated/database/diagrams/asset_operations.mmd",
+          "status": "modified",
+          "additions": 7,
+          "deletions": 0,
+          "changes": 7,
+          "previous_filename": null
+        },
+        {
+          "filename": "docs/generated/database/modules/asset_operations.md",
+          "status": "modified",
+          "additions": 11,
+          "deletions": 3,
+          "changes": 14,
+          "previous_filename": null
+        },
+        {
+          "filename": "docs/generated/database/schema-catalog.md",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 0,
+          "changes": 1,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs",
+          "status": "modified",
+          "additions": 13,
+          "deletions": 4,
+          "changes": 17,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Application/SecurityMaster/SecurityMasterMapping.cs",
+          "status": "modified",
+          "additions": 4,
+          "deletions": 3,
+          "changes": 7,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.FSharp/Domain/SecurityMaster.fs",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.FSharp/Interop.SecurityMaster.fs",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 2,
+          "changes": 8,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Infrastructure/Adapters/Polygon/ITradingParametersBackfillService.cs",
+          "status": "modified",
+          "additions": 33,
+          "deletions": 16,
+          "changes": 49,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Infrastructure/Adapters/Polygon/TradingParametersBackfillService.cs",
+          "status": "modified",
+          "additions": 168,
+          "deletions": 187,
+          "changes": 355,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.EditWorkflow.cs",
+          "status": "modified",
+          "additions": 7,
+          "deletions": 8,
+          "changes": 15,
+          "previous_filename": null
+        },
+        {
+          "filename": "src/Meridian.Wpf/Views/SecurityMasterPage.xaml",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 2,
+          "changes": 4,
+          "previous_filename": null
+        },
+        {
+          "filename": "tests/Meridian.FSharp.Tests/DeterministicInvariantTests.fs",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 0,
+          "changes": 1,
+          "previous_filename": null
+        },
+        {
+          "filename": "tests/Meridian.FSharp.Tests/DomainTests.fs",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2,
+          "previous_filename": null
+        },
+        {
+          "filename": "tests/Meridian.Tests/Infrastructure/Providers/TradingParametersBackfillTests.cs",
+          "status": "added",
+          "additions": 264,
+          "deletions": 0,
+          "changes": 264,
+          "previous_filename": null
+        },
+        {
+          "filename": "tests/Meridian.Tests/SecurityMaster/PolygonRoundLotPostgresTests.cs",
+          "status": "added",
+          "additions": 54,
+          "deletions": 0,
+          "changes": 54,
+          "previous_filename": null
+        },
+        {
+          "filename": "tests/Meridian.Wpf.Tests/ViewModels/SecurityMasterViewModelTests.cs",
+          "status": "modified",
+          "additions": 3,
+          "deletions": 1,
+          "changes": 4,
+          "previous_filename": null
+        }
+      ]
+    },
+    "checks": {
+      "check_runs_total_count": 15,
+      "check_runs_returned": 15,
+      "pagination_complete": true,
+      "incomplete": [
+        {
+          "id": 156512901859,
+          "name": "verify-desktop (build/test WPF)",
+          "status": "in_progress",
+          "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50720973861/job/156512901859"
+        },
+        {
+          "id": 156512819874,
+          "name": "integration-gate",
+          "status": "in_progress",
+          "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50719659932/job/156512819874"
+        },
+        {
+          "id": 156512819825,
+          "name": "verify-dotnet",
+          "status": "in_progress",
+          "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50719659932/job/156512819825"
+        }
+      ],
+      "completed_non_success": [],
+      "legacy_combined_state": "pending",
+      "legacy_status_total_count": 0,
+      "legacy_status_contexts": [],
+      "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+      "completed_outcome_counts": {
+        "skipped": 8,
+        "success": 4
+      },
+      "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+    },
+    "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/git/ref/heads/main"
+  },
+  "compared_working_tree": {
+    "observed_changed_paths": [
+      "Directory.Packages.props",
+      "benchmarks/Meridian.Optimization.Probe/ExpectedShortfallProbe.cs",
+      "benchmarks/Meridian.Optimization.Probe/Program.cs",
+      "benchmarks/Meridian.Optimization.Probe/README.md",
+      "docs/engineering/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-contracts-optimization.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-connectivity-reference.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/github-baseline.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/implementation.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/roadmap.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/session-manifest.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-research-infrastructure.md",
+      "docs/examples/README.md",
+      "docs/examples/quant-script/README.md",
+      "docs/examples/quant-script/expected-shortfall.csx",
+      "docs/source/data/source-modules.yml",
+      "src/Meridian.Optimization/ContinuousOptimality.cs",
+      "src/Meridian.Optimization/Meridian.Optimization.csproj",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModel.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModels.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallPortfolio.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallVerifier.cs",
+      "src/Meridian.Optimization/README.md",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.HiGHS.txt",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
+      "src/Meridian.QuantScript/README.md",
+      "tests/Meridian.Optimization.Tests/ContinuousOptimalityTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallFailureTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallGeneratedTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPortfolioTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPrecisionTests.cs",
+      "tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj",
+      "tests/Meridian.QuantScript.Tests/ScriptRunnerTests.cs"
+    ],
+    "planned_snapshot_paths": [
+      "docs/engineering/open-source-acquisition-2026-12-20/github-publication-snapshot.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/overlap.md"
+    ],
+    "publication_paths": [
+      "Directory.Packages.props",
+      "benchmarks/Meridian.Optimization.Probe/ExpectedShortfallProbe.cs",
+      "benchmarks/Meridian.Optimization.Probe/Program.cs",
+      "benchmarks/Meridian.Optimization.Probe/README.md",
+      "docs/engineering/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/README.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-contracts-optimization.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/analytics-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-connectivity-reference.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/data-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/github-baseline.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/github-publication-snapshot.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/implementation.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/overlap.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.csv",
+      "docs/engineering/open-source-acquisition-2026-12-20/ranked-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/roadmap.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/session-manifest.md",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-candidates.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-opportunities.json",
+      "docs/engineering/open-source-acquisition-2026-12-20/verification-research-infrastructure.md",
+      "docs/examples/README.md",
+      "docs/examples/quant-script/README.md",
+      "docs/examples/quant-script/expected-shortfall.csx",
+      "docs/source/data/source-modules.yml",
+      "src/Meridian.Optimization/ContinuousOptimality.cs",
+      "src/Meridian.Optimization/Meridian.Optimization.csproj",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModel.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallModels.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallPortfolio.cs",
+      "src/Meridian.Optimization/Portfolio/ExpectedShortfallVerifier.cs",
+      "src/Meridian.Optimization/README.md",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.HiGHS.txt",
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
+      "src/Meridian.QuantScript/README.md",
+      "tests/Meridian.Optimization.Tests/ContinuousOptimalityTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallFailureTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallGeneratedTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPortfolioTests.cs",
+      "tests/Meridian.Optimization.Tests/ExpectedShortfallPrecisionTests.cs",
+      "tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj",
+      "tests/Meridian.QuantScript.Tests/ScriptRunnerTests.cs"
+    ],
+    "note": "Tracked paths are compared to the unchanged baseline plus untracked paths. The two new snapshot outputs are included explicitly. Root changes after this capture require its publication overlap gate."
+  },
+  "overlap_scope": {
+    "source_directories": [
+      "src/Meridian.Optimization/",
+      "src/Meridian.QuantScript/"
+    ],
+    "related_code_directories": [
+      "tests/Meridian.Optimization.Tests/",
+      "tests/Meridian.QuantScript.Tests/",
+      "benchmarks/Meridian.Optimization.Probe/"
+    ],
+    "documentation_directories": [
+      "docs/engineering/",
+      "docs/examples/",
+      "docs/source/"
+    ],
+    "central_files": [
+      "Directory.Packages.props",
+      "Directory.Build.props",
+      "Directory.Build.targets",
+      "global.json",
+      "Meridian.sln",
+      "Meridian.slnx",
+      "NuGet.Config",
+      "nuget.config"
+    ]
+  },
+  "open_pull_request_count": 15,
+  "open_pull_request_listing_pagination": {
+    "per_page": 100,
+    "returned": 15,
+    "complete": true,
+    "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1"
+  },
+  "open_heads_rechecked": {
+    "changed_heads": [],
+    "removed_prs": [],
+    "note": "Open PR listing was read again after changed-file retrieval; all 15 head SHAs and memberships were unchanged."
+  },
+  "open_pull_requests": [
+    {
+      "number": 4428,
+      "title": "[Level 2] Financial contract economics: payment-in-kind interest and break-even rate, spread and fee terms",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4428",
+      "state": "open",
+      "draft": false,
+      "head_ref": "ccr-7a75b0c7-n74w31",
+      "head_sha": "8471cd9e130579172a594d1b09da9d1360a0af25",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+      "updated_at": "2026-12-21T03:37:00Z",
+      "changed_file_count": 23,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/domain/financial-arrangement-builder.md",
+        "docs/status/financial-arrangement-opportunities.md",
+        "src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBreakEven.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementCapitalizedInterest.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementObligations.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FinancialArrangementEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-break-even-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-break-even-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api/financial-arrangement-break-even.api.ts",
+        "src/Meridian.Ui/dashboard/src/types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement-break-even.types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement.types.ts",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementBreakEvenTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementCapitalizedInterestTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs",
+        "tests/Meridian.Tests/Ui/FinancialArrangementBreakEvenEndpointTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 18,
+        "check_runs_returned": 18,
+        "pagination_complete": true,
+        "incomplete": [
+          {
+            "id": 156517249812,
+            "name": "Analyze javascript-typescript",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342354/job/156517249812"
+          },
+          {
+            "id": 156517249729,
+            "name": "verify-browser",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249729"
+          },
+          {
+            "id": 156517249695,
+            "name": "verify-docs-workflows",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249695"
+          },
+          {
+            "id": 156517249667,
+            "name": "integration-gate",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249667"
+          },
+          {
+            "id": 156517249528,
+            "name": "verify-desktop (build/test WPF)",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342332/job/156517249528"
+          },
+          {
+            "id": 156517249526,
+            "name": "Analyze csharp",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342354/job/156517249526"
+          },
+          {
+            "id": 156517249447,
+            "name": "verify-dotnet",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342272/job/156517249447"
+          },
+          {
+            "id": 156517249227,
+            "name": "Pilot Acceptance Harness",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342268/job/156517249227"
+          },
+          {
+            "id": 156517249141,
+            "name": "Seeded Demo Smoke",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342302/job/156517249141"
+          },
+          {
+            "id": 156517249118,
+            "name": "Validate Web Workstation Screenshots (pull request)",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342275/job/156517249118"
+          },
+          {
+            "id": 156517248859,
+            "name": "pipeline-budget",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50722342266/job/156517248859"
+          }
+        ],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "skipped": 3,
+          "success": 4
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4428",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4428/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/8471cd9e130579172a594d1b09da9d1360a0af25/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/8471cd9e130579172a594d1b09da9d1360a0af25/status?per_page=100"
+      }
+    },
+    {
+      "number": 4482,
+      "title": "[Level 2] SM-03 Apply historical Security Master ticks at each replay fill",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4482",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/sm03-historical-ticks",
+      "head_sha": "d492d7efad37e15abd7b337e10960cf6c7234509",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "updated_at": "2026-12-21T03:27:43Z",
+      "changed_file_count": 33,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/generated/database/contracts/security-master-contracts-page-01.md",
+        "docs/generated/database/contracts/security-master-contracts-page-02.md",
+        "docs/generated/database/contracts/security-master-contracts-page-03.md",
+        "docs/generated/database/contracts/security-master-contracts-page-04.md",
+        "docs/generated/database/contracts/security-master-contracts-page-05.md",
+        "docs/generated/database/contracts/security-master-contracts-page-06.md",
+        "docs/generated/database/contracts/security-master-contracts-page-07.md",
+        "docs/generated/database/contracts/security-master-contracts-page-08.md",
+        "docs/generated/database/contracts/security-master-contracts-page-09.md",
+        "docs/generated/database/contracts/security-master-contracts.md",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-03.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-04.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-05.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-06.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-07.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-08.mmd",
+        "docs/generated/database/diagrams/contracts-security-master-contracts-page-09.mmd",
+        "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+        "src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs",
+        "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+        "src/Meridian.Backtesting/FillModels/BarMidpointFillModel.cs",
+        "src/Meridian.Backtesting/FillModels/OrderBookFillModel.cs",
+        "src/Meridian.Backtesting/FillModels/OrderFillRules.cs",
+        "src/Meridian.Backtesting/FillModels/ReplayTickHistory.cs",
+        "src/Meridian.Contracts/SecurityMaster/ISecurityTradingParametersQueryService.cs",
+        "src/Meridian.Execution/Adapters/PaperTradingGatewaySupport.cs",
+        "tests/Meridian.Backtesting.Tests/BacktestEngineIntegrationTests.cs",
+        "tests/Meridian.Backtesting.Tests/OrderBookFillRulesCharacterizationTests.cs",
+        "tests/Meridian.Tests/Execution/PaperGatewayTickSizeBoundaryTests.cs",
+        "tests/Meridian.Tests/Execution/PaperTradingGatewayTests.cs",
+        "tests/Meridian.Tests/Infrastructure/Providers/TradingParametersBackfillTests.cs",
+        "tests/Meridian.Tests/SecurityMaster/SecurityMasterQueryServiceAsOfTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 15,
+        "check_runs_returned": 15,
+        "pagination_complete": true,
+        "incomplete": [
+          {
+            "id": 156513961625,
+            "name": "verify-browser",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50721303800/job/156513961625"
+          },
+          {
+            "id": 156513961256,
+            "name": "integration-gate",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50721303800/job/156513961256"
+          },
+          {
+            "id": 156513961226,
+            "name": "verify-dotnet",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50721303800/job/156513961226"
+          },
+          {
+            "id": 156513961092,
+            "name": "verify-docs-workflows",
+            "status": "in_progress",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50721303800/job/156513961092"
+          }
+        ],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "success": 9,
+          "skipped": 2
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4482",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4482/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/d492d7efad37e15abd7b337e10960cf6c7234509/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/d492d7efad37e15abd7b337e10960cf6c7234509/status?per_page=100"
+      }
+    },
+    {
+      "number": 4443,
+      "title": "Add retained report evidence to WPF approval",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4443",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/report-review-wpf-parity",
+      "head_sha": "861589940d56e3f23592f507f9a208433fb3d2aa",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "da2a6d035c06b3d5c33b96b36cd8b28133b03e80",
+      "updated_at": "2026-12-21T03:03:47Z",
+      "changed_file_count": 35,
+      "changed_files": [
+        ".agents/skills/meridian-brainstorm/brainstorm-history.jsonl",
+        ".claude/skills/meridian-brainstorm/brainstorm-history.jsonl",
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/product/brainstorms/README.md",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/README.md",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceApiClient.cs",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceWorkbenchViewModel.ReviewEvidence.cs",
+        "src/Meridian.Wpf/Features/Reporting/ReportingGovernanceWorkbenchViewModel.cs",
+        "src/Meridian.Wpf/Features/Reporting/Shell/ReportingWorkspaceShellPage.xaml",
+        "src/Meridian.Wpf/README.md",
+        "tests/Meridian.Wpf.Tests/Features/Reporting/ReportingGovernanceWorkbenchViewModelTests.cs",
+        "tests/Meridian.Wpf.Tests/Features/Reporting/ReportingWorkspaceGovernanceSurfaceTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md"
+      ],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 16,
+        "check_runs_returned": 16,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156504803741,
+            "name": "schema-control",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50718413849/job/156504803741"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "success": 14,
+          "skipped": 1,
+          "failure": 1
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4443",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4443/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/861589940d56e3f23592f507f9a208433fb3d2aa/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/861589940d56e3f23592f507f9a208433fb3d2aa/status?per_page=100"
+      }
+    },
+    {
+      "number": 4383,
+      "title": "[Level 2] Route incomplete and unsupported Polygon references to Security Master review",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4383",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/polygon-reference-review",
+      "head_sha": "283b58b4f439e594fb1645f2b4ef6f1e8754d80c",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "ccf5c5913de3e8bdd0f5768bc0a0166d58e1ee05",
+      "updated_at": "2026-12-21T02:35:09Z",
+      "changed_file_count": 7,
+      "changed_files": [
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "scripts/polygon-reference-inventory.sql",
+        "src/Meridian.Application/Commands/SecurityMasterCommands.cs",
+        "src/Meridian.Infrastructure/Adapters/Polygon/PolygonSecurityMasterIngestProvider.cs",
+        "tests/Meridian.TestSupport/DockerAvailability.cs",
+        "tests/Meridian.Tests/Infrastructure/Providers/PolygonSecurityMasterIngestProviderTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 14,
+        "check_runs_returned": 14,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156501976212,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156501976212"
+          },
+          {
+            "id": 156494888263,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50715276847/job/156494888263"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "failure": 2,
+          "success": 11,
+          "skipped": 1
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4383",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4383/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/283b58b4f439e594fb1645f2b4ef6f1e8754d80c/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/283b58b4f439e594fb1645f2b4ef6f1e8754d80c/status?per_page=100"
+      }
+    },
+    {
+      "number": 4408,
+      "title": "[Level 2] Connect economic comparisons to linked brokerage evidence and scoped workstation receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4408",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/governed-economic-scenarios",
+      "head_sha": "88a93d56ebb7db748364613090a92797c4aa81c0",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "fc6b0784034612142b6d090b8c93274999aa3d16",
+      "updated_at": "2026-12-21T02:22:22Z",
+      "changed_file_count": 14,
+      "changed_files": [
+        "docs/ai/context/README.md",
+        "docs/reference/decision-studies.md",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DecisionStudies.cs",
+        "src/Meridian.Ui.Shared/Services/BrokerDecisionStudy.cs",
+        "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.cs",
+        "src/Meridian.Ui.Shared/Services/ConnectedEconomics.cs",
+        "src/Meridian.Ui.Shared/Services/EconomicStudyReceipts.cs",
+        "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.decision-studies.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.decision-studies.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.economics.tsx",
+        "src/Meridian.Wpf/ViewModels/DecisionStudyPanelViewModel.cs",
+        "tests/Meridian.Tests/Ui/ConnectedEconomicsTests.cs",
+        "tests/Meridian.Tests/Ui/TradingBrokerageRecoveryEndpointTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 18,
+        "check_runs_returned": 18,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156493299817,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156493299817"
+          },
+          {
+            "id": 156486071686,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50712539715/job/156486071686"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "failure": 2,
+          "success": 13,
+          "skipped": 3
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4408",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4408/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/88a93d56ebb7db748364613090a92797c4aa81c0/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/88a93d56ebb7db748364613090a92797c4aa81c0/status?per_page=100"
+      }
+    },
+    {
+      "number": 4479,
+      "title": "[Level 2] Trace recurring portfolio cash shortfalls to their settlement evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4479",
+      "state": "open",
+      "draft": true,
+      "head_ref": "codex/workstation-investigation",
+      "head_sha": "af1d2614eb554c5284d24ced65d6f402694e3f21",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "c272bbcc97c42c0c9506b3752dc4e91f72691e2b",
+      "updated_at": "2026-12-21T02:01:02Z",
+      "changed_file_count": 18,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/generated/database/contracts/asset-operations-contracts-page-01.md",
+        "docs/generated/database/contracts/asset-operations-contracts-page-02.md",
+        "docs/generated/database/contracts/asset-operations-contracts-page-03.md",
+        "docs/generated/database/contracts/asset-operations-contracts.md",
+        "docs/generated/database/diagrams/contracts-asset-operations-contracts-page-02.mmd",
+        "docs/generated/database/diagrams/contracts-asset-operations-contracts-page-03.mmd",
+        "src/Meridian.Contracts/AssetOperations/PortfolioCashLadderDtos.cs",
+        "src/Meridian.Instruments/AssetOperations/PortfolioCashLadderEngine.Liquidity.cs",
+        "src/Meridian.Instruments/AssetOperations/PortfolioCashLadderEngine.cs",
+        "src/Meridian.Ui/dashboard/README.md",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.liquidity.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/cash-ladder-screen.view-model.ts",
+        "src/Meridian.Ui/dashboard/src/types/portfolio-cash-ladder.types.ts",
+        "tests/Meridian.Tests/AssetOperations/PortfolioCashLadderLiquidityTests.cs",
+        "tests/Meridian.Tests/AssetOperations/PortfolioCashLadderReadServiceTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 18,
+        "check_runs_returned": 18,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156489557996,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156489557996"
+          },
+          {
+            "id": 156482152584,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50711294332/job/156482152584"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "failure": 2,
+          "skipped": 13,
+          "success": 3
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4479",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4479/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/af1d2614eb554c5284d24ced65d6f402694e3f21/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/af1d2614eb554c5284d24ced65d6f402694e3f21/status?per_page=100"
+      }
+    },
+    {
+      "number": 4448,
+      "title": "Add dashboard control adoption ratchet",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4448",
+      "state": "open",
+      "draft": false,
+      "head_ref": "copilot/ds-43-11-component-adoption-wave-2",
+      "head_sha": "fd8c6f297f1c512f81c1458709dfc433f0839bbd",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "ef603280dbaf663d957089bdf90ae3b96b20213c",
+      "updated_at": "2026-12-21T01:52:11Z",
+      "changed_file_count": 20,
+      "changed_files": [
+        "docs/engineering/blueprints/README.md",
+        "docs/engineering/plans/design-system-adoption-wave-2.md",
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "src/Meridian.Ui/dashboard/README.md",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.baseline.json",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.d.mts",
+        "src/Meridian.Ui/dashboard/scripts/design-system-ratchets.mjs",
+        "src/Meridian.Ui/dashboard/src/design-system/design-system-ratchets.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/accounting-screen.capital-liquidity.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/accounting-screen.manual-journal-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/data-screen.symbol-mapping-editor.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/data-screen.symbol-mapping-editor.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/options-screen.assessments.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/options-screen.assessments.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.audit-trace.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.audit-trace.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.confirm-dialog.tsx",
+        "src/Meridian.Ui/dashboard/src/styles/accounting-screen.css"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/blueprints/README.md",
+        "docs/engineering/plans/design-system-adoption-wave-2.md"
+      ],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 18,
+        "check_runs_returned": 18,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156485263920,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156485263920"
+          },
+          {
+            "id": 156476747479,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50709572681/job/156476747479"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "failure": 2,
+          "success": 13,
+          "skipped": 3
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4448",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4448/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/fd8c6f297f1c512f81c1458709dfc433f0839bbd/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/fd8c6f297f1c512f81c1458709dfc433f0839bbd/status?per_page=100"
+      }
+    },
+    {
+      "number": 4470,
+      "title": "[Level 2] Obligation agenda: investor capital-call funding from posted receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4470",
+      "state": "open",
+      "draft": false,
+      "head_ref": "ccr-47a70f6b-nqnnl7",
+      "head_sha": "339331f657485918e1ab846cec67dfda82a67afe",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "c5390856eecedd9fa7e1a00cb546e7de90a832ee",
+      "updated_at": "2026-12-21T00:41:20Z",
+      "changed_file_count": 35,
+      "changed_files": [
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/operators/reconciliation-operations.md",
+        "scripts/dev/desktop-workflows.json",
+        "src/Meridian.Contracts/Operations/FinancialObligationAgendaDtos.cs",
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs",
+        "src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx",
+        "src/Meridian.Wpf/Models/ShellNavigationCatalog.Workspaces.cs",
+        "src/Meridian.Wpf/ViewModels/ObligationAgendaViewModel.cs",
+        "src/Meridian.Wpf/Views/ObligationAgendaPage.xaml",
+        "tests/Meridian.Tests/Ui/FinancialObligationAgendaCapitalCallTests.cs",
+        "tests/Meridian.Tests/Ui/WorkstationObligationAgendaEndpointTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 0,
+        "check_runs_returned": 0,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {},
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4470",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4470/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/339331f657485918e1ab846cec67dfda82a67afe/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/339331f657485918e1ab846cec67dfda82a67afe/status?per_page=100"
+      }
+    },
+    {
+      "number": 4469,
+      "title": "[Level 2] Record walk-forward evidence from the live promotion gate",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4469",
+      "state": "open",
+      "draft": false,
+      "head_ref": "ccr-4807dc56-33aswp",
+      "head_sha": "ea2479b1679f01674de326e534325f91e379c88a",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "c5390856eecedd9fa7e1a00cb546e7de90a832ee",
+      "updated_at": "2026-12-21T00:36:22Z",
+      "changed_file_count": 14,
+      "changed_files": [
+        "docs/engineering/strategy-builder-research-evidence.md",
+        "src/Meridian.Strategies/Services/PromotionService.cs",
+        "src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/lib/api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/trading-strategy.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.walk-forward-evidence.ts",
+        "src/Meridian.Ui/dashboard/src/types/workstation-1.ts",
+        "tests/Meridian.Tests/Strategies/PromotionWalkForwardGateTests.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/strategy-builder-research-evidence.md"
+      ],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 29,
+        "check_runs_returned": 29,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156446395282,
+            "name": "verify-desktop (build/test WPF)",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50699991960/job/156446395282"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "success": 14,
+          "skipped": 14,
+          "failure": 1
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4469",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4469/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ea2479b1679f01674de326e534325f91e379c88a/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ea2479b1679f01674de326e534325f91e379c88a/status?per_page=100"
+      }
+    },
+    {
+      "number": 4466,
+      "title": "[Level 2] Strategy and execution: approval readiness per item, random-timing comparison, and orders awaiting broker evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4466",
+      "state": "open",
+      "draft": false,
+      "head_ref": "ccr-8b301da0-lskpar",
+      "head_sha": "0890c29403fdb529acde6f41a88c8810c66919b3",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "d4de49f4596027a77094a1cd72cf64d1637de715",
+      "updated_at": "2026-12-20T22:40:05Z",
+      "changed_file_count": 61,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/engineering/strategy-builder-research-evidence.md",
+        "docs/operators/provider-onboarding-alpaca.md",
+        "docs/product/review-history.md",
+        "docs/product/reviews/strategy-oms-governance-review-2026-12-20.md",
+        "docs/reference/api-reference.md",
+        "docs/reference/strategy-promotion-history.md",
+        "docs/status/doc-health-dashboard.json",
+        "docs/status/doc-health-dashboard.md",
+        "src/Meridian.Backtesting/README.md",
+        "src/Meridian.Backtesting/StrategyBuilder/PlaceboStatistics.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderJsonContext.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderPlaceboModels.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.Placebo.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/TradingBrokerageRecoveryDtos.cs",
+        "src/Meridian.Execution/OrderManagementSystem.Recovery.cs",
+        "src/Meridian.Strategies/Services/PromotionService.ApprovalReadiness.cs",
+        "src/Meridian.Strategies/Services/PromotionService.cs",
+        "src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StrategyBuilder.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs",
+        "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.BrokerageRecovery.cs",
+        "src/Meridian.Ui/dashboard/src/components/charts/Histogram.tsx",
+        "src/Meridian.Ui/dashboard/src/components/charts/charts.test.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/strategy-builder.api.test.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/strategy-builder.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/api/trading-strategy.api.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.strategy-builder.ts",
+        "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.view-model.test.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-placebo-study.view-model.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-screen.copy.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-studies.state.ts",
+        "src/Meridian.Ui/dashboard/src/screens/strategy-builder-studies.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.brokerage-recovery.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.brokerage-recovery.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-evidence.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.promotion-readiness.ts",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/trading-screen.view-model.test.ts",
+        "src/Meridian.Ui/dashboard/src/types.ts",
+        "src/Meridian.Ui/dashboard/src/types/brokerage-recovery.ts",
+        "src/Meridian.Ui/dashboard/src/types/promotion-readiness.ts",
+        "src/Meridian.Ui/dashboard/src/types/strategy-builder-placebo.types.ts",
+        "tests/Meridian.Backtesting.Tests/StrategyBuilderPlaceboStudyTests.cs",
+        "tests/Meridian.Tests/Execution/BrokerageOrderRecoveryTests.AwaitingEvidence.cs",
+        "tests/Meridian.Tests/Strategies/PromotionChecklistBrowserParityTests.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceLiveGovernanceTests.ApprovalReadiness.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceLiveGovernanceTests.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceTests.ApprovalReadiness.cs",
+        "tests/Meridian.Tests/Strategies/PromotionServiceTests.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.PromotionReadiness.cs",
+        "tests/Meridian.Tests/Ui/ExecutionWriteEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/StrategyBuilderWorkstationEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/TradingBrokerageOrdersAwaitingEvidenceTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/strategy-builder-research-evidence.md"
+      ],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 21,
+        "check_runs_returned": 21,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 156414376103,
+            "name": "verify-desktop (build/test WPF)",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/50689864822/job/156414376103"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "success": 17,
+          "skipped": 3,
+          "failure": 1
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4466",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4466/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0890c29403fdb529acde6f41a88c8810c66919b3/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0890c29403fdb529acde6f41a88c8810c66919b3/status?per_page=100"
+      }
+    },
+    {
+      "number": 4427,
+      "title": "[Level 2] Apply LEAN broker fee schedules in native backtests and presets (interop batch 6)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4427",
+      "state": "open",
+      "draft": false,
+      "head_ref": "claude/bold-ramanujan-hs22xw",
+      "head_sha": "0bce97835d3b7d0a58f806f64e5ada81303b9c44",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "a8c65f5f299dd34d2b7638baa99bb0b5f67eeb19",
+      "updated_at": "2026-12-18T09:40:34Z",
+      "changed_file_count": 30,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/integrations/external-engine-interop.md",
+        "docs/reference/third-party-components.md",
+        "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
+        "src/Meridian.Backtesting.Sdk/CommissionScheduleSelection.cs",
+        "src/Meridian.Backtesting.Sdk/CostAndFillSettings.cs",
+        "src/Meridian.Backtesting.Sdk/ExecutionRealismDescriptor.cs",
+        "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+        "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeSchedule.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeScheduleSelection.cs",
+        "src/Meridian.Backtesting/Portfolio/BrokerFees/LeanUsEquityFeeSchedules.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+        "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
+        "src/Meridian.Strategies/Services/CostAndFillPresetStore.cs",
+        "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
+        "src/Meridian.Strategies/Services/StrategyRunResearchComparisonService.cs",
+        "src/Meridian.Ui.Services/Services/CostAndFillPresetPresentation.cs",
+        "src/Meridian.Ui.Shared/Endpoints/CostAndFillPresetEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+        "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
+        "src/Meridian/ExternalEngineCli.cs",
+        "tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs",
+        "tests/Meridian.Tests/Ui/CostAndFillPresetEndpointsTests.cs",
+        "tests/Meridian.Tests/Ui/CostAndFillPresetStoreTests.cs",
+        "tests/Meridian.Ui.Tests/Services/CostAndFillPresetPresentationTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 19,
+        "check_runs_returned": 19,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 153286945706,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153286945706"
+          },
+          {
+            "id": 153273548741,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49754420791/job/153273548741"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "success": 4,
+          "failure": 2,
+          "skipped": 13
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4427",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4427/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0bce97835d3b7d0a58f806f64e5ada81303b9c44/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/0bce97835d3b7d0a58f806f64e5ada81303b9c44/status?per_page=100"
+      }
+    },
+    {
+      "number": 4396,
+      "title": "[financial-data-lifecycle] Bind desktop cleanup to host policy and preserve research and report evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4396",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/retention-preservation-followup",
+      "head_sha": "ce34b68524c13393a318387f622ebe0609e6d4af",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "0c2a2b7378b37325c2246036017a00b036dc50cb",
+      "updated_at": "2026-12-16T07:07:11Z",
+      "changed_file_count": 86,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/architecture/storage-design.md",
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/reference/api-reference.md",
+        "docs/source/data/source-modules.yml",
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-CONTRACTS.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-WPF.json",
+        "docs/source/generated/source-roadmap-traceability.md",
+        "src/Meridian.Application/Composition/Features/MaintenanceFeatureRegistration.cs",
+        "src/Meridian.Application/README.md",
+        "src/Meridian.Backtesting/BacktestStudioRunOrchestrator.cs",
+        "src/Meridian.Backtesting/README.md",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceService.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.Continuity.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.RetainedScopes.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderEvidenceStore.cs",
+        "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchMarketDataDependencySource.cs",
+        "src/Meridian.Contracts/Api/RetentionScope.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/README.md",
+        "src/Meridian.Storage/Lifecycle/FileResearchWorkingSetStore.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDependency.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDependencyCoverage.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDispositionAssessor.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataDispositionReceiptLog.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataEvidenceContinuity.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataEvidenceLock.cs",
+        "src/Meridian.Storage/Lifecycle/MarketDataPreservationHold.cs",
+        "src/Meridian.Storage/Lifecycle/ResearchWorkingSetSealedPartitions.cs",
+        "src/Meridian.Storage/Maintenance/MarketDataRetentionSweep.cs",
+        "src/Meridian.Storage/Maintenance/MarketDataScopedRetention.cs",
+        "src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.Disposition.cs",
+        "src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs",
+        "src/Meridian.Storage/Operations/FileOperationalCaseHistoryStore.cs",
+        "src/Meridian.Storage/Policies/JsonlStoragePolicy.cs",
+        "src/Meridian.Storage/Policies/MarketDataRetentionScope.cs",
+        "src/Meridian.Storage/README.md",
+        "src/Meridian.Storage/Services/FileMaintenanceService.Compression.cs",
+        "src/Meridian.Storage/Services/FileMaintenanceService.cs",
+        "src/Meridian.Storage/Services/JsonlPositionSnapshotStore.cs",
+        "src/Meridian.Storage/Services/LifecyclePolicyEngine.cs",
+        "src/Meridian.Storage/Services/MarketDataMaintenanceFiles.cs",
+        "src/Meridian.Storage/Services/TierMigrationService.cs",
+        "src/Meridian.Strategies/README.md",
+        "src/Meridian.Strategies/Storage/StrategyRunStore.cs",
+        "src/Meridian.Ui.Services/README.md",
+        "src/Meridian.Ui.Services/Services/ApiClientService.cs",
+        "src/Meridian.Ui.Services/Services/HttpClientConfiguration.cs",
+        "src/Meridian.Ui.Services/Services/RetentionAssuranceModels.cs",
+        "src/Meridian.Ui.Services/Services/RetentionScopeClient.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs",
+        "src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/StorageLifecycleEndpoints.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Strategy.cs",
+        "src/Meridian.Ui.Shared/README.md",
+        "src/Meridian.Ui.Shared/Services/DesignerBacktestService.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.ArtifactValidation.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.PackageVerification.cs",
+        "src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.cs",
+        "src/Meridian.Ui.Shared/Services/RetainedBacktestMarketDataDependencySource.cs",
+        "src/Meridian.Wpf/README.md",
+        "src/Meridian.Wpf/Services/RetentionAssuranceService.cs",
+        "src/Meridian.Wpf/ViewModels/RetentionAssuranceViewModel.cs",
+        "src/Meridian.Wpf/Views/RetentionAssurancePage.xaml",
+        "src/Meridian.Wpf/Views/RetentionAssurancePage.xaml.cs",
+        "tests/Meridian.Tests/Storage/FileMaintenanceHistoryTests.cs",
+        "tests/Meridian.Tests/Storage/JsonlAppendStreamTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionReceiptLogTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/MarketDataEvidenceContinuityTests.cs",
+        "tests/Meridian.Tests/Storage/Lifecycle/StrategyBuilderResearchDependencyTests.cs",
+        "tests/Meridian.Tests/Storage/Maintenance/ScheduledArchiveMaintenanceServiceTests.cs",
+        "tests/Meridian.Tests/Storage/TierMigrationServiceTests.cs",
+        "tests/Meridian.Tests/Ui/ReportingGovernanceEndpointTests.cs",
+        "tests/Meridian.Tests/Ui/StatementToDeliveryAuthorityTests.cs",
+        "tests/Meridian.Tests/Ui/StorageLifecycleEndpointsTests.cs",
+        "tests/Meridian.Ui.Tests/Services/RetentionScopeClientTests.cs",
+        "tests/Meridian.Wpf.Tests/Services/RetentionAssuranceServiceTests.cs",
+        "tests/Meridian.Wpf.Tests/ViewModels/RetentionAssuranceViewModelTests.cs"
+      ],
+      "exact_file_overlap": [
+        "docs/source/data/source-modules.yml"
+      ],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/source/data/source-modules.yml",
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-CONTRACTS.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-WPF.json",
+        "docs/source/generated/source-roadmap-traceability.md"
+      ],
+      "mergeability": {
+        "mergeable": false,
+        "mergeable_state": "dirty",
+        "note": "Observed before this branch publication; not attributed to this implementation."
+      },
+      "checks": {
+        "check_runs_total_count": 0,
+        "check_runs_returned": 0,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {},
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4396",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4396/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ce34b68524c13393a318387f622ebe0609e6d4af/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/ce34b68524c13393a318387f622ebe0609e6d4af/status?per_page=100"
+      }
+    },
+    {
+      "number": 4410,
+      "title": "[Level 2] Financial contract economics: retained call and prepayment scenarios in evidence, explicit installment authoring",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4410",
+      "state": "open",
+      "draft": false,
+      "head_ref": "ccr-7a75b0c7-856bdk",
+      "head_sha": "647c0a5b8554871aa746eddf382667df519f3866",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "8da428de8a92bb9ef2b3f91154047e90ce93acb0",
+      "updated_at": "2026-12-16T07:06:48Z",
+      "changed_file_count": 25,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/domain/financial-arrangement-builder.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/status/financial-arrangement-opportunities.md",
+        "src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidence.Json.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidence.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidenceModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementEvidenceScenarios.cs",
+        "src/Meridian.Ui.Shared/Endpoints/FinancialArrangementEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-builder.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-contingency-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-contingency-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-evidence-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-evidence-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-prepayment-panel.test.tsx",
+        "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-prepayment-panel.tsx",
+        "src/Meridian.Ui/dashboard/src/lib/api/financial-arrangement-evidence.api.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement-evidence.types.ts",
+        "src/Meridian.Ui/dashboard/src/types/financial-arrangement.types.ts",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs",
+        "tests/Meridian.Contracts.UnitTests/FinancialArrangementEvidenceScenarioTests.cs",
+        "tests/Meridian.Tests/Ui/FinancialArrangementEvidenceEndpointTests.cs",
+        "tests/scripts/test_validate_screenshot_captures.py"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 0,
+        "check_runs_returned": 0,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {},
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4410",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4410/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/647c0a5b8554871aa746eddf382667df519f3866/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/647c0a5b8554871aa746eddf382667df519f3866/status?per_page=100"
+      }
+    },
+    {
+      "number": 4377,
+      "title": "[Level 2] Preview revolving facility terms and replay Lending movements",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4377",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/facility-preview",
+      "head_sha": "3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "0c2a2b7378b37325c2246036017a00b036dc50cb",
+      "updated_at": "2026-12-16T06:30:35Z",
+      "changed_file_count": 21,
+      "changed_files": [
+        "database/manifest/dependencies.json",
+        "docs/ai/context/accounting-context.md",
+        "docs/domain/contractual-cash-flow-projection.md",
+        "docs/generated/database/contracts/direct-lending-contracts-page-01.md",
+        "docs/generated/database/contracts/direct-lending-contracts-page-02.md",
+        "docs/generated/database/contracts/direct-lending-contracts.md",
+        "docs/generated/database/data-object-catalog.md",
+        "docs/generated/database/diagrams/contracts-direct-lending-contracts-page-01.mmd",
+        "docs/generated/database/diagrams/contracts-direct-lending-contracts-page-02.mmd",
+        "docs/reference/api-reference.md",
+        "src/Meridian.Application/DirectLending/FacilityPreviewCalculator.cs",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/DirectLending/FacilityPreview.cs",
+        "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
+        "src/Meridian.Ui/dashboard/src/lib/api/direct-lending.api.ts",
+        "src/Meridian.Ui/dashboard/src/screens/facility-editor.test.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/facility-editor.tsx",
+        "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.tsx",
+        "src/Meridian.Ui/dashboard/src/types/direct-lending.types.ts",
+        "tests/Meridian.DirectLending.Tests/DirectLendingServiceTests.cs",
+        "tests/Meridian.Tests/Ui/DirectLendingEndpointsTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 0,
+        "check_runs_returned": 0,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {},
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4377",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4377/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e/status?per_page=100"
+      }
+    },
+    {
+      "number": 4382,
+      "title": "Require verified source coverage and retained dispositions for accounting close",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4382",
+      "state": "open",
+      "draft": false,
+      "head_ref": "codex/source-coverage",
+      "head_sha": "7f2a21696a598c77f4efe8c92a21bf2703cb4c90",
+      "base_ref": "main",
+      "base_sha_reported_by_pr": "a413f8d7430e35f315ac5d0ccaeedb53363ab52f",
+      "updated_at": "2026-12-15T21:13:43Z",
+      "changed_file_count": 61,
+      "changed_files": [
+        "docs/ai/context/accounting-context.md",
+        "docs/diagrams/ui-implementation-flow.dot",
+        "docs/diagrams/ui-implementation-flow.svg",
+        "docs/diagrams/ui-navigation-map.dot",
+        "docs/diagrams/ui-navigation-map.svg",
+        "docs/diagrams/ui-wpf-screen-catalog.dot",
+        "docs/diagrams/ui-wpf-screen-catalog.svg",
+        "docs/diagrams/ui-wpf-screen-summary.dot",
+        "docs/diagrams/ui-wpf-screen-summary.svg",
+        "docs/diagrams/ui-wpf-screens-accounting.dot",
+        "docs/diagrams/ui-wpf-screens-accounting.svg",
+        "docs/diagrams/ui-wpf-screens-data.dot",
+        "docs/diagrams/ui-wpf-screens-data.svg",
+        "docs/diagrams/ui-wpf-screens-portfolio.dot",
+        "docs/diagrams/ui-wpf-screens-portfolio.svg",
+        "docs/diagrams/ui-wpf-screens-reporting.dot",
+        "docs/diagrams/ui-wpf-screens-reporting.svg",
+        "docs/diagrams/ui-wpf-screens-settings.dot",
+        "docs/diagrams/ui-wpf-screens-settings.svg",
+        "docs/diagrams/ui-wpf-screens-strategy.dot",
+        "docs/diagrams/ui-wpf-screens-strategy.svg",
+        "docs/diagrams/ui-wpf-screens-trading.dot",
+        "docs/diagrams/ui-wpf-screens-trading.svg",
+        "docs/operators/statement-reconciliation-report-operations.md",
+        "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+        "src/Meridian.Contracts/Workstation/IClosePublicationReadinessGuard.cs",
+        "src/Meridian.FinancialOperations/AccountingClose/AccountingCloseManagementService.CloseReadiness.cs",
+        "src/Meridian.FinancialOperations/AccountingClose/AccountingCloseManagementService.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/CloseReadinessProjection.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.CloseInputs.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.CloseReadiness.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.Transitions.cs",
+        "src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/Alpaca/AlpacaActivityStatementConnector.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/IbFlex/IbFlexStatementConnector.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementCanonicalEvidenceReader.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementConnectorContracts.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementFetchScheduleRunner.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementImportService.Backfill.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementImportService.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/ReconciliationServiceRegistration.cs",
+        "src/Meridian.FinancialOperations/Reconciliation/SourceCoverage.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs",
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs",
+        "src/Meridian.Ui.Shared/Services/ClosePublicationReadinessGuard.cs",
+        "src/Meridian.Ui.Shared/Services/StatementCoverageService.cs",
+        "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+        "src/Meridian.Wpf/Features/Accounting/AccountingFeatureModule.cs",
+        "tests/Meridian.Tests/FinancialOperations/AccountingClose/AccountingCloseServicesTests.Readiness.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.AcceptanceTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ConfirmationClosePolicyTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.PublicationTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ScopeTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.ShadowAgreementTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.SourceCoverageTests.cs",
+        "tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadServiceTests.cs",
+        "tests/Meridian.Tests/Reconciliation/Connectors/StatementImportServiceTests.cs",
+        "tests/Meridian.Tests/Reconciliation/SourceCoverageTests.cs",
+        "tests/Meridian.Tests/Ui/WorkstationEndpointsTests.CloseReadiness.cs",
+        "tests/Meridian.Wpf.Tests/Services/DesktopWorkstationTenantContextAccessorTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "mergeability": null,
+      "checks": {
+        "check_runs_total_count": 17,
+        "check_runs_returned": 17,
+        "pagination_complete": true,
+        "incomplete": [],
+        "completed_non_success": [
+          {
+            "id": 153309577059,
+            "name": "quality-gate",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153309577059"
+          },
+          {
+            "id": 153297936975,
+            "name": "verify-docs-workflows",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297936975"
+          },
+          {
+            "id": 153297833263,
+            "name": "verify-dotnet",
+            "conclusion": "failure",
+            "details_url": "https://github.com/rodoHasArrived/Meridian-main/actions/runs/49648829573/job/153297833263"
+          }
+        ],
+        "legacy_combined_state": "pending",
+        "legacy_status_total_count": 0,
+        "legacy_status_contexts": [],
+        "interpretation": "No check runs or no legacy contexts is unverified, not passed. A legacy combined pending state with zero contexts is not evidence of an outstanding named job. Required branch-protection subset was not established by this review.",
+        "completed_outcome_counts": {
+          "failure": 3,
+          "success": 12,
+          "skipped": 2
+        },
+        "retention_note": "Retains every incomplete and completed non-success check with identity and URL; successful/skipped/neutral completed checks are summarized by count. Source endpoint remains recorded."
+      },
+      "sources": {
+        "metadata": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4382",
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4382/files?per_page=100",
+        "check_runs": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/7f2a21696a598c77f4efe8c92a21bf2703cb4c90/check-runs?per_page=100",
+        "legacy_status": "https://api.github.com/repos/rodoHasArrived/Meridian-main/commits/7f2a21696a598c77f4efe8c92a21bf2703cb4c90/status?per_page=100"
+      }
+    }
+  ],
+  "exact_overlap_assessment": {
+    "pull_request": 4396,
+    "path": "docs/source/data/source-modules.yml",
+    "other_pr_sections": [
+      "SRC-CONTRACTS",
+      "SRC-STRATEGIES",
+      "SRC-BACKTESTING",
+      "SRC-UI-SERVICES",
+      "SRC-WPF"
+    ],
+    "other_pr_change": "Adds W1-DATA-RETAIN-001 roadmap references to these module entries.",
+    "this_batch_sections": [
+      "SRC-QUANTSCRIPT",
+      "SRC-OPTIMIZATION"
+    ],
+    "this_batch_change": "Updates purpose descriptions, reviewed dates and optimization test filter.",
+    "conclusion": "Exact shared catalog file, but inspected changes target different module entries. No overlapping edited module was observed; no merge was attempted and this is not an approval or gate waiver.",
+    "observed_other_pr_mergeable": false,
+    "observed_other_pr_mergeable_state": "dirty",
+    "patch_source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4396/files?per_page=100",
+    "related_generated_paths": [
+      "docs/source/generated/source-hashes/SRC-APP.json",
+      "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+      "docs/source/generated/source-hashes/SRC-CONTRACTS.json",
+      "docs/source/generated/source-hashes/SRC-STORAGE.json",
+      "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+      "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+      "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+      "docs/source/generated/source-hashes/SRC-WPF.json",
+      "docs/source/generated/source-roadmap-traceability.md"
+    ]
+  },
+  "recently_merged_scan": {
+    "source": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=1",
+    "per_page": 50,
+    "closed_prs_returned": 50,
+    "merged_prs_scanned": 50,
+    "window_oldest_updated_at": "2026-12-16T14:45:07Z",
+    "window_newest_updated_at": "2026-12-21T03:13:43Z",
+    "limit": "Latest 50 closed PRs sorted by update, all merged at capture; not an exhaustive repository-history or fixed-day search. Changed-file lists were retrieved for every one.",
+    "inspected_prs": [
+      {
+        "number": 4480,
+        "merged_at": "2026-12-21T03:13:40Z",
+        "merge_commit_sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+        "base_ref": "main",
+        "changed_file_count": 25,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4481,
+        "merged_at": "2026-12-21T02:47:11Z",
+        "merge_commit_sha": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+        "base_ref": "main",
+        "changed_file_count": 127,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4478,
+        "merged_at": "2026-12-21T02:30:58Z",
+        "merge_commit_sha": "da2a6d035c06b3d5c33b96b36cd8b28133b03e80",
+        "base_ref": "main",
+        "changed_file_count": 10,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4477,
+        "merged_at": "2026-12-21T02:30:50Z",
+        "merge_commit_sha": "f83cbcb26414000774c0a6b439d761113820998a",
+        "base_ref": "main",
+        "changed_file_count": 90,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4476,
+        "merged_at": "2026-12-21T02:06:38Z",
+        "merge_commit_sha": "ccf5c5913de3e8bdd0f5768bc0a0166d58e1ee05",
+        "base_ref": "main",
+        "changed_file_count": 13,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4451,
+        "merged_at": "2026-12-21T01:52:25Z",
+        "merge_commit_sha": "c272bbcc97c42c0c9506b3752dc4e91f72691e2b",
+        "base_ref": "main",
+        "changed_file_count": 60,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4471,
+        "merged_at": "2026-12-21T01:32:07Z",
+        "merge_commit_sha": "fc6b0784034612142b6d090b8c93274999aa3d16",
+        "base_ref": "main",
+        "changed_file_count": 7,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4472,
+        "merged_at": "2026-12-21T01:31:51Z",
+        "merge_commit_sha": "3224c055d69850f341093d62136b925b2f9a888f",
+        "base_ref": "main",
+        "changed_file_count": 18,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4475,
+        "merged_at": "2026-12-21T01:31:21Z",
+        "merge_commit_sha": "03c06d3d87c9256741140b149dabe145a630d482",
+        "base_ref": "main",
+        "changed_file_count": 9,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4474,
+        "merged_at": "2026-12-21T01:23:01Z",
+        "merge_commit_sha": "ef603280dbaf663d957089bdf90ae3b96b20213c",
+        "base_ref": "main",
+        "changed_file_count": 13,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4468,
+        "merged_at": "2026-12-21T01:22:50Z",
+        "merge_commit_sha": "ce9b53468a7b2ca5d449c4f194289423f85eb8d1",
+        "base_ref": "main",
+        "changed_file_count": 90,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4473,
+        "merged_at": "2026-12-21T01:22:30Z",
+        "merge_commit_sha": "b7b28ce4228fb8877532787639b1b6911972ac77",
+        "base_ref": "main",
+        "changed_file_count": 35,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4440,
+        "merged_at": "2026-12-21T01:22:23Z",
+        "merge_commit_sha": "1d5ec6c4d15daaba1de116293fcd32941068c0cb",
+        "base_ref": "main",
+        "changed_file_count": 9,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4456,
+        "merged_at": "2026-12-21T01:22:12Z",
+        "merge_commit_sha": "7f3b817ec8e1d8ca65ca50891af3ffe5f0d51d86",
+        "base_ref": "main",
+        "changed_file_count": 30,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4467,
+        "merged_at": "2026-12-21T00:16:26Z",
+        "merge_commit_sha": "e6369d001cc6a2935c7541c9d707482fb3d294e1",
+        "base_ref": "main",
+        "changed_file_count": 90,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4465,
+        "merged_at": "2026-12-20T22:19:40Z",
+        "merge_commit_sha": "c5390856eecedd9fa7e1a00cb546e7de90a832ee",
+        "base_ref": "main",
+        "changed_file_count": 13,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4464,
+        "merged_at": "2026-12-20T22:14:31Z",
+        "merge_commit_sha": "85a89591849c6b4a7995c9a66bf313aebaad45fe",
+        "base_ref": "main",
+        "changed_file_count": 5,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4463,
+        "merged_at": "2026-12-20T21:30:26Z",
+        "merge_commit_sha": "d4de49f4596027a77094a1cd72cf64d1637de715",
+        "base_ref": "main",
+        "changed_file_count": 19,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4462,
+        "merged_at": "2026-12-20T21:20:24Z",
+        "merge_commit_sha": "ebc3d20b64a4aa786dd1c5ebe9491c3fea30825c",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4461,
+        "merged_at": "2026-12-20T20:54:12Z",
+        "merge_commit_sha": "f1ca26c6d5b7639b19d018782bbcfea8cc669b09",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4459,
+        "merged_at": "2026-12-20T20:48:46Z",
+        "merge_commit_sha": "c9249217b32e53dfc88cc3c42567da4cb46b2c3a",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4458,
+        "merged_at": "2026-12-20T20:45:30Z",
+        "merge_commit_sha": "a800748b236ce09e9b786f1a762f063346d76452",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4457,
+        "merged_at": "2026-12-20T20:45:19Z",
+        "merge_commit_sha": "e947dbcc2e8c9de506e6733478ce8bc7c6ce98fa",
+        "base_ref": "main",
+        "changed_file_count": 27,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4455,
+        "merged_at": "2026-12-20T20:44:39Z",
+        "merge_commit_sha": "1396bb12524914781e8fe256efc76abf0c78825a",
+        "base_ref": "main",
+        "changed_file_count": 7,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4454,
+        "merged_at": "2026-12-20T20:44:27Z",
+        "merge_commit_sha": "aa10d7a73b9bc1913677822fe660ae3a5ad4e00d",
+        "base_ref": "main",
+        "changed_file_count": 21,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4460,
+        "merged_at": "2026-12-20T17:18:45Z",
+        "merge_commit_sha": "4e42bf11fbbe65f9eb45b80265a19e9a04b66611",
+        "base_ref": "main",
+        "changed_file_count": 13,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4404,
+        "merged_at": "2026-12-19T23:12:13Z",
+        "merge_commit_sha": "e0efe92da5c678a823dde5726ab66a4860cd89e0",
+        "base_ref": "main",
+        "changed_file_count": 4,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4414,
+        "merged_at": "2026-12-18T20:46:22Z",
+        "merge_commit_sha": "574dc36a738dcb137e4e4513c1928d34ed2ed2fc",
+        "base_ref": "main",
+        "changed_file_count": 33,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4453,
+        "merged_at": "2026-12-18T20:46:02Z",
+        "merge_commit_sha": "4a4fc55ebf0ad192db1df5df3bdeb87deaf2c307",
+        "base_ref": "main",
+        "changed_file_count": 127,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4415,
+        "merged_at": "2026-12-18T20:25:29Z",
+        "merge_commit_sha": "60852e333cdf8f3adf59f2fc1c8b32cd0a53664a",
+        "base_ref": "main",
+        "changed_file_count": 23,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4447,
+        "merged_at": "2026-12-18T20:24:03Z",
+        "merge_commit_sha": "57bd4f5af0e4b23e3d9d7c472c081d71665ce33c",
+        "base_ref": "main",
+        "changed_file_count": 7,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4437,
+        "merged_at": "2026-12-18T19:27:20Z",
+        "merge_commit_sha": "94e5f529b7c2eb594dfe8ef7facd698fd68a406b",
+        "base_ref": "main",
+        "changed_file_count": 75,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4450,
+        "merged_at": "2026-12-18T17:36:09Z",
+        "merge_commit_sha": "b89885cf6a8d760cbaaeeabcc345c14abe233500",
+        "base_ref": "main",
+        "changed_file_count": 5,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4449,
+        "merged_at": "2026-12-18T17:34:06Z",
+        "merge_commit_sha": "6f3f760f314a0fedec98eeebbeecc8a2847ecaf9",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4386,
+        "merged_at": "2026-12-18T16:35:04Z",
+        "merge_commit_sha": "a93f4f99196c2e344149a4b909d1b57b780f1a09",
+        "base_ref": "main",
+        "changed_file_count": 4,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4433,
+        "merged_at": "2026-12-18T16:28:23Z",
+        "merge_commit_sha": "404bd3723ab7d8224c3cf6b95a8a94f4a6247775",
+        "base_ref": "main",
+        "changed_file_count": 55,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4446,
+        "merged_at": "2026-12-18T09:46:05Z",
+        "merge_commit_sha": "793ab27db16f55d027a870b340d6b65af4f1c477",
+        "base_ref": "main",
+        "changed_file_count": 3,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4445,
+        "merged_at": "2026-12-18T09:36:29Z",
+        "merge_commit_sha": "cf14e5e2843cc2da93cb60ebdf3398435cb8d746",
+        "base_ref": "main",
+        "changed_file_count": 33,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4442,
+        "merged_at": "2026-12-17T22:56:40Z",
+        "merge_commit_sha": "1aee5f9efa3f16888f93b574a8fb50c1b6406258",
+        "base_ref": "main",
+        "changed_file_count": 8,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4444,
+        "merged_at": "2026-12-17T22:29:39Z",
+        "merge_commit_sha": "0a993c02de168b1fb350f112905177d9d0394947",
+        "base_ref": "main",
+        "changed_file_count": 14,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4441,
+        "merged_at": "2026-12-17T05:06:37Z",
+        "merge_commit_sha": "3e354b18e1d9206df4878904f6fec0181ec82397",
+        "base_ref": "main",
+        "changed_file_count": 21,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4430,
+        "merged_at": "2026-12-17T01:00:48Z",
+        "merge_commit_sha": "93fd0cd0b572e1f3963943387a1380ae001e4252",
+        "base_ref": "main",
+        "changed_file_count": 48,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4409,
+        "merged_at": "2026-12-16T15:45:14Z",
+        "merge_commit_sha": "0d38ca3f7dbc9bf3b1bcdca5500bb08c95748134",
+        "base_ref": "main",
+        "changed_file_count": 2,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4378,
+        "merged_at": "2026-12-16T15:44:49Z",
+        "merge_commit_sha": "e0505ecd40152e74a5cfa61d670d290c40c28e8e",
+        "base_ref": "main",
+        "changed_file_count": 25,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4435,
+        "merged_at": "2026-12-16T15:44:27Z",
+        "merge_commit_sha": "23ddda4035813f747f58aa70d8e2b606f07dc6f2",
+        "base_ref": "main",
+        "changed_file_count": 12,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4436,
+        "merged_at": "2026-12-16T15:44:11Z",
+        "merge_commit_sha": "6c27622c67f137b13f219dc58e18460b7e37b8d4",
+        "base_ref": "main",
+        "changed_file_count": 16,
+        "relevant_to_recorded_scope": true
+      },
+      {
+        "number": 4438,
+        "merged_at": "2026-12-16T15:43:49Z",
+        "merge_commit_sha": "265c1301c4d3838417ddc22d6549f68751f2fa98",
+        "base_ref": "main",
+        "changed_file_count": 122,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4439,
+        "merged_at": "2026-12-16T15:43:17Z",
+        "merge_commit_sha": "875623e41f58bad2f3d92334776287a4deaaa632",
+        "base_ref": "main",
+        "changed_file_count": 100,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4390,
+        "merged_at": "2026-12-16T15:13:59Z",
+        "merge_commit_sha": "e1e0d8f032226ee792fda9459b514da10c41a5e7",
+        "base_ref": "main",
+        "changed_file_count": 17,
+        "relevant_to_recorded_scope": false
+      },
+      {
+        "number": 4424,
+        "merged_at": "2026-12-16T14:45:04Z",
+        "merge_commit_sha": "0f922dced1b6fa5859babefbfede7f180f6b0564",
+        "base_ref": "main",
+        "changed_file_count": 50,
+        "relevant_to_recorded_scope": false
+      }
+    ]
+  },
+  "relevant_recently_merged": [
+    {
+      "number": 4480,
+      "title": "[Level 2] SM-02 Verify Polygon round-lot backfills without changing execution increments",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4480",
+      "merged_at": "2026-12-21T03:13:40Z",
+      "merge_commit_sha": "814e5b34700d98d46848c6b93c7eb8b67596b645",
+      "relationship_to_baseline": "New after baseline",
+      "ancestry_evidence": {
+        "merge_commit_is_live_main": true,
+        "live_main_first_parent": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e"
+      },
+      "changed_file_count": 25,
+      "changed_files": [
+        "database/manifest/catalog.json",
+        "database/manifest/dependencies.json",
+        "database/manifest/migrations.json",
+        "database/manifest/policies.json",
+        "database/manifest/schemas/asset_operations.json",
+        "docs/generated/database/diagrams/asset_operations.mmd",
+        "docs/generated/database/modules/asset_operations.md",
+        "docs/generated/database/schema-catalog.md",
+        "src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs",
+        "src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs",
+        "src/Meridian.Application/SecurityMaster/SecurityMasterMapping.cs",
+        "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+        "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
+        "src/Meridian.FSharp/Domain/SecurityMaster.fs",
+        "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
+        "src/Meridian.FSharp/Interop.SecurityMaster.fs",
+        "src/Meridian.Infrastructure/Adapters/Polygon/ITradingParametersBackfillService.cs",
+        "src/Meridian.Infrastructure/Adapters/Polygon/TradingParametersBackfillService.cs",
+        "src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.EditWorkflow.cs",
+        "src/Meridian.Wpf/Views/SecurityMasterPage.xaml",
+        "tests/Meridian.FSharp.Tests/DeterministicInvariantTests.fs",
+        "tests/Meridian.FSharp.Tests/DomainTests.fs",
+        "tests/Meridian.Tests/Infrastructure/Providers/TradingParametersBackfillTests.cs",
+        "tests/Meridian.Tests/SecurityMaster/PolygonRoundLotPostgresTests.cs",
+        "tests/Meridian.Wpf.Tests/ViewModels/SecurityMasterViewModelTests.cs"
+      ],
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "acquisition_domain_paths": [],
+      "source_review": "After baseline: Polygon ticker-overview admission validates active instrument, ticker/currency/MIC/FIGI and positive round_lot, fills only missing roundLotSize, preserves other terms and checks amendment readback. TradingParametersDto explicitly separates quoted round-lot size from order quantity constraints. Selected patch source reviewed; tests not executed by this overlap lane.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4480/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/814e5b34700d98d46848c6b93c7eb8b67596b645"
+      }
+    },
+    {
+      "number": 4477,
+      "title": "[Level 2] Carry streaming revisions into execution, research and reconciliation (2/2)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4477",
+      "merged_at": "2026-12-21T02:30:50Z",
+      "merge_commit_sha": "f83cbcb26414000774c0a6b439d761113820998a",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 4,
+        "behind_by": 0,
+        "merge_base": "f83cbcb26414000774c0a6b439d761113820998a",
+        "is_ancestor": true
+      },
+      "changed_file_count": 90,
+      "exact_file_overlap": [
+        "src/Meridian.QuantScript/README.md"
+      ],
+      "selected_source_directory_overlap": [
+        "src/Meridian.QuantScript/Api/QuantDataContext.cs",
+        "src/Meridian.QuantScript/Api/ScriptModels.cs",
+        "src/Meridian.QuantScript/README.md"
+      ],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-DESIGN-DATA-INTEGRATION.json",
+        "docs/source/generated/source-hashes/SRC-DESIGN-INSTRUMENTS.json",
+        "docs/source/generated/source-hashes/SRC-DOMAIN.json",
+        "docs/source/generated/source-hashes/SRC-EXECUTION.json",
+        "docs/source/generated/source-hashes/SRC-HOST.json",
+        "docs/source/generated/source-hashes/SRC-INFRASTRUCTURE.json",
+        "docs/source/generated/source-hashes/SRC-QUANTSCRIPT.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-UI.json"
+      ],
+      "acquisition_domain_paths": [
+        "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs",
+        "src/Meridian.Instruments/README.md",
+        "src/Meridian.QuantScript/Api/QuantDataContext.cs",
+        "src/Meridian.QuantScript/Api/ScriptModels.cs",
+        "src/Meridian.QuantScript/README.md"
+      ],
+      "source_review": "Already in baseline: QuantDataContext.TradesAsync replays TradeAmendment entries across adjacent UTC dates into a restated day, deduplicates original trades and orders by timestamp. ScriptTrade.Size is decimal with optional ExactSize. Selected patches reviewed; the expected-shortfall helper does not modify these APIs.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4477/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/f83cbcb26414000774c0a6b439d761113820998a"
+      },
+      "scope_matching_paths": [
+        "docs/source/generated/source-hashes/SRC-APP.json",
+        "docs/source/generated/source-hashes/SRC-BACKTESTING.json",
+        "docs/source/generated/source-hashes/SRC-DESIGN-DATA-INTEGRATION.json",
+        "docs/source/generated/source-hashes/SRC-DESIGN-INSTRUMENTS.json",
+        "docs/source/generated/source-hashes/SRC-DOMAIN.json",
+        "docs/source/generated/source-hashes/SRC-EXECUTION.json",
+        "docs/source/generated/source-hashes/SRC-HOST.json",
+        "docs/source/generated/source-hashes/SRC-INFRASTRUCTURE.json",
+        "docs/source/generated/source-hashes/SRC-QUANTSCRIPT.json",
+        "docs/source/generated/source-hashes/SRC-STORAGE.json",
+        "docs/source/generated/source-hashes/SRC-STRATEGIES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SERVICES.json",
+        "docs/source/generated/source-hashes/SRC-UI-SHARED.json",
+        "docs/source/generated/source-hashes/SRC-UI.json",
+        "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs",
+        "src/Meridian.Instruments/README.md",
+        "src/Meridian.QuantScript/Api/QuantDataContext.cs",
+        "src/Meridian.QuantScript/Api/ScriptModels.cs",
+        "src/Meridian.QuantScript/README.md"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4451,
+      "title": "[Level 2] Consolidate financial backend rules and parity contracts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4451",
+      "merged_at": "2026-12-21T01:52:25Z",
+      "merge_commit_sha": "c272bbcc97c42c0c9506b3752dc4e91f72691e2b",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 11,
+        "behind_by": 0,
+        "merge_base": "c272bbcc97c42c0c9506b3752dc4e91f72691e2b",
+        "is_ancestor": true
+      },
+      "changed_file_count": 60,
+      "exact_file_overlap": [
+        "docs/engineering/README.md"
+      ],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/README.md",
+        "docs/engineering/financial-backend-rule-inventory.md"
+      ],
+      "acquisition_domain_paths": [
+        "src/Meridian.Instruments/MoneyMarketFunds/InMemoryMoneyMarketFundService.cs",
+        "src/Meridian.Instruments/MoneyMarketFunds/MmfSearchRules.cs",
+        "src/Meridian.Instruments/MoneyMarketFunds/PostgresMoneyMarketFundService.cs",
+        "src/Meridian.Instruments/README.md"
+      ],
+      "source_review": "Already in baseline: changed MmfSearchRules and both in-memory/PostgreSQL money-market fund services plus engineering index. Scope is established by actual filenames; no financial behavior or test pass inferred solely from the PR title.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4451/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/c272bbcc97c42c0c9506b3752dc4e91f72691e2b"
+      },
+      "scope_matching_paths": [
+        "docs/engineering/README.md",
+        "docs/engineering/financial-backend-rule-inventory.md",
+        "src/Meridian.Instruments/MoneyMarketFunds/InMemoryMoneyMarketFundService.cs",
+        "src/Meridian.Instruments/MoneyMarketFunds/MmfSearchRules.cs",
+        "src/Meridian.Instruments/MoneyMarketFunds/PostgresMoneyMarketFundService.cs",
+        "src/Meridian.Instruments/README.md"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4472,
+      "title": "[Level 2] Financial contract economics: reference-rate floors and caps, and dated spread steps",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4472",
+      "merged_at": "2026-12-21T01:31:51Z",
+      "merge_commit_sha": "3224c055d69850f341093d62136b925b2f9a888f",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 21,
+        "behind_by": 0,
+        "merge_base": "3224c055d69850f341093d62136b925b2f9a888f",
+        "is_ancestor": true
+      },
+      "changed_file_count": 18,
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "acquisition_domain_paths": [
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowContracts.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.Walk.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs"
+      ],
+      "source_review": "Already in baseline: contractual engine adds spread-step effective dates to its timeline and applies reference floors/caps before the effective spread. Selected engine patch reviewed.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4472/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/3224c055d69850f341093d62136b925b2f9a888f"
+      },
+      "scope_matching_paths": [
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowContracts.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.Walk.cs",
+        "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4415,
+      "title": "[Level 2] Financial contract economics: holder puts, put scenarios and a floating-rate shift grid",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4415",
+      "merged_at": "2026-12-18T20:25:29Z",
+      "merge_commit_sha": "60852e333cdf8f3adf59f2fc1c8b32cd0a53664a",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 100,
+        "behind_by": 0,
+        "merge_base": "60852e333cdf8f3adf59f2fc1c8b32cd0a53664a",
+        "is_ancestor": true
+      },
+      "changed_file_count": 23,
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "acquisition_domain_paths": [
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementObligations.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementPutScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs"
+      ],
+      "source_review": "Already in baseline: FinancialArrangementPutScenarios adds bounded hypothetical holder-put projection through the existing exercise engine, with explicit non-option-value/non-fair-value/no-transaction-authority flags. Selected source patch reviewed.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4415/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/60852e333cdf8f3adf59f2fc1c8b32cd0a53664a"
+      },
+      "scope_matching_paths": [
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementModels.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementObligations.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementPutScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementScenarios.cs",
+        "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementTemplates.cs"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4445,
+      "title": "Add financial acquisition research and synthetic verification",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4445",
+      "merged_at": "2026-12-18T09:36:29Z",
+      "merge_commit_sha": "cf14e5e2843cc2da93cb60ebdf3398435cb8d746",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 155,
+        "behind_by": 0,
+        "merge_base": "cf14e5e2843cc2da93cb60ebdf3398435cb8d746",
+        "is_ancestor": true
+      },
+      "changed_file_count": 33,
+      "exact_file_overlap": [
+        "docs/engineering/README.md",
+        "docs/source/data/source-modules.yml"
+      ],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/README.md",
+        "docs/engineering/open-source-acquisition-2026-12-17-research.md",
+        "docs/engineering/open-source-acquisition-2026-12-17.md",
+        "docs/source/data/source-modules.yml"
+      ],
+      "acquisition_domain_paths": [
+        "build/scripts/verification/exchange-calendar-differential.py",
+        "build/scripts/verification/ledger-differential.py"
+      ],
+      "source_review": "Already in baseline: adds optional Ledger synthetic USD comparison and calendar differential scripts. Reviewed Ledger patch independently checks expected balances and an altered balanced correction.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4445/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/cf14e5e2843cc2da93cb60ebdf3398435cb8d746"
+      },
+      "scope_matching_paths": [
+        "build/scripts/verification/exchange-calendar-differential.py",
+        "build/scripts/verification/ledger-differential.py",
+        "docs/engineering/README.md",
+        "docs/engineering/open-source-acquisition-2026-12-17-research.md",
+        "docs/engineering/open-source-acquisition-2026-12-17.md",
+        "docs/source/data/source-modules.yml"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4378,
+      "title": "Trace retained cash forecast impacts from a factor observation or instrument revision",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4378",
+      "merged_at": "2026-12-16T15:44:49Z",
+      "merge_commit_sha": "e0505ecd40152e74a5cfa61d670d290c40c28e8e",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 185,
+        "behind_by": 0,
+        "merge_base": "e0505ecd40152e74a5cfa61d670d290c40c28e8e",
+        "is_ancestor": true
+      },
+      "changed_file_count": 25,
+      "exact_file_overlap": [],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [],
+      "acquisition_domain_paths": [
+        "src/Meridian.Instruments/AssetOperations/AccountCashForecastProjectionAdapter.cs",
+        "src/Meridian.Instruments/AssetOperations/AccountCashForecastService.cs",
+        "src/Meridian.Instruments/AssetOperations/CashForecastImpact.cs"
+      ],
+      "source_review": "Already in baseline: source paths include AccountCashForecastProjectionAdapter, AccountCashForecastService and CashForecastImpact. This review establishes changed source scope; it does not independently validate their complete implementation.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4378/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/e0505ecd40152e74a5cfa61d670d290c40c28e8e"
+      },
+      "scope_matching_paths": [
+        "src/Meridian.Instruments/AssetOperations/AccountCashForecastProjectionAdapter.cs",
+        "src/Meridian.Instruments/AssetOperations/AccountCashForecastService.cs",
+        "src/Meridian.Instruments/AssetOperations/CashForecastImpact.cs"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    },
+    {
+      "number": 4436,
+      "title": "Refresh project documentation entrypoints and archive guidance",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4436",
+      "merged_at": "2026-12-16T15:44:11Z",
+      "merge_commit_sha": "6c27622c67f137b13f219dc58e18460b7e37b8d4",
+      "relationship_to_baseline": "Already included in baseline",
+      "ancestry_evidence": {
+        "status": "ahead",
+        "ahead_by": 200,
+        "behind_by": 0,
+        "merge_base": "6c27622c67f137b13f219dc58e18460b7e37b8d4",
+        "is_ancestor": true
+      },
+      "changed_file_count": 16,
+      "exact_file_overlap": [
+        "docs/engineering/README.md"
+      ],
+      "selected_source_directory_overlap": [],
+      "related_test_benchmark_directory_overlap": [],
+      "central_build_package_overlap": [],
+      "documentation_area_overlap": [
+        "docs/engineering/README.md"
+      ],
+      "acquisition_domain_paths": [],
+      "source_review": "Already in baseline: documentation entrypoint refresh includes docs/engineering/README.md; no financial implementation claim.",
+      "sources": {
+        "changed_files": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4436/files?per_page=100",
+        "commit": "https://github.com/rodoHasArrived/Meridian-main/commit/6c27622c67f137b13f219dc58e18460b7e37b8d4"
+      },
+      "scope_matching_paths": [
+        "docs/engineering/README.md"
+      ],
+      "changed_files_retention": "Full file list inspected; only scope-matching paths retained for this already-baseline PR."
+    }
+  ],
+  "reviewed_patches": [
+    {
+      "pr": 4480,
+      "path": "src/Meridian.Infrastructure/Adapters/Polygon/TradingParametersBackfillService.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4480/files?per_page=100"
+    },
+    {
+      "pr": 4480,
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4480/files?per_page=100"
+    },
+    {
+      "pr": 4477,
+      "path": "src/Meridian.QuantScript/Api/QuantDataContext.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4477/files?per_page=100"
+    },
+    {
+      "pr": 4477,
+      "path": "src/Meridian.QuantScript/Api/ScriptModels.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4477/files?per_page=100"
+    },
+    {
+      "pr": 4472,
+      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.Walk.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4472/files?per_page=100"
+    },
+    {
+      "pr": 4445,
+      "path": "build/scripts/verification/ledger-differential.py",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4445/files?per_page=100"
+    },
+    {
+      "pr": 4415,
+      "path": "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementPutScenarios.cs",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4415/files?per_page=100"
+    },
+    {
+      "pr": 4396,
+      "path": "docs/source/data/source-modules.yml",
+      "pull_request_file_url": "https://api.github.com/repos/rodoHasArrived/Meridian-main/pulls/4396/files?per_page=100"
+    }
+  ],
+  "summary": {
+    "exact_open_pr_file_overlaps": [
+      {
+        "pr": 4396,
+        "files": [
+          "docs/source/data/source-modules.yml"
+        ]
+      }
+    ],
+    "selected_source_directory_overlap_prs": [],
+    "related_test_benchmark_overlap_prs": [],
+    "central_build_package_overlap_prs": [],
+    "documentation_area_only_prs": [
+      4443,
+      4448,
+      4469,
+      4466
+    ],
+    "main_advance": {
+      "ahead_by": 3,
+      "changed_files": 25,
+      "exact_publication_overlap": []
+    },
+    "outstanding_actions": [
+      "Root runs buildctl pr-overlap against final publication paths and live heads.",
+      "Coordinate/review the shared source-modules.yml catalog file; preserve both sets of module metadata if the other PR lands.",
+      "Do not treat missing, running, failed, skipped or zero-context checks as passed; required gate subset remains outside this read-only snapshot.",
+      "Current branch remains based on the recorded baseline; no baseline update was performed."
+    ]
+  }
+}

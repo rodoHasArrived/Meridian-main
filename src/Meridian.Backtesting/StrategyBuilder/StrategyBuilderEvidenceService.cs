@@ -23,7 +23,8 @@ public sealed class StrategyBuilderEvidenceService(
     StrategyBuilderBacktestService backtests,
     StrategyBuilderResearchService research,
     TimeProvider? clock = null,
-    StrategyArtifactRegistry? artifacts = null)
+    StrategyArtifactRegistry? artifacts = null,
+    StrategyBuilderTrialService? trialCounts = null)
 {
     /// <summary>Evidence older than this is reported stale unless the caller chooses another age.</summary>
     public const int DefaultMaxEvidenceAgeDays = 90;
@@ -195,7 +196,11 @@ public sealed class StrategyBuilderEvidenceService(
         {
             case StrategyBuilderEvidenceKind.Backtest:
                 {
-                    var response = await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
+                    // A recorded backtest is a variant tried like any other, so it is counted too.
+                    var response = (trialCounts is null
+                            ? null
+                            : await trialCounts.BacktestAsync(tenantId, companyId, saved.DefinitionId, backtest, ct).ConfigureAwait(false))
+                        ?? await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
                     error = response.Summary switch
                     {
                         null => response.Error ?? "The backtest produced no result.",
@@ -303,8 +308,14 @@ public sealed class StrategyBuilderEvidenceService(
 
             default:
                 {
-                    var response = await research.SweepAsync(
-                        new StrategyBuilderSweepRequest(backtest, request.Parameters, request.Objective, request.PriorTrials), ct).ConfigureAwait(false);
+                    // With the count wired, the retained sweep allows for the variants already tried on
+                    // this definition. Its own combinations are recognized, so recording a sweep that
+                    // was just run on screen does not count them twice.
+                    var sweep = new StrategyBuilderSweepRequest(backtest, request.Parameters, request.Objective, request.PriorTrials);
+                    var response = (trialCounts is null
+                            ? null
+                            : await trialCounts.SweepAsync(tenantId, companyId, saved.DefinitionId, sweep, ct).ConfigureAwait(false))
+                        ?? await research.SweepAsync(sweep, ct).ConfigureAwait(false);
                     error = response.Runs is null
                         ? response.Error ?? "The sweep produced no result."
                         : response.Runs.All(run => run.Summary is not { TradingDays: > 0 })
@@ -621,11 +632,15 @@ public sealed class StrategyBuilderEvidenceService(
                 .Where(pair => !saved.Definition.Parameters.TryGetValue(pair.Key, out var value) || value != pair.Value)
                 .Select(pair => pair.Key)
                 .ToArray();
-            var trials = study.Runs + study.PriorTrials;
+            // The selection evidence carries declared and counted earlier variants; records kept
+            // before variants were counted, or with no selection evidence, hold the declared figure.
+            var trials = study.Runs + Math.Max(study.PriorTrials, study.Selection?.PriorTrials ?? 0);
             var (status, detail) = study switch
             {
                 { SelectedParameters: null } => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"None of the {Count(study.Runs, "run")} could be ranked."),
+                { Selection.EarlierCountUnreadable: true } => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    $"The sweep allows for {Count(trials, "variant")}, but the record of variants tried earlier on this definition could not be read when it ran, so more were tried than it allows for. Restore the record and record the sweep again."),
                 _ when differing.Length > 0 => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"The sweep of {Count(trials, "variant")} chose different values for {string.Join(", ", differing)} than the saved revision uses, so its statistics describe another variant."),
                 { Selection: { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: { } deflated } } => (

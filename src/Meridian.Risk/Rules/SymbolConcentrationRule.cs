@@ -38,13 +38,21 @@ public sealed class SymbolConcentrationRule : IRiskRule
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
+    private const string ConcentrationMeasure = "projected share of portfolio value, percent";
+
+    // A reducing order is admitted while the name is still over its cap, so a pass can carry a
+    // share above the limit. The evidence says so in words.
+    private static string Measure(decimal? share, decimal cap) => share > cap
+        ? $"{ConcentrationMeasure}; above the cap, admitted because the order reduces the position"
+        : ConcentrationMeasure;
+
     /// <inheritdoc />
     public Task<RiskValidationResult> EvaluateAsync(OrderRequest request, CancellationToken ct = default)
     {
         var maxPercent = _maxConcentrationPercent();
         if (maxPercent is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         var context = OrderNotionalResolver.CreateContext(
@@ -69,9 +77,17 @@ public sealed class SymbolConcentrationRule : IRiskRule
             var warning = string.Create(
                 CultureInfo.InvariantCulture,
                 $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
-            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning));
+            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning) with
+            {
+                ObservedValue = projectedPercent,
+                LimitValue = maxPercent.Value,
+                Measure = Measure(projectedPercent, maxPercent.Value),
+            });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // A zero band asks for the projected share whenever portfolio value is measured and
+        // positive; otherwise there is no percentage to report and the figure stays null.
+        var share = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(share, maxPercent.Value, Measure(share, maxPercent.Value)));
     }
 }

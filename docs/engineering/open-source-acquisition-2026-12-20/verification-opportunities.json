@@ -1,0 +1,849 @@
+[
+  {
+    "id": "VOP01",
+    "title": "Shrink mixed ledger operation histories to reproducible financial counterexamples",
+    "pass": "P",
+    "program": "11 — Financial Reliability and Synthetic Testing",
+    "candidate_ids": [
+      "V20"
+    ],
+    "meridian_evidence": [
+      "tests/Meridian.FSharp.Tests/LedgerReversalPropertyTests.fs",
+      "tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs"
+    ],
+    "gap": "Existing FsCheck tests cover deterministic histories and reversal sequences, but do not use a state-machine model mixing accepted, rejected, duplicate and reconstructed commands.",
+    "implementation": "Use already-pinned FsCheck to generate and shrink dependent command histories against an independent currency-separated balance model; retain failing seed and minimized sequence.",
+    "simpler_alternative": "Add a small table of hand-written mixed histories to the current reversal tests.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 2,
+      "compatibility": 5,
+      "maintainability": 5,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 5
+    },
+    "weighted_score": 85,
+    "effort_estimate": "3–7 engineer-days (judgment)",
+    "acceptance_tests": [
+      "Assert balances and journal count after every command, including rejection.",
+      "Inject a duplicate-acceptance or missing-reversal defect into a test adapter and assert detection.",
+      "Replay the minimized trace with exactly the same outcome."
+    ],
+    "recommendation": "Next native test-only acquisition batch; not implemented by this assessment",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/StateMachine.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs"
+    ]
+  },
+  {
+    "id": "VOP02",
+    "title": "Extend the existing Ledger USD comparator to multi-commodity evidence",
+    "pass": "G",
+    "program": "7 — Independent Financial Verification",
+    "candidate_ids": [
+      "V05"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "src/Meridian.Ledger/Ledger.cs",
+      "src/Meridian.ProcessIsolation/ContainedProcess.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "gap": "An external Ledger comparator already validates synthetic USD journals and detects a balanced one-cent correction against independent expected balances. Its fixed USD/two-decimal parsers and fixed account set do not provide general multi-commodity or event-population verification, and successful execution prints a version line instead of retaining a structured comparison receipt.",
+    "implementation": "Extend the existing bounded Python comparator with explicit per-commodity postings, independently expected closing balances, complete event populations and retained input/version/result receipts. Preserve strict parsing, explicit executable paths and unavailable/timeout failures; do not introduce a duplicate process framework.",
+    "simpler_alternative": "Add a few further USD fixtures and retain the existing version/output text without generalizing its interchange format.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 4,
+      "performance": 3
+    },
+    "weighted_score": 78,
+    "effort_estimate": "1–2 engineer-weeks extending the existing comparator (judgment)",
+    "acceptance_tests": [
+      "A balanced duplicate transaction diverges from expected closing balances.",
+      "USD and EUR never offset merely because scalar amounts match.",
+      "Missing binary/timeout/partial output returns unavailable or incomplete.",
+      "Existing EXPECTED USD balances and deliberate balanced $0.01 correction remain covered."
+    ],
+    "recommendation": "Extend existing implementation after multi-commodity export semantics and binary provenance are reviewed",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/test/regress/auto-xact-unbalanced-two-commodities.test"
+    ]
+  },
+  {
+    "id": "VOP03",
+    "title": "Compare pending, committed and voided transfers with TigerBeetle",
+    "pass": "G",
+    "program": "7 — Independent Financial Verification",
+    "candidate_ids": [
+      "V01"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Ledger/Ledger.cs",
+      "tests/Meridian.Tests/Execution/BrokerageOrderRecoveryTests.FaultReplay.cs"
+    ],
+    "gap": "Pending transfer reservations need a distinct model from posted accounting, and conventional posted-balance tests do not certify reservation lifecycle.",
+    "implementation": "Use an isolated TigerBeetle synthetic instance as a transfer lifecycle reference with explicit integer scale and ledger/currency mapping.",
+    "simpler_alternative": "Use a small immutable transfer-state model with generated state transitions.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 3,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 69,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Pending does not alter posted balances.",
+      "Post or void can take effect once, including duplicate deliveries.",
+      "Restart reproduces the same committed prefix."
+    ],
+    "recommendation": "Defer until a concrete pending-transfer workflow requires oracle diversity",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/src/state_machine/auditor.zig",
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/src/state_machine_tests.zig"
+    ]
+  },
+  {
+    "id": "VOP04",
+    "title": "Expose strict journal-export completeness and tolerance conformance",
+    "pass": "Q",
+    "program": "7 — Independent Financial Verification",
+    "candidate_ids": [
+      "V03",
+      "V04",
+      "V05"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "src/Meridian.Ledger/Ledger.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "gap": "The existing Ledger USD comparator already rejects incomplete account sets and detects a balanced correction. General event-population completeness, typed commodity/cost basis and explicit tolerance contracts across more than one reference engine remain unimplemented.",
+    "implementation": "Extend the existing synthetic Ledger exchange with original event IDs, date/basis, explicit currency, every posting, population counts and retained zero-tolerance checks. Extract a shared contract only if a second actual engine demonstrates a common need.",
+    "simpler_alternative": "Emit CSV plus an independent signed expected-balance table for operator inspection.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 2,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 75,
+    "effort_estimate": "2–4 engineer-weeks plus copyleft review where selected (judgment)",
+    "acceptance_tests": [
+      "Dropping one balanced journal causes population/balance mismatch.",
+      "An engine's inferred balancing leg is refused as unsupported.",
+      "Sub-cent mismatches remain observable under explicit tolerance."
+    ],
+    "recommendation": "Extend existing Ledger conformance first; defer a shared multi-engine contract until a second concrete implementation warrants it",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/beancount/ops/validation.py",
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/beancount/ops/balance.py",
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/hledger-lib/Hledger/Data/Balancing.hs",
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/hledger/test/balance/multicommodity.test",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/test/regress/auto-xact-unbalanced-two-commodities.test"
+    ]
+  },
+  {
+    "id": "VOP05",
+    "title": "Explain risk-adjusted performance differences by declared conventions",
+    "pass": "I",
+    "program": "8 — Investment Performance and Attribution",
+    "candidate_ids": [
+      "V10"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.FSharp.Trading/PerformanceStatistics.fs",
+      "src/Meridian.Ui.Shared/Services/PerformanceReturnFigures.cs"
+    ],
+    "gap": "Meridian uses 365-day annualization and negative-only downside population; QuantStats defaults 252 and all observations. Unqualified cross-engine comparisons would produce misleading discrepancies.",
+    "implementation": "Add an offline QuantStats comparison adapter that records annualization, risk-free transformation, missing-observation treatment, sample/population denominator and fee basis before comparing metrics.",
+    "simpler_alternative": "Add independent formula fixtures for each existing Meridian convention with no Python worker.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 78,
+    "effort_estimate": "1–2 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Derive Sharpe and both Sortino variants by hand on +2%/-1% returns.",
+      "Zero downside, missing days and zero volatility yield declared undefined states.",
+      "Only convention-aligned comparisons can claim agreement."
+    ],
+    "recommendation": "High-value independent verification pilot",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/quantstats/stats.py",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/tests/test_stats.py"
+    ]
+  },
+  {
+    "id": "VOP06",
+    "title": "Verify dated investor returns with an independent IRR engine",
+    "pass": "I",
+    "program": "8 — Investment Performance and Attribution",
+    "candidate_ids": [
+      "V09"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Ui.Shared/Services/PrivateCapitalPerformanceCalculator.cs",
+      "src/Meridian.Ledger/FundClassTimeWeightedReturn.cs"
+    ],
+    "gap": "An external dated-return oracle is absent and same-value comparisons can mask different timing or compounding assumptions.",
+    "implementation": "Run the narrow Portfolio Performance math component in an optional Java test worker and retain actual-day/365 and solver settings; treat multiple roots and non-convergence explicitly.",
+    "simpler_alternative": "Use independent closed-form two-cash-flow expectations and a separate bisection oracle in tests.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 2,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 69,
+    "effort_estimate": "1–2 engineer-weeks plus EPL review (judgment)",
+    "acceptance_tests": [
+      "-100 on day 0 and +110 on day 365 equals 10%.",
+      "Cash-flow order/currency/availability are validated.",
+      "Multi-sign-change flows are marked ambiguous rather than arbitrarily compared."
+    ],
+    "recommendation": "Defer until return reporting needs independent runtime evidence",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/name.abuchen.portfolio/src/name/abuchen/portfolio/math/IRR.java",
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/name.abuchen.portfolio/src/name/abuchen/portfolio/math/NPVFunction.java"
+    ]
+  },
+  {
+    "id": "VOP07",
+    "title": "Add point-in-time factor efficacy reports using Alphalens",
+    "pass": "K",
+    "program": "10 — Automated Quantitative Research",
+    "candidate_ids": [
+      "V11"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "gap": "Current research workflow has retained backtests and walk-forward runs but no acquired standard factor IC/quantile/turnover analysis.",
+    "implementation": "Export pinned cross-sectional features and evaluation labels to an Alphalens worker, then attach typed IC, turnover and group-neutral return tables to the existing research receipt.",
+    "simpler_alternative": "Implement a single Spearman rank correlation diagnostic in native code.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 77,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Synthetic perfect and reversed rankings have +1 and -1 IC.",
+      "Tied median weights preserve neutrality.",
+      "Late features are excluded before evaluation."
+    ],
+    "recommendation": "Promising research expansion after point-in-time dataset contract",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/src/alphalens/performance.py",
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/tests/test_performance.py"
+    ]
+  },
+  {
+    "id": "VOP08",
+    "title": "Expose governed portfolio and accounting snapshots to the existing SQL workbench",
+    "pass": "J",
+    "program": "9 — Local Financial Analytics Infrastructure",
+    "candidate_ids": [
+      "V12"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Storage/Query/DuckDbQueryService.cs",
+      "src/Meridian.Storage/Query/DuckDbQueryService.Recipes.cs"
+    ],
+    "gap": "Current query catalog is market-data oriented; financial cross-domain joins need exported immutable snapshots with explicit authority/provenance, not arbitrary access to operational databases.",
+    "implementation": "Extend existing catalog recipes with scoped retained portfolio/ledger snapshots; reuse DuckDB SQL execution and existing exact decimal retention.",
+    "simpler_alternative": "Provide fixed CSV extracts and curated reports without arbitrary SQL.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 5,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 5
+    },
+    "weighted_score": 89,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Owner/currency/account scope survives all curated joins.",
+      "Large DECIMAL(38,s) values preserve digits in preview and retained result.",
+      "Cancelled execution never publishes a complete dataset receipt."
+    ],
+    "recommendation": "High-value program 9 follow-up; respect accounting data-scope prerequisites",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/DuckDBConnection.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/Data.csproj"
+    ]
+  },
+  {
+    "id": "VOP09",
+    "title": "Certify cross-language Arrow financial interchange",
+    "pass": "Q",
+    "program": "9 — Local Financial Analytics Infrastructure",
+    "candidate_ids": [
+      "V13",
+      "V25",
+      "V12"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "src/Meridian.Storage/Export/AnalysisExportService.ArrowSchema.cs",
+      "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs"
+    ],
+    "gap": "Exact .NET Arrow export already exists; broader cross-runtime admission must still preserve precision domain, nulls and financial metadata.",
+    "implementation": "Use Arrow .NET plus a separately pinned pyarrow verifier to test exact decimal/currency/unit/basis/schema round trips and deliberate metadata alteration.",
+    "simpler_alternative": "Extend existing native Arrow tests with more schema/error cases.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 84,
+    "effort_estimate": "1–2 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Maximum supported values, 0, null and fractional quantities round-trip exactly.",
+      "A DECIMAL value outside System.Decimal does not silently narrow.",
+      "Truncation or changed currency/basis makes the result unusable."
+    ],
+    "recommendation": "Extend existing integration; no second export stack",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/apache/arrow/blob/76a9290ff3e602f9ce361ba6696f919a0b03583a/format/Schema.fbs",
+      "https://github.com/apache/arrow/blob/76a9290ff3e602f9ce361ba6696f919a0b03583a/cpp/src/arrow/array/array_decimal_test.cc",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Ipc/ArrowStreamReader.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/DuckDBConnection.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/Data.csproj"
+    ]
+  },
+  {
+    "id": "VOP10",
+    "title": "Measure whether QuestDB adds value beyond embedded DuckDB",
+    "pass": "J",
+    "program": "9 — Local Financial Analytics Infrastructure",
+    "candidate_ids": [
+      "V14",
+      "V12"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Storage/Query/DuckDbQueryService.cs",
+      "src/Meridian.Storage/README.md"
+    ],
+    "gap": "No measured sustained concurrent workload establishes a need for another server.",
+    "implementation": "Run a bounded synthetic benchmark including ingestion, data transfer, ASOF join latency, memory and restart overhead before considering an optional derived-data replica.",
+    "simpler_alternative": "Tune or partition existing Parquet/DuckDB datasets.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 2,
+      "correctness": 3,
+      "expansion": 3,
+      "compatibility": 2,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 52,
+    "effort_estimate": "1–2 engineer-weeks for evidence, not service integration (judgment)",
+    "acceptance_tests": [
+      "Use same complete dataset and query semantics.",
+      "Reject look-ahead joins using future availability timestamps.",
+      "Include end-to-end transfer/startup/resource costs."
+    ],
+    "recommendation": "Defer integration; benchmark only when representative user workload warrants it",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/core/src/main/java/io/questdb/griffin/engine/join/AsOfJoinRecordCursorFactory.java",
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/core/src/main/java/io/questdb/griffin/SqlCompilerImpl.java",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/DuckDBConnection.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/Data.csproj"
+    ]
+  },
+  {
+    "id": "VOP11",
+    "title": "Acquire Qlib feature transforms without introducing a second research authority",
+    "pass": "K",
+    "program": "10 — Automated Quantitative Research",
+    "candidate_ids": [
+      "V15"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "gap": "Feature transformation and fitting state are not standardized around an acquired learning/inference pipeline.",
+    "implementation": "Use DataHandlerLP in a contained worker fed retained data, with processor fit bounds and serialized state linked back to Meridian's research receipt.",
+    "simpler_alternative": "Implement a small set of native lag/rolling/z-score transforms with explicit training windows.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 75,
+    "effort_estimate": "3–5 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Mutating future data cannot alter earlier fitted features.",
+      "Training/validation/test identities and processor versions are retained.",
+      "Untrusted pickle/dill and unsupported artifact types are rejected."
+    ],
+    "recommendation": "Defer until native point-in-time feature semantics are fixed",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/data/dataset/handler.py",
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/utils/serial.py"
+    ]
+  },
+  {
+    "id": "VOP12",
+    "title": "Add an optional native anomaly-observation model for provider data quality",
+    "pass": "K",
+    "program": "10 — Automated Quantitative Research",
+    "candidate_ids": [
+      "V16"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.QuantScript/README.md",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "gap": "A narrowly scoped learned quality diagnostic can add value without granting an ML prediction any financial authority.",
+    "implementation": "Integrate one ML.NET estimator with retained model/version/fit-window inputs and reviewable anomaly observations.",
+    "simpler_alternative": "Use transparent deterministic range/staleness/peer-difference rules.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 3,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 74,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Synthetic anomalies produce stable diagnostics under the pinned model.",
+      "Missing data remains missing, not a fabricated normal score.",
+      "Model unavailable leaves deterministic quality checks working."
+    ],
+    "recommendation": "Pilot only where a measured deterministic-rule gap exists",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/dotnet/machinelearning/blob/23a589d6c1da47674ab398c74198c150ee5c6f7e/src/Microsoft.ML.Data/MLContext.cs",
+      "https://github.com/dotnet/machinelearning/blob/23a589d6c1da47674ab398c74198c150ee5c6f7e/test/Microsoft.ML.TimeSeries.Tests/TimeSeriesDirectApi.cs"
+    ]
+  },
+  {
+    "id": "VOP13",
+    "title": "Use adaptive search inside existing walk-forward evaluation with finite objective guards",
+    "pass": "K",
+    "program": "10 — Automated Quantitative Research",
+    "candidate_ids": [
+      "V17"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs",
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs"
+    ],
+    "gap": "The current training search is grid-based. Optuna can avoid redundant trials, but upstream COMPLETE includes infinite objectives.",
+    "implementation": "Optional Optuna sampler proposes bounded parameters; Meridian controls training/test data and independently rejects nonfinite, infeasible or incomplete objectives before best-trial selection.",
+    "simpler_alternative": "Keep a bounded native grid or seeded random search.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 85,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Infinity, NaN and incomplete financial outputs cannot win.",
+      "Pruned/failed/cancelled trials retain distinct status.",
+      "Fixed single-worker seed and dataset produce repeatable proposals."
+    ],
+    "recommendation": "High-value after active walk-forward PR settles and retained trial contract exists",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/study/_optimize.py",
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/tests/study_tests/test_optimize.py"
+    ]
+  },
+  {
+    "id": "VOP14",
+    "title": "Export retained research evidence to MLflow without transferring authority",
+    "pass": "R",
+    "program": "10 — Automated Quantitative Research",
+    "candidate_ids": [
+      "V18"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+    ],
+    "gap": "External research collaboration can benefit from a standard tracking client, but Meridian already owns run evidence.",
+    "implementation": "Provide an opt-in one-way export of scoped metrics, parameters and artifacts with idempotent Meridian run IDs.",
+    "simpler_alternative": "Export a local JSON/CSV research bundle.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 3,
+      "correctness": 3,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 58,
+    "effort_estimate": "2–3 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Partial upload remains incomplete and is resumable.",
+      "Repeated export cannot create contradictory run identities.",
+      "Private account evidence is excluded by explicit export scope."
+    ],
+    "recommendation": "Defer until external collaboration demand is demonstrated",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/mlflow/mlflow/blob/7b7069e4b6f03b9865943b8ae9b0140a1611dcde/mlflow/tracking/client.py",
+      "https://github.com/mlflow/mlflow/blob/7b7069e4b6f03b9865943b8ae9b0140a1611dcde/tests/tracking/test_client.py"
+    ]
+  },
+  {
+    "id": "VOP15",
+    "title": "Extend execution research to queue-sensitive order-book scenarios",
+    "pass": "L",
+    "program": "12 — Advanced Execution Research",
+    "candidate_ids": [
+      "V19",
+      "V23"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/Interop/EngineScenario.cs",
+      "src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs",
+      "tools/interop/nautilus_worker.py"
+    ],
+    "gap": "Current cross-engine scenarios are bar-oriented; queue position, depth consumption and latency require materially richer observations.",
+    "implementation": "Add one depth-event scenario family to existing interop, then use HftBacktest or the supported Nautilus version as an optional model-specific worker.",
+    "simpler_alternative": "Extend explicit bar participation limits and spread/latency sensitivity scenarios.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 78,
+    "effort_estimate": "4–6 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Known synthetic FIFO queue gives hand-derived fills.",
+      "Conservation of remaining order quantity/cash across partial fills.",
+      "Reports label queue/cancellation placement as assumptions."
+    ],
+    "recommendation": "Defer until retained depth-data provenance and scenario contract exist",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/src/backtest/models/queue.rs",
+      "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/Cargo.toml",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/src/models/fill.rs",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/tests/integration/matching_engine/fill_models.rs"
+    ]
+  },
+  {
+    "id": "VOP16",
+    "title": "Explore bounded financial state races with replayable Coyote schedules",
+    "pass": "P",
+    "program": "11 — Financial Reliability and Synthetic Testing",
+    "candidate_ids": [
+      "V21"
+    ],
+    "meridian_evidence": [
+      "tests/Meridian.Tests/Execution/BrokerageOrderRecoveryTests.FaultReplay.cs",
+      "src/Meridian.Ledger/Ledger.cs"
+    ],
+    "gap": "Example concurrent tests cannot systematically explore adversarial task ordering for selected mutable aggregates.",
+    "implementation": "Use an optional test-only Coyote profile for one bounded in-memory financial state model and require machine-readable complete/replayed/incomplete verdicts.",
+    "simpler_alternative": "Use deterministic barriers and explicit task schedules in xUnit.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 72,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Known duplicate-post race is discovered and replayed.",
+      "CAS-correct implementation has exactly one accepted effect.",
+      "Uncontrolled calls/timeouts cannot be reported as complete verification."
+    ],
+    "recommendation": "Defer intrusive rewriting until bounded manual schedules show a coverage gap",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Source/Test/SystematicTesting/TestingEngine.cs",
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Source/Test/Test.csproj"
+    ]
+  },
+  {
+    "id": "VOP17",
+    "title": "Shrink Python worker contract failures with Hypothesis",
+    "pass": "P",
+    "program": "11 — Financial Reliability and Synthetic Testing",
+    "candidate_ids": [
+      "V24"
+    ],
+    "meridian_evidence": [
+      "tools/interop/nautilus_worker.py",
+      "src/Meridian.Backtesting/Interop/WorkerProcessRunner.cs"
+    ],
+    "gap": "Native FsCheck cannot directly exercise Python conversion/parser behavior with Python-native shrinking.",
+    "implementation": "Add development-only Hypothesis properties for worker schema, decimal strings, event ordering and incomplete responses.",
+    "simpler_alternative": "Add parameterized pytest fixtures for observed edge cases.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 3,
+      "readiness": 3,
+      "performance": 5
+    },
+    "weighted_score": 80,
+    "effort_estimate": "3–7 engineer-days (judgment)",
+    "acceptance_tests": [
+      "Malformed identity/date/quantity never yields valid result.",
+      "A deliberate parser mutation yields a saved minimized failure.",
+      "A replayed failing example uses the same pinned package and schema."
+    ],
+    "recommendation": "Practical test-only follow-up; review current MPL-2.0 version",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/hypothesis/src/hypothesis/stateful.py",
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/hypothesis/tests/cover/test_stateful.py"
+    ]
+  },
+  {
+    "id": "VOP18",
+    "title": "Show component version, availability and semantic limits in existing capability discovery",
+    "pass": "R",
+    "program": "Cross-program — Operator discoverability",
+    "candidate_ids": [
+      "V12",
+      "V20",
+      "V22",
+      "V23",
+      "V25"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+      "src/Meridian/ExternalEngineCli.cs"
+    ],
+    "gap": "An existing catalog covers external engines and source ports, but broader acquired capabilities need consistent visible supported-version and refusal diagnostics.",
+    "implementation": "Extend existing descriptors only as real integrations arrive; link each to configuration, supported instruments, exact provenance and conformance evidence on current workstation surfaces.",
+    "simpler_alternative": "Maintain per-feature CLI --help and source attribution links.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 77,
+    "effort_estimate": "1–2 engineer-weeks per concrete capability batch (judgment)",
+    "acceptance_tests": [
+      "Missing runtime shows unavailable with configuration reason.",
+      "Changed version cannot reuse an old evidence identity.",
+      "Discovery never advertises unimplemented methods or financial authority."
+    ],
+    "recommendation": "Integrate incrementally with selected features; avoid a universal framework",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/DuckDBConnection.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/Data.csproj",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/StateMachine.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs",
+      "https://github.com/QuantConnect/Lean/blob/aac96bde548e0a0701dea1303ba5de56ec43834b/Common/Orders/Fees/InteractiveBrokersFeeModel.cs",
+      "https://github.com/QuantConnect/Lean/blob/aac96bde548e0a0701dea1303ba5de56ec43834b/Tests/Common/Orders/Fees/InteractiveBrokersFeeModelTests.cs",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/src/models/fill.rs",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/tests/integration/matching_engine/fill_models.rs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Ipc/ArrowStreamReader.cs"
+    ]
+  },
+  {
+    "id": "VOP19",
+    "title": "Generate cross-currency worlds with external-oracle disagreement classification",
+    "pass": "N",
+    "program": "11 — Financial Reliability and Synthetic Testing",
+    "candidate_ids": [
+      "V20",
+      "V05",
+      "V10"
+    ],
+    "meridian_evidence": [
+      "tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs",
+      "tests/Shared/SyntheticFinance/SyntheticPortfolioOracle.cs",
+      "tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFaultDetectionCoverageTests.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "gap": "Seeded synthetic worlds already detect injected financial faults, and a separate Ledger USD comparator exists. Connecting those existing capabilities across currency, event ordering and retained comparison evidence can add diversity without recreating either harness.",
+    "implementation": "Reuse FsCheck sequence shrinking and the existing optional Ledger comparator; extend their fixtures to mixed currencies while keeping clean expected outcomes independent of both engines and classifying semantic differences separately from defects.",
+    "simpler_alternative": "Extend current fixed-seed oracle fixtures with two currencies and documented timing cases.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 4
+    },
+    "weighted_score": 82,
+    "effort_estimate": "2–4 engineer-weeks (judgment)",
+    "acceptance_tests": [
+      "Each injected discrepancy has an expected detection layer.",
+      "Wrong currency, duplicated fee and omitted income are independently detected.",
+      "Seed, assumptions and minimized event sequence reproduce without live providers."
+    ],
+    "recommendation": "Connect and extend existing synthetic-world and Ledger-comparison implementations",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/StateMachine.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/test/regress/auto-xact-unbalanced-two-commodities.test",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/quantstats/stats.py",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/tests/test_stats.py"
+    ]
+  },
+  {
+    "id": "VOP20",
+    "title": "Admit structured OFX cash data with explicit unsupported-section coverage",
+    "pass": "Q",
+    "program": "4 — Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "V08"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.FinancialOperations/README.md",
+      "src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.cs"
+    ],
+    "gap": "The inspected reusable parser handles cash transactions but omits investment positions/trades and loses time-zone details; naïve reuse would overstate completeness.",
+    "implementation": "Use parser fixtures or licensed component after clarification inside existing structured intake, recording source sections, FITID, currency and original timestamp separately from normalized rows.",
+    "simpler_alternative": "Require a known CSV bank export with a strict mapping and population manifest.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 2,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 70,
+    "effort_estimate": "2–3 engineer-weeks plus attribution resolution (judgment)",
+    "acceptance_tests": [
+      "Single and multiple records normalize consistently.",
+      "Investment sections that are unsupported block a complete-statement claim.",
+      "Duplicate FITID and malformed encoding/date are quarantined."
+    ],
+    "recommendation": "Defer direct source copy pending component attribution and statement contract",
+    "score_basis": "Subjective 1–5 prioritization judgments; weighted to 100 using the user-provided criteria. Scores do not claim measured ROI.",
+    "upstream_evidence": [
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/packages/loot-core/src/server/transactions/import/ofx2json.ts",
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/packages/loot-core/src/server/transactions/import/ofx2json.test.ts"
+    ]
+  }
+]

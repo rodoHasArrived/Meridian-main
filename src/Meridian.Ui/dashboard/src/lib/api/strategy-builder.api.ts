@@ -38,6 +38,7 @@ import type {
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
+  StrategyBuilderTrialSummary,
   StrategyBuilderResearchPopulation,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
@@ -71,7 +72,8 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
-  strategyBuilderThesisEndpoint
+  strategyBuilderThesisEndpoint,
+  strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -116,9 +118,53 @@ export async function deleteStrategyBuilderDefinition(definitionId: string, revi
  */
 export function runStrategyBuilderBacktest(
   request: StrategyBuilderBacktestRequest,
-  options: ApiRequestOptions = {}
+  options: CountedRunOptions = {}
 ): Promise<StrategyBuilderBacktestResponse> {
-  return postRun<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, request, options);
+  return postCountedRun<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, "backtest", request, options);
+}
+
+/**
+ * `countFor` names the saved definition a run is a variant of. The run then goes through the
+ * counted route, which tallies the distinct variants tried so a later sweep allows for them.
+ */
+export interface CountedRunOptions extends ApiRequestOptions {
+  countFor?: string | null;
+}
+
+/** How many distinct variants have been run against a saved definition. Rejects with a 404 `ApiError` when it is not saved. */
+export function getStrategyBuilderTrials(definitionId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderTrialSummary>(strategyBuilderTrialsEndpoint(definitionId), options);
+}
+
+/**
+ * Posts a run through the counted route when it belongs to a saved definition. When the service
+ * answers that the definition is no longer saved (deleted elsewhere), the research is run
+ * uncounted instead of being refused; the count beside the sweep then says counting has stopped.
+ */
+async function postCountedRun<T>(
+  path: string,
+  action: "backtest" | "sweep",
+  request: unknown,
+  { countFor, ...options }: CountedRunOptions
+): Promise<T> {
+  if (!countFor) return postRun<T>(path, request, options);
+  try {
+    return await postRun<T>(strategyBuilderTrialsEndpoint(countFor, action), request, options);
+  } catch (error) {
+    if (isSavedDefinitionMissing(error)) return postRun<T>(path, request, options);
+    throw error;
+  }
+}
+
+/**
+ * True only for the counted routes' own "definition not found" answer. Any other 404 (a route
+ * the host does not serve, a proxy fault) is a failure to report, not a reason to stop counting
+ * without saying so.
+ */
+export function isSavedDefinitionMissing(error: unknown): boolean {
+  if (!isApiError(error) || error.status !== 404) return false;
+  const message = parseObject(error.responseBody)?.error;
+  return typeof message === "string" && message.startsWith("The strategy definition was not found");
 }
 
 /** The response body of a backtest the service declined to run, or null for any other failure. */
@@ -133,9 +179,9 @@ export function readStrategyBuilderBacktestRefusal(error: unknown): StrategyBuil
  */
 export function runStrategyBuilderSweep(
   request: StrategyBuilderSweepRequest,
-  options: ApiRequestOptions = {}
+  options: CountedRunOptions = {}
 ): Promise<StrategyBuilderSweepResponse> {
-  return postRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, request, options);
+  return postCountedRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, "sweep", request, options);
 }
 
 export function runStrategyBuilderWalkForward(
