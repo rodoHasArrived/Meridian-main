@@ -258,8 +258,12 @@ public enum FundUnitLedgerTieStatus
     NotInRegister = 3,
 }
 
-/// <summary>One dealt order set against the journals that carry its identifier as fund event.</summary>
-/// <param name="RegisterAmount">Signed dealt cash: positive for a subscription, negative for a redemption.</param>
+/// <summary>
+/// One investor's dealt order or distribution entitlement set against the journals that carry its fund event.
+/// </summary>
+/// <param name="FundEventId">Order identifier, or for a distribution the class and declaration identifiers joined by a colon.</param>
+/// <param name="DealingDate">Dealing date, or the record date of a distribution.</param>
+/// <param name="RegisterAmount">Signed capital the register approved: positive for a subscription, negative for a redemption or distribution.</param>
 /// <param name="LedgerAmount">Signed net investor equity posted, including any reversal.</param>
 public sealed record FundUnitLedgerTieRow(
     string FundEventId,
@@ -269,12 +273,32 @@ public sealed record FundUnitLedgerTieRow(
     decimal? LedgerAmount,
     FundUnitLedgerTieStatus Status,
     IReadOnlyList<Guid> JournalEntryIds,
-    string? Issue);
+    string? Issue)
+{
+    /// <summary>Null when the posted capital belongs to no activity in this register.</summary>
+    public ManualJournalEntryTypeDto? Kind { get; init; }
+    public Guid? ActivityId { get; init; }
+
+    /// <summary>Capital account the posted journals name; null when nothing is posted or they disagree.</summary>
+    public string? CapitalAccountId { get; init; }
+
+    /// <summary>Declared payment date of a distribution. A redemption has none: the register holds no payment terms.</summary>
+    public DateOnly? PaymentDate { get; init; }
+
+    /// <summary>Cash posted as paid out for this obligation. Null for a subscription, which pays nothing out.</summary>
+    public decimal? Paid { get; init; }
+
+    /// <summary>What the approved obligation leaves unpaid, whether or not its payable is posted. Negative when overpaid.</summary>
+    public decimal? Outstanding { get; init; }
+    public IReadOnlyList<Guid> PaymentJournalEntryIds { get; init; } = [];
+}
 
 /// <summary>
-/// Dealt units compared with posted accounting. The ledger remains the authority for money and the
-/// register for units; neither is adjusted.
+/// Approved capital compared with posted accounting. The ledger remains the authority for money and
+/// the register for units; neither is adjusted.
 /// </summary>
+/// <param name="RegisterNetCapital">Subscriptions less redemptions and distributions approved in the register.</param>
+/// <param name="IsTied">Every row matches. An unpaid but correctly posted payable is tied.</param>
 public sealed record FundUnitLedgerTieOut(
     PrivateCapitalScopeDto Scope,
     string ShareClassId,
@@ -283,4 +307,8 @@ public sealed record FundUnitLedgerTieOut(
     decimal LedgerNetCapital,
     decimal Difference,
     bool IsTied,
-    IReadOnlyList<FundUnitLedgerTieRow> Rows);
+    IReadOnlyList<FundUnitLedgerTieRow> Rows)
+{
+    /// <summary>Redemptions and distributions approved and not yet paid.</summary>
+    public decimal OutstandingPayables => Rows.Sum(static row => Math.Max(0m, row.Outstanding ?? 0m));
+}

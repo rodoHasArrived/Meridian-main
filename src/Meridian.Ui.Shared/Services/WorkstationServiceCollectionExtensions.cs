@@ -1439,7 +1439,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 controlledCloseAuthorizations: sp.GetService<IControlledCloseAuthorizationStore>(),
                 lifecycleCloseAuthority: sp.GetService<LifecycleLedgerPostingAuthority>(),
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
-                intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>()));
+                intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
+                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
@@ -1532,6 +1533,10 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
                 sp.GetRequiredService<IManualJournalEntryDraftStore>(),
                 sp.GetRequiredService<IAccountingConfigurationService>()));
+        services.TryAddSingleton<Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>() is { } unitRegister
+                ? new Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService(unitRegister, sp.GetRequiredService<AutomatedJournalDraftIntakeService>().AdmitCapitalDraftsAsync,
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton(sp =>
         {
             var securityMaster = sp.GetService<ContractSecurityMasterQueryService>();

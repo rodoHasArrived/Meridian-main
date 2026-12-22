@@ -220,7 +220,10 @@ public static partial class WorkstationEndpoints
             "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
-            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");
+            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-class-return-periods");
+        // The ladder is also built from the retained unit registers, under the private-capital permissions.
+        Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
+            "fund-liquidity-ladder");
         Add([UserPermission.ViewDirectLending],
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,

@@ -118,6 +118,11 @@ public sealed class FundUnitRegisterState
     public IReadOnlyList<FundUnitMovement> Movements() =>
         FundUnitMovementRegister.Normalize(Dealings().SelectMany(static item => MovementsOf(item.Dealing!)).ToArray(), _scope.Currency);
 
+    /// <summary>What the activities in effect require the ledger to recognise, in date order.</summary>
+    public IReadOnlyList<FundUnitCapitalEvent> CapitalEvents() =>
+        InEffect.OrderBy(static item => item.EffectiveDate).ThenBy(static item => item.Dealing is null)
+            .SelectMany(item => FundUnitCapitalJournals.EventsOf(ShareClassId, item)).ToArray();
+
     private static IEnumerable<FundUnitMovement> MovementsOf(FundUnitRegisterDealing dealing) =>
         dealing.Strike.Orders.Where(static order => order.Outcome == FundDealingOrderOutcome.Dealt)
             .Select(order => new FundUnitMovement(order.OrderId, order.InvestorId, dealing.Strike.DealingDate, order.Kind,

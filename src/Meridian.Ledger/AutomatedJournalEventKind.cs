@@ -73,4 +73,13 @@ public enum AutomatedJournalEventKind
     /// against the receivable, so only the net amount is received in cash.
     /// </summary>
     DividendWithholdingSettled,
+
+    /// <summary>A subscription dealt by the retained unit register (debit cash, credit investor capital).</summary>
+    FundUnitsSubscribed,
+
+    /// <summary>A redemption dealt by the retained unit register (debit investor capital, credit redemption payable).</summary>
+    FundUnitsRedeemed,
+
+    /// <summary>Payment of a redemption or unit distribution already recognised as a payable.</summary>
+    FundCapitalPaid,
 }
