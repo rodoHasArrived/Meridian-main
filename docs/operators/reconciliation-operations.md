@@ -670,9 +670,53 @@ before resuming. Never delete the history to clear a hold.
    receipt evidence on new admissions. Reconcile open legacy attempts before cutover.
    After a v2 write, recover by restoring consistent evidence and rolling forward.
 
+## Loan Servicing From The Loan Book
+
+Open **Portfolio → Loan book**. Recording anything here needs `ManageDirectLending`;
+`ViewDirectLending` shows the same record without the actions. Every command is recorded
+bookkeeping. None of them sends money.
+
+1. **Set up a facility.** Enter the borrower, commitment, dates and rate terms. This creates a
+   draft. Rates are entered as percentages. Some hosts require a Security Master reference
+   (`MERIDIAN_DIRECT_LENDING_REQUIRE_SECURITY_MASTER_REFERENCE`); enter it under **Security Master
+   reference**.
+2. **Activate facility.** Starts servicing from the activation date. Only a draft or approved loan
+   can be activated. A later attempt is refused with `409` and the original date is kept. Use a
+   status transition to return a suspended or impaired loan to Active.
+3. **Book drawdown** and **Post accrual.** Drawdowns above the available commitment are refused. A host
+   with a loan database also refuses commands that affect the ledger until its ledger database is
+   configured.
+4. **Record payment.** Enter the cash received and choose **Review allocation**. The screen shows
+   where the loan's payment order sends the cash, any prepayment penalty and the balances
+   afterwards. It warns when the bank reference is already on a retained receipt, the date is in
+   the future or before the last accrual, or the loan is not active. **Record payment** checks the
+   allocation again first. If the loan changed, nothing is recorded and the new allocation is shown.
+5. **Cash and allocations** lists each retained movement and where it was applied.
+6. **Servicing journals.** On a host with a loan database, a background worker drafts a balanced
+   journal after each servicing event; use the header Refresh to see it. The worker is withheld
+   under strict tenant reads (the log says `DirectLendingOutboxDispatcher is withheld`), and
+   without a loan database nothing is drafted. **Mark posted** completes a draft's review and keeps
+   the first posting time. It adds no general-ledger entry: when a posting book is configured, the
+   ledger entry is written with the servicing event itself. Earlier releases requested no journal
+   after a loan's first event; the missing drafts are not created on upgrade.
+7. **Run reconciliation** compares projected cash due to date with recorded cash. If the loan has no
+   projection, the run creates one. When the projection predates later servicing, the screen says so;
+   choose **Update projected cash** before explaining differences. For each difference, record why it is accepted. The explanation
+   names the signed-in operator, changes no balance or receipt, and cannot be overwritten.
+
+If a response is lost, the screen says the outcome is unknown. Submit the same values again: the
+request keeps its identity, so one that was already recorded is not applied twice. This holds while
+the form stays open, including after a failed Refresh. After leaving it, check **Cash and allocations** before entering the payment again.
+
+Fees, collateral, PIK, write-offs, restructures, status transitions and servicer statements have no
+workstation screen. Applying or refunding unapplied cash is in the desktop **Direct Lending** page.
+
+The allocation review reads `POST /api/loans/{loanId}/payments/preview`, which records nothing and
+uses the payment command's own calculation.
+
 ## Loan Due Obligations: Expected, Covered And Outstanding
 
-`Portfolio → Loan book → Facility for obligations and cash-flow scenarios` and the desktop
+`Portfolio → Loan book → Facility to service and review` and the desktop
 `Direct Lending → Obligations` tab read `GET /api/loans/{loanId}/obligations?asOf=YYYY-MM-DD&horizonDays=90`.
 For each obligation in the loan's latest **completed** projection run that is due on or before
 `asOf + horizonDays`, it shows the expected amount, the retained receipts that cover it, what is

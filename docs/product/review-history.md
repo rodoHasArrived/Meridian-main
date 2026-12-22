@@ -56,6 +56,7 @@ finding into implementation work.
 - [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
 - [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
+- [Feature completeness (2026-12-21)](reviews/feature-completeness-2026-12-21.md) lists API-only, placeholder and test-only capabilities, and the loan servicing workflow completed from it.
 - [Investment discovery and research origination (2026-12-17)](reviews/investment-discovery-review-2026-12-17.md) reviews the current financial-data boundaries, open overlap and twenty research opportunities. Changes no roadmap status.
 - [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
   assesses 19 opportunities and traces a retained bond screen and comparison workflow against the

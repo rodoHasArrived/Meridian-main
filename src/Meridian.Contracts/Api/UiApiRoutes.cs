@@ -1128,6 +1128,26 @@ public static class UiApiRoutes
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingFacilityPreview = "/api/loans/{loanId:guid}/facility/preview";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
+    /// <summary>Loan servicing lifecycle. Commands need <c>ManageDirectLending</c>; reads need the view permission.</summary>
+    public const string DirectLendingLoans = "/api/loans";
+    public const string DirectLendingLoanById = "/api/loans/{loanId:guid}";
+    public const string DirectLendingActivate = "/api/loans/{loanId:guid}/activate";
+    public const string DirectLendingServicingState = "/api/loans/{loanId:guid}/servicing-state";
+    public const string DirectLendingDrawdowns = "/api/loans/{loanId:guid}/drawdowns";
+    public const string DirectLendingDailyAccruals = "/api/loans/{loanId:guid}/accruals/daily";
+    public const string DirectLendingPayments = "/api/loans/{loanId:guid}/payments";
+    /// <summary>Shows how a payment would be allocated, through the payment command's own decision. Records nothing.</summary>
+    public const string DirectLendingPaymentPreview = "/api/loans/{loanId:guid}/payments/preview";
+    public const string DirectLendingCashTransactions = "/api/loans/{loanId:guid}/cash-transactions";
+    public const string DirectLendingPaymentAllocations = "/api/loans/{loanId:guid}/payment-allocations";
+    public const string DirectLendingJournals = "/api/loans/{loanId:guid}/journals";
+    public const string DirectLendingJournalPost = "/api/journals/{journalEntryId:guid}/post";
+    public const string DirectLendingProjections = "/api/loans/{loanId:guid}/projections";
+    public const string DirectLendingReconcile = "/api/loans/{loanId:guid}/reconcile";
+    public const string DirectLendingReconciliationRuns = "/api/loans/{loanId:guid}/reconciliation-runs";
+    public const string DirectLendingReconciliationResults = "/api/reconciliation/{runId:guid}/results";
+    public const string DirectLendingReconciliationExceptions = "/api/reconciliation/exceptions";
+    public const string DirectLendingReconciliationExceptionResolve = "/api/reconciliation/exceptions/{exceptionId:guid}/resolve";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>

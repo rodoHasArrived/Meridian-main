@@ -92,6 +92,21 @@ internal static class DirectLendingServiceSupport
             ? null
             : new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Loan must be active before servicing actions can be applied.");
 
+    /// <summary>
+    /// Activation starts a new facility. A loan already in servicing keeps its activation date, and a
+    /// suspended, impaired or closed loan returns to Active through a status transition with a reason.
+    /// </summary>
+    public static DirectLendingCommandError? EnsureCanActivate(LoanStatus status)
+        => status is LoanStatus.Draft or LoanStatus.Approved
+            ? null
+            : new DirectLendingCommandError(DirectLendingErrorCode.Conflict,
+                $"Only a draft or approved loan can be activated; this loan is {status}.");
+
+    public static DirectLendingCommandError? ValidateExceptionResolution(ResolveReconciliationExceptionRequest request)
+        => string.IsNullOrWhiteSpace(request.ResolutionNote)
+            ? new DirectLendingCommandError(DirectLendingErrorCode.Validation, "A resolution note is required.")
+            : null;
+
     public static DirectLendingCommandResult<decimal> ResolveAnnualRate(DirectLendingTermsDto terms, RateResetDto? currentRateReset)
     {
         return terms.RateTypeKind switch
@@ -553,9 +568,12 @@ internal static class DirectLendingServiceSupport
         DirectLendingOutboxMessageWrite CreateOutboxMessage(string topic)
             => new(
                 topic,
-                // Each restructuring and committed remittance needs its own handoff. A loan-wide
-                // key collides with loan.created under the (topic, message_key) unique constraint.
-                metadata.Remittance is not null || eventType is "loan.restructured" or "LoanRestructured"
+                // Every event drafts its own journal, and each restructuring and committed remittance
+                // needs its own handoff. A loan-wide key collides with loan.created under the
+                // (topic, message_key) unique constraint, which silently drops the later message.
+                // Projection and reconciliation stay loan-wide otherwise: a projection starts at its
+                // as-of date, so one per event would drop amounts already due from the obligations.
+                topic == "direct-lending.journal.requested" || metadata.Remittance is not null || eventType is "loan.restructured" or "LoanRestructured"
                     ? $"{loanId:D}/{sourceEventId:D}"
                     : loanId.ToString("D"),
                 JsonSerializer.Serialize(new

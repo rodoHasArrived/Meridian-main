@@ -523,8 +523,11 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("journal_entry")}
             set posted_at = @posted_at,
                 status = @status
-            where journal_entry_id = @journal_entry_id;
+            where journal_entry_id = @journal_entry_id
+              and status = @draft_status;
             """;
+        // A posted journal keeps its original posting time; the caller reads back the retained row.
+        update.Parameters.AddWithValue("draft_status", JournalEntryStatus.Draft.ToString());
         update.Parameters.AddWithValue("posted_at", postedAt.UtcDateTime);
         update.Parameters.AddWithValue("status", JournalEntryStatus.Posted.ToString());
         update.Parameters.AddWithValue("journal_entry_id", journalEntryId);
@@ -852,16 +855,20 @@ public sealed partial class PostgresDirectLendingStateStore
                 assigned_to = @assigned_to,
                 resolution_note = @resolution_note,
                 resolved_at = @resolved_at
-            where exception_id = @exception_id;
+            where exception_id = @exception_id
+              and resolved_at is null;
             """;
         command.Parameters.AddWithValue("status", "Resolved");
         command.Parameters.AddWithValue("assigned_to", (object?)assignedTo ?? DBNull.Value);
         command.Parameters.AddWithValue("resolution_note", resolutionNote);
         command.Parameters.AddWithValue("resolved_at", resolvedAt.UtcDateTime);
         command.Parameters.AddWithValue("exception_id", exceptionId);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        var resolved = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-        return (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        var retained = (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        if (resolved == 0 && retained is not null)
+            ReconciliationExceptionResolution.EnsureSame(retained, resolutionNote, assignedTo);
+        return retained;
     }
 
     public async Task<ServicerReportBatchDto> SaveServicerBatchAsync(ServicerReportBatchDto batch, IReadOnlyList<ServicerPositionReportLineDto> positionLines, IReadOnlyList<ServicerTransactionReportLineDto> transactionLines, CancellationToken ct = default)

@@ -1,12 +1,11 @@
 /**
  * Direct-lending loan book for Portfolio → Loan book.
  *
- * `/api/loans/portfolio` has been served all along and no browser module called it, so
- * the loan book was reachable only from the desktop client. This is the read surface:
- * portfolio totals, a status census, and one row per facility. Loan servicing commands
- * — drawdowns, accruals, collateral, servicer statements — stay desktop-owned and are
- * deliberately absent rather than stubbed. The one write here records published index
- * fixings (an input to scheduled resets, not a servicing command); see loan-index-fixings.tsx.
+ * Portfolio totals, a status census and one row per facility, plus the servicing record of the
+ * selected facility: set-up, activation, drawdowns, accruals, payments, servicing journals and
+ * reconciliation (loan-facility-setup.tsx, loan-servicing-panel.tsx). Fees, collateral, PIK,
+ * write-offs, restructures and servicer statements have no client here and are named as absent in
+ * the operator guide rather than stubbed.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +30,8 @@ import {
 import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
 import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
+import { LoanFacilitySetup } from "@/screens/loan-facility-setup";
+import { LoanServicingPanel } from "@/screens/loan-servicing-panel";
 import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
 import { LoanObligationAgendaPanel } from "@/screens/loan-obligation-agenda-panel";
 
@@ -126,6 +127,9 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
   const [loaded, setLoaded] = useState<LoanPortfolioSummary | null>(null);
   const [loading, setLoading] = useState(summary === undefined);
   const [error, setError] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  /** Bumped after a servicing change so the obligation views are read again. */
+  const [servicingVersion, setServicingVersion] = useState(0);
   const pendingRead = useRef<AbortController | null>(null);
   const [maturityFilter, setMaturityFilter] = useState<string | null>(() => new URLSearchParams(window.location.search).get("loanMaturity"));
   const [selectedLoanId, setSelectedLoanId] = useState<string>(() => new URLSearchParams(window.location.search).get("loanFacility") ?? "");
@@ -160,10 +164,9 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
       const next = await getLoanPortfolioSummary({ signal: controller.signal });
       if (!controller.signal.aborted) setLoaded(next);
     } catch (reason) {
-      // A failed read is not an empty loan book. Keep them distinguishable: clear the
-      // stale summary and say what went wrong rather than rendering a zeroed portfolio.
+      // A failed read is not an empty loan book, so say what went wrong. A book loaded earlier stays,
+      // labelled as such: removing it would close an open servicing form and lose its retry identity.
       if (!controller.signal.aborted) {
-        setLoaded(null);
         setError(errorMessage(reason));
       }
     } finally {
@@ -207,7 +210,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             tone="danger"
             role="alert"
             title="Loan book could not be loaded"
-            detail={`${error} Retry, or confirm the direct-lending service is reachable.`}
+            detail={`${error} Retry, or confirm the direct-lending service is reachable.${view.loaded ? " The figures below were loaded earlier." : ""}`}
           />
         ) : null}
 
@@ -215,6 +218,20 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
           <p role="status" className="text-sm text-muted-foreground">
             Loading the direct-lending loan book.
           </p>
+        ) : null}
+
+        {view.loaded && summary === undefined ? (
+          <div className="grid gap-3">
+            <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={setupOpen} onClick={() => setSetupOpen((value) => !value)}>
+              {setupOpen ? "Close facility setup" : "Set up a facility"}
+            </Button>
+            {setupOpen ? <LoanFacilitySetup onCreated={(loan) => {
+              setSetupOpen(false);
+              // Clear any maturity filter so the new facility is visible as well as selected.
+              updateSelection(null, loan.loanId);
+              void refresh();
+            }} /> : null}
+          </div>
         ) : null}
 
         {view.loaded ? (
@@ -240,7 +257,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             {resolved ? <LoanMaturityView summary={resolved} selectedId={maturityFilter} onSelect={(id) => updateSelection(id)} /> : null}
 
             {/* Dated obligations across the book; choosing one opens that facility's own obligation view below. */}
-            {summary === undefined ? <LoanObligationAgendaPanel selectedLoanId={selectedLoanId} onSelectLoan={(id, dates) => updateSelection(maturityFilter, id, dates)} /> : null}
+            {summary === undefined ? <LoanObligationAgendaPanel key={servicingVersion} selectedLoanId={selectedLoanId} onSelectLoan={(id, dates) => updateSelection(maturityFilter, id, dates)} /> : null}
 
             <DenseDataTable
               columns={loanColumns}
@@ -254,7 +271,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             />
             {maturityFilter ? <p className="text-xs text-muted-foreground">Showing {filteredRows.length} of {view.rows.length} loaded facilities.</p> : null}
             {selectedLoanId && !filteredRows.some((row) => row.loanId === selectedLoanId) ? <p className="text-xs text-warning" role="status">The selected facility is outside the maturity filter or unavailable; its selection is retained.</p> : null}
-            <LoanScenarioSection agendaWindow={agendaWindow} loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
+            <LoanScenarioSection servicingVersion={servicingVersion} onServiced={summary === undefined ? () => { setServicingVersion((value) => value + 1); void refresh(); } : undefined} agendaWindow={agendaWindow} loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName, currency: row.currency }))} />
             {summary === undefined ? <LoanIndexFixingSection /> : null}
           </>
         ) : null}
@@ -278,10 +295,10 @@ function HypotheticalArrangementSection() {
 }
 
 /**
- * Due obligations and cash-flow scenarios for one facility. The loan is chosen explicitly; the
- * obligation view only reads retained records, and nothing is projected until the operator asks.
+ * Servicing record, due obligations and cash-flow scenarios for one facility. The loan is chosen
+ * explicitly; the obligation view only reads retained records.
  */
-function LoanScenarioSection({ loans, loanId, onSelect, agendaWindow }: { agendaWindow?: { asOf: string; horizonDays: number }; loans: Array<{ loanId: string; facilityName: string }>; loanId: string; onSelect: (id: string) => void }) {
+function LoanScenarioSection({ loans, loanId, onSelect, agendaWindow, servicingVersion, onServiced }: { servicingVersion: number; onServiced?: () => void; agendaWindow?: { asOf: string; horizonDays: number }; loans: Array<{ loanId: string; facilityName: string; currency: string }>; loanId: string; onSelect: (id: string) => void }) {
   const selected = loans.find((loan) => loan.loanId === loanId) ?? null;
   if (loans.length === 0) return null;
   // A facility is chosen by name. The loan identifier is appended only when two facilities share
@@ -297,15 +314,16 @@ function LoanScenarioSection({ loans, loanId, onSelect, agendaWindow }: { agenda
     return (nameCounts.get(name) ?? 0) > 1 ? `${name} · ${loan.loanId}` : name;
   };
   return (
-    <div className="mt-4 grid gap-3" aria-label="Loan cash-flow scenarios">
-      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility for obligations and cash-flow scenarios
+    <div className="mt-4 grid gap-3" aria-label="Selected facility">
+      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility to service and review
         <Select value={loanId} aria-label="Scenario facility" onChange={(event) => onSelect(event.target.value)}>
           <option value="">Select a facility</option>
           {loans.map((loan) => <option key={loan.loanId} value={loan.loanId} title={loan.loanId}>{optionLabel(loan)}</option>)}
         </Select>
       </label>
+      {selected && onServiced ? <LoanServicingPanel key={`servicing-${selected.loanId}`} loanId={selected.loanId} facilityName={selected.facilityName} currency={selected.currency} onChanged={onServiced} /> : null}
       {selected ? <FacilityEditor key={selected.loanId} loanId={selected.loanId} /> : null}
-      {selected ? <LoanObligationsPanel key={`${selected.loanId}/${agendaWindow?.asOf}/${agendaWindow?.horizonDays}`} agendaWindow={agendaWindow} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
+      {selected ? <LoanObligationsPanel key={`${selected.loanId}/${agendaWindow?.asOf}/${agendaWindow?.horizonDays}/${servicingVersion}`} agendaWindow={agendaWindow} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
       {selected ? <ContractualCashFlowWorkbench subjectKind="Loan" subjectId={selected.loanId} subjectLabel={selected.facilityName} /> : null}
     </div>
   );

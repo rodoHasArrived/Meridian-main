@@ -85,7 +85,11 @@ export function markDevelopmentFixtureUsage() {
   developmentFixtureUsage = true;
 }
 
-type PostOptions = ApiRequestOptions & { previewRevision?: string };
+export type PostOptions = ApiRequestOptions & {
+  previewRevision?: string;
+  /** Retry identity for commands whose body carries no metadata envelope. */
+  commandId?: string;
+};
 
 export async function postJson<T>(path: string, body?: unknown, options: PostOptions = {}): Promise<T> {
   return postJsonDocument<T>(path, body !== undefined ? JSON.stringify(body) : undefined, options);
@@ -112,7 +116,8 @@ async function postDocument(path: string, body: string | undefined, options: Pos
     signal: options.signal,
     headers: {
       ...buildMutationHeaders(),
-      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {})
+      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {}),
+      ...(options.commandId ? { "X-Command-Id": options.commandId } : {})
     },
     body
   });

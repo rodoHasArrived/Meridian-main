@@ -176,6 +176,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         if (replay is not null)
             return replay;
 
+        if (DirectLendingServiceSupport.EnsureCanActivate(stored.Contract.Status) is { } activationError)
+            return new DirectLendingCommandResult<LoanContractDetailDto>(null, activationError);
+
         var decision = DirectLendingAggregateInterop.ActivateLoan(stored.Contract, stored.Servicing, request);
         var contract = decision.Contract;
         var servicing = decision.Servicing;
@@ -734,9 +737,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     public async Task<DirectLendingCommandResult<JournalEntryDto>> PostJournalAsync(Guid journalEntryId, CancellationToken ct = default)
     {
         var entry = await _operationsStore.MarkJournalPostedAsync(journalEntryId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-        return entry is null
-            ? DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.NotFound, $"Journal '{journalEntryId}' was not found.")
-            : DirectLendingCommandResult<JournalEntryDto>.Success(entry);
+        if (entry is null)
+            return DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.NotFound, $"Journal '{journalEntryId}' was not found.");
+        return entry.Status == JournalEntryStatus.Posted
+            ? DirectLendingCommandResult<JournalEntryDto>.Success(entry)
+            : DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.Conflict, $"Journal '{journalEntryId}' is {entry.Status} and cannot be posted.");
     }
 
     public Task<DirectLendingCommandResult<ReconciliationRunDto>> ReconcileAsync(Guid loanId, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)

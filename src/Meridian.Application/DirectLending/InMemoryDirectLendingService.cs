@@ -175,6 +175,9 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.activated", request))
                 return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
 
+            if (DirectLendingServiceSupport.EnsureCanActivate(stored.Status) is { } activationError)
+                throw new DirectLendingCommandException(activationError);
+
             stored.Status = LoanStatus.Active;
             stored.ActivationDate = request.ActivationDate;
             stored.Servicing = stored.Servicing with
