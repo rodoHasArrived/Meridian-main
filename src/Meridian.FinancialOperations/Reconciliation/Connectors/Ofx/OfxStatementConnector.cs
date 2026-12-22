@@ -154,6 +154,8 @@ public sealed class OfxStatementConnector(
         var activityCodeMap = StatementRecordMapper.BuildActivityCodeMap(profile);
         var reportedUnknownCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var records = new List<StatementCanonicalRecord>();
+        var bankIdentities = new Dictionary<string, int>(StringComparer.Ordinal);
+        var duplicates = new Dictionary<int, int>();
         for (var index = 0; index < ofx.Entries.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
@@ -173,12 +175,31 @@ public sealed class OfxStatementConnector(
             {
                 // Charged on the append, on what the entry actually produced. MapRecord returns null for
                 // an entry it rejects, so an aggregate count could only ever over-charge.
-                if (records.Count >= _limits.MaxRecords)
+                if (records.Count + duplicates.Count >= _limits.MaxRecords)
                 {
                     issues.Add(_limits.TooManyRecords());
                     return EmptyResult(profileId, issues);
                 }
 
+                // An OFX bank FITID identifies a movement within this statement's one account.
+                // Other aggregate types (including related investment legs) need their own rules.
+                if (entry[OfxDocumentParser.AggregateColumn].Equals("STMTTRN", StringComparison.OrdinalIgnoreCase) &&
+                    entry.TryGetValue("FITID", out var fitId) && !string.IsNullOrWhiteSpace(fitId) &&
+                    !bankIdentities.TryAdd(fitId.Trim(), index))
+                {
+                    var first = bankIdentities[fitId.Trim()];
+                    var prior = ofx.Entries[first];
+                    if (record.ExternalTransactionId != fitId.Trim() || entry.Count != prior.Count ||
+                        entry.Any(pair => !prior.TryGetValue(pair.Key, out var value) || value != pair.Value))
+                    {
+                        issues.Add(StatementParseIssue.Error("OFX_CONFLICTING_FITID",
+                            "A repeated bank transaction identifier has inconsistent evidence. Verify the original statement.",
+                            index + 1, "FITID"));
+                        return EmptyResult(profileId, issues);
+                    }
+                    duplicates.Add(index + 1, first + 1);
+                    continue;
+                }
                 records.Add(record);
             }
 
@@ -213,7 +234,10 @@ public sealed class OfxStatementConnector(
             records,
             issues,
             fingerprint)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            BankDuplicates = duplicates,
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile)
+        };
     }
 
     private static ReadOnlySpan<byte> SniffSpan(StatementSourceDocument document)

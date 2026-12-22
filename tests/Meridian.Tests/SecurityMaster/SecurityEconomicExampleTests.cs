@@ -117,7 +117,16 @@ public sealed class SecurityEconomicExampleTests(SecurityMasterDatabaseFixture f
             provideCurve: assetClass != SecurityAssetClassNames.Bond);
         refused.Schedule.Should().BeEmpty();
         if (assetClass == SecurityAssetClassNames.Swap)
+        {
             refused.Blocker!.Code.Should().Be(SecurityLegCurrencySupport.MixedCurrencyLegs);
+            // The two legs now agree with one another, but neither is denominated in USD.
+            unsupported["legs"]![0]!["currency"] = "EUR";
+            var mismatch = await CalculateAsync(after with { AssetSpecificTerms = JsonSerializer.SerializeToElement(unsupported) });
+            mismatch.Blocker!.Code.Should().Be(SecurityLegCurrencySupport.MixedCurrencyLegs);
+            mismatch.BlockedReason.Should().Contain("USD").And.Contain("EUR");
+            mismatch.Schedule.Should().BeEmpty();
+            mismatch.LegSchedules.Should().BeNullOrEmpty();
+        }
         else
             refused.BlockedReason.Should().Contain(assetClass == SecurityAssetClassNames.Bond ? "index fixing" : "no declared unit");
         output.WriteLine($"{assetClass} completed in {timer.ElapsedMilliseconds} ms");

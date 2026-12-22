@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Storage;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
@@ -275,8 +276,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_CleanupDeleteOrphans_DeletesOnlyOrphansOlderThanAgeThreshold()
     {
-        var oldPath = WriteFile("old-orphan.dat", "old");
-        var youngPath = WriteFile("young-orphan.dat", "young");
+        var oldPath = WriteFile("_temp/old-orphan.tmp", "old");
+        var youngPath = WriteFile("_temp/young-orphan.tmp", "young");
         SetupOrphans(
             new OrphanedFile(oldPath, "no manifest", 2048, DateTime.UtcNow.AddDays(-10)),
             new OrphanedFile(youngPath, "no manifest", 512, DateTime.UtcNow.AddDays(-1)));
@@ -296,6 +297,22 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         execution.Result!.IssuesResolved.Should().Be(1);
         execution.Result.BytesSaved.Should().Be(2048);
         execution.LogMessages.Should().Contain(m => m.StartsWith("Deleted orphan:") && m.Contains(oldPath));
+    }
+
+    [Fact]
+    public async Task Cleanup_PreservesUnindexedPartitionsAndFinancialFiles()
+    {
+        var partition = WriteAgedFile("DELETED_SPY/Trade/2024-01-02.jsonl", 400);
+        var ledger = WriteAgedFile("ledger/recovery.tmp", 400);
+        var unknown = WriteAgedFile("orphan.dat", 400);
+        SetupOrphans(new[] { partition, ledger, unknown }.Select(path =>
+            new OrphanedFile(path, "no manifest", 512, DateTime.UtcNow.AddDays(-400))).ToArray());
+
+        var execution = await CreateSut().ExecuteMaintenanceAsync(MaintenanceTaskType.Cleanup,
+            new MaintenanceTaskOptions { DeleteOrphans = true, DeleteTemporaryFiles = true });
+
+        new[] { partition, ledger, unknown }.Should().OnlyContain(path => File.Exists(path));
+        execution.Result!.FilesProcessed.Should().Be(0);
     }
 
     [Fact]
@@ -339,12 +356,12 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_RetentionEnforcement_DeletesOnlyExpiredJsonlFiles()
     {
-        var expiredJsonl = WriteAgedFile("ticks/expired.jsonl", daysOld: 400);
-        var expiredGz = WriteAgedFile("ticks/expired.jsonl.gz", daysOld: 400);
-        var freshJsonl = WriteFile("ticks/fresh.jsonl", "fresh");
+        var expiredJsonl = WriteAgedFile("SPY/Trade/2024-01-02.jsonl", daysOld: 400);
+        var expiredGz = WriteAgedFile("SPY/Trade/2024-01-02.jsonl.gz", daysOld: 400);
+        var freshJsonl = WriteFile("SPY/Trade/2024-01-05.jsonl", "fresh");
         var expiredParquet = WriteAgedFile("ticks/expired.parquet", daysOld: 400);
         var expectedBytes = new FileInfo(expiredJsonl).Length + new FileInfo(expiredGz).Length;
-        var sut = CreateSut(retentionDays: null); // falls back to the 365-day default
+        var sut = CreateGuardedSut(retentionDays: null); // falls back to the 365-day default
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement, ct: cts.Token);
@@ -356,7 +373,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
         execution.Result!.FilesProcessed.Should().Be(2);
         execution.Result.BytesSaved.Should().Be(expectedBytes);
-        execution.LogMessages.Should().Contain(m => m.StartsWith("Deleted expired:"));
+        execution.LogMessages.Should().Contain(m => m.StartsWith("Deleted market data:"));
     }
 
     [Fact]
@@ -374,7 +391,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             WriteAgedFile("_audit/dropped_events.jsonl", daysOld: 400),
         };
         var expiredMarketData = WriteAgedFile("SPY/Trade/2025-01-02.jsonl", daysOld: 400);
-        var sut = CreateSut();
+        var sut = CreateGuardedSut();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement, ct: cts.Token);
@@ -387,8 +404,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_RetentionEnforcementDryRun_ReportsWithoutDeleting()
     {
-        var expiredJsonl = WriteAgedFile("ticks/expired.jsonl", daysOld: 400);
-        var sut = CreateSut();
+        var expiredJsonl = WriteAgedFile("SPY/Trade/2024-01-02.jsonl", daysOld: 400);
+        var sut = CreateGuardedSut();
         var options = new MaintenanceTaskOptions { DryRun = true };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
@@ -403,9 +420,9 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_RetentionEnforcementSkipCriticalData_PreservesCriticalPaths()
     {
-        var criticalPath = WriteAgedFile("critical/expired.jsonl", daysOld: 400);
-        var normalPath = WriteAgedFile("ticks/expired.jsonl", daysOld: 400);
-        var sut = CreateSut();
+        var criticalPath = WriteAgedFile("critical/Trade/2024-01-02.jsonl", daysOld: 400);
+        var normalPath = WriteAgedFile("SPY/Trade/2024-01-02.jsonl", daysOld: 400);
+        var sut = CreateGuardedSut();
         var options = new MaintenanceTaskOptions { SkipCriticalData = true };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
@@ -419,9 +436,9 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_RetentionEnforcementOverrideRetentionDays_TakesPrecedence()
     {
-        var midAged = WriteAgedFile("ticks/mid-aged.jsonl", daysOld: 60);
-        var recent = WriteAgedFile("ticks/recent.jsonl", daysOld: 10);
-        var sut = CreateSut(retentionDays: 1000);
+        var midAged = WriteAgedFile("SPY/Trade/2024-01-03.jsonl", daysOld: 60);
+        var recent = WriteAgedFile("SPY/Trade/2024-01-04.jsonl", daysOld: 10);
+        var sut = CreateGuardedSut(retentionDays: 1000);
         var options = new MaintenanceTaskOptions { OverrideRetentionDays = 30 };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
@@ -965,6 +982,21 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         };
 
         act.Should().NotThrow();
+    }
+
+    private ScheduledArchiveMaintenanceService CreateGuardedSut(int? retentionDays = null)
+    {
+        var options = new StorageOptions { RootPath = _storageRoot, RetentionDays = retentionDays };
+        var source = Substitute.For<IMarketDataDependencySource>();
+        source.Name.Returns("fixture");
+        source.ScanAsync(Arg.Any<CancellationToken>()).Returns(
+            new MarketDataDependencyScan("fixture", MarketDataDependencyCoverageStatus.Complete, []));
+        var assessor = new MarketDataDispositionAssessor(options, new FileMarketDataPreservationHoldStore(_storageRoot), [source]);
+        var service = new ScheduledArchiveMaintenanceService(
+            NullLogger<ScheduledArchiveMaintenanceService>.Instance, _scheduleManager, _fileMaintenance,
+            _tierMigration, options, assessor);
+        _services.Add(service);
+        return service;
     }
 
     private ScheduledArchiveMaintenanceService CreateSut(

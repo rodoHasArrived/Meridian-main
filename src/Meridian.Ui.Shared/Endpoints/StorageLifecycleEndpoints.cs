@@ -19,8 +19,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// archived partition back to its original location.
 /// </summary>
 /// <remarks>
-/// Nothing here deletes data. Disposal happens only in the retention-enforcement maintenance task,
-/// which consults the same holds and dependency sources and revalidates each file before deleting.
+/// Only the authenticated scope execution route may dispose of reviewed partitions. It uses
+/// the same host retention sweep and per-file revalidation as automatic maintenance.
 /// </remarks>
 public static class StorageLifecycleEndpoints
 {
@@ -127,6 +127,24 @@ public static class StorageLifecycleEndpoints
         .RequirePermission(UserPermission.ManageStorage)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        group.MapPost(UiApiRoutes.StorageLifecycleScopePreview, (HttpContext context,
+            RetentionScopeRequest request, CancellationToken ct) => HandleScopeAsync(context, request, false, jsonOptions, ct))
+            .WithName("PreviewScopedRetention")
+            .WithDescription("Review an exact local selection against configured host retention, holds and dependencies.")
+            .Produces(200).Produces(400).Produces(401).Produces(403).Produces(409).Produces(503)
+            .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ManageStorage)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapPost(UiApiRoutes.StorageLifecycleScopeExecute, (HttpContext context,
+            RetentionScopeRequest request, CancellationToken ct) => HandleScopeAsync(context, request, true, jsonOptions, ct))
+            .WithName("ExecuteScopedRetention")
+            .WithDescription("Recheck and apply a one-use host preview for only its reviewed files. Disposal is irreversible.")
+            .Produces(200).Produces(400).Produces(401).Produces(403).Produces(409).Produces(503)
+            .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ManageStorage)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
         // GET /api/storage/lifecycle/disposition-preview — read-only: what retention would delete or preserve
         group.MapGet(UiApiRoutes.StorageLifecycleDispositionPreview, async (
             HttpContext context,
@@ -183,25 +201,12 @@ public static class StorageLifecycleEndpoints
 
             try
             {
-                var receipts = await new MarketDataDispositionReceiptLog(options.RootPath).ReadAllAsync(ct).ConfigureAwait(false);
-                var outcomes = receipts
-                    .Where(static receipt => receipt.Phase == MarketDataDispositionReceiptLog.OutcomePhase)
-                    .Select(static receipt => receipt.ReceiptId)
-                    .ToHashSet(StringComparer.Ordinal);
-                var interrupted = receipts
-                    .Where(receipt => receipt.Phase == MarketDataDispositionReceiptLog.IntentPhase && !outcomes.Contains(receipt.ReceiptId))
-                    .Select(static receipt => receipt.ReceiptId)
-                    .ToArray();
-                return Results.Json(new
-                {
-                    totalReceipts = receipts.Count,
-                    interruptedReceiptIds = interrupted,
-                    receipts = receipts.TakeLast(MaxReceiptsReturned).Reverse().ToArray()
-                }, jsonOptions);
+                var log = new MarketDataDispositionReceiptLog(options.RootPath);
+                return Results.Json(await log.ReadSummaryAsync(MaxReceiptsReturned, ct).ConfigureAwait(false), jsonOptions);
             }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The disposition receipt log cannot be read");
+                return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The disposition receipt log cannot be read");
             }
         })
         .WithName("GetMarketDataDispositionReceipts")
@@ -335,6 +340,35 @@ public static class StorageLifecycleEndpoints
         .WithDescription("Read-only. Lists file sizes under the storage root and configured tiers and reports space by information class (market data, financial and operational records, lifecycle evidence, write-ahead logs, system state), market data by tier, event type and age, and partitions held in more than one tier.")
         .Produces(200).Produces(503)
         .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+    }
+
+    private static async Task<IResult> HandleScopeAsync(HttpContext context, RetentionScopeRequest request,
+        bool execute, JsonSerializerOptions jsonOptions, CancellationToken ct)
+    {
+        if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            return EndpointHelpers.Forbidden(context);
+        var retention = context.RequestServices.GetService<MarketDataScopedRetention>();
+        if (retention is null)
+            return Unavailable();
+        try
+        {
+            var result = execute
+                ? await retention.ExecuteAsync(request, actor, ct).ConfigureAwait(false)
+                : await retention.PreviewAsync(request, actor, ct).ConfigureAwait(false);
+            return result is null
+                ? Results.Conflict(new { error = "The host could not validate this selection. Review a new preview." })
+                : Results.Json(result, jsonOptions);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "Invalid storage root, selection or preview token." });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+            or InvalidDataException or TimeoutException or JsonException)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Host retention is unavailable. Inspect storage, policy and retained evidence.");
+        }
     }
 
     /// <summary>

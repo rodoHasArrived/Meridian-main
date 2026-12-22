@@ -34,6 +34,12 @@ public sealed record StatementRunRequest(
 
     public StatementAccountingScope? AccountingScope { get; init; }
 
+    /// <summary>Server-side receipt required to match a published bank statement.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? ExpectedBankStatementReceiptId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BankReportWorkflowId { get; init; }
+
     public string EffectiveParsePath =>
         string.IsNullOrWhiteSpace(CanonicalSourcePath) ? SourcePath : CanonicalSourcePath;
 
@@ -85,6 +91,11 @@ public sealed record BrokerStatementImportRequest(
     }
 
     public DateOnly StatementDate => StatementPeriodEnd;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? ExpectedBankStatementReceiptId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BankReportWorkflowId { get; init; }
 
     public string DuplicateKey => AccountingScope is null
         ? StatementDuplicateKey.Create(

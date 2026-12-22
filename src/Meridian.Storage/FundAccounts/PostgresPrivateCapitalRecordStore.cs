@@ -1,6 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.PrivateCapital;
 using Npgsql;
 using NpgsqlTypes;
@@ -16,7 +15,7 @@ public sealed class PostgresPrivateCapitalRecordStore : IPrivateCapitalRecordSto
 
     public PostgresPrivateCapitalRecordStore(FundAccountStoreOptions options)
     {
-        if (!Regex.IsMatch(options.Schema, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.Schema))
             throw new ArgumentException("Invalid fund-account schema.", nameof(options));
         _options = options;
     }

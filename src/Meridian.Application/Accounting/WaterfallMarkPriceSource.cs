@@ -15,6 +15,13 @@ namespace Meridian.Application.Accounting;
 /// <param name="Label">Descriptive tier label (e.g. "exchange-close", "vendor-composite", "matrix-model", "manual").</param>
 public sealed record PriceSourceTier(IMarkPriceSource Source, FairValueLevel Level, string Label);
 
+/// <summary>First available source and the number of tiers consulted, including any misses.
+/// No tier can waive the downstream valuation freshness policy.</summary>
+public readonly record struct MarkPriceSelection(MarkPriceQuote? Quote, string? TierLabel, int TiersConsulted)
+{
+    public bool UsedFallback => Quote is not null && TiersConsulted > 1;
+}
+
 /// <summary>
 /// Resolves a mark price by walking an ordered list of <see cref="PriceSourceTier"/> and returning
 /// the first tier that yields a price — the price-source selection waterfall (exchange close →
@@ -39,12 +46,18 @@ public sealed class WaterfallMarkPriceSource : IMarkPriceSource
         _log = log ?? LoggingSetup.ForContext<WaterfallMarkPriceSource>();
     }
 
-    public async Task<MarkPriceQuote?> GetMarkPriceAsync(string symbol, DateOnly asOf, CancellationToken ct = default)
+    public async Task<MarkPriceQuote?> GetMarkPriceAsync(string symbol, DateOnly asOf, CancellationToken ct = default) =>
+        (await SelectAsync(symbol, asOf, ct).ConfigureAwait(false)).Quote;
+
+    /// <summary>Returns the source decision and the corresponding quote in one pass.</summary>
+    public async ValueTask<MarkPriceSelection> SelectAsync(string symbol, DateOnly asOf, CancellationToken ct = default)
     {
+        var consulted = 0;
         foreach (var tier in _tiers)
         {
             ct.ThrowIfCancellationRequested();
 
+            consulted++;
             var quote = await tier.Source.GetMarkPriceAsync(symbol, asOf, ct).ConfigureAwait(false);
             if (quote is null)
                 continue;
@@ -55,10 +68,10 @@ public sealed class WaterfallMarkPriceSource : IMarkPriceSource
             _log.Debug(
                 "Priced {Symbol} as of {AsOf} from tier {Tier} at fair-value {Level} (origin {Provenance})",
                 symbol, asOf, tier.Label, level, quote.Provenance.Token());
-            return quote with { Level = level };
+            return new(quote with { Level = level }, tier.Label, consulted);
         }
 
         _log.Warning("No price-source tier produced a mark for {Symbol} as of {AsOf}", symbol, asOf);
-        return null;
+        return new(null, null, consulted);
     }
 }

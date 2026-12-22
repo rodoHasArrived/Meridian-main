@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarnOn>3390;$(WarnOn)</WarnOn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AssemblyName>Meridian.FSharp.Pricing</AssemblyName>
+    <RootNamespace>Meridian.FSharp.Pricing</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Shared option and fixed-income pricing for Meridian.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Normal.fs" />
+    <Compile Include="BlackScholes.fs" />
+    <Compile Include="OptionModels.fs" />
+    <Compile Include="FixedIncome.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+  </ItemGroup>
+</Project>

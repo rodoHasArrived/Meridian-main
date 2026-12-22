@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Ui.Services;
+using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 
 namespace Meridian.Wpf.Views;
@@ -11,22 +12,31 @@ namespace Meridian.Wpf.Views;
 /// </summary>
 public partial class AggregatePortfolioPage : Page
 {
-    private readonly AggregatePortfolioViewModel _viewModel;
+    private readonly DesktopAuthenticationSession? _authenticationSession;
+    private AggregatePortfolioViewModel? _viewModel;
 
-    public AggregatePortfolioPage()
+    public AggregatePortfolioPage() : this(null) { }
+
+    public AggregatePortfolioPage(DesktopAuthenticationSession? authenticationSession)
     {
+        _authenticationSession = authenticationSession;
         InitializeComponent();
-        _viewModel = new AggregatePortfolioViewModel(ApiClientService.Instance);
-        DataContext = _viewModel;
     }
 
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
+        if (_viewModel is not null)
+            return;
+
+        _viewModel = new AggregatePortfolioViewModel(ApiClientService.Instance, _authenticationSession);
+        DataContext = _viewModel;
         _ = _viewModel.InitializeAsync();
     }
 
     private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
-        _viewModel.Dispose();
+        _viewModel?.Dispose();
+        _viewModel = null;
+        DataContext = null;
     }
 }

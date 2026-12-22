@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.CashFlows.Arrangements;
 
 /// <summary>
@@ -13,7 +15,15 @@ public sealed record FinancialArrangementEvidencePacket(
     string CalculationCulture,
     FinancialArrangementPreviewRequest Request,
     FinancialArrangementPreview Preview,
-    string ContentHash);
+    string ContentHash)
+{
+    /// <summary>
+    /// Hypothetical call and prepayment scenarios retained beside the preview (schema version 2). Omitted
+    /// from JSON when absent, so version 1 packets keep their exact bytes and digests.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FinancialArrangementEvidenceScenarios? Scenarios { get; init; }
+}
 
 /// <summary>The exact downloaded JSON, carried as text so clients never round its financial values.</summary>
 public sealed record FinancialArrangementEvidenceReplayRequest(string PackageJson);
@@ -34,4 +44,8 @@ internal sealed record FinancialArrangementEvidenceContent(
     string BuilderVersion,
     string CalculationCulture,
     FinancialArrangementPreviewRequest Request,
-    FinancialArrangementPreview Preview);
+    FinancialArrangementPreview Preview)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FinancialArrangementEvidenceScenarios? Scenarios { get; init; }
+}

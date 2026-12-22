@@ -39,7 +39,9 @@ Features receive data and commands from their application contracts and may comp
 | Deprecated | Keep existing callers working during migration. Start new work with the named successor or direct adapter import. | Record the replacement, migration instructions, and removal criterion. Verify the migration on the affected platforms. |
 | Retired | Use the recorded replacement and upgrade steps. | Verify public entry points and maintained consumers before removal. Keep the retired identity and release in the registry. Set `source` to `null` when the retained migration source is removed. The package gate prevents retired names from returning to the public namespace. |
 
-The native `primitives.tsx` compatibility barrel illustrates deprecation. The stable browser Button and Badge entry points now forward directly to their owning modules. The portable `DenseDataTable` retirement maps to `DataGrid`. The similarly named native React `DenseDataTable` is the browser projection and remains supported at its existing entry point.
+The native `primitives.tsx` compatibility barrel illustrates deprecation. The stable browser Button and Badge entry points forward directly to their owning modules, and the shell, navigation rail and topbar now import `masthead.tsx`, `nav-rail.tsx` and `trust-strip.tsx` directly, so the barrel has no production importer left; its removal waits on the open-PR check in rule 13. The browser `modal.tsx` and `gauge.tsx` adapters are deprecated the same way: they project the portable `Modal` and `Gauge` exports retired in 2.0 and 1.24, have no production importer, and point to `meridian.Dialog` and `meridian.ProgressBar`. The portable `DenseDataTable` retirement maps to `DataGrid`. The similarly named native React `DenseDataTable` is the browser projection and remains supported at its existing entry point.
+
+An export's lifecycle is set in its authored contract (`lifecycle`), defaults to experimental for release-candidate portable exports and supported otherwise, and is validated by the family generator: a deprecated export must carry a successor, instructions and a removal condition, and its successor must be supported; a retired name must stay off the namespace.
 
 ## Gates
 
@@ -53,7 +55,26 @@ python3 'Meridian Design System/scripts/validate_release.py'
 npm --prefix 'Meridian Design System' run build:check
 ```
 
-The browser build checks the TypeScript dependency graph and display policy. The dependency check follows aliases, paths, re-exports, dynamic references and type imports. The display rules cover production rendering and feature code, so moving a table from a screen into a nested feature or component keeps it under governance. Existing debt is recorded by file and, where available, by rule and occurrence. Remove resolved exceptions without granting broader ones. The typography floor already searches the application source. The portable build audits resolved component module inputs and the offline governance scanner walks nested components. The existing desktop architecture scan checks upward references from shared workstation controls and tables to application features, views and shell namespaces. See [the repository validation tools](../../tools/README.md).
+The browser build checks the TypeScript dependency graph and display policy. The dependency check follows aliases, paths, re-exports, dynamic references and type imports. The display rules cover production rendering and feature code, so moving a table from a screen into a nested feature or component keeps it under governance. Existing debt is recorded by file and, where available, by rule and occurrence. Remove resolved exceptions without granting broader ones.
+
+The dependency gate classifies every browser source file into a layer before it checks an edge, so a relocation cannot change which rule applies:
+
+| Browser path | Layer |
+| --- | --- |
+| `design-system/tokens.ts`, `fonts.css`, `label-case.ts`, `components/operations/inject-style.ts` | foundations |
+| `design-system/primitives/*`, other `design-system/*` modules | primitives |
+| `components/ui/*`, the Concrete data furniture in `components/data/*`, the shared dense table and inspector in `components/meridian/*` | composites |
+| `components/accounting/*`, `components/operations/*` | financial |
+| `components/charts/*` | analytics |
+| `design-system/masthead.tsx`, `nav-rail.tsx`, `trust-strip.tsx` | workstation |
+| `design-system/assets.ts`, `design-system/primitives.tsx` | adapters |
+| `features/<name>/*` | that feature |
+| `screens/*` | screen |
+| everything else (`lib/*`, `components/meridian/*`, `types/*`, `hooks/*`) | application |
+
+A reusable layer may import only the layers beneath it, presentation support (`lib/utils`, `lib/format`, `lib/local-date`, `lib/exact-decimal` and their siblings) and resources. A feature may import reusable layers and application code but never a screen or another feature. The `components/accounting` and Concrete `components/data` files that still reach into application APIs, the Accounting screen view-model or KPI context are recorded in `scripts/workstation-dependencies.baseline.json` with the move each entry needs; the gate fails when any of them gains a new upward edge and when a recorded edge is resolved but still listed.
+
+The same gate reads the `compatibility` section of [component-contracts.json](../api/component-contracts.json). A browser module recorded there as **deprecated** may keep its existing importers, each listed in the baseline, but any new importer fails with the recorded replacement. That is how a deprecation becomes enforceable rather than advisory: the registry entry names the successor, the baseline names the remaining callers, and the removal condition is met when the baseline holds none. The typography floor already searches the application source. The portable build audits resolved component module inputs and the offline governance scanner walks nested components. The existing desktop architecture scan checks upward references from shared workstation controls and tables to application features, views and shell namespaces. See [the repository validation tools](../../tools/README.md).
 
 ## DS-01 pilot
 
@@ -64,3 +85,10 @@ The pilot uses **Data → Storage assurance → Quality watch** at `/workstation
 The feature has one query for the nine parallel reads. It publishes one snapshot with ordered failure labels, retains previous values while refreshing, and discards an aborted result. It continues to use the canonical dense table, status banner, button and evidence inspector. Tests cover populated and empty records, unavailable versus partial reads, global refresh, scope and focus, and tolerance preview and save. Native Windows behavior and live-provider operation require their own verification.
 
 The active PR review covered 15 open PRs. Treasury and backtest composition, NAV headline, options observation, strategy discovery and bond analytics changes supplied overlap constraints. The pilot avoided those feature source paths.
+
+## DS-01 increment 2 — private-capital lifecycle
+
+The second migration moves the family-office **Private-capital lifecycle** panel to `src/features/private-capital-lifecycle/`. The route in `family-office-screen.tsx` still composes the panel with the same props, and the `/api/private-capital/*` read, preview, register and accept requests keep their authoritative-only options; the records API client, the view-model and both test files moved with the panel. The move removed one duplicate: `PrivateCapitalLifecycle`, a second rendering of the same five balances over `CapitalCommitment` rows that no screen imported, together with its own metric vocabulary, grouping and row-key helpers. The feature now has one view-model with one measure list (`capitalMeasures`), used by the panel and asserted by its tests. `types/private-capital.types.ts` stays in the shared DTO owner because the issuer-side `private-capital.api.ts` workflow also reads it.
+
+The registry grew from 11 to 77 reviewed native mappings in the same increment: the browser form, overlay, navigation, table-furniture, chart, evidence and accounting modules now have canonical identities with capabilities, accessibility, financial semantics and limitations, and the WPF empty-state, freshness, evidence-link, section-header, metric, inspector, diagnostics and health-badge controls are mapped where their summaries match. Unmapped WPF entries are outstanding reviews, not missing functionality.
+

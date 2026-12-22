@@ -83,6 +83,22 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task DelayedProjectionScan_RejectsStaleSubjectBeforeSupersedingNewerConflicts()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var service = NewService(store);
+        var id = Guid.NewGuid();
+        var old = MakeProjection(id, "Isin", $"OLD-{id:N}", "provider", $"CANON-{id:N}");
+        var current = old with { Version = 2 };
+        await store.UpsertProjectionAsync(old, CancellationToken.None);
+        await store.UpsertProjectionAsync(current, CancellationToken.None);
+
+        var delayed = () => service.RecordConflictsForProjectionAsync(old, CancellationToken.None);
+        await delayed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Reload*");
+        await service.RecordConflictsForProjectionAsync(current, CancellationToken.None);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task GetOpenConflictsAsync_DetectsAndPersistsConflict()
     {
         var securityA = Guid.NewGuid();

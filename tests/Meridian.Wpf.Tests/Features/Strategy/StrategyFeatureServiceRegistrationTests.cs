@@ -121,6 +121,10 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
 
         var securityId = Guid.NewGuid();
         var identity = Substitute.For<ISecurityIdentityQueryService>();
+        var windowStart = new DateTimeOffset(From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var windowEnd = new DateTimeOffset(Through.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+        identity.FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>([new(securityId, true)]));
         var security = new SecurityDetailDto(securityId, "Equity", SecurityStatusDto.Active, Symbol, "USD",
             default, default, [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, Symbol, true, DateTimeOffset.MinValue)],
             [], 1, DateTimeOffset.MinValue, null);
@@ -175,6 +179,7 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             journal.EntryCount.Should().BeGreaterThan(0);
         }
 
+        _ = identity.Received(2).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
         _ = identity.Received().GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, null,
             Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
         _ = actions.Received(2).GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>());

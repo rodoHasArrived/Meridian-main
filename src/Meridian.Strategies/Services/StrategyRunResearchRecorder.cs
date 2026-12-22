@@ -56,9 +56,18 @@ public sealed class StrategyRunResearchRecorder(
         const string Engine = "MeridianNative";
 
         var executionRealism = descriptor.ExecutionRealism;
-        if (result.EngineMetadata?.InputCoverage?.SourceMixHash is { } sourceMixHash)
+        var coverage = result.EngineMetadata?.InputCoverage;
+        var sourceMixHash = coverage?.SourceMixHash;
+        var securityInputsHash = coverage?.SecurityInputsHash;
+        // A descriptor can be reused across runs. Only this completed result can attest
+        // to the security inputs observed during its own replay.
+        if (sourceMixHash is not null || securityInputsHash is not null || executionRealism?.SecurityInputsHash is not null)
         {
-            executionRealism = (executionRealism ?? result.ToResolvedRealismDescriptor()) with { SourceMixHash = sourceMixHash };
+            executionRealism = (executionRealism ?? result.ToResolvedRealismDescriptor()) with
+            {
+                SourceMixHash = sourceMixHash ?? executionRealism?.SourceMixHash,
+                SecurityInputsHash = securityInputsHash
+            };
         }
 
         var entry = StrategyRunEntry.Start(

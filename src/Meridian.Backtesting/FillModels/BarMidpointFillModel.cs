@@ -2,6 +2,7 @@ using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.FillModels;
 
@@ -47,33 +48,19 @@ internal sealed class BarMidpointFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
-        if (price is not { } fillPrice)
-        {
+        var (trigger, price, bound) = OrderFillRules.EvaluateBar(order, bar, conservatism,
+            slippageBasisPoints, spreadAware ? volatilityMultiplier : 0m);
+        if (price is not { } raw)
             return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
 
-        if (trigger.Action.IsMarket)
-            fillPrice = OrderFillRules.ApplySlippage(fillPrice, ComputeEffectiveSlippage(bar, fillPrice), isBuy);
+        var tick = OrderFillRules.TickAt(order.Symbol, tickSizes, TickHistory, evt.Timestamp);
+        if (FillPricing.Replay(isBuy, bound, raw, tick).ExecutablePrice is not { } fillPrice)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        fillPrice = OrderFillRules.SnapToTick(fillPrice, order.Symbol, tickSizes, TickHistory, evt.Timestamp);
-
-        // Volume-constrained participation: cap fill at (bar.Volume * maxParticipationRate).
-        // When the cap is active and partial fills are disabled, leave the order working.
-        var remainingAbsolute = order.RemainingQuantity;
-        var fillableAbsolute = Math.Min(ComputeFillableQuantity(remainingAbsolute, bar.Volume), Math.Max(availableVolume, 0L));
-
+        var fillableAbsolute = FillLiquidity.BarQuantity(order.RemainingQuantity, bar.Volume,
+            availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
         if (fillableAbsolute == 0)
-        {
-            // Volume cap prevents any fill this bar — leave the order working.
             return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
-
-        if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
-        {
-            // Volume cap would produce a partial fill but the order disallows it.
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
 
         var fillQuantitySigned = isBuy ? fillableAbsolute : -fillableAbsolute;
         var commission = OrderCommission.CalculateIncrement(commissionModel, order, fillQuantitySigned, fillPrice);
@@ -85,36 +72,10 @@ internal sealed class BarMidpointFillModel(
             fillPrice,
             commission,
             evt.Timestamp,
-            order.AccountId);
+            order.AccountId, order.TargetLotId);
 
         return BarTimeInForce.AfterAttempt(order, trigger, [fill], fillQuantitySigned,
             order.CommissionCharged + commission,
             order.FilledNotional + Math.Abs(fillQuantitySigned) * fillPrice);
-    }
-
-    /// <summary>
-    /// Computes how many shares can be filled this bar.
-    /// When <c>maxParticipationRate</c> is zero the full remaining
-    /// quantity is returned (unconstrained mode, backward-compatible).
-    /// </summary>
-    private long ComputeFillableQuantity(long remainingAbsolute, long barVolume)
-    {
-        if (maxParticipationRate <= 0m)
-            return remainingAbsolute;
-
-        var barVolumeCap = (long)(barVolume * maxParticipationRate);
-        return Math.Min(remainingAbsolute, barVolumeCap);
-    }
-
-    private decimal ComputeEffectiveSlippage(HistoricalBar bar, decimal referencePrice)
-    {
-        // When spread-aware mode is enabled, scale slippage by intrabar volatility.
-        // Higher bar range relative to the reference price implies wider real-world spreads.
-        if (!spreadAware || referencePrice <= 0m)
-            return slippageBasisPoints;
-
-        var volatilityFactor = (bar.High - bar.Low) / referencePrice; // e.g., 0.02 for a 2% bar range
-        // volatilityMultiplier is a calibration factor (default 50×); see constructor doc.
-        return slippageBasisPoints * (1m + volatilityFactor * volatilityMultiplier);
     }
 }

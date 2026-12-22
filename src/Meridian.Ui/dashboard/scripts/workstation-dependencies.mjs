@@ -14,7 +14,23 @@ export const layerEdges = {
   adapters: ["foundations", "primitives", "composites", "financial", "analytics", "workstation", "patterns"]
 };
 
-function owner(file) {
+/** Concrete data furniture: reusable composites that share the `components/data` directory with provider setup screens. */
+const concreteDataComposites = new Set(["concrete.ts", "editable-cell.tsx", "empty-state.tsx", "entity-summary.tsx", "key-value-grid.tsx",
+  "metric-tile.tsx", "optimistic-cell.tsx", "optimistic-ledger.ts", "pagination.tsx", "skeleton.tsx"]);
+
+const contractsPath = "Meridian Design System/api/component-contracts.json";
+
+/** Browser modules the component registry records as deprecated. New importers are a lifecycle violation. */
+export function deprecatedModules(dashboard, contracts = path.join(path.resolve(dashboard, "../../.."), contractsPath)) {
+  const file = contracts;
+  if (!fs.existsSync(file)) return new Map();
+  const prefix = "src/Meridian.Ui/dashboard/src/";
+  const { compatibility = [] } = JSON.parse(fs.readFileSync(file, "utf8"));
+  return new Map(compatibility.filter(item => item.lifecycle === "deprecated" && item.path.startsWith(prefix))
+    .map(item => [item.path.slice(prefix.length), item]));
+}
+
+export function owner(file) {
   const [first, second, third] = file.split("/");
   if (first === "design-system" && Object.hasOwn(layerEdges, second)) return second;
   if (first === "design-system") {
@@ -26,6 +42,9 @@ function owner(file) {
   }
   if (first === "components" && second === "ui") return "composites";
   if (first === "components" && second === "charts") return "analytics";
+  if (first === "components" && second === "operations" && third === "inject-style.ts") return "foundations";
+  if (first === "components" && (second === "accounting" || second === "operations")) return "financial";
+  if (first === "components" && second === "data" && concreteDataComposites.has(third)) return "composites";
   if (first === "screens") return "screen";
   if (first === "features") return `feature:${second}`;
   if ((first === "assets" || first === "styles") && !/\.[cm]?[jt]sx?$/.test(file)) return "resources";
@@ -60,7 +79,7 @@ export function moduleReferences(source) {
 }
 
 function forbidden(from, to) {
-  if (to === "portable package" || to === "outside dashboard") return true;
+  if (to === "portable package" || to === "outside dashboard" || to === "deprecated module") return true;
   if (Object.hasOwn(layerEdges, from)) {
     return to !== from && to !== "resources" && to !== "presentation support" && !layerEdges[from].includes(to);
   }
@@ -68,12 +87,13 @@ function forbidden(from, to) {
   return from.startsWith("feature:") && (to === "screen" || (to.startsWith("feature:") && from !== to));
 }
 
-export function dependencyViolations(dashboard) {
+export function dependencyViolations(dashboard, { contracts } = {}) {
   const sourceRoot = path.join(dashboard, "src");
   const configPath = path.join(dashboard, "tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, dashboard);
   const cache = ts.createModuleResolutionCache(dashboard, file => file, options);
+  const deprecated = deprecatedModules(dashboard, contracts);
   const result = new Map();
   for (const file of sourceFiles(sourceRoot)) {
     const from = path.relative(sourceRoot, file).split(path.sep).join("/");
@@ -100,12 +120,14 @@ export function dependencyViolations(dashboard) {
         if (!resolved && reference.startsWith(".")) resolved = path.resolve(path.dirname(file), reference);
         if (!resolved) continue; // An unresolved bare package name is handled by the compiler or bundler.
         to = path.relative(sourceRoot, resolved).split(path.sep).join("/");
-        toOwner = to.startsWith("../") ? "outside dashboard" : owner(to);
+        toOwner = to.startsWith("../") ? "outside dashboard" : deprecated.has(to) && to !== from ? "deprecated module" : owner(to);
       }
       if (!forbidden(fromOwner, toOwner)) continue;
       const id = `${from} -> ${to}`;
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-      result.set(id, `src/${from}:${line} (${fromOwner}) may not depend on ${to} (${toOwner}).`);
+      result.set(id, toOwner === "deprecated module"
+        ? `src/${from}:${line} imports deprecated ${to}: ${deprecated.get(to).replacement}`
+        : `src/${from}:${line} (${fromOwner}) may not depend on ${to} (${toOwner}).`);
     }
   }
   return result;

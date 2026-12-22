@@ -3,6 +3,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
+using Meridian.FSharp.Ledger;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
 using Serilog;
@@ -66,8 +67,11 @@ public sealed class CrossCheckedMarkPriceSource : IMarkPriceSource
         if (quote is null || quote.PriceAsOf is not { } session || quote.Provenance.IsNonReal())
             return quote;
 
-        var check = await FindIndependentCloseAsync(symbol.Trim(), session, quote.Source, ct).ConfigureAwait(false);
-        if (check is null)
+        var check = quote.Price > 0m
+            ? await FindIndependentCloseAsync(symbol.Trim(), session, quote.Source, ct).ConfigureAwait(false)
+            : null;
+        var comparison = ClosingMarks.Compare(quote.Price, check?.Close, _tolerancePercent);
+        if (comparison.IsUnavailable)
         {
             return quote with
             {
@@ -76,9 +80,21 @@ public sealed class CrossCheckedMarkPriceSource : IMarkPriceSource
             };
         }
 
-        var (provider, close) = check.Value;
-        var differencePercent = Math.Abs(close - quote.Price) / quote.Price * 100m;
-        var agrees = differencePercent <= _tolerancePercent;
+        if (!comparison.IsCompared || check is not { } independent)
+        {
+            // A malformed primary or unrepresentable discrepancy cannot
+            // pass as an uncorroborated, but otherwise admissible, mark.
+            var reason = comparison.IsInvalidPrice ? "invalidPrice" : "unrepresentable";
+            return quote with
+            {
+                Confidence = DailyPortfolioPriceConfidence.Low,
+                EvidenceReference = quote.EvidenceReference + EvidenceSuffixMarker + reason
+            };
+        }
+
+        var (provider, close) = independent;
+        var differencePercent = comparison.DifferencePercent;
+        var agrees = comparison.Agrees;
         if (!agrees)
         {
             _log.Warning(
@@ -160,5 +176,5 @@ public sealed class CrossCheckedMarkPriceSource : IMarkPriceSource
 
     private static DailyPortfolioPriceConfidence MinConfidence(
         DailyPortfolioPriceConfidence current, DailyPortfolioPriceConfidence ceiling)
-        => current < ceiling ? current : ceiling;
+        => !Enum.IsDefined(current) || current < ceiling ? current : ceiling;
 }

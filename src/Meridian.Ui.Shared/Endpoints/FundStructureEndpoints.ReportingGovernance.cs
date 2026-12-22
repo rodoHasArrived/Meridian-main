@@ -167,6 +167,24 @@ public static partial class FundStructureEndpoints
                 UserPermission.DeliverReporting,
                 UserPermission.AdminMaintenance);
 
+        group.MapPost("/{runId}/verify-package", (string runId, HttpContext context) =>
+                ExecuteGovernanceAsync(context, runId,
+                    static (coordinator, caller, id, ct) => coordinator.VerifyReleasedPackageAsync(id, caller, ct),
+                    static (verification, _) => verification,
+                    StatusCodes.Status200OK,
+                    ReportingPackageVerificationJsonContext.Default.Options))
+            .WithName("VerifyReleasedReportingPackage")
+            .WithDescription("Checks the released revision against its receipt, retained manifest and audited artifact bytes. Stops at the first failure. Returns no content and grants no usage rights.")
+            .Produces<ReportingPackageVerification>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAnyPermission(UserPermission.DeliverReporting, UserPermission.AdminMaintenance)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
         group.MapPost("/{runId}/govern", (
                 string runId,
                 HttpContext context) => GovernCompletedReportingRunAsync(runId, context, jsonOptions))

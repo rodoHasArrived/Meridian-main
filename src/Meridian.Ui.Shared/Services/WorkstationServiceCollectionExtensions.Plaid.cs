@@ -28,6 +28,8 @@ public static partial class WorkstationServiceCollectionExtensions
             ClientId: ReadSection("ClientId") ?? hostConfiguration["PLAID_CLIENT_ID"],
             Secret: ReadSection("Secret") ?? hostConfiguration["PLAID_SECRET"],
             WebhookBaseUrl: ReadSection("WebhookBaseUrl") ?? hostConfiguration["PLAID_WEBHOOK_BASE_URL"],
+            WebhookVerificationKeyPem: ReadSection("WebhookVerificationKeyPem") ?? hostConfiguration["PLAID_WEBHOOK_VERIFICATION_KEY_PEM"],
+            WebhookVerificationKeyId: ReadSection("WebhookVerificationKeyId") ?? hostConfiguration["PLAID_WEBHOOK_VERIFICATION_KEY_ID"],
             EnableTransfers: ParseBoolean(ReadSection("EnableTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_TRANSFERS"]),
             EnableInvestments: !ParseBoolean(ReadSection("DisableInvestments")) && !ParseBoolean(hostConfiguration["PLAID_DISABLE_INVESTMENTS"]),
             DefaultProducts: products.Length == 0 ? PlaidOptions.Default.DefaultProducts : products,

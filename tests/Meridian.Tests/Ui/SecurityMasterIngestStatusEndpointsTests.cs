@@ -10,6 +10,8 @@ using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -444,6 +446,64 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
             Arg.Any<string>(),
             Arg.Any<IProgress<SecurityMasterImportProgress>?>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusDuringClientDisconnect_DoesNotReadOrPublishRetainedOutcomes(bool lookupHonorsCancellation)
+    {
+        using var caller = new CancellationTokenSource();
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            caller.Cancel();
+            return lookupHonorsCancellation
+                ? Task.FromCanceled<IReadOnlyList<SecurityMasterConflict>>(call.Arg<CancellationToken>())
+                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]);
+        });
+        var status = Substitute.For<ISecurityMasterIngestStatusService>();
+        await using var app = await CreateAppAsync(Substitute.For<ContractsSecurityMasterQueryService>(), conflicts, status,
+            Substitute.For<ISecurityMasterService>(), Substitute.For<ISecurityMasterImportService>(), Substitute.For<ISecurityMasterEventStore>());
+        var endpoint = app.Services.GetServices<EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .Single(candidate => candidate.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == "SecurityMasterIngestStatus");
+        var context = new DefaultHttpContext { RequestServices = app.Services, RequestAborted = caller.Token };
+        context.SetEndpoint(endpoint);
+        context.Items[LoginSessionMiddleware.CurrentUserKey] = "security-admin";
+        context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = UserPermission.ViewSecurityMaster;
+
+        var aborted = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => endpoint.RequestDelegate!(context));
+
+        aborted.CancellationToken.Should().Be(caller.Token);
+        status.DidNotReceive().GetSnapshot();
+        context.Response.HasStarted.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusDuringConflictFailure_PreservesRecoveryInformationWithoutReportingZero(bool transportTimeout)
+    {
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<IReadOnlyList<SecurityMasterConflict>>(transportTimeout
+                ? new TaskCanceledException("private file location") : new IOException("private file location")));
+        var status = Substitute.For<ISecurityMasterIngestStatusService>();
+        var interrupted = new SecurityMasterInterruptedImport(Guid.NewGuid(), new string('a', 64), DateTimeOffset.UtcNow,
+            2, 0, 0, 0, 3, [new(2, SecurityMasterImportOutcome.Unconfirmed, Guid.NewGuid())]);
+        status.GetSnapshot().Returns(new SecurityMasterIngestStatusSnapshot(null, null) { LastInterrupted = interrupted });
+        await using var app = await CreateAppAsync(Substitute.For<ContractsSecurityMasterQueryService>(), conflicts, status,
+            Substitute.For<ISecurityMasterService>(), Substitute.For<ISecurityMasterImportService>(), Substitute.For<ISecurityMasterEventStore>());
+
+        using var response = await app.GetTestClient().GetAsync(UiApiRoutes.SecurityMasterIngestStatus);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().NotContain("private file location");
+        var payload = JsonSerializer.Deserialize<SecurityMasterIngestStatusResponse>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        payload.OpenConflicts.Should().BeNull();
+        payload.LastInterrupted.Should().BeEquivalentTo(interrupted);
     }
 
     private static async Task<WebApplication> CreateAppAsync(

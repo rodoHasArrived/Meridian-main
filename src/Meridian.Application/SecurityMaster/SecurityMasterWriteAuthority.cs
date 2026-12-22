@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
+
 namespace Meridian.Application.SecurityMaster;
 
 /// <summary>
@@ -27,4 +30,27 @@ public static class SecurityMasterWriteAuthority
     /// <summary>True when <paramref name="sourceSystem"/> names an operator surface.</summary>
     public static bool IsOperatorSourceSystem(string? sourceSystem)
         => sourceSystem is not null && OperatorSourceSystems.Contains(sourceSystem.Trim());
+
+    internal static bool BelongsToRevision(SecurityMasterEventEnvelope e, Guid revisionId)
+    {
+        if (e.EventType is not ("SecurityCreated" or "TermsAmended"))
+            return false;
+
+        if (e.Metadata.ValueKind != JsonValueKind.Object)
+            return false;
+        if (e.Metadata.TryGetProperty(SecurityMasterEventPayloads.ApprovedRevisionIdMetadataKey, out _))
+            return SecurityMasterEventPayloads.ApprovedRevisionId(e.Metadata) == revisionId;
+
+        // Publications committed by older nodes retained both the operator source and the
+        // revision in the economic record. Do not infer ownership from a matching value.
+        if (!e.Metadata.TryGetProperty("sourceSystem", out var source)
+            || source.ValueKind != JsonValueKind.String || source.GetString() != WorkbenchSourceSystem)
+            return false;
+        var record = SecurityMasterMapping.FromEventEnvelope(e);
+        var provenance = record.Provenance;
+        return record.SecurityId == e.SecurityId && record.Version == e.StreamVersion
+            && provenance.ValueKind == JsonValueKind.Object
+            && provenance.TryGetProperty("sourceRecordId", out var sourceId) && sourceId.ValueKind == JsonValueKind.String
+            && sourceId.TryGetGuid(out var id) && id == revisionId;
+    }
 }

@@ -182,6 +182,33 @@ public sealed class OrderNotionalResolverTests
     }
 
     [Fact]
+    public void MissingLeg_CannotBePricedFromThePackageLimit()
+    {
+        var incomplete = Order(OrderSide.Buy, 1m, "SPREAD", OrderType.Limit, limit: 1m) with { Legs = [null!] };
+
+        OrderNotionalResolver.Resolve(incomplete, Snapshot()).Should().BeNull();
+        OrderNotionalResolver.DescribeUnmeasurable(incomplete, Snapshot()).Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void UnknownSide_CannotTurnAMissingQuoteIntoAPackageOrContractPremium()
+    {
+        var contract = Order((OrderSide)99, 1m, "AAPL260116C00150000", OrderType.Limit, limit: 1m);
+        var spread = Order(OrderSide.Buy, 1m, "SPREAD", OrderType.Limit, limit: 1m) with
+        {
+            Legs =
+            [
+                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m },
+                new OrderLeg { Symbol = "LEG-B", Side = (OrderSide)99, RatioQuantity = 1m }
+            ]
+        };
+
+        OrderNotionalResolver.Resolve(contract, Snapshot()).Should().BeNull();
+        OrderNotionalResolver.Resolve(spread, Snapshot(),
+            sideAwarePriceLookup: (_, side) => side == OrderSide.Buy ? 100m : null).Should().BeNull();
+    }
+
+    [Fact]
     public void Spread_WithAnUnpricedLeg_FailsClosedOnTheWholeOrder()
     {
         var order = Order(OrderSide.Buy, 1m, "SPREAD", OrderType.Market) with

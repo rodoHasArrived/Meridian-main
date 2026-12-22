@@ -158,6 +158,33 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
         ProviderAccountCapabilityCatalog.Find("ib-flex", ProviderCapabilityKind.CashTransactions).Should().NotBeNull();
     }
 
+    // A connection saved as "ib" reaches the same gateway as one saved as "ibkr". The Flex statement
+    // feed keeps its own alias, so neither name is read as the other.
+    [Theory]
+    [InlineData("ib", "ibkr")]
+    [InlineData("InteractiveBrokers", "ibkr")]
+    [InlineData("ibflex", "ib-flex")]
+    [InlineData("alpaca-brokerage", "alpaca")]
+    public void AnAcceptedAliasOfAFamily_ReadsThatFamilysDeclarations(string alias, string family)
+    {
+        ProviderAccountCapabilityCatalog.ForFamily(family).Should().NotBeEmpty();
+        ProviderAccountCapabilityCatalog.ForFamily(alias).Should().Equal(ProviderAccountCapabilityCatalog.ForFamily(family));
+    }
+
+    [Fact]
+    public void Evaluate_AConnectionSavedUnderAnAlias_IsDeclaredAndNoLongerAssumed()
+    {
+        var gateway = Connection("ib-paper", "ib", ProviderConnectionType.Brokerage, ProviderConnectionMode.Paper);
+        var flex = Connection("flex", "ibflex", ProviderConnectionType.Brokerage, ProviderConnectionMode.Live);
+
+        ProviderConnectionCapabilitySupport.Evaluate(gateway, null, ProviderCapabilityKind.OrderExecution).Basis
+            .Should().Be(ProviderCapabilitySupportBasis.DeclaredByAdapter);
+        ProviderConnectionCapabilitySupport.Evaluate(gateway, null, ProviderCapabilityKind.CashTransactions).Basis
+            .Should().Be(ProviderCapabilitySupportBasis.NotSupported, "the gateway returns executions only, under any name");
+        ProviderConnectionCapabilitySupport.Evaluate(flex, null, ProviderCapabilityKind.OrderExecution).Basis
+            .Should().Be(ProviderCapabilitySupportBasis.NotSupported, "a statement feed takes no orders, under any name");
+    }
+
     [Fact]
     public void AnUnknownFamily_HasNoDeclarations()
     {

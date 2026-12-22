@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.Storage;
 using Meridian.Storage.Ledger;
 using Npgsql;
 
@@ -24,7 +25,7 @@ public sealed class PostgresManualJournalMutationRecoveryStore : IManualJournalM
         _options = options ?? throw new ArgumentNullException(nameof(options));
         if (string.IsNullOrWhiteSpace(options.ConnectionString))
             throw new ArgumentException("A ledger connection string is required.", nameof(options));
-        if (!System.Text.RegularExpressions.Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _clock = clock ?? TimeProvider.System;
         _table = $"\"{options.SchemaName}\".\"manual_journal_mutation_receipts\"";

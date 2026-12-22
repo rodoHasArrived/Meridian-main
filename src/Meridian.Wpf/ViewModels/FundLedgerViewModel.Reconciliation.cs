@@ -516,13 +516,13 @@ public sealed partial class FundLedgerViewModel
         ReconciliationSection.SelectedQueueView == FundReconciliationQueueView.BreakQueue;
 
     public bool CanStartReviewSelectedBreak =>
-        SupportsSelectedBreakActions && SelectedBreakQueueItem?.Allows("TransitionStatus") == true &&
+        SupportsSelectedBreakActions && AllowsSelectedBreak("TransitionStatus") &&
         SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.Open &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText);
 
     public bool CanResolveSelectedBreak =>
-        CanSubmitSelectedBreakDisposition && SelectedBreakQueueItem?.Allows("Resolve") == true &&
+        CanSubmitSelectedBreakDisposition && AllowsSelectedBreak("Resolve") &&
         HasReconciliationResolutionDecision;
 
     private bool CanSubmitSelectedBreakDisposition =>
@@ -537,7 +537,7 @@ public sealed partial class FundLedgerViewModel
         ReconciliationSourceDataRows.Count > 0;
 
     public bool CanMatchSelectedReconciliationItems =>
-        SupportsSelectedBreakActions && SelectedBreakQueueItem?.Allows("Resolve") == true &&
+        SupportsSelectedBreakActions && AllowsSelectedBreak("Resolve") &&
         SelectedBreakQueueItem?.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText) &&
@@ -547,7 +547,7 @@ public sealed partial class FundLedgerViewModel
 
     // Dismiss records the server's DismissedFalsePositive root cause and resolution, so it needs no
     // taxonomy choice and no independent approval: an operator and a note are enough.
-    public bool CanDismissSelectedBreak => CanSubmitSelectedBreakDisposition && SelectedBreakQueueItem?.Allows("Dismiss") == true;
+    public bool CanDismissSelectedBreak => CanSubmitSelectedBreakDisposition && AllowsSelectedBreak("Dismiss");
 
     public bool CanOpenSelectedReconciliationAccountWorkflow =>
         _currentReconciliationDetail?.SourceType == FundReconciliationSourceType.AccountRun &&
@@ -888,6 +888,17 @@ public sealed partial class FundLedgerViewModel
         SetReconciliationDetailLoading(true);
         try
         {
+            if (selectedBreak is { HasBankEvidence: true })
+            {
+                var bank = await _fundReconciliationWorkbenchService.GetBankCaseAsync(selectedBreak.BreakId, detailToken);
+                if (detailToken.IsCancellationRequested || selectedBreak != SelectedBreakQueueItem)
+                    return;
+                var retained = BankCaseDetail(selectedBreak, bank, activeFund.FundProfileId);
+                ApplyReconciliationDetail(retained, activeFund.BaseCurrency);
+                ReconciliationDetailGuidanceText = retained?.BankCase is { } current
+                    ? DescribeBankProposal(current) : "Refresh the queue to review the current bank case.";
+                return;
+            }
             FundReconciliationDetailModel? detail = selectedBreak is not null
                 ? await _fundReconciliationWorkbenchService.GetBreakDetailAsync(selectedBreak, activeFund.BaseCurrency, detailToken)
                 : await _fundReconciliationWorkbenchService.GetRunDetailAsync(selectedRun!, activeFund.BaseCurrency, detailToken);

@@ -117,6 +117,21 @@ public sealed class StrategyRunTools(LedgerApiClient api)
         }, ct);
     }
 
+    [McpServerTool(Name = "get_strategy_run_deployment_drafts")]
+    [Description("Read the deployment drafts that concern a run: approvedUnder is the draft wording the promotion that created this paper or live run cited (planned capital, loss tolerance, feed, schedule, who wrote it, and whether the draft was revised afterwards), and draftsFromThisRun lists the drafts written to promote this run further. A draft is a record for the approver: the run kept its source run's parameters and fund account, and planned capital, feed and schedule are not enforced. A run with no approvedUnder was promoted without citing a draft, which is allowed. This tool cannot write a draft.")]
+    public Task<string> GetStrategyRunDeploymentDraftsAsync(
+        [Description("Strategy run identifier")] string runId,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy run deployment drafts", "api/workstation/runs/{runId}/deployment-drafts", RunRoute(runId), null, ct);
+
+    [McpServerTool(Name = "get_strategy_deployment_draft")]
+    [Description("Read one deployment draft against its source run as retained now: readiness (citable, blocked, gate-blocked, approved, withdrawn), each finding with its severity (blocking refuses a promotion that cites the draft; review and information refuse nothing), planned capital beside the source run's capital and the source run's largest drawdown applied to the planned capital, each requested parameter beside the source run's value, what the promotion gate says of the source run when it could be read, any promotion that cited the draft, and every earlier wording. The drawdown figure is arithmetic on a retained result, not a forecast, and a null figure is not retained, not zero. Citable means a promotion approval may cite the revision; it approves nothing. This tool cannot write, revise or withdraw a draft.")]
+    public Task<string> GetStrategyDeploymentDraftAsync(
+        [Description("Deployment draft identifier, as listed by get_strategy_run_deployment_drafts")] string draftId,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy deployment draft", "api/workstation/deployment-drafts/{draftId}",
+            new Dictionary<string, string> { ["draftId"] = draftId }, null, ct);
+
     private static string? OptionalAge(int? maxAgeDays) => maxAgeDays switch
     {
         null => null,

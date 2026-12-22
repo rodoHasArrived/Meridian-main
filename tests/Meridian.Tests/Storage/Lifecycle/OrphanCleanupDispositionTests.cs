@@ -133,23 +133,36 @@ public sealed class OrphanCleanupDispositionTests : IDisposable
         File.Exists(journal).Should().BeTrue();
         File.Exists(runLedger).Should().BeTrue();
         File.Exists(report).Should().BeTrue();
-        execution.Result!.IssuesFound.Should().Be(3, "file maintenance still reports them as orphan candidates");
+        execution.Result!.IssuesFound.Should().Be(0, "orphan discovery never descends into fixed-path record stores");
         execution.Result.IssuesResolved.Should().Be(0);
-        execution.LogMessages.Should().Contain(m => m.Contains("ledger/DELETED_book-7/journal.jsonl", StringComparison.Ordinal)
-            && m.Contains(nameof(MarketDataDispositionDecision.BlockedByUnidentifiedScope), StringComparison.Ordinal));
+
+        // Defence in depth: were a record store ever nominated, the assessor still refuses it.
+        var options = new StorageOptions { RootPath = _storageRoot };
+        var assessor = new MarketDataDispositionAssessor(options, new FileMarketDataPreservationHoldStore(_storageRoot), [new FixedDependencySource([])]);
+        var basis = await assessor.CaptureBasisAsync();
+        foreach (var path in new[] { journal, runLedger, report })
+        {
+            var orphan = new OrphanedFile(path, "symbol_marked_deleted", new FileInfo(path).Length, File.GetLastWriteTimeUtc(path));
+            var assessment = assessor.AssessOrphan(orphan, basis, DateTime.UtcNow.AddDays(-7));
+            assessment.IsEligible.Should().BeFalse();
+            assessment.Assessment.Decision.Should().Be(MarketDataDispositionDecision.BlockedByUnidentifiedScope);
+        }
     }
 
     [Fact]
-    public async Task LegacyCleanup_WithoutAnAssessor_KeepsItsAgeOnlyBehaviour()
+    public async Task LegacyCleanup_WithoutAnAssessor_DisposesOfNoPartitionOrRecord()
     {
-        // Documents the unguarded path the guard replaces; hosts composed by the maintenance
-        // feature registration always pass an assessor.
+        // Without an assessor a name and an age cannot authorize disposal: the unguarded path is
+        // limited to scratch files, so neither a marked partition nor a record store is touched.
+        // Hosts composed by the maintenance feature registration always pass an assessor.
         var journal = WriteAged("ledger/DELETED_book-7/journal.jsonl");
+        var partition = WriteAged("DELETED_QQQ/Trade/2024-01-02.jsonl");
         var options = new StorageOptions { RootPath = _storageRoot };
 
         await CreateService(options, assessor: null).ExecuteMaintenanceAsync(MaintenanceTaskType.Cleanup, CleanupOptions());
 
-        File.Exists(journal).Should().BeFalse();
+        File.Exists(journal).Should().BeTrue();
+        File.Exists(partition).Should().BeTrue();
     }
 
     [Fact]
@@ -216,8 +229,13 @@ public sealed class OrphanCleanupDispositionTests : IDisposable
         var options = new StorageOptions { RootPath = _storageRoot };
         var assessor = new MarketDataDispositionAssessor(options, holds, [new FixedDependencySource([])]);
         var orphans = await new FileMaintenanceService(options).FindOrphansAsync();
+        orphans.OrphanedFiles.Should().NotContain(o => o.Path == journal, "discovery never descends into fixed-path record stores");
+        // Nominate the record anyway: the preview must still explain why it is preserved.
+        var nominated = orphans.OrphanedFiles
+            .Append(new OrphanedFile(journal, "temporary_file", new FileInfo(journal).Length, File.GetLastWriteTimeUtc(journal)))
+            .ToArray();
 
-        var preview = await assessor.PreviewOrphansAsync(orphans.OrphanedFiles, orphanAgeDays: 7);
+        var preview = await assessor.PreviewOrphansAsync(nominated, orphanAgeDays: 7);
 
         foreach (var path in new[] { eligible, held, journal, recent })
             File.Exists(path).Should().BeTrue("a preview changes nothing");

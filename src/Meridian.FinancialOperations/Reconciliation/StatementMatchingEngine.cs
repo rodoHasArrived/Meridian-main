@@ -1011,6 +1011,8 @@ public sealed record InternalLedgerTransaction(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
     string IStatementMatchItem.MatchId => TransactionId;
 }
 
@@ -1031,6 +1033,7 @@ public sealed record StatementMatchResult(
     // several distinct match operands, such as a separate transaction record for each currency leg.
     internal IReadOnlyList<IStatementMatchItem> BrokerRecords { get; init; } = [];
     internal IReadOnlyList<IStatementMatchItem> InternalRecords { get; init; } = [];
+    internal Meridian.Contracts.Reconciliation.BankActivityMatchEvidence? BankActivity { get; init; }
 
     /// <summary>A specific review condition, when the match tier alone cannot describe the break.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
