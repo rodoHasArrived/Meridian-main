@@ -6,6 +6,19 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 
 ## [Unreleased] — work after 4.3.0
 
+### Removed — three retired browser compatibility modules (2026-12-22)
+
+- **`src/Meridian.Ui/dashboard/src/design-system/primitives.tsx`**, **`components/ui/modal.tsx`** and
+  **`components/ui/gauge.tsx`** (with its test) are removed from the workstation. None had a production
+  importer, and no open pull-request branch added one. Import each adapter from its owning module, use
+  `components/ui/dialog.tsx` for dialogs and `components/ui/progress.tsx` for progress.
+- **`api/component-contracts.json`** — the three `compatibility` entries are `retired` and keep their
+  identity, path and replacement, with `retiredIn`. **`scripts/generate_families.py`** accepts `retired`
+  there and rejects a retired module whose file still exists. `api/families.json` is regenerated.
+- `api/project-compatibility.json` and `api/dashboard-validation.json` still list the removed files. They
+  are reviewed evidence snapshots that are rewritten only from a review run, and were already out of date
+  against the workstation before this change.
+
 ### Fixed — one text per mirrored guide, stale entry points (2026-12-21)
 
 - **`PATTERNS.md`** · **`guidelines/PATTERNS.md`** — one text in both copies. The root copy still

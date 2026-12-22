@@ -118,6 +118,17 @@ def nonblank(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def retired_path(platform, value):
+    """A retired module keeps its identity and path in the registry, but the file is gone."""
+    relative = pathlib.PurePosixPath(value)
+    if (not value.startswith(PLATFORMS[platform]) or relative.as_posix() != value
+            or ".." in relative.parts or "\\" in value):
+        raise ValueError(f"Invalid {platform} implementation path: {value}")
+    repo = ROOT.parent
+    if (repo / "Meridian.sln").is_file() and (repo / value).exists():
+        raise ValueError(f"Retired {platform} module still exists: {value}")
+
+
 def platform_paths(platform, paths):
     prefix = PLATFORMS[platform]
     if not isinstance(paths, list) or len(paths) != len(set(paths)):
@@ -238,12 +249,18 @@ def expand_registry(record):
     identities = set()
     for record_item in compatibility:
         ident = record_item["id"]
+        lifecycle = record_item["lifecycle"]
         if (not ident.startswith("meridian.browser.") or ident in identities
-                or record_item["lifecycle"] != "deprecated"
-                or not nonblank(record_item["replacement"]) or not nonblank(record_item["removalCondition"])):
+                or lifecycle not in ("deprecated", "retired")
+                or not nonblank(record_item["replacement"])
+                or (lifecycle == "deprecated" and not nonblank(record_item.get("removalCondition")))
+                or (lifecycle == "retired" and not nonblank(record_item.get("retiredIn")))):
             raise ValueError(f"Invalid compatibility entry: {ident}")
         identities.add(ident)
-        platform_paths("browser", [record_item["path"]])
+        if lifecycle == "deprecated":
+            platform_paths("browser", [record_item["path"]])
+        else:
+            retired_path("browser", record_item["path"])
     retired = json.loads((ROOT / "api/retired-exports.json").read_text(encoding="utf-8"))["exports"]
     return record | {
         "defaults": {

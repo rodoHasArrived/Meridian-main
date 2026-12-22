@@ -36,7 +36,16 @@ class ComponentRegistryTests(unittest.TestCase):
         retired = {row["name"]: row for row in self.registry["retiredExports"]}
         self.assertNotIn("DenseDataTable", self.exports)
         self.assertEqual("meridian.DataGrid", retired["DenseDataTable"]["replacement"])
-        self.assertEqual("deprecated", self.registry["compatibility"][0]["lifecycle"])
+        for row in self.registry["compatibility"]:
+            self.assertEqual("retired", row["lifecycle"])
+            self.assertTrue(row["retiredIn"].strip())
+
+    def test_retired_browser_module_must_be_gone_and_stay_under_its_platform(self):
+        registry.retired_path("browser", "src/Meridian.Ui/dashboard/src/design-system/primitives.tsx")
+        with self.assertRaisesRegex(ValueError, "still exists"):
+            registry.retired_path("browser", "src/Meridian.Ui/dashboard/src/components/ui/button.tsx")
+        with self.assertRaisesRegex(ValueError, "Invalid browser implementation"):
+            registry.retired_path("browser", "src/Meridian.Wpf/Styles/ThemeTokens.xaml")
 
     def test_rejects_invalid_platform_paths_and_missing_migration(self):
         with self.assertRaisesRegex(ValueError, "Invalid wpf implementation"):
