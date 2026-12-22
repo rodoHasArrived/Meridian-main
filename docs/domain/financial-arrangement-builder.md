@@ -54,10 +54,12 @@ unless repayment is equal principal or level payment.
 `drawdowns` describes a non-revolving commitment that is not fully advanced on the start date:
 
 ```json
-"drawdowns": {
-  "commitmentAmount": 200000,
-  "availabilityEndDate": "2027-07-01",
-  "draws": [{ "date": "2026-07-01", "amount": 60000 }, { "date": "2027-01-01", "amount": 20000 }]
+{
+  "drawdowns": {
+    "commitmentAmount": 200000,
+    "availabilityEndDate": "2027-07-01",
+    "draws": [{ "date": "2026-07-01", "amount": 60000 }, { "date": "2027-01-01", "amount": 20000 }]
+  }
 }
 ```
 
