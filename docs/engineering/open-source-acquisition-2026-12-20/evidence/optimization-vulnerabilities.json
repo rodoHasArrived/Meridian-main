@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "parameters": "--vulnerable --include-transitive",
+  "sources": [
+    "https://api.nuget.org/v3/index.json"
+  ],
+  "projects": [
+    {
+      "path": "/workspace/scratch/d4690d718287/Meridian-main/src/Meridian.Optimization/Meridian.Optimization.csproj"
+    }
+  ]
+}
