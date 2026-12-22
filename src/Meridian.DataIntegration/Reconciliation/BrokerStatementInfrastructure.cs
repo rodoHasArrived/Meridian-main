@@ -124,6 +124,19 @@ public interface ICanonicalStatementStore
 {
     Task<bool> ImportExistsByChecksumAsync(string checksum, CancellationToken ct = default);
     Task<bool> ImportExistsByDuplicateKeyAsync(string duplicateKey, CancellationToken ct = default);
+
+    /// <summary>Returns the first of <paramref name="duplicateKeys"/>, in the given order, that a retained import carries.</summary>
+    async Task<string?> FindRetainedDuplicateKeyAsync(IReadOnlyList<string> duplicateKeys, CancellationToken ct = default)
+    {
+        foreach (var candidate in duplicateKeys)
+        {
+            if (await ImportExistsByDuplicateKeyAsync(candidate, ct).ConfigureAwait(false))
+                return candidate;
+        }
+
+        return null;
+    }
+
     Task SaveImportAsync(CanonicalStatementImport import, IReadOnlyList<CanonicalStatementRow> rows, CancellationToken ct = default);
     Task<bool> TrySaveImportAsync(CanonicalStatementImport import, IReadOnlyList<CanonicalStatementRow> rows, CancellationToken ct = default);
     Task<BrokerStatementImportResult?> GetImportAsync(string importId, CancellationToken ct = default);
@@ -206,6 +219,31 @@ public sealed partial class JsonCanonicalStatementStore : ICanonicalStatementSto
             .Any(import => string.Equals(import?.DuplicateKey, duplicateKey, StringComparison.Ordinal));
 
         return Task.FromResult(exists);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindRetainedDuplicateKeyAsync(IReadOnlyList<string> duplicateKeys, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(duplicateKeys);
+        if (duplicateKeys.Count == 0 || !Directory.Exists(_folder))
+            return null;
+
+        // Parse each retained import once, however many compatible keys are checked.
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(_folder, "*.json"))
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = JsonSerializer.Deserialize<ImportEnvelope>(
+                await File.ReadAllTextAsync(path, ct).ConfigureAwait(false))?.import?.DuplicateKey;
+            if (key is null)
+                continue;
+            // No later import can outrank the first candidate.
+            if (string.Equals(key, duplicateKeys[0], StringComparison.Ordinal))
+                return key;
+            retained.Add(key);
+        }
+
+        return duplicateKeys.FirstOrDefault(retained.Contains);
     }
 
     public async Task SaveImportAsync(CanonicalStatementImport import, IReadOnlyList<CanonicalStatementRow> rows, CancellationToken ct = default)
@@ -433,12 +471,9 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
                 request.AccountingScope);
         var duplicateKey = compatibleDuplicateKeys[0];
 
-        foreach (var candidate in compatibleDuplicateKeys)
+        if (await store.FindRetainedDuplicateKeyAsync(compatibleDuplicateKeys, ct).ConfigureAwait(false) is { } retainedKey)
         {
-            if (await store.ImportExistsByDuplicateKeyAsync(candidate, ct).ConfigureAwait(false))
-            {
-                throw new StatementAlreadyImportedException(candidate);
-            }
+            throw new StatementAlreadyImportedException(retainedKey);
         }
 
         var importId = duplicateKey;
