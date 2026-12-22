@@ -544,6 +544,9 @@ public sealed class AutomatedJournalDraftIntakeService
             // A declared distribution posts as the sanctioned Distribution kind so the
             // private-capital projection reports it as one.
             AutomatedJournalEventKind.DistributionDeclared => ManualJournalEntryTypeDto.Distribution,
+            // A payment of either stays General: its capital effect was posted with the payable.
+            AutomatedJournalEventKind.FundUnitsSubscribed => ManualJournalEntryTypeDto.Subscription,
+            AutomatedJournalEventKind.FundUnitsRedeemed => ManualJournalEntryTypeDto.Redemption,
             _ => ManualJournalEntryTypeDto.General
         };
 

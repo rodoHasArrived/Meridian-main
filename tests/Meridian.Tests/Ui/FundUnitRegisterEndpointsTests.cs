@@ -11,6 +11,7 @@ using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ public sealed class FundUnitRegisterEndpointsTests : IDisposable
     private const string Fund = "register-fund";
     private static readonly Guid BookId = Guid.Parse("4c3f0a52-6a0d-4b57-9d5f-6c1b8a0f7d11");
     private static readonly Guid EntityId = Guid.Parse("b1f2ad7a-08fb-4d0d-8a43-53c5f7a3c0de");
+    private static readonly Guid PeriodId = Guid.Parse("0d6f6a55-1a0e-4a53-8f0f-3f1f3b1f7a10");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "fund-unit-register-http-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
@@ -35,11 +37,13 @@ public sealed class FundUnitRegisterEndpointsTests : IDisposable
     }
 
     private Task<SharedEndpointGraph.EndpointTestApp> StartAsync(string actor = "maker",
-        UserPermission permission = UserPermission.ManageDirectLending, string owner = Tenant)
+        UserPermission permission = UserPermission.ManageDirectLending, string owner = Tenant, ILedgerJournalStore? ledger = null, bool withJournalQueue = false)
     {
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, Fund, EntityId, FundStructureNodeKindDto.Entity,
             "Synthetic class book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([new LedgerPeriodDto(PeriodId, BookId, 2026, 1, "2026-01",
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31), LedgerPeriodStatusDto.HardClosed, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1)]);
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
         registry.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, owner, Company));
         return SharedEndpointGraph.CreateAsync("fund-unit-register", static () => WebApplication.CreateBuilder(),
@@ -47,7 +51,12 @@ public sealed class FundUnitRegisterEndpointsTests : IDisposable
             {
                 services.AddSingleton(books);
                 services.AddSingleton(registry);
-                services.AddSingleton(new FundUnitRegisterService(new FilePrivateCapitalRecordStore(_root)));
+                var register = new FundUnitRegisterService(new FilePrivateCapitalRecordStore(_root), ledger);
+                services.AddSingleton(register);
+                services.AddSingleton(new FundCapitalLiquidityService(register));
+                if (withJournalQueue)
+                    services.AddSingleton(new FundUnitJournalIntakeService(register, new AutomatedJournalDraftIntakeService(Substitute.For<IManualJournalEntryWorkbenchService>(),
+                        Substitute.For<IManualJournalEntryDraftStore>(), Substitute.For<IAccountingConfigurationService>()), Substitute.For<IManualJournalEntryDraftStore>()));
             },
             context =>
             {
@@ -161,4 +170,72 @@ public sealed class FundUnitRegisterEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.ServiceUnavailable, cited.StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLedgerTieOut))).StatusCode);
     }
+
+    [Fact]
+    public async Task Liquidity_ReadsTheRegister_WithExactDecimals_AndRefusesMissingInputsAndAuthority()
+    {
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+        await using var app = await StartAsync(ledger: ledger);
+        var client = app.GetTestClient();
+        await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisters), OpenBody());
+
+        var built = await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLiquidity),
+            new { asOf = "2026-01-05", horizonEnd = "2026-02-05", settledCash = 1_000.25m, settledCashSource = "synthetic bank" });
+        Assert.Equal(HttpStatusCode.OK, built.StatusCode);
+        var body = await BodyAsync(built);
+        Assert.False(body.GetProperty("commitmentsIncluded").GetBoolean());
+        Assert.Equal("1000.25", body.GetProperty("ladder").GetProperty("currencies")[0].GetProperty("settledCash").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLiquidity),
+            new { asOf = "2026-01-05", horizonEnd = "2026-02-05", settledCash = 1m })).StatusCode);
+
+        await using var reader = await StartAsync(permission: UserPermission.ViewLedgerReports, ledger: ledger);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetTestClient().PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLiquidity),
+            new { asOf = "2026-01-05", horizonEnd = "2026-02-05" })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ViewLedgerReports, HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ManageDirectLending, HttpStatusCode.ServiceUnavailable)]
+    public async Task DraftRoutes_NeedAuthority_AndSayWhenTheJournalQueueIsNotConfigured(UserPermission permission, HttpStatusCode expected)
+    {
+        await using var app = await StartAsync(permission: permission);
+        var client = app.GetTestClient();
+        Assert.Equal(expected, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterJournalDrafts, Guid.NewGuid()), new { periodId = PeriodId })).StatusCode);
+        Assert.Equal(expected, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterPaymentDrafts), Payment([]))).StatusCode);
+    }
+
+    [Fact]
+    public async Task DraftRoutes_RefuseAClosedPeriod_AndAPaymentWithoutVerifiedBankEvidence()
+    {
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+        await using var maker = await StartAsync(ledger: ledger, withJournalQueue: true);
+        var client = maker.GetTestClient();
+        await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisters), OpenBody());
+        var proposed = await BodyAsync(await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterDealings),
+            new { commandId = Guid.NewGuid(), expectedRevision = 1, dealing = Dealing(0m), rationale = "Dealing sheet" }));
+        var activity = proposed.GetProperty("activities")[0].GetProperty("activityId").GetGuid();
+
+        var closed = await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterJournalDrafts, activity), new { periodId = PeriodId });
+        Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
+        Assert.Contains("open accounting period", await closed.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterJournalDrafts, Guid.NewGuid()), new { periodId = PeriodId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterPaymentDrafts), Payment([]))).StatusCode);
+        // No Evidence Vault is configured, so a cited document cannot be verified.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync(Url(UiApiRoutes.LedgerPrivateCapitalUnitRegisterPaymentDrafts),
+            Payment(["evidence://evidence-vault/ev-0123456789abcdef01234567"]))).StatusCode);
+    }
+
+    private static object Payment(string[] evidenceLinks) => new
+    {
+        activityId = Guid.NewGuid(),
+        fundEventId = "red-a",
+        investorId = "investor-a",
+        amount = 1m,
+        paymentDate = "2026-01-05",
+        paymentReference = "wire",
+        periodId = PeriodId,
+        evidenceLinks
+    };
 }
