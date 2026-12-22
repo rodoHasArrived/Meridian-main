@@ -14,6 +14,7 @@ import { defineSecurityCurve, listSecurityCurves, listCurveVersionHeaders, getCu
 import type { DefineSecurityCurveRequest, SecurityCurveDefinition, SecurityCurvePoint, SecurityCurveVersion } from "@/types/security-curves.types";
 import { TimeText } from "@/components/ui/time-text";
 import { formatTimestamp } from "@/lib/format";
+import { LocalDateText } from "@/components/ui/local-date-text";
 
 const emptyDefinition: DefineSecurityCurveRequest = {
   curveKey: "", kind: "Discount", currency: "", indexName: null, tenor: null,
@@ -264,7 +265,7 @@ export function SecurityCurveWorkbench() {
           : pending ? <p role="status">Loading retained pillars…</p> : null}
         {leftVersion || rightVersion ? <DenseDataTable columns={pillarColumns} rows={comparedPillars} getRowId={(row) => row.date}
           ariaLabel="Retained curve pillars" caption="Retained curve pillars" emptyText="No retained pillars are available for these versions." /> : null}
-        {[leftVersion, rightVersion].filter((row): row is SecurityCurveVersion => row !== undefined).map((row, index) => <p key={`${row.curveVersionId}-${index}`} className="break-all text-xs">v{row.version} · {row.curveVersionId} · as of {row.asOf} · recorded <TimeText value={row.recordedAt} precision="second" /> · sourced {row.sourcedAt ?? "Unspecified"} · {row.source} · publisher {row.publishedBy}<br /><span className="font-mono">SHA-256 {row.contentSha256}</span></p>)}
+        {[leftVersion, rightVersion].filter((row): row is SecurityCurveVersion => row !== undefined).map((row, index) => <p key={`${row.curveVersionId}-${index}`} className="break-all text-xs">v{row.version} · {row.curveVersionId} · as of <LocalDateText value={row.asOf} fallback={row.asOf} /> · recorded <TimeText value={row.recordedAt} precision="second" /> · sourced {row.sourcedAt ?? "Unspecified"} · {row.source} · publisher {row.publishedBy}<br /><span className="font-mono">SHA-256 {row.contentSha256}</span></p>)}
         <details><summary className="cursor-pointer text-sm font-semibold">Publish curve version</summary>
           <form aria-label="Curve version publication" onSubmit={publish}><fieldset className="mt-3 space-y-3" disabled={busy || readDenied || writeDenied}>
             <p className="text-xs">Append-only publication. {chosen.kind === "Forward" ? "Enter annual fractions (0.04 = 4%)." : chosen.kind === "Discount" ? "Enter positive discount factors no greater than 1, decreasing with maturity." : "Enter positive inflation index levels."}</p>

@@ -1,5 +1,6 @@
 import type { ChartEvidence, ChartMarkGeometry } from "@/components/charts/chart-evidence";
 import type { QuantPlot, QuantPlotBar, QuantPlotPoint, QuantPlotSeries } from "@/types";
+import { formatFixed } from "@/lib/format";
 
 export const QUANT_PLOT_WIDTH = 480;
 export const QUANT_PLOT_HEIGHT = 220;
@@ -670,20 +671,20 @@ function formatTickValue(value: number): string {
 
 function buildLinePath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(points[0].y, 2)}`;
   for (let index = 1; index < points.length; index++) {
-    path += ` L ${points[index].x.toFixed(2)} ${points[index].y.toFixed(2)}`;
+    path += ` L ${formatFixed(points[index].x, 2)} ${formatFixed(points[index].y, 2)}`;
   }
   return path;
 }
 
 function buildAreaPath(points: { x: number; y: number }[], baselineY: number): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${baselineY.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(baselineY, 2)}`;
   for (const point of points) {
-    path += ` L ${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+    path += ` L ${formatFixed(point.x, 2)} ${formatFixed(point.y, 2)}`;
   }
-  path += ` L ${points[points.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
+  path += ` L ${formatFixed(points[points.length - 1].x, 2)} ${formatFixed(baselineY, 2)} Z`;
   return path;
 }
 

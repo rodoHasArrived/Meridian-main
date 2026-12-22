@@ -5,6 +5,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
+import { formatFixed } from "@/lib/format";
 
 export interface DepthLevel {
   price: number;
@@ -105,14 +106,14 @@ export function DepthChart({
 
   const step = (pts: Array<{ price: number; depth: number }>) => {
     if (!pts.length) return "";
-    let d = `M${x(midPrice).toFixed(1)},${y(0).toFixed(1)}`;
+    let d = `M${formatFixed(x(midPrice), 1)},${formatFixed(y(0), 1)}`;
     let prevDepth = 0;
     for (const p of pts) {
-      d += ` L${x(p.price).toFixed(1)},${y(prevDepth).toFixed(1)} L${x(p.price).toFixed(1)},${y(p.depth).toFixed(1)}`;
+      d += ` L${formatFixed(x(p.price), 1)},${formatFixed(y(prevDepth), 1)} L${formatFixed(x(p.price), 1)},${formatFixed(y(p.depth), 1)}`;
       prevDepth = p.depth;
     }
     const last = pts[pts.length - 1];
-    d += ` L${x(last.price).toFixed(1)},${y(0).toFixed(1)} Z`;
+    d += ` L${formatFixed(x(last.price), 1)},${formatFixed(y(0), 1)} Z`;
     return d;
   };
 

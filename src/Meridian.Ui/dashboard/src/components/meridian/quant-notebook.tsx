@@ -79,7 +79,7 @@ const dataResultColumns: DenseDataTableColumn<QuantNotebookDataResultRowViewMode
 ];
 
 const tradeColumns: DenseDataTableColumn<QuantTrade & { id: string }>[] = [
-  { id: "timestamp", label: "Timestamp", render: (trade) => trade.timestamp },
+  { id: "timestamp", label: "Timestamp", render: (trade) => <TimeText value={trade.timestamp} fallback={trade.timestamp} precision="second" /> },
   { id: "symbol", label: "Symbol", render: (trade) => trade.symbol },
   { id: "side", label: "Side", render: (trade) => trade.side },
   { id: "quantity", label: "Quantity", align: "right", render: (trade) => trade.quantity.toString() },
