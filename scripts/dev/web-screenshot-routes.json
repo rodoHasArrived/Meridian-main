@@ -476,7 +476,23 @@
       "waitForTexts": [
         "External GL",
         "Posting/export",
-        "Read-only import ready"
+        "These are sample figures, not your accounting records"
+      ]
+    },
+    {
+      "id": "W03D4",
+      "name": "web-accounting-trial-balance-file",
+      "path": "/accounting/reconciliation/trial-balance-file?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting — Trial Balance File",
+      "waitForText": "Add a trial-balance file",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/ledger/periods",
+        "/api/accounting-system/trial-balance-files/receipts"
+      ],
+      "waitForTexts": [
+        "No file has been accepted for this book",
+        "Export Meridian's trial balance"
       ]
     },
     {
