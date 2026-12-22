@@ -11,7 +11,7 @@ namespace Meridian.Storage.SecurityMaster;
 /// <summary>
 /// Appends version-checked Security Master event streams and reads retained events from PostgreSQL.
 /// </summary>
-public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
+public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore, ISecurityEventTailBatchReader
 {
     private readonly SecurityMasterOptions _options;
     private readonly ILogger<PostgresSecurityMasterEventStore> _logger;
@@ -153,6 +153,38 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         command.Parameters.AddWithValue("security_id", securityId);
 
         return await ReadEventsAsync(command, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ILookup<Guid, SecurityMasterEventEnvelope>> LoadTailsAsync(
+        IReadOnlyDictionary<Guid, long?> afterVersions, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(afterVersions);
+        // Joins an active mutation's connection, as LoadAsync does.
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.CommandText =
+            $"""
+            select e.global_sequence,
+                   e.security_id,
+                   e.stream_version,
+                   e.event_type,
+                   e.event_timestamp,
+                   e.actor,
+                   e.correlation_id,
+                   e.causation_id,
+                   e.payload::text,
+                   e.metadata::text,
+                   e.payload_type,
+                   e.payload_version
+            from unnest(@security_ids, @after_versions) as tail(security_id, after_version)
+            join {Qualified("security_events")} e on e.security_id = tail.security_id
+            where tail.after_version is null or e.stream_version > tail.after_version
+            order by e.security_id, e.stream_version;
+            """;
+        command.Parameters.AddWithValue("security_ids", afterVersions.Keys.ToArray());
+        command.Parameters.AddWithValue("after_versions", afterVersions.Values.ToArray());
+
+        return (await ReadEventsAsync(command, ct).ConfigureAwait(false)).ToLookup(static @event => @event.SecurityId);
     }
 
     public async Task<IReadOnlyList<SecurityMasterEventEnvelope>> LoadSinceSequenceAsync(long sequenceExclusive, int take, CancellationToken ct = default)
