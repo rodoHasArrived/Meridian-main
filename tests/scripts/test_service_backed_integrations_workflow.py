@@ -188,7 +188,7 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
 
     def test_runner_removes_only_identical_trx_coverage_copies(self):
         runner = load_script("run-service-backed-integrations.py")
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             root = Path(temporary)
             suite = root / "meridian-integrations"
             first, second = b"<coverage line-rate='0.5'/>", b"<coverage line-rate='0.6'/>"
