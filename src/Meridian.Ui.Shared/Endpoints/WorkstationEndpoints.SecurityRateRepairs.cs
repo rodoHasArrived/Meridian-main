@@ -26,13 +26,15 @@ public static partial class WorkstationEndpoints
                 context.RequestAborted), jsonOptions);
         }).WithName("SecurityRateRepairCandidates").RequirePermission(UserPermission.ViewSecurityMaster);
 
-        group.MapGet("", async (HttpContext context, [FromServices] SecurityRateRepairService? service) =>
+        group.MapGet("", async (bool? summary, HttpContext context, [FromServices] SecurityRateRepairService? service) =>
         {
             if (!TryRepairActor(context, false, out var actor, out var refusal))
                 return refusal!;
             if (service is null)
                 return WorkbenchServiceUnavailable();
-            return await ExecuteRepairAsync(async () => (object)await service.ListAsync(actor!, context.RequestAborted), jsonOptions);
+            return await ExecuteRepairAsync(async () => summary == true
+                ? (object)await service.ListSummariesAsync(actor!, context.RequestAborted)
+                : await service.ListAsync(actor!, context.RequestAborted), jsonOptions);
         }).WithName("SecurityRateRepairBatches").RequirePermission(UserPermission.ViewSecurityMaster);
 
         group.MapGet("/{batchId:guid}", async (Guid batchId, HttpContext context, [FromServices] SecurityRateRepairService? service) =>

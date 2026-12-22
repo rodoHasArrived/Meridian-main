@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSecurityCashFlowDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
@@ -40,6 +40,58 @@ describe("SecurityCashFlowDiff", () => {
     expect(screen.getByText(/Settlement and actual receipts are unverified/)).toBeInTheDocument();
     expect(screen.getByText("After 2026-08-01")).toBeInTheDocument();
     expect(screen.getByText("Interest +1,250.00")).toBeInTheDocument();
+  });
+
+  it("times the independent coupon check and counts missing and extra dates", async () => {
+    const diff = available();
+    for (const row of diff.periods.slice(1)) {
+      row.exactInterestDelta = "625.000";
+      row.exactPrincipalDelta = "0";
+    }
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue(diff);
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    const start = await screen.findByText("Start investigation");
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    try {
+      fireEvent.click(start);
+      const input = screen.getByRole("textbox");
+      const finish = screen.getByText("Finish investigation and compare");
+      fireEvent.change(input, { target: { value: "2026-10-01,625,0\n2026-10-01,625,0" } });
+      fireEvent.click(finish);
+      expect(screen.getByRole("alert")).toHaveTextContent("unique");
+      fireEvent.change(input, { target: { value: "2026-10-01,+625,-0\n2027-02-01,625,0" } });
+      clock.mockReturnValue(13500);
+      fireEvent.click(finish);
+      expect(screen.getByText(/Investigation time 12.5 s/)).toHaveTextContent("Agreement 1 of 3");
+      expect(screen.getByText(/Missing independent amounts/)).toHaveTextContent("2027-01-01");
+      expect(screen.getByText(/No corresponding change/)).toHaveTextContent("2027-02-01");
+    } finally { clock.mockRestore(); }
+  });
+
+  it("shows both sides of a factor paydown and checks exact differences even when principal nets to zero", async () => {
+    const diff = available();
+    diff.timing!.assetClass = "StructuredCredit";
+    diff.periods = [
+      { ...period("2026-10-01", 4750, 4750), beforePrincipal: 76000, afterPrincipal: 89000, principalDelta: 13000,
+        change: "Changed", exactInterestDelta: "0", exactPrincipalDelta: "13000" },
+      { ...period("2027-01-01", 4370, 4305), beforePrincipal: 874000, afterPrincipal: 861000, principalDelta: -13000,
+        exactInterestDelta: "-65", exactPrincipalDelta: "-13000" }
+    ];
+    diff.totalInterestDelta = -65;
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue(diff);
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    const table = within(await screen.findByRole("table", { name: "Cash flows by payment date" }));
+    expect(table.getByText("76,000.00")).toBeVisible();
+    expect(table.getByText("89,000.00")).toBeVisible();
+    fireEvent.click(screen.getByText("Start investigation"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "2026-10-01,0,13000\n2027-01-01,-65,-13000.000000000000000001" } });
+    fireEvent.click(screen.getByText("Finish investigation and compare"));
+    expect(screen.getByText(/Agreement 1 of 2/)).toBeVisible();
+    expect(screen.getByText(/Check principal/)).toBeVisible();
+    fireEvent.click(screen.getByText("Restart investigation"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "2026-10-01,0,13000\n2027-01-01,-65,-13000" } });
+    fireEvent.click(screen.getByText("Finish investigation and compare"));
+    expect(screen.getByText(/Agreement 2 of 2/)).toBeVisible();
   });
 
   it("isolates unchanged cash and preserves exact earning factors, absent windows and zero interest", async () => {
