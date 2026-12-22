@@ -1559,6 +1559,7 @@
         ]
       }
     ],
+    "/api/accounting-system/trial-balance-files/receipts": [],
     "/api/accounting-system/import/latest": {
       "summary": {
         "importId": "qbo-fixture-20260131",

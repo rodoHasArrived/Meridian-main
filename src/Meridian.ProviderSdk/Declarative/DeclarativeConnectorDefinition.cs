@@ -4,8 +4,9 @@ namespace Meridian.ProviderSdk.Declarative;
 
 /// <summary>
 /// A shareable, credential-free description of an external financial API that Meridian can call
-/// without a dedicated C# adapter. Schema version 1 describes one read-only capability: daily
-/// historical bars over REST/JSON.
+/// without a dedicated C# adapter. Schema version 1 describes read-only capabilities over REST:
+/// daily historical bars, corporate actions and reference exchange-rate fixings. A definition
+/// declares only the ones its provider has.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -59,7 +60,10 @@ public sealed record DeclarativeConnectorDefinition
     /// <summary>How Meridian symbols are presented to the provider.</summary>
     public DeclarativeSymbolRules? Symbol { get; init; }
 
-    /// <summary>The daily historical-bar capability.</summary>
+    /// <summary>
+    /// The daily historical-bar capability. Optional when <see cref="FxFixings"/> is declared, so a
+    /// publisher that only fixes exchange rates never becomes a price source.
+    /// </summary>
     public DeclarativeHistoricalBarsCapability? HistoricalBars { get; init; }
 
     /// <summary>
@@ -67,6 +71,12 @@ public sealed record DeclarativeConnectorDefinition
     /// are staged for review in Security Master; they never become accounting records by themselves.
     /// </summary>
     public DeclarativeCorporateActionsCapability? CorporateActions { get; init; }
+
+    /// <summary>
+    /// Optional read-only capability: a publisher's reference exchange-rate fixings. They are
+    /// observations offered to an operator, never accounting rates by themselves.
+    /// </summary>
+    public DeclarativeFxFixingsCapability? FxFixings { get; init; }
 
     /// <summary>
     /// Identifier of the upstream source this provider redistributes (lower-case letters, digits
@@ -264,4 +274,5 @@ public sealed record DeclarativeConnectorDiagnostic(string Path, string Code, st
     WriteIndented = true)]
 [JsonSerializable(typeof(DeclarativeConnectorDefinition))]
 [JsonSerializable(typeof(DeclarativeCorporateActionsCapability))]
+[JsonSerializable(typeof(DeclarativeFxFixingsCapability))]
 internal sealed partial class DeclarativeConnectorJsonContext : JsonSerializerContext;

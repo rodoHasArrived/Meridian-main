@@ -52,6 +52,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingReconciliation: "/accounting/reconciliation",
   accountingExternalGlReconciliation: "/accounting/reconciliation/external-gl",
   accountingReconciliationMatch: "/accounting/reconciliation/match",
+  accountingTrialBalanceFile: "/accounting/reconciliation/trial-balance-file",
   accountingStatementImport: "/accounting/statement-import",
   accountingMarginControl: "/accounting/margin-control",
   accountingCloseCalendar: "/accounting/close-calendar",

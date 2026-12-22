@@ -25,7 +25,7 @@ public sealed class DeclarativeConnectorDocumentTests
         spec.AuthenticationType.Should().Be(DeclarativeAuthenticationType.Bearer);
         spec.SecretReference.Should().Be("acme-api-key");
         spec.RateLimitScope.Should().Be(DeclarativeRateLimitScope.Credential);
-        spec.MaxPages.Should().Be(5);
+        spec.HistoricalBars!.MaxPages.Should().Be(5);
         spec.Revision.Should().StartWith("sha256:").And.HaveLength("sha256:".Length + 64);
     }
 
@@ -161,16 +161,18 @@ public sealed class DeclarativeConnectorDocumentTests
     public void JsonPath_AcceptsOnlyTheConstrainedSubset(string path, bool valid)
         => DeclarativeJsonPath.TryParse(path, out _, out _).Should().Be(valid);
 
-    [Fact]
-    public void ShippedExampleDefinition_IsValid()
+    [Theory]
+    [InlineData("example-rest-daily-bars.json")]
+    [InlineData("example-rest-fx-fixings.json")]
+    public void ShippedExampleDefinition_IsValid(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "config", "connectors", "example-rest-daily-bars.json")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "config", "connectors", file)))
             dir = dir.Parent;
         dir.Should().NotBeNull("the example definition ships under config/connectors");
 
         var result = DeclarativeConnectorDocument.Parse(
-            File.ReadAllText(Path.Combine(dir!.FullName, "config", "connectors", "example-rest-daily-bars.json")));
+            File.ReadAllText(Path.Combine(dir!.FullName, "config", "connectors", file)));
 
         result.Diagnostics.Should().BeEmpty();
     }
