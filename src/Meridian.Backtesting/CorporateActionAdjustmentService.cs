@@ -154,8 +154,11 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             return [];
         }
 
-        var actions = await _queryService.GetCorporateActionsAsync(securityId.Value, ct)
-            .ConfigureAwait(false);
+        // Only a record-time cut-off asks for record times; the ordinary query keeps the
+        // established corporate-action representation.
+        var actions = information.RecordedThroughUtc.HasValue
+            ? await _queryService.GetCorporateActionRevisionsAsync(securityId.Value, ct).ConfigureAwait(false)
+            : await _queryService.GetCorporateActionsAsync(securityId.Value, ct).ConfigureAwait(false);
 
         // Filter before projecting. A later cancellation must not hide its earlier confirmed parent.
         if (information.RecordedThroughUtc is { } cutoff)
@@ -320,8 +323,38 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         CorporateActionContentHasher.AppendValue(hash, ticker);
         CorporateActionContentHasher.AppendValue(hash, effectiveThroughUtc.ToUniversalTime().Ticks.ToString(invariant));
         CorporateActionContentHasher.AppendValue(hash, bars.Count.ToString(invariant));
+
+        // End-of-period restatement keeps the established content version: only the eligible
+        // effective actions, without record times or revision roots. Record-time fields enter
+        // the hash only when a cut-off is requested.
+        if (information.RecordedThroughUtc is not { } recordedThrough)
+        {
+            var eligible = states.Where(state => IsEligible(state, DateOnly.FromDateTime(effectiveThroughUtc.UtcDateTime)))
+                .Select(static state => state.Effective)
+                .OrderBy(static a => a.ExDate)
+                .ThenBy(static a => a.CorpActId)
+                .ToArray();
+            CorporateActionContentHasher.AppendValue(hash, eligible.Length.ToString(invariant));
+            foreach (var bar in bars)
+            {
+                ct.ThrowIfCancellationRequested();
+                CorporateActionContentHasher.AppendBar(hash, bar);
+            }
+
+            foreach (var action in eligible)
+            {
+                ct.ThrowIfCancellationRequested();
+                CorporateActionContentHasher.AppendValue(hash, action.CorpActId.ToString("N"));
+                CorporateActionContentHasher.AppendValue(hash, action.SupersedesCorpActId?.ToString("N"));
+                CorporateActionContentHasher.AppendValue(hash, action.LifecycleState);
+                CorporateActionContentHasher.AppendValue(hash, CorporateActionEconomicFingerprint.Compute(action));
+            }
+
+            return CorporateActionContentHasher.Complete(hash);
+        }
+
         CorporateActionContentHasher.AppendValue(hash, information.Mode);
-        CorporateActionContentHasher.AppendValue(hash, information.RecordedThroughUtc?.UtcTicks.ToString(invariant));
+        CorporateActionContentHasher.AppendValue(hash, recordedThrough.UtcTicks.ToString(invariant));
         CorporateActionContentHasher.AppendValue(hash, states.Count.ToString(invariant));
 
         foreach (var bar in bars)

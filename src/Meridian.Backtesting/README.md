@@ -241,6 +241,11 @@ Fixed cutoffs cannot be combined with raw-price portfolio action accounting.
   before resolving supersession and cancellation. A missing timestamp or incomplete visible chain
   fails the run. The same cutoff applies to every bar in the window.
 
+Only a cutoff reads record times, through
+`ISecurityCorporateActionsQueryService.GetCorporateActionRevisionsAsync`. The ordinary
+corporate-action query leaves `CorporateActionDto.RecordedAtUtc` unset, so the serialized and
+hashed form of stored actions and the `EndOfPeriodRestated` plan version stay as they were.
+
 Compare `BacktestResult.CorporateActionPlans` by ticker and decisions by original action ID.
 With unchanged market data, identifier resolution and economic window, replaying the same cutoff
 must reproduce the decisions, plan version and adjusted bars. Advance the cutoff to see which

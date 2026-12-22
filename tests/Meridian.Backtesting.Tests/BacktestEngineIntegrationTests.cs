@@ -1078,16 +1078,69 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => Run(request));
     }
 
+    [Fact]
+    public async Task CorporateActionReplay_EndOfPeriodRestatedKeepsEstablishedActionRepresentation()
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var through = from.AddDays(2);
+        WriteBarJsonl("AAPL", from, through.AddDays(1), basePrice: 200m);
+        var recordedAt = new DateTimeOffset(2024, 1, 4, 23, 59, 59, TimeSpan.Zero);
+        var history = new RevisionHistory();
+        var action = new CorporateActionDto(
+            Guid.NewGuid(), history.SecurityId, "StockSplit", from.AddDays(1), null,
+            null, null, 2m, null, null, null, null, null, null,
+            LifecycleState: CorporateActionLifecycleStates.Confirmed);
+        var adjustment = new CorporateActionAdjustmentService(history, history,
+            NullLogger<CorporateActionAdjustmentService>.Instance);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: null, corporateActionAdjustment: adjustment);
+        var restated = new BacktestRequest(From: from, To: through, DataRoot: _dataRoot, Symbols: ["AAPL"])
+        {
+            ApplyStoredCorporateActions = false,
+            CorporateActions = CorporateActionInformation.EndOfPeriodRestated
+        };
+
+        async Task<CorporateActionPlanEvidence> Run(BacktestRequest inputs)
+            => (await engine.RunAsync(inputs, new PriceCapturingStrategy())).CorporateActionPlans.Single();
+
+        history.Rows = [action];
+        var established = await Run(restated);
+        history.RevisionQueries.Should().Be(0, "only a record-time cut-off asks for record times");
+        history.OrdinaryQueries.Should().BeGreaterThan(0);
+
+        // A source that happens to carry record times must not change the restated plan identity.
+        history.Rows = [action with { RecordedAtUtc = recordedAt }];
+        (await Run(restated)).ContentVersion.Should().Be(established.ContentVersion);
+        history.RevisionQueries.Should().Be(0);
+
+        var cutoff = await Run(restated with { CorporateActions = new(recordedAt) });
+        history.RevisionQueries.Should().BeGreaterThan(0);
+        cutoff.ContentVersion.Should().NotBe(established.ContentVersion);
+        cutoff.Decisions.Single().RecordedAtUtc.Should().Be(recordedAt);
+    }
+
     private sealed class RevisionHistory : ISecurityCorporateActionsQueryService, ISecurityResolver
     {
         public Guid SecurityId { get; } = Guid.NewGuid();
         public IReadOnlyList<CorporateActionDto> Rows { get; set; } = [];
+        public int OrdinaryQueries { get; private set; }
+        public int RevisionQueries { get; private set; }
 
         public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
             => Task.FromResult<Guid?>(SecurityId);
 
         public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
-            => Task.FromResult(Rows);
+        {
+            OrdinaryQueries++;
+            return Task.FromResult(Rows);
+        }
+
+        public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
+        {
+            RevisionQueries++;
+            return Task.FromResult(Rows);
+        }
     }
 
     [Fact]
