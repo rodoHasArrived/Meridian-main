@@ -6,6 +6,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { ReportWriterGridDiffView } from "@/components/meridian/report-writer-grid-diff-view";
 import { IncomeMovementWaterfall } from "@/components/meridian/income-movement-waterfall";
 import { buildIncomeWaterfall, formatIncomeAmount as amount } from "@/lib/income-movement-waterfall";
@@ -235,15 +236,19 @@ function ComparisonExplanation({ comparison: c, onSupport }: { comparison: Incom
       <StatusBanner role="status" tone={!c.compatible ? "danger" : reconciled ? "success" : "warning"}
         title={<span className="text-foreground">{!c.compatible ? "Incompatible comparison — not reconciled" : reconciled ? "Movement reconciled to retained evidence" : "Unexplained differences remain"}</span>}
         detail={`${runLabel(c.baseline)} → ${runLabel(c.current)}. ${c.metricColumn} · ${c.gridId}`} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" aria-label="Comparison dimensions">
-          <thead><tr><th scope="col" className={cellClass}>Dimension</th><th scope="col" className={cellClass}>Baseline</th><th scope="col" className={cellClass}>Current</th><th scope="col" className={cellClass}>Assessment</th></tr></thead>
-          <tbody>{c.differences.map((difference) => <tr className="border-t border-border" key={difference.dimension}>
-            <th scope="row" className={cellClass}>{difference.dimension}</th><td className={cellClass}>{difference.baseline}</td><td className={cellClass}>{difference.current}</td>
-            <td className={cellClass}>{difference.compatible ? "Comparable" : "Incompatible"}. {difference.detail}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
+      <DenseDataTable
+        ariaLabel="Comparison dimensions"
+        emptyText="No comparison dimensions"
+        maxVisibleRows={null}
+        rows={c.differences}
+        getRowId={difference => difference.dimension}
+        columns={[
+          { id: "dimension", label: "Dimension", rowHeader: true, render: difference => difference.dimension },
+          { id: "baseline", label: "Baseline", render: difference => difference.baseline },
+          { id: "current", label: "Current", render: difference => difference.current },
+          { id: "assessment", label: "Assessment", render: difference => <>{difference.compatible ? "Comparable" : "Incompatible"}. {difference.detail}</> }
+        ]}
+      />
       <dl className="grid gap-3 rounded-sm border border-border p-3 lg:grid-cols-3">
         <AmountFact label="Baseline income" value={amount(c.baselineAmount, c.baseline.currency)} />
         <AmountFact label="Current income" value={amount(c.currentAmount, c.current.currency)} />
