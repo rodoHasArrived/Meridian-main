@@ -14,7 +14,6 @@ import { createIncomeComparison, getIncomeComparison, getIncomeComparisonCandida
 import type { IncomeComparison, IncomeComparisonRun, IncomeContributionSupport } from "@/types/reporting-income-comparison";
 import { TimeText } from "@/components/ui/time-text";
 
-const cellClass = "px-3 py-2 text-left align-top";
 
 /** Server-owned explanation; the URL retains selection and drill-through context. */
 export function ReportingIncomeComparisonPanel({ currentRunId = "" }: { currentRunId?: string }) {
