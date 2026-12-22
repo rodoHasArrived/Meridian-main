@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
@@ -438,7 +439,10 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         bool activeOnly, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        // One snapshot for the ids and every chunk: a concurrent amendment is seen whole or not at all.
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = snapshot;
         command.CommandText =
             $"""
             select security_id from {Qualified("securities")}
@@ -456,16 +460,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             }
         }
 
-        var results = new List<SecurityProjectionRecord>(ids.Count);
-        foreach (var id in ids)
-        {
-            var projection = await GetProjectionCoreAsync(connection, id, ct).ConfigureAwait(false);
-            if (projection is not null)
-            {
-                results.Add(projection);
-            }
-        }
-
+        var results = await ReadOrderedProjectionsAsync(connection, snapshot, ids, ct).ConfigureAwait(false);
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
         return results;
     }
 
