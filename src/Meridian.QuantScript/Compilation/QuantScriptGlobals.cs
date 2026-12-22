@@ -72,6 +72,13 @@ public sealed class QuantScriptGlobals
     public Meridian.Optimization.Portfolio.ExpectedShortfallResult MinimizeExpectedShortfall(Meridian.Optimization.Portfolio.ExpectedShortfallRequest request) =>
         new Meridian.Optimization.Portfolio.ExpectedShortfallPortfolio(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
 
+    /// <summary>
+    /// Turns target weights into whole tradable quantities within available cash (HiGHS MIP), re-verified in decimal, with
+    /// simple rounding methods for comparison. A proposal only: it places no order.
+    /// </summary>
+    public Meridian.Optimization.Portfolio.WholeUnitAllocationResult AllocateWholeUnits(Meridian.Optimization.Portfolio.WholeUnitAllocationRequest request) =>
+        new Meridian.Optimization.Portfolio.WholeUnitAllocator(PortfolioBuilder.Engine).Allocate(request, cancellationToken: _cancellationTokenProvider());
+
     /// <summary>Reports whether the optimisation solver runtime is available, with its version and licence.</summary>
     public Meridian.Optimization.SolverAvailability OptimizerAvailability() => PortfolioBuilder.OptimizerAvailability();
 

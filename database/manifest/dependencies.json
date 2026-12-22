@@ -30094,6 +30094,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest"
     },
     {
@@ -75237,6 +75261,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkflowActionDto",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemKindDto"
     },
@@ -119044,6 +119080,30 @@
       "id": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult"
     },
     {
       "classification": "request",
