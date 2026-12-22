@@ -106,13 +106,16 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
         ContainedProcess contained;
         try
         {
-            contained = ContainedProcess.Start(
-                startInfo,
-                new ContainedProcessLimits(
-                    options.MaxWorkerMemoryBytes,
-                    TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
-                    processLimit,
-                    !sandboxed && options.RequireHardResourceLimits));
+            var limits = new ContainedProcessLimits(
+                options.MaxWorkerMemoryBytes,
+                TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
+                processLimit,
+                !sandboxed && options.RequireHardResourceLimits);
+            // Bubblewrap ties --die-with-parent to the forking thread, so never fork it from a
+            // thread-pool thread that may retire mid-run.
+            contained = sandboxed
+                ? await LinuxWorkerSandbox.LaunchAsync(() => ContainedProcess.Start(startInfo, limits)).ConfigureAwait(false)
+                : ContainedProcess.Start(startInfo, limits);
         }
         catch (Exception ex)
         {
