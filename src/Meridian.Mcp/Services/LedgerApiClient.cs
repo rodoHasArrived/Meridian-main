@@ -50,6 +50,7 @@ public sealed class LedgerApiClient
     {
         "api/workstation/operator/inbox",
         "api/workstation/setup-assistant",
+        "api/workstation/setup-assistant/page-readiness",
         "api/workstation/settings/feature-capabilities",
         "api/workstation/reconciliation/break-queue",
         "api/workstation/reconciliation/break-queue/{breakId}",

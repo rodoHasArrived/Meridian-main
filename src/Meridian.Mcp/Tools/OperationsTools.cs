@@ -36,6 +36,18 @@ public sealed class OperationsTools(LedgerApiClient api)
     public Task<string> GetSetupReadinessAsync(CancellationToken ct = default) =>
         ReadAsync("Setup readiness", "api/workstation/setup-assistant", null, null, ct);
 
+    [McpServerTool(Name = "get_page_readiness")]
+    [Description("Explain why one workstation page is empty, refusing or limited: the setup capabilities that page needs, the same answer the browser and desktop workstations show above it. Returns each capability's status, statusDetail, needsAttention (blocked or degraded) and only the setup steps it still lacks, naming the setting, its owner and what the host does without it. An empty capabilities list means the page has no declared requirement and was not assessed; it is never evidence that the page is ready. needsAttention false can still be Unverified, which is not ready. It does not cover permissions, provider entitlement or trading authority. Use get_setup_readiness for the whole installation. Reading it changes nothing.")]
+    public Task<string> GetPageReadinessAsync(
+        [Description("Workstation page path, for example /accounting/close, /reporting/run or /trading")] string page,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(page) || !page.TrimStart().StartsWith('/') || page.Length > 512 || page.Any(char.IsControl))
+            throw new ArgumentException("A workstation page path starting with / is required, at most 512 characters.", nameof(page));
+        return ReadAsync("Page readiness", "api/workstation/setup-assistant/page-readiness", null,
+            new Dictionary<string, string?> { ["page"] = page.Trim() }, ct);
+    }
+
     [McpServerTool(Name = "get_feature_capabilities")]
     [Description("List the workstation's declared feature switches, the same list Settings shows: each capability's key, workspace, whether it is on, the rule that decided it (Default, Override or Permanent), whether it can be switched off, the surfaces that actually read the switch (enforcedBy: BrowserWorkstation, WpfWorkstation) and an enforcementGap explaining what switching it off would fail to change, the desktop pages it hides (desktopPageTags), the Setup Assistant capability the feature depends on (setupCapabilityId, setupCapabilityLabel), plus configured overrides that match no declared capability. A switch that is on is not evidence the feature is configured, connected or authorized: use get_setup_readiness for that. A switch no surface reads changes nothing when off; never present it as hiding or disabling a feature. Reading it changes nothing.")]
     public Task<string> GetFeatureCapabilitiesAsync(CancellationToken ct = default) =>

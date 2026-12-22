@@ -8542,6 +8542,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
     },
     {
@@ -28169,6 +28175,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SetupEnvironmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPageReadinessDto"
     },
     {
       "kind": "contract-set-member",
@@ -51429,6 +51447,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto"
     },
@@ -72881,6 +72911,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPageReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto"
     },
     {
       "kind": "contract-reference",
@@ -97039,6 +97087,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmStressMovementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmStressMovementDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
@@ -116668,6 +116722,18 @@
       "id": "contract:Meridian.Contracts.Workstation.SetupEnvironmentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SetupEnvironmentDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupPageCapabilityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupPageReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupPageReadinessDto"
     },
     {
       "classification": "dto",

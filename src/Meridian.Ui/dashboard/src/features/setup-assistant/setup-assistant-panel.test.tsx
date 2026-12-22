@@ -32,7 +32,7 @@ const ledgerStep: SetupPlanStepDto = {
   prerequisiteId: "persistence-ledger",
   label: "Ledger database connection",
   status: "NotConfigured",
-  detail: "No ledger database connection is configured; this store runs in memory and loses data on restart.",
+  detail: "No ledger database connection is configured. This host has no ledger store, so ledger books and journal posting are unavailable.",
   remediation: {
     summary: "Set MERIDIAN_DATABASE_URL in the host environment and restart Meridian.",
     actionLabel: null,
