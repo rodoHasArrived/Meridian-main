@@ -882,6 +882,21 @@ public static class UiApiRoutes
     public const string PortfolioHoldingsMigrationRunHoldingsXlsx = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx";
     public const string PortfolioImportRunById = "/api/portfolio/import-runs/{runId}";
 
+    // File-based account-activity exchange: stages and the activity register are evidence; nothing here posts to a ledger
+    public const string PortfolioActivityExchangeProfiles = "/api/portfolio/activity-exchange/profiles";
+    public const string PortfolioActivityExchangeProfile = "/api/portfolio/activity-exchange/profiles/{profileId}";
+    public const string PortfolioActivityExchangeStages = "/api/portfolio/activity-exchange/stages";
+    public const string PortfolioActivityExchangeStage = "/api/portfolio/activity-exchange/stages/{stageId}";
+    public const string PortfolioActivityExchangeStageRetention = "/api/portfolio/activity-exchange/stages/{stageId}/retention";
+    public const string PortfolioActivityExchangeStageRetain = "/api/portfolio/activity-exchange/stages/{stageId}/retain";
+    public const string PortfolioActivityExchangeStageRejectionsCsv = "/api/portfolio/activity-exchange/stages/{stageId}/rejections.csv";
+    public const string PortfolioActivityExchangeStageActivityCsv = "/api/portfolio/activity-exchange/stages/{stageId}/activity.csv";
+    public const string PortfolioActivityExchangeStageActivityXlsx = "/api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx";
+    public const string PortfolioActivityExchangeStageRowJournalPreview = "/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber}/journal-preview";
+    public const string PortfolioActivityExchangeRegisterCsv = "/api/portfolio/activity-exchange/registers/activity.csv";
+    public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
+    public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
+
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
