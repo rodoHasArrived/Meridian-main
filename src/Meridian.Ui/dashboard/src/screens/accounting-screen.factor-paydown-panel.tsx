@@ -11,6 +11,7 @@ import type { FactorPaydownDraftResult, FactorPaydownPreview, FactorPaydownReque
 import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
 import { TextArea } from "@/components/ui/text-area";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 interface Props {
   periodVersion: number | null; bookId: string; periodId: string | null; fundProfileId: string; accountingBasis?: AccountingBasisKind; active?: boolean;
@@ -172,7 +173,20 @@ function FactorPaydownScopePanel({ bookId, periodId, periodVersion, fundProfileI
               </dd></div>;
             })}
           </dl>
-          <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="sr-only">Lot principal and remaining basis</caption><thead><tr><th scope="col">Lot</th><th scope="col">Principal repaid</th><th scope="col">Transaction basis after</th><th scope="col">Functional basis after</th></tr></thead><tbody>{preview.result.instruction.lots.map((lot) => <tr key={lot.expectedLot.lotId}><th scope="row" className="py-2 font-mono">{lot.expectedLot.lotId}</th><td>{String(lot.principal)}</td><td>{String(lot.transactionBasisAfter)}</td><td>{String(lot.functionalBasisAfter)}</td></tr>)}</tbody></table></div>
+          <DenseDataTable
+            ariaLabel="Lot principal and remaining basis"
+            caption="Lot principal and remaining basis"
+            emptyText="No lots"
+            maxVisibleRows={null}
+            rows={preview.result.instruction.lots}
+            getRowId={lot => lot.expectedLot.lotId}
+            columns={[
+              { id: "lot", label: "Lot", rowHeader: true, className: "font-mono", render: lot => lot.expectedLot.lotId },
+              { id: "principal", label: "Principal repaid", render: lot => String(lot.principal) },
+              { id: "transactionBasisAfter", label: "Transaction basis after", render: lot => String(lot.transactionBasisAfter) },
+              { id: "functionalBasisAfter", label: "Functional basis after", render: lot => String(lot.functionalBasisAfter) }
+            ]}
+          />
           <fieldset disabled={locked} className="space-y-3"><legend className="sr-only">Review draft confirmation</legend>
             <FormRow label="Paydown journal description" labelFor={`${id}-description`}><Input id={`${id}-description`} value={description} onChange={(event) => { setDescription(event.target.value); setConfirmed(false); }} /></FormRow>
             <Checkbox className="flex items-start gap-2 text-sm" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label={<>I reviewed the factor evidence, lot allocation and posting accounts.</>} />
