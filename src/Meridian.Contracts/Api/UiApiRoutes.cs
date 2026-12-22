@@ -158,6 +158,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
+    public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
