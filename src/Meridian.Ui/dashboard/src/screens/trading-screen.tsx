@@ -113,6 +113,7 @@ import { resolveFigureScope, useWorkspaceFigureContext } from "@/lib/workspace-f
 import { withTradingHeadlineEvidence } from "@/screens/trading-screen.headline-evidence";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 interface TradingScreenProps {
   readStatus?: WorkspaceReadStatus;
@@ -323,7 +324,7 @@ function buildOrderColumns(confirmVm: TradingConfirmViewModel): DenseDataTableCo
       id: "submitted",
       label: "Submitted",
       className: "font-mono text-muted-foreground",
-      render: (order) => order.submittedAt
+      render: (order) => <TimeText value={order.submittedAt} fallback={order.submittedAt} precision="second" />
     },
     {
       id: "actions",
@@ -394,7 +395,7 @@ const fillColumns: DenseDataTableColumn<TradingFillRow>[] = [
     id: "timestamp",
     label: "Timestamp",
     className: "font-mono text-muted-foreground",
-    render: (fill) => fill.timestamp
+    render: (fill) => <TimeText value={fill.timestamp} fallback={fill.timestamp} precision="second" />
   }
 ];
 
