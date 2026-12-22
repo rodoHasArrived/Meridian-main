@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-22
 
 This page is the canonical response procedure for every Meridian alert. Each section below is the
 link target of a Prometheus `runbook_url` annotation and of an `AlertRunbookEntry` in
@@ -11,6 +11,9 @@ link target of a Prometheus `runbook_url` annotation and of an `AlertRunbookEntr
 Those links are enforced: `build/scripts/ci/validate-observability-contract.py` fails the build
 when an alert links to a section that does not exist here, so an operator paged at 03:00 cannot
 land on a missing anchor.
+
+The workstation also raises some of these alerts itself, without Prometheus. See
+[Checks Meridian runs on itself](./service-level-objectives.md#checks-meridian-runs-on-itself).
 
 Objectives, thresholds, and error budgets are in
 [Service Level Objectives](./service-level-objectives.md). Recovery procedure is in

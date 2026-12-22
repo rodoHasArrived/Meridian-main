@@ -95,6 +95,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IAtomicFileWriter, AtomicFileWriterAdapter>();
         services.TryAddSingleton<Meridian.Ui.Shared.Endpoints.ReplayScanLifetime>();
         services.AddHostedService(sp => sp.GetRequiredService<Meridian.Ui.Shared.Endpoints.ReplayScanLifetime>());
+        Meridian.Application.Monitoring.ServiceObjectiveMonitoringServiceCollectionExtensions.AddServiceObjectiveMonitoring(services);
         // Unified persistence config must resolve before the reporting/scoped-access
         // registrations below read the per-domain connection-string variables.
         var configuration = hostConfiguration is null

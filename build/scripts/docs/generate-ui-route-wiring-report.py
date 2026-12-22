@@ -72,7 +72,7 @@ HTTP_VERBS = ("Get", "Post", "Put", "Patch", "Delete", "Methods")
 NON_UI_ROUTE_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"^/(health|healthz|ready|readyz|live|livez|startup|startupz|metrics)$",
      "Container/orchestrator probe, not an operator surface."),
-    (r"^/api/health", "Probe alias consumed by infrastructure, not the workstation."),
+    (r"^/api/health(?!/(?:events|objectives)$)", "Probe alias consumed by infrastructure, not the workstation."),
     (r"^/hooks/", "Inbound provider callback authenticated by signature, never called by a browser."),
     (r"^/api/dev/", "Development-only seeding seam."),
     (r"^/api/demo/", "Demo-mode seam driven by the demo host."),

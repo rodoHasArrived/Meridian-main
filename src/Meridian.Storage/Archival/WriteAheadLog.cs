@@ -39,6 +39,11 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
         "mdc_wal_recovery_corrupted_records_total",
         "Total number of corrupted WAL records encountered during recovery");
 
+    /// <summary>
+    /// Corrupted records found by WAL recovery since this process started, across every log it opened.
+    /// </summary>
+    public static long CorruptedRecordsSinceStart => (long)WalRecoveryCorruptedTotal.Value;
+
     private static readonly Gauge WalRecoveryDurationSeconds = Metrics.CreateGauge(
         "mdc_wal_recovery_duration_seconds",
         "Duration of the most recent WAL recovery pass in seconds");
