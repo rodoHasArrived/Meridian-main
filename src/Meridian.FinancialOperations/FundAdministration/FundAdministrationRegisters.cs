@@ -20,7 +20,22 @@ public sealed record FixedAssetRegisterEntry(
     string RegisteredBy,
     DateTimeOffset RegisteredAtUtc,
     string EvidenceUri,
-    DateOnly? RetiredOn = null);
+    DateOnly? RetiredOn = null)
+{
+    /// <summary>
+    /// Depreciation through this date is already in the ledger, so only later periods are drafted. A
+    /// date before the in-service date states that none is recorded and every period is still due.
+    /// Null leaves it undecided, which blocks a run that finds an earlier period it did not charge.
+    /// </summary>
+    public DateOnly? DepreciatedThrough { get; init; }
+
+    /// <summary>Earlier states of this entry, oldest first. The register maintains it; callers cannot set it.</summary>
+    public IReadOnlyList<FixedAssetRegisterRevision> Revisions { get; init; } = [];
+}
+
+/// <summary>What one earlier save of a register entry recorded, before a later save replaced it.</summary>
+public sealed record FixedAssetRegisterRevision(string RegisteredBy, DateTimeOffset RegisteredAtUtc, string EvidenceUri,
+    DateOnly? RetiredOn, DateOnly? DepreciatedThrough);
 
 /// <summary>Durable register of the fixed assets each fund book depreciates.</summary>
 public interface IFixedAssetRegister
@@ -123,7 +138,9 @@ public sealed class FileFixedAssetRegister(string directory)
             FundProfileId = FundAdministrationRegisterJson.Require(entry.FundProfileId, nameof(entry.FundProfileId)),
             RegisteredBy = FundAdministrationRegisterJson.Require(entry.RegisteredBy, nameof(entry.RegisteredBy)),
             EvidenceUri = FundAdministrationRegisterJson.Require(entry.EvidenceUri, nameof(entry.EvidenceUri)),
-            RegisteredAtUtc = entry.RegisteredAtUtc.ToUniversalTime()
+            RegisteredAtUtc = entry.RegisteredAtUtc.ToUniversalTime(),
+            DepreciatedThrough = NormalizeDepreciatedThrough(entry),
+            Revisions = []
         };
         return UpdateSnapshotAsync(snapshot =>
         {
@@ -135,9 +152,36 @@ public sealed class FileFixedAssetRegister(string directory)
             if (owner is not null && owner.Asset with { DisplayName = normalized.Asset.DisplayName, FinancialAccountId = normalized.Asset.FinancialAccountId } != normalized.Asset)
                 throw new InvalidOperationException(
                     "A registered fixed asset's cost, salvage value, life, method, currency and in-service date cannot be changed. Retire it and register the revised asset under a new id.");
-            var assets = snapshot.Assets.Where(existing => existing.Asset.AssetId != normalized.Asset.AssetId).Append(normalized).ToArray();
-            return (new Snapshot(assets), normalized);
+            var saved = normalized;
+            if (owner is not null)
+            {
+                // Moving the date would drop or repeat periods that runs have already settled on it.
+                if (owner.DepreciatedThrough is { } settled && normalized.DepreciatedThrough is { } changed && changed != settled)
+                    throw new InvalidOperationException(
+                        "The date an asset is already depreciated through cannot be changed once it is recorded.");
+                saved = normalized with { DepreciatedThrough = owner.DepreciatedThrough ?? normalized.DepreciatedThrough };
+                // A retry that changes nothing keeps the first author, time and evidence.
+                if (saved with { RegisteredBy = owner.RegisteredBy, RegisteredAtUtc = owner.RegisteredAtUtc, Revisions = owner.Revisions } == owner)
+                    return (snapshot, owner);
+                saved = saved with
+                {
+                    Revisions = [.. owner.Revisions, new(owner.RegisteredBy, owner.RegisteredAtUtc, owner.EvidenceUri, owner.RetiredOn, owner.DepreciatedThrough)]
+                };
+            }
+            var assets = snapshot.Assets.Where(existing => existing.Asset.AssetId != normalized.Asset.AssetId).Append(saved).ToArray();
+            return (new Snapshot(assets), saved);
         }, ct);
+    }
+
+    private static DateOnly? NormalizeDepreciatedThrough(FixedAssetRegisterEntry entry)
+    {
+        if (entry.DepreciatedThrough is not { } through)
+            return null;
+        if (through < entry.Asset.InServiceDate)
+            return entry.Asset.InServiceDate.AddDays(-1);
+        if (through.AddDays(1).Day != 1)
+            throw new ArgumentException("Depreciation is recorded by whole months; state a month-end date.", nameof(entry));
+        return through;
     }
 
     protected override Snapshot CreateEmptySnapshot() => new([]);

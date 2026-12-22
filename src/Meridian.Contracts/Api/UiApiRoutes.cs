@@ -1378,6 +1378,10 @@ public static class UiApiRoutes
     public const string LedgerJournalAutomationCapitalCallDefaultInterestIntake = "/api/ledger/journal-automation/capital-call-default-interest-intake";
     public const string LedgerJournalAutomationDistributionIntake = "/api/ledger/journal-automation/distribution-intake";
     public const string LedgerFixedAssetRegister = "/api/ledger/fixed-assets";
+    public const string LedgerFixedAssetDepreciation = "/api/ledger/fixed-assets/depreciation";
+    public const string LedgerFixedAssetDepreciationPreview = "/api/ledger/fixed-assets/depreciation/preview";
+    public const string LedgerFixedAssetDepreciationSchedules = "/api/ledger/fixed-assets/depreciation/schedules";
+    public const string LedgerFixedAssetDepreciationRun = "/api/ledger/fixed-assets/depreciation/schedules/{scheduleId}/run";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
     public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
     public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";
