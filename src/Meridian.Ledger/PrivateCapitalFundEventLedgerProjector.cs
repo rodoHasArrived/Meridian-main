@@ -76,7 +76,7 @@ public sealed record PrivateCapitalFundEventLedgerEvent(
         IsApprovalComplete &&
         LedgerImpacts.Count > 0 &&
         LedgerImpacts.All(static item => item.IsBalanced) &&
-        (CapitalAccountImpacts.Count > 0 || PrivateCapitalFundEventLedgerProjector.IsIncomeOnlyEvent(FundEventType));
+        (CapitalAccountImpacts.Count > 0 || PrivateCapitalFundEventLedgerProjector.MovesNoCapitalAccount(FundEventType));
 
     public bool IsReportReady => IsPostingReady && ReportOutputs.Any(static item => item.IsPublished && item.EvidenceLinks.Count > 0);
 }
@@ -350,9 +350,13 @@ public static class PrivateCapitalFundEventLedgerProjector
             .ToArray();
     }
 
-    /// <summary>Fund events that are income to the fund and move no investor capital account.</summary>
-    internal static bool IsIncomeOnlyEvent(string? fundEventType)
-        => string.Equals(fundEventType?.Trim(), "DefaultInterest", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Fund events that move no investor capital account: default interest is income to the fund, and
+    /// a unit-register payment settles a payable whose capital effect was already posted.
+    /// </summary>
+    internal static bool MovesNoCapitalAccount(string? fundEventType)
+        => string.Equals(fundEventType?.Trim(), "DefaultInterest", StringComparison.OrdinalIgnoreCase)
+           || FundUnitCapitalJournals.IsPayment(fundEventType);
 
     private static IReadOnlyList<PrivateCapitalFundEventIssue> BuildIssues(
         IReadOnlyList<JournalEntry> entries,
@@ -446,9 +450,9 @@ public static class PrivateCapitalFundEventLedgerProjector
             AddIssue(issues, "private-capital.ledger-impact-unbalanced", PrivateCapitalFundEventIssueSeverity.Critical, "At least one private-capital ledger impact is unbalanced.");
         }
 
-        // Default interest is income to the fund: a receivable and a revenue leg, with no
-        // movement on the investor's capital account to require.
-        if (capitalAccountImpacts.Count == 0 && !IsIncomeOnlyEvent(fundEventType))
+        // Default interest and payable settlements have no movement on the investor's capital
+        // account to require.
+        if (capitalAccountImpacts.Count == 0 && !MovesNoCapitalAccount(fundEventType))
         {
             AddIssue(issues, "private-capital.capital-account-impact-missing", PrivateCapitalFundEventIssueSeverity.Critical, "Posted private-capital event has no capital-account subledger impact.");
         }
@@ -495,16 +499,23 @@ public static class PrivateCapitalFundEventLedgerProjector
         ?? $"journal-entry:{entry.JournalEntryId:D}";
 
     /// <summary>
-    /// Projects each waterfall declaration's investor journal as a separate fund event. The
-    /// retained declaration ID still correlates the journals from the same distribution.
+    /// Projects each distribution's investor journal, and each payment of a unit-register payable, as
+    /// a separate fund event. The retained fund event ID still correlates the related journals.
     /// </summary>
     public static string? ProjectFundEventId(string? fundEventId, string? fundEventType, string? investorId, string? idempotencyKey)
     {
         var declarationId = TextPrimitives.NormalizeOptional(fundEventId);
         var investor = TextPrimitives.NormalizeOptional(investorId);
+        var fromRegister = FundUnitCapitalJournals.IsRegisterKey(idempotencyKey);
+        if (declarationId is not null && fromRegister && FundUnitCapitalJournals.IsPayment(fundEventType))
+        {
+            // A payable may be settled in several payments on different dates.
+            return $"unit-register-payment:{Sha256Digest.ComputeUtf8(idempotencyKey!.Trim().ToLowerInvariant())}";
+        }
+
         if (declarationId is null || investor is null ||
             !string.Equals(fundEventType?.Trim(), "Distribution", StringComparison.OrdinalIgnoreCase) ||
-            idempotencyKey?.Trim().StartsWith("distribution:", StringComparison.OrdinalIgnoreCase) != true)
+            !fromRegister && idempotencyKey?.Trim().StartsWith("distribution:", StringComparison.OrdinalIgnoreCase) != true)
         {
             return declarationId;
         }

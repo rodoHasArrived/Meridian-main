@@ -180,11 +180,11 @@ its "next" items at the baseline:
 
 | Origin | Opportunity | State at baseline |
 | --- | --- | --- |
-| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Not started. Struck dealings and distributions are now retained in the unit register, so they can be read instead of pasted. |
+| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Done for one ledger book (`FundCapitalLiquidityService`). Bank cash and redemption payment days are still entered. |
 | `CAP-2` | Retain struck dealings, statements, ladders and class returns with the report-pack workflow by input digest | Partial. Dealings, distributions and statements are retained in the unit register (`FundUnitRegisterService`). Ladders, class returns and the report-pack link are not. |
-| `CAP-3` | WPF parity for the fund-capital previews | Not started. This now includes the unit register. |
-| `CAP-4` | Post unit-distribution payables through the governed journal path | Partial. The private-capital waterfall already posts payables through `FundEconomicsJournalFactory`; the unit distribution preview does not. |
-| `CAP-5` | Feed the class register from posted dealing journals | Partial. The unit register compares its orders with posted journals by fund event; it is not built from them. |
+| `CAP-3` | WPF parity for the fund-capital previews | Not started. This now includes the unit register, its journal and payment drafts, and the cash plan. |
+| `CAP-4` | Post unit-distribution payables through the governed journal path | Done as drafts (`FundUnitJournalIntakeService`), with payments and an unpaid balance per investor. Payments are not yet matched to bank lines. |
+| `CAP-5` | Feed the class register from posted dealing journals | Superseded. The register is the source and drafts the journals; the comparison covers orders and distributions. |
 
 ### 7. Onboarding, integrations and data access
 
