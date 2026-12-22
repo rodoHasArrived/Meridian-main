@@ -61,6 +61,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
+| Who owns a share class, at what price, and what each investor earned | [Investor unit register](investor-unit-register.md) | approved dealings, distributions, corrections, retained statements and the ledger comparison |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
 | Compare hypothetical cash and funding decisions offline | [Economic scenarios](economic-scenarios.md) | synthetic study, JSON inputs, model limits and decision evidence |
 | Connect a broker or bank account and sync positions and cash | [Brokerage and Bank Account Sync](brokerage-account-sync.md) | connection, fund-account link, sync health and the 30-minute staleness rule, ledger comparison, and what a snapshot does not authorize |
