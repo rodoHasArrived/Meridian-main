@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
-public sealed partial class SecurityMasterService : ISecurityMasterService, ISecurityMasterAmender, IGovernedPublicationAmender, IDisposable
+public sealed partial class SecurityMasterService : ISecurityMasterService, ISecurityMasterImportWriter, ISecurityMasterAmender, IGovernedPublicationAmender, IDisposable
 {
     /// <summary>
     /// Per-security amendment serialization from the conflict pre-check (which reads per-field
@@ -85,7 +85,10 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _termsCapabilityVerifier = termsCapabilityVerifier ?? new SecurityMasterTermsCapabilityVerifier(options, logger);
     }
 
-    public Task<SecurityDetailDto> CreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+    public async Task<SecurityDetailDto> CreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+        => (await ExecuteCreateAsync(request, ct).ConfigureAwait(false)).Security;
+
+    public Task<SecurityMasterCreateResult> CreateWithConflictsAsync(CreateSecurityRequest request, CancellationToken ct)
         => ExecuteCreateAsync(request, ct);
 
     /// <summary>
@@ -134,7 +137,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     {
         ArgumentNullException.ThrowIfNull(request);
         await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
-        return await ExecuteCreateAsync(request, ct, approvedPublication: true).ConfigureAwait(false);
+        return (await ExecuteCreateAsync(request, ct, approvedPublication: true).ConfigureAwait(false)).Security;
     }
 
     private void EnsureDirectAmendmentPermitted()
@@ -619,19 +622,24 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         });
     }
 
-    private async Task TryRecordConflictsAsync(SecurityProjectionRecord projection, Guid securityId, CancellationToken ct)
+    private async Task<IReadOnlyList<Guid>?> TryRecordConflictsAsync(SecurityProjectionRecord projection, Guid securityId, CancellationToken ct)
     {
         if (_conflictService is null)
-            return;
+            return null;
 
         try
         {
+            if (_conflictService is IIdentifierConflictRecorder recorder)
+                return await recorder.RecordAndCollectConflictIdsAsync(projection, ct).ConfigureAwait(false);
+
             await _conflictService.RecordConflictsForProjectionAsync(projection, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Conflict detection failed for security {SecurityId}", securityId);
         }
+
+        return null;
     }
 
     /// <summary>

@@ -61,8 +61,30 @@ export interface ArrangementPrincipalRepayment { paymentDate: string; amount: st
 
 /** An assumed advance; interest accrues from its date. Drawing is the borrower's election, never an obligation. */
 export interface ArrangementDraw { date: string; amount: string | number }
+/** A permanent cancellation of undrawn commitment from its date; it moves no cash. */
+export interface ArrangementCommitmentReduction { date: string; amount: string | number; reason: string }
 /** Non-revolving commitment: undrawn amounts expire on the termination date, and any commitment fee stops there. */
-export interface ArrangementDelayedDrawTerms { commitmentTerminationDate: string; draws: ArrangementDraw[] }
+export interface ArrangementDelayedDrawTerms {
+  commitmentTerminationDate: string;
+  draws: ArrangementDraw[];
+  /** Omitted when no reduction is stated, so earlier definitions keep their JSON and hash. */
+  reductions?: ArrangementCommitmentReduction[];
+}
+/** The shared schedule conventions. Every member is sent, because evidence export refuses an incomplete block. */
+export interface ArrangementScheduleConventions {
+  businessDayConvention: string | null;
+  accrualAdjusted: boolean | null;
+  paymentCalendars: string[];
+  paymentLagBusinessDays: number | null;
+  rollConvention: string | null;
+  endOfMonthRule: boolean | null;
+  firstRegularDate: string | null;
+  lastRegularDate: string | null;
+  direction: string | null;
+  stubPolicy: string | null;
+  couponRateUnit: string | null;
+  couponCashBasis: string | null;
+}
 
 export interface FinancialArrangementDefinition {
   templateId: string;
@@ -88,6 +110,8 @@ export interface FinancialArrangementDefinition {
   puts?: ArrangementPutProvision[] | null;
   /** Delayed-draw templates only: principal is then the total commitment. Omitted otherwise. */
   delayedDraw?: ArrangementDelayedDrawTerms | null;
+  /** Omitted when no convention is stated: dates are then unadjusted and regular from the start date. */
+  conventions?: ArrangementScheduleConventions | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }
@@ -137,13 +161,17 @@ export interface ArrangementCommitmentPeriod {
   paymentDate: string;
   openingUndrawn: BondDecimal;
   drawn: BondDecimal;
+  /** Present only when a stated reduction falls in the period. */
+  cancelled?: BondDecimal;
   expired: BondDecimal;
   closingUndrawn: BondDecimal;
 }
-/** Period-by-period use of a delayed-draw commitment; every unit is drawn on a stated date or expires. */
+/** Period-by-period use of a delayed-draw commitment; every unit is drawn on a stated date, cancelled or expires. */
 export interface ArrangementCommitmentUtilization {
   commitment: BondDecimal;
   totalDrawn: BondDecimal;
+  /** Present only with stated reductions. */
+  totalCancelled?: BondDecimal;
   expiredUndrawn: BondDecimal;
   commitmentTerminationDate: string;
   periods: ArrangementCommitmentPeriod[];

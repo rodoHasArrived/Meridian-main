@@ -300,7 +300,14 @@
       if (!doc.body) return "card rendered (almost) nothing";
       // Count rendered content, not inline demo scripts or an arbitrary number
       // of wrappers. Image/type specimens are intentionally small documents.
-      if (doc.body.innerText.trim().length > 40) return null;
+      // A card may draw its specimen in same-origin frames (the theme comparison builds one
+      // document per theme); visible text inside a frame is rendered content too.
+      const framed = [...doc.querySelectorAll("iframe")].map((frame) => {
+        const box = frame.getBoundingClientRect();
+        if (!(box.width > 0 && box.height > 0)) return "";
+        try { return frame.contentDocument?.body?.innerText || ""; } catch { return ""; }
+      }).join(" ");
+      if (`${doc.body.innerText} ${framed}`.trim().length > 40) return null;
       const name = (el) => (el.getAttribute("aria-label") ||
         (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => doc.getElementById(id)?.textContent || "").join(" ").trim() ||
         el.getAttribute("alt") || el.querySelector("title")?.textContent || "").trim();

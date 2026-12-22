@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   classifyWorkbenchWriteError,
@@ -108,52 +109,41 @@ export function SecurityMasterReviewInboxPanel({ load, discard, onOpenSecurity }
           <p className="text-sm text-muted-foreground">No revisions are awaiting action.</p>
         )}
         {state.status === "ready" && state.rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm" aria-label="Pending Security Master revisions">
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th scope="col" className="py-1 pr-3 font-medium">Field</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Proposed value</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Drafted by</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">State</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Waiting</th>
-                  <th scope="col" className="py-1 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.rows.map((row) => (
-                  <tr key={row.revisionId} className="border-t border-border/60">
-                    <td className="py-2 pr-3 font-mono text-xs">{row.fieldPath ?? "—"}</td>
-                    <td className="py-2 pr-3">{row.fieldValue ?? "—"}</td>
-                    <td className="py-2 pr-3">{row.actor}</td>
-                    <td className="py-2 pr-3">{row.state}</td>
-                    <td className="py-2 pr-3">{formatRevisionAge(row.ageHours)}</td>
-                    <td className="py-2">
-                      <div className="flex gap-2">
-                        {onOpenSecurity && (
-                          <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId, row.revisionId)}>
-                            Open
-                          </Button>
-                        )}
-                        {(row.state === "Draft" || row.state === "Submitted") && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyRevisionId === row.revisionId}
-                            onClick={() => void onDiscard(row)}
-                          >
-                            Discard
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DenseDataTable
+            ariaLabel="Pending Security Master revisions"
+            emptyText="No revisions are awaiting action."
+            maxVisibleRows={null}
+            rows={state.rows}
+            getRowId={row => row.revisionId}
+            columns={[
+              { id: "field", label: "Field", className: "font-mono text-xs", render: row => row.fieldPath ?? "—" },
+              { id: "value", label: "Proposed value", render: row => row.fieldValue ?? "—" },
+              { id: "actor", label: "Drafted by", render: row => row.actor },
+              { id: "state", label: "State", render: row => row.state },
+              { id: "waiting", label: "Waiting", render: row => formatRevisionAge(row.ageHours) },
+              {
+                id: "actions", label: "", srLabel: "Actions", render: row => (
+                  <div className="flex gap-2">
+                    {onOpenSecurity && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId, row.revisionId)}>
+                        Open
+                      </Button>
+                    )}
+                    {(row.state === "Draft" || row.state === "Submitted") && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyRevisionId === row.revisionId}
+                        onClick={() => void onDiscard(row)}
+                      >
+                        Discard
+                      </Button>
+                    )}
+                  </div>
+                )
+              }
+            ]}
+          />
         )}
       </CardContent>
     </Card>

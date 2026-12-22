@@ -260,9 +260,9 @@ than replacing the app with a template or injecting the portable bundle.
 ## Project status and roadmap
 
 <!-- release:generated:begin -->
-**Declared stable package · 4.3.0 · last stable 4.3.0 · 2026-09-10**
+**Declared stable package · 4.4.0 · last stable 4.4.0 · 2026-12-22**
 
-> `release.json` declares this package **4.3.0 · stable**. Identity is rendered by `scripts/release_identity.py`. Upstream release evidence: `docs/QA_REPORT_4.3.0.md`; 2 deferred item(s): NVDA + VoiceOver announcement/verbosity journeys (tests/BROWSER_TEST_PLAN.md — every row marked announced/read); Firefox / WebKit half of the browser matrix (Chromium keyboard + ARIA + responsive run: tests/A11Y_RUN_4.3.0.md). These deferrals remain explicit in the declared channel.
+> `release.json` declares this package **4.4.0 · stable**. Identity is rendered by `scripts/release_identity.py`. Upstream release evidence: `docs/QA_REPORT_4.4.0.md`; 2 deferred item(s): NVDA + VoiceOver announcement/verbosity journeys (tests/BROWSER_TEST_PLAN.md — every row marked announced/read); Firefox / WebKit half of the browser matrix (Chromium keyboard + ARIA + responsive run: tests/A11Y_RUN_4.4.0.md). These deferrals remain explicit in the declared channel.
 > The declared channel and upstream QA describe that release; they do not certify later working-tree additions or a consuming application. Validate the current export separately.
 
 > **Census** (generated from `_ds_manifest.json`): **351 exports across 210 modules** in 8 domains · 135 specimen cards · 30 templates · 743 tokens · 11 themes · 28 export(s) at release-candidate maturity (`api/families.json`).
@@ -280,7 +280,7 @@ manifest census. It is not a certification of every later change in this checkou
 | What props and behavior does an export implement? | Its `.d.ts`, source module, companion `.prompt.md`, and regression coverage under [components](components/README.md) and [tests](tests/README.md) |
 | Which exports are stable, candidate, or compatibility APIs? | [Family and maturity registry](api/families.json), explained in [api/README.md](api/README.md) |
 | What changed after the declared release? | [Unreleased changelog](CHANGELOG.md#unreleased--work-after-430) and [local patch ledger](docs/LOCAL_PATCHES.md) |
-| What was previously exercised? | Dated [release QA](docs/QA_REPORT_4.3.0.md), [integration/export audit](docs/AUDIT_4_3_0.md), and their named revisions and scopes |
+| What was previously exercised? | Dated [release QA](docs/QA_REPORT_4.4.0.md), [integration/export audit](docs/AUDIT_4_3_0.md), and their named revisions and scopes |
 | What must be checked for a new handoff? | [Export guide](docs/EXPORT_4_3_0.md), [test guide](tests/README.md), and the commands actually run against that source revision |
 
 The `4_4` documents describe package increments and remaining proposals; they do

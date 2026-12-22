@@ -94,7 +94,7 @@ public sealed class SecurityMasterCompletedImportStatusResponse
     public int UnconfirmedWrites { get; set; }
 
     [JsonPropertyName("conflictsDetected")]
-    public int ConflictsDetected { get; set; }
+    public int? ConflictsDetected { get; set; }
 
     /// <summary>The reason the file was refused before any row could be processed.</summary>
     [JsonPropertyName("fileError")]
@@ -119,7 +119,11 @@ public enum SecurityMasterImportOutcome { Created, AlreadyMastered, InvalidRow, 
 /// when available. Only a confirmed write establishes the returned version.
 /// </summary>
 public sealed record SecurityMasterImportRowReceipt(int SourceRowNumber, SecurityMasterImportOutcome Outcome,
-    Guid? SecurityId = null, long? StreamVersion = null);
+    Guid? SecurityId = null, long? StreamVersion = null)
+{
+    /// <summary>IDs opened or reopened by this write. Empty confirms zero. Null means unknown or no confirmed write.</summary>
+    public IReadOnlyList<Guid>? ConflictIds { get; init; }
+}
 
 /// <summary>
 /// Process-local recovery information for the most recent interruption, without file contents

@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-21
+**Date:** 2026-03-04 | **Updated:** 2026-12-22
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -10,7 +10,7 @@ historical replay spool as UTF-8 bytes (2026-12-14);
 posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
 book receipt evidence journal and expectation lookups (2026-12-15);
 ledger summary benchmark fixture ids (2026-12-20);
-backtest positions view after fills (2026-12-21)
+Security Master universe and validation reads (2026-12-22)
 
 ---
 
@@ -550,6 +550,48 @@ it was reverted. Evidence and method:
 
 **Still open, not changed here.** `StrategyPositionAccountingProjector.Project` is still about half
 of the summary, and `AsOf` still re-posts the cut journal.
+
+---
+
+## Security Master Universe and Validation Reads (2026-12-22)
+
+**Scope:** `PostgresSecurityMasterStore.LoadAllAsync`, `LoadActiveAsync` and
+`FindIdentifierCandidatesAsync`, and `SecurityValidationService.ValidateSecurityAsync`. The
+validation gate runs that last method once per fill posted to the ledger, once per position and
+trial-balance line of a reconciliation run, and once per report-pack symbol.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Validating one security loaded every security | Only the duplicate-identifier rule reads other records, but the service loaded the universe to feed it | Read the record, then only the securities that hold one of its active duplicate-checked identifiers (`FindIdentifierCandidatesAsync`). The same rule then runs on that set |
+| A universe load sent four queries per security | Each id was read on its own | Four queries per 500 ids, in one repeatable-read snapshot, sharing the reader `GetCurrentDetailsAsync` already used |
+| Each alias read scanned every alias | No index on `security_aliases` leads with `security_id`; the schema policy report already flagged it | Migration 079 adds one |
+
+| Benchmark | Securities | Before | After |
+|---|---:|---:|---:|
+| `SecurityMasterReadBenchmarks.ValidateOne` | 1,000 | 815 ms, 16.5 MB | 3.8 ms, 52 KB |
+| `SecurityMasterReadBenchmarks.ValidateOne` | 5,000 | 5,951 ms, 82.5 MB | 2.7 ms, 47 KB |
+| `SecurityMasterReadBenchmarks.LoadAll` | 1,000 | 1,011 ms, 15.8 MB | 58.7 ms, 5.6 MB |
+| `SecurityMasterReadBenchmarks.LoadAll` | 5,000 | 7,844 ms, 79.1 MB | 135.6 ms, 25.8 MB |
+
+Local PostgreSQL on the benchmark host, so there is no network latency in these figures. Method,
+raw reports, the index measured on its own and limits:
+[results/security-master-reads-2026-12-22](results/security-master-reads-2026-12-22/README.md).
+
+**Equivalence.** `SecurityMasterUniverseReadPostgresTests` compares every batched record with its
+single read, in order. It also compares single-security validation with validation against the whole
+universe over separator and case variants, inactive holders, expired and future windows, provider
+scopes, shared kinds and values that normalize to nothing (these fall back to the full load, because
+the candidate lookup skips them). Expected duplicate counts are stated by hand as well.
+
+**Behaviour notes.**
+- The lookup compares the stored normalized columns, as identifier resolution and conflict detection
+  do. The full load normalized them again in memory. They can differ only for a row backfilled by
+  migration 016 and never rewritten, whose raw value has non-ASCII letters or non-space whitespace.
+- Validating inside an open mutation of the same security now sees that mutation's own row.
+
+**Still open, not changed here.** Opening the conflict queue still loads the universe and writes each
+detected conflict separately while holding the ingest lock. `ValidateUniverseAsync` is still
+quadratic, but nothing calls it.
 
 ---
 

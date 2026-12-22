@@ -477,13 +477,12 @@ public static class FinancialArrangementObligations
                 : [])
             .ToArray();
 
-    /// <summary>Commitment still available at the as-of date that no stated draw uses. An invalid definition reports none; its source carries the reasons.</summary>
+    /// <summary>Commitment still available at the as-of date that no stated draw or reduction uses. An invalid definition reports none; its source carries the reasons.</summary>
     private static decimal UnscheduledDraws(FinancialArrangementDefinition definition, DateOnly asOf)
     {
         try
         {
-            return FinancialArrangementDelayedDraw.AvailableUndrawn(definition, asOf)
-                - FinancialArrangementDelayedDraw.Advances(definition).Where(x => x.Date >= asOf).Sum(x => x.Amount);
+            return FinancialArrangementDelayedDraw.UnscheduledUndrawn(definition, asOf);
         }
         catch (OverflowException) { return 0m; }
     }

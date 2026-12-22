@@ -1149,8 +1149,7 @@ Workflow features (UX Phase E):
   observation. The request uses the last tick of the UTC date. Both windows, the source note,
   partial periods and incompatible comparisons stay visible. Account balances never fill NAV gaps.
   **Show ledger NAV data** and **Show securities exposure data** expose the shared chart tables
-  to keyboard users. Missing components or exposures stay unavailable. Reporting P&L slices
-  tagged `no-prior` show "—" for Prior and Change.
+  to keyboard users. Missing components or exposures stay unavailable.
 - NAV and report review show lifecycle, freshness and completeness separately. A published
   workflow can still have incomplete evidence. A snapshot identifies a review, while amount
   inspection requires an authorized reference matching the retained ledger scope and checkpoint.
@@ -1158,6 +1157,9 @@ Workflow features (UX Phase E):
   and select another published revision for the same account, date and currency, including on
   another page. The read-only comparison shows retained metadata and the exact change in closing
   balance. The receipt contract does not expose authoritative row differences.
+- `components/meridian/nav-trend-chart.tsx` shows prior month-ends and the latest as-of date
+  returned for ledger NAV and securities exposure. Incomplete exposure series use a table
+  with missing amounts marked "Not available". Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
 
 Rendering (UX Phase F):
 - The SVG charts measure their box with `useChartSize` (`components/charts/use-chart-size.ts`) and
