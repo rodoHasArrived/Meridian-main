@@ -5,7 +5,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
-import { formatFixed } from "@/lib/format";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface DepthLevel {
   price: number;
@@ -68,8 +68,8 @@ export function DepthChart({
   bids = [],
   asks = [],
   mid = null,
-  priceFmt = (p) => p.toFixed(2),
-  sizeFmt = (s) => (s >= 1000 ? `${(s / 1000).toFixed(1)}k` : String(s)),
+  priceFmt = (p) => formatDecimal(p, 2),
+  sizeFmt = (s) => (s >= 1000 ? `${formatDecimal(s / 1000, 1)}k` : String(s)),
   sizeTicks = 4,
   priceTicks = 7,
   illustration = null,

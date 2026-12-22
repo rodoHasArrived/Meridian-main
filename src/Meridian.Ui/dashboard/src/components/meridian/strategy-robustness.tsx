@@ -10,12 +10,13 @@ import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
 import { buildRobustnessGrid, classifyRobustnessCell, fixedSlice, numericAxes, numericParameter, type RobustnessMetric } from "./strategy-robustness.model";
 import { TimeText } from "@/components/ui/time-text";
+import { formatDecimal } from "@/lib/format";
 
 const groupKey = (group: StrategySweepResultGroup) => JSON.stringify([group.sweepId, group.sweepDefinitionHash,
   group.runs[0]?.strategyId, group.runs[0]?.engine, group.runs[0]?.mode,
   group.runs[0]?.datasetReference, group.runs[0]?.feedReference, group.objective]);
 const metricLabels: Record<RobustnessMetric, string> = { totalReturn: "Total return (fraction; 0.05 = 5%)", netPnl: "Net P&L (reported units)", finalEquity: "Final equity (reported units)" };
-const displayValue = (value: number | null, metric: RobustnessMetric) => value == null ? "Unavailable" : metric === "totalReturn" ? `${(Number(value) * 100).toFixed(2)}%` : String(value);
+const displayValue = (value: number | null, metric: RobustnessMetric) => value == null ? "Unavailable" : metric === "totalReturn" ? `${formatDecimal(Number(value) * 100, 2)}%` : String(value);
 
 /** A retained experiment's parameter sensitivity; no interpolation, inferred performance or promotion authority. */
 export function StrategyRobustness() {

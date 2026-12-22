@@ -9,6 +9,7 @@ import { describeApiError } from "@/lib/api-errors";
 import { defaultBondScreeningFilters, readBondScreeningFilters, saveBondScreeningFilters, type BondScreeningFilters } from "./bond-screening-filters";
 import type { BondScreeningPage, BondScreeningQuery } from "@/types/bond-workflow.types";
 import { TimeText } from "@/components/ui/time-text";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 export interface BondResearchShortlist {
   criteria: BondScreeningQuery;
@@ -162,7 +163,7 @@ export function BondScreeningPanel({
         Select {bondLabel(row.reference)}
       </label> : <Button type="button" size="sm" variant="outline" disabled={row.reference.securityId === currentSecurityId}
         onClick={() => onCandidate?.(row.reference.securityId)}>{row.reference.securityId === currentSecurityId ? "Current bond" : "Add comparison candidate"}</Button>}</td></tr>)}</tbody></table>{!result.rows.length ? <p>No matching bonds in this bounded result.</p> : null}</div>
-      {query ? <p className="text-xs text-muted-foreground">Economic date {query.asOf} · Knowledge cutoff <TimeText value={query.knownAtUtc} precision="second" /></p> : null}
+      {query ? <p className="text-xs text-muted-foreground">Economic date <AsOfText value={query.asOf} /> · Knowledge cutoff <TimeText value={query.knownAtUtc} precision="second" /></p> : null}
       {onShortlist && query ? <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={pending || shortlist.length < 2}
           onClick={() => onShortlist({

@@ -196,7 +196,7 @@ export function plateTicks(min: number, max: number, count = 4): number[] {
   const start = Math.ceil(min / step) * step;
   const ticks: number[] = [];
   for (let value = start; value <= max + step * 0.001; value += step) {
-    ticks.push(Number(value.toFixed(10)));
+    ticks.push(Number(formatFixed(value, 10)));
   }
   return ticks;
 }
@@ -204,7 +204,7 @@ export function plateTicks(min: number, max: number, count = 4): number[] {
 /** The shared scale for a domain: its ticks and the step between them. */
 export function plateScale(domain: readonly [number, number], tickCount = 4): PlateScale {
   const ticks = plateTicks(domain[0], domain[1], tickCount);
-  const step = ticks.length >= 2 ? Number((ticks[1] - ticks[0]).toFixed(10)) : null;
+  const step = ticks.length >= 2 ? Number(formatFixed(ticks[1] - ticks[0], 10)) : null;
   return { domain, ticks, step };
 }
 
