@@ -18,10 +18,11 @@ import {
   type DepreciationScheduleInput, type FixedAssetBookScope, type FixedAssetWorkbench
 } from "@/lib/api/fixed-assets.api";
 import { formatCurrencyAmount, pluralizeCount } from "@/lib/format";
+import { isMonthEnd } from "@/lib/local-date";
 import { useScopeStructure } from "@/lib/operating-scope/use-scope-structure";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
-  CADENCE_LABELS, describeFixedAssetError, isMonthEnd, previewProblem, previewRunStatus, runStatus, type FixedAssetError
+  CADENCE_LABELS, describeFixedAssetError, previewProblem, previewRunStatus, runStatus, type FixedAssetError
 } from "@/screens/fixed-assets.view-model";
 
 export function DepreciationScheduleSection({ book, today, onChanged }: { book: FixedAssetWorkbench; today: string; onChanged: () => Promise<void> }) {

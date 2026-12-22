@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.FinancialOperations.FundAdministration;
@@ -13,12 +14,17 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>Explicit operator-reviewed fixed accruals. Decimal text is parsed only by the server.</summary>
+/// <param name="MonthEnd">
+/// Accrue on the last day of each target month. Without it, dates step from the first one, so 30 November leads to
+/// 30 December. It is left out of the fingerprint when false, so requests that predate it are unchanged.
+/// </param>
 public sealed record AccrualScheduleInput(string ScheduleId, string FundProfileId, Guid LedgerBookId,
     string EntityId, string Currency, RecurringJournalCadence Cadence, DateOnly AnchorDate,
     DateOnly EndsOn, string Amount, string DebitAccount, LedgerAccountType DebitAccountType,
     string CreditAccount, LedgerAccountType CreditAccountType, string Description,
     IReadOnlyList<JournalEvidenceReference> Evidence, int ExpectedScheduleVersion = 0,
-    int ExpectedTemplateVersion = 0, string? FundAccountId = null);
+    int ExpectedTemplateVersion = 0, string? FundAccountId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MonthEnd = false);
 public sealed record ConfigureAccrualScheduleInput(AccrualScheduleInput Input, string PreviewFingerprint);
 public sealed record RunAccrualScheduleInput(string FundProfileId, Guid LedgerBookId, string EntityId, int ExpectedVersion);
 
@@ -49,6 +55,7 @@ public static partial class LedgerEndpoints
                         templateVersion = session.GetCurrentTemplate(s.Schedule.TemplateId).Version,
                         anchorDate = s.Schedule.AnchorDate,
                         endsOn = s.Schedule.EndsOn,
+                        monthEnd = s.Schedule.MonthEnd,
                         cadence = s.Schedule.Cadence.ToString(),
                         description = s.Schedule.Description,
                         currency = s.Scope.Currency,
@@ -152,7 +159,7 @@ public static partial class LedgerEndpoints
                 var schedule = new RecurringJournalSchedule(prepared.Schedule.ScheduleId, prepared.Template.TemplateId,
                     prepared.Schedule.LedgerKey, input.Cadence, input.AnchorDate, actor, now,
                     prepared.Schedule.Parameters, endsOn: input.EndsOn, dimensions: prepared.Schedule.Dimensions,
-                    description: input.Description);
+                    description: input.Description, monthEnd: input.MonthEnd);
                 var saved = await session.ConfigureAsync(schedule, prepared.Template, prepared.Scope, input.Evidence, actor,
                     input.ExpectedScheduleVersion, input.ExpectedTemplateVersion, now, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(new { saved.ScheduleId, saved.Version, saved.ContentHash }, jsonOptions);
@@ -215,6 +222,9 @@ public static partial class LedgerEndpoints
             || !Enum.IsDefined(input.DebitAccountType) || !Enum.IsDefined(input.CreditAccountType)
             || input.EndsOn < input.AnchorDate || input.ExpectedScheduleVersion < 0 || input.ExpectedTemplateVersion < 0)
             throw new ArgumentException("Supply valid scope, cadence, versions and an end date on or after the anchor date.");
+        // A last date of 30 January would otherwise drop the 31 January accrual without a word.
+        if (input.MonthEnd && input.EndsOn.AddDays(1).Day != 1)
+            throw new ArgumentException("A month-end accrual schedule needs a last accrual date on the last day of a month.");
         if (input.Amount is null || !System.Text.RegularExpressions.Regex.IsMatch(input.Amount, @"^\d+(\.\d+)?$")
             || !decimal.TryParse(input.Amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) || amount <= 0)
             throw new ArgumentException("Enter a positive exact decimal amount without exponents or separators.");
@@ -246,7 +256,7 @@ public static partial class LedgerEndpoints
         var schedule = new RecurringJournalSchedule(scheduleId, templateId, new(input.FundProfileId, input.LedgerBookId.ToString("D")),
             input.Cadence, input.AnchorDate, "server-preview", DateTimeOffset.UnixEpoch,
             new Dictionary<string, decimal> { ["amount"] = amount }, endsOn: input.EndsOn,
-            dimensions: dimensions, description: input.Description);
+            dimensions: dimensions, description: input.Description, monthEnd: input.MonthEnd);
         if (RecurringJournalPlanner.Plan(schedule, template, 1201).Count > 1200)
             throw new ArgumentException("Limit an accrual schedule to 1200 occurrences.");
         return (schedule, template, new(input.FundProfileId, input.LedgerBookId, input.EntityId, input.Currency!, tenant, company, fundAccountId));
