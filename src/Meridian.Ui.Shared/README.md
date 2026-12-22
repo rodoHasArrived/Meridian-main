@@ -3324,6 +3324,9 @@ exactly after the book's fund is defaulted as the period trial balance does), un
 registered: servicing principal, accrued interest and accrued PIK are compared with the net
 balance of the loan's `LoanPrincipal`, `AccruedInterestReceivable` and `PikInterestReceivable`
 control accounts, and a difference above 0.01 is a `SubledgerTieOut` warning close blocker.
+It and the obligation agenda read loans in groups of 50 when the service implements
+`IDirectLendingBookEvidenceReader`; if a group fails, the agenda reads that group loan by loan so one
+unreadable loan is reported without hiding the others. The ledger query stays one per loan.
 
 `BrokeragePortfolioSyncService` retains a per-account activity history
 (`activity-history/{fundAccountId}.json`): each sync's fills and cash transactions are merged by

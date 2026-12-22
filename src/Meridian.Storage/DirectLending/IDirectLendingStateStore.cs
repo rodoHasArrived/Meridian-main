@@ -35,6 +35,16 @@ public interface IDirectLendingStateStore
 
     Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default);
 
+    // Batch forms of the reads above. A loan that is not retained has no entry; a loan without
+    // history has an empty list.
+    Task<IReadOnlyDictionary<Guid, LoanContractDetailDto>> LoadContractProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, LoanServicingStateDto>> LoadServicingProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, PersistedDirectLendingState>> LoadManyAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<LoanEventLineageDto>>> GetHistoriesAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
     Task SaveStateAsync(
         Guid loanId,
         long aggregateVersion,
