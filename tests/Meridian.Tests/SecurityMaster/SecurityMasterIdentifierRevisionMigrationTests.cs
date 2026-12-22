@@ -94,21 +94,19 @@ public sealed class SecurityMasterIdentifierRevisionMigrationTests
         await using var fixture = await Fixture.CreateAsync();
         await fixture.SeedAsync();
         await fixture.WriteMigrationAsync(fixture.MigrationSql);
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
-        await connection.OpenAsync();
-        await using (var seed = connection.CreateCommand())
-        {
-            seed.CommandTimeout = 120;
-            seed.CommandText = $"""
-                insert into {fixture.Schema}.security_identifiers (
-                    security_id, identifier_kind, identifier_value, normalized_identifier_value,
-                    is_primary, valid_from, source, manual_override)
-                select '11111111-1111-1111-1111-111111111111', 'ProviderSymbol',
-                       'TIMEOUT-' || n, 'TIMEOUT-' || n, false, '2026-01-01T00:00:00Z', 'Synthetic', false
-                from generate_series(1, 1000001) n;
-                """;
-            await seed.ExecuteNonQueryAsync();
-        }
+        var keysBeforeSeed = await fixture.IdentifierKeysAndIndexesAsync();
+        await fixture.WithIdentifierKeysAndIndexesDeferredAsync($"""
+            insert into {fixture.Schema}.security_identifiers (
+                security_id, identifier_kind, identifier_value, normalized_identifier_value,
+                is_primary, valid_from, source, manual_override)
+            select '11111111-1111-1111-1111-111111111111', 'ProviderSymbol',
+                   'TIMEOUT-' || n, 'TIMEOUT-' || n, false, '2026-01-01T00:00:00Z', 'Synthetic', false
+            from generate_series(1, 1000001) n;
+            """);
+        // The migration meets the pre-062 table it would meet in production: same keys,
+        // foreign keys and indexes, all valid, over 1,000,001 + 6 rows.
+        (await fixture.IdentifierKeysAndIndexesAsync()).Should().Equal(keysBeforeSeed);
+        (await fixture.ScalarAsync($"select count(*) from {fixture.Schema}.security_identifiers")).Should().Be("1000007");
 
         var migrate = () => fixture.Runner().EnsureMigratedAsync();
         await migrate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Raise Command Timeout above 30 seconds*");
@@ -241,6 +239,78 @@ public sealed class SecurityMasterIdentifierRevisionMigrationTests
 
         public Task<string> IdentifiersAsync() => ScalarAsync(
             $"select jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text)::text from {Schema}.security_identifiers r");
+
+        /// <summary>
+        /// Every key, foreign key, check and index on <c>security_identifiers</c>, with its
+        /// validity, as catalog definitions.
+        /// </summary>
+        public async Task<IReadOnlyList<string>> IdentifierKeysAndIndexesAsync()
+        {
+            await using var connection = new NpgsqlConnection(server.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"""
+                select format('constraint %I %s validated=%s', conname, pg_get_constraintdef(oid), convalidated)
+                from pg_constraint where conrelid = '{Schema}.security_identifiers'::regclass
+                union all
+                select format('%s valid=%s ready=%s', pg_get_indexdef(indexrelid), indisvalid, indisready)
+                from pg_index where indrelid = '{Schema}.security_identifiers'::regclass
+                order by 1;
+                """, connection);
+            var definitions = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                definitions.Add(reader.GetString(0));
+            definitions.Should().Contain(d => d.Contains("PRIMARY KEY", StringComparison.Ordinal))
+                .And.Contain(d => d.Contains("FOREIGN KEY", StringComparison.Ordinal));
+            return definitions;
+        }
+
+        /// <summary>
+        /// Runs a bulk insert into <c>security_identifiers</c> with its primary key, foreign keys and
+        /// indexes dropped, then re-creates them from their catalog definitions, all in one
+        /// transaction. Re-creating validates every row at once instead of maintaining three
+        /// B-trees and a foreign-key trigger row by row, so a million-row seed takes a few
+        /// seconds instead of tens. Callers compare <see cref="IdentifierKeysAndIndexesAsync"/>
+        /// before and after.
+        /// </summary>
+        public async Task WithIdentifierKeysAndIndexesDeferredAsync(string insertSql)
+        {
+            await using var connection = new NpgsqlConnection(server.ConnectionString);
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var statements = new List<(int Order, string Drop, string Create)>();
+            await using (var read = new NpgsqlCommand($"""
+                select case contype when 'f' then 3 else 1 end,
+                       format('alter table %s drop constraint %I', conrelid::regclass, conname),
+                       format('alter table %s add constraint %I %s', conrelid::regclass, conname, pg_get_constraintdef(oid))
+                from pg_constraint
+                where conrelid = '{Schema}.security_identifiers'::regclass and contype in ('p', 'u', 'x', 'f')
+                union all
+                select 2, format('drop index %s', i.indexrelid::regclass), pg_get_indexdef(i.indexrelid)
+                from pg_index i
+                where i.indrelid = '{Schema}.security_identifiers'::regclass
+                  and not exists (select 1 from pg_constraint c where c.conindid = i.indexrelid and c.conrelid = i.indrelid)
+                order by 1, 3;
+                """, connection, transaction))
+            await using (var reader = await read.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                    statements.Add((reader.GetInt32(0), reader.GetString(1), reader.GetString(2)));
+            }
+
+            async Task ExecuteAsync(string sql)
+            {
+                await using var command = new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = 120 };
+                await command.ExecuteNonQueryAsync();
+            }
+
+            foreach (var statement in Enumerable.Reverse(statements))
+                await ExecuteAsync(statement.Drop);
+            await ExecuteAsync(insertSql);
+            foreach (var statement in statements)
+                await ExecuteAsync(statement.Create);
+            await transaction.CommitAsync();
+        }
 
         public async Task<string> ScalarAsync(string sql)
         {
