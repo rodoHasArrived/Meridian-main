@@ -22,7 +22,7 @@ public sealed class WholeUnitAllocationEndpointsTests
     private const string Table = "asset, weight, price\nA, 80%, 300\n# B is quoted as a fraction\nB, 0.2, 90";
 
     private static WholeUnitAllocationPreviewRequest Request(string table = Table) =>
-        new("usd", 1_000m, table) { PricesAsOf = Now.AddHours(-1), MaximumPriceAgeHours = 24m };
+        new("usd", 1_000m, table) { PricesAsOf = Now.AddHours(-1).ToString("O"), MaximumPriceAgeHours = 24m };
 
     [Fact]
     public async Task Preview_AllocatesWholeQuantities_BesideSimpleRounding()
@@ -68,6 +68,8 @@ public sealed class WholeUnitAllocationEndpointsTests
     [InlineData("asset, weight, price, price time\nA, 1, 10, 2026-12-22T20:00:00", "with an offset")]
     [InlineData("asset, weight, price, settles\nA, 1, 10, 23/12/2026", "YYYY-MM-DD")]
     [InlineData("asset, weight, price", "at least one asset")]
+    [InlineData("asset, weight, price, price time\nA, 1, 10, 20:00Z", "with an offset")]
+    [InlineData("asset, weight, price, price time\nA, 1, 10, 12/11/2026 10:00Z", "with an offset")]
     public async Task Preview_NamesWhatToFixInTheTable(string table, string expected)
     {
         var result = await PreviewAsync(Request(table));
@@ -80,7 +82,7 @@ public sealed class WholeUnitAllocationEndpointsTests
     [Fact]
     public async Task Preview_MeasuresPriceAgeFromTheHostClock()
     {
-        var stale = await PreviewAsync(Request() with { PricesAsOf = Now.AddHours(-30) });
+        var stale = await PreviewAsync(Request() with { PricesAsOf = Now.AddHours(-30).ToString("O") });
         Assert.Equal("InvalidProblem", stale.Status);
         Assert.Contains("30 hours before evaluation; the limit is 24", string.Join(" ", stale.Diagnostics), StringComparison.Ordinal);
 
@@ -90,6 +92,47 @@ public sealed class WholeUnitAllocationEndpointsTests
         var accepted = await PreviewAsync(Request() with { PricesAsOf = null, MaximumPriceAgeHours = null, AcceptUncheckedPrices = true });
         Assert.True(accepted.IsUsable);
         Assert.Contains(accepted.Assumptions, static text => text.Contains("not checked", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("2026-12-22T20:00:00")]
+    [InlineData("20:00Z")]
+    public async Task Preview_RefusesAPriceTimeItWouldHaveToGuess(string time)
+    {
+        var result = await PreviewAsync(Request() with { PricesAsOf = time });
+
+        Assert.Equal("InvalidProblem", result.Status);
+        Assert.Contains("needs a date, a time and an offset", string.Join(" ", result.Diagnostics), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Preview_KeepsRefusalsShortForOversizedInput()
+    {
+        var header = await PreviewAsync(Request("asset, weight, price" + new string(',', 5_000) + "\nA, 1, 10"));
+        Assert.InRange(header.Diagnostics.Count, 1, 21);
+        Assert.EndsWith("more problems were found.", header.Diagnostics[^1], StringComparison.Ordinal);
+
+        var rows = await PreviewAsync(Request("asset, weight, price\n" + string.Join('\n', Enumerable.Range(0, 121).Select(static i => $"S{i}, 0, 10"))));
+        Assert.Contains("At most 120 assets", string.Join(" ", rows.Diagnostics), StringComparison.Ordinal);
+        Assert.Contains("longer than", string.Join(" ", (await PreviewAsync(Request(new string('a', 100_001)))).Diagnostics), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Preview_SolvesTheLargestTableWithShortsFeesAndDates()
+    {
+        var table = "asset, weight, price, minimum fee, settles, held\n" + string.Join('\n', Enumerable.Range(0, 120)
+            .Select(static i => FormattableString.Invariant($"S{i}, {(i % 5 == 0 ? -0.2m : 1m)}%, {17 + i * 1.37m}, 1, 2026-12-{23 + i % 3}, {i % 7}")));
+        var result = await PreviewAsync(Request(table) with
+        {
+            AvailableCash = 1_000_000m,
+            AllowSales = true,
+            SaleProceedsFundPurchases = true,
+            AllowShortPositions = true,
+            ShortMarginRate = 1.5m,
+            MaximumGrossExposure = 1.2m,
+        });
+
+        Assert.True(result.IsUsable, $"{result.Status}: {string.Join(" ", result.Diagnostics)}");
     }
 
     [Fact]

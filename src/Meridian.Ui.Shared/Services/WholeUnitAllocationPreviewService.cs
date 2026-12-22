@@ -14,6 +14,14 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
     /// <summary>A preview holds a request thread, so it gives up sooner than a script would.</summary>
     private static readonly OptimizationTolerances Tolerances = OptimizationTolerances.Default with { TimeLimit = TimeSpan.FromSeconds(10) };
 
+    /// <summary>The model is dense and a request holds memory while it solves, so a preview takes fewer assets than a script may.</summary>
+    public const int MaxAssets = 120;
+    private const int MaxTableLength = 100_000;
+    private const int MaxProblems = 20;
+
+    private static readonly string[] InstantFormats =
+        ["yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"];
+
     private static readonly string[] Required = ["asset", "weight", "price"];
 
     private delegate WholeUnitAsset Setter(WholeUnitAsset asset, string text);
@@ -34,7 +42,7 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
         ["order fee"] = static (a, t) => a with { FeePerOrder = Number(t) },
         ["purchase tax"] = static (a, t) => a with { PurchaseTaxRate = Fraction(t) },
         ["gain tax"] = static (a, t) => a with { GainTaxRate = Fraction(t) },
-        ["cost"] = static (a, t) => a with { CostPerUnit = Number(t) },
+        ["cost"] = static (a, t) => a with { CostPrice = Number(t) },
         ["settles"] = static (a, t) => a with { SettlesOn = DateOnly.ParseExact(t, "yyyy-MM-dd", CultureInfo.InvariantCulture) },
         ["price time"] = static (a, t) => a with { PriceAsOf = Instant(t) },
     };
@@ -46,10 +54,20 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
         var currency = request.Currency?.Trim().ToUpperInvariant() ?? string.Empty;
         var problems = new List<string>();
         var assets = ReadTable(request.AssetTable, currency, problems);
+        if (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
+            problems.Add("Currency must be a three-letter code such as USD.");
+        DateTimeOffset? pricesAsOf = null;
+        if (!string.IsNullOrWhiteSpace(request.PricesAsOf))
+        {
+            if (TryInstant(request.PricesAsOf.Trim(), out var observed))
+                pricesAsOf = observed;
+            else
+                problems.Add("The time the prices were observed needs a date, a time and an offset, such as 2026-12-22T21:00:00Z.");
+        }
         if (request.MaximumPriceAgeHours is < 0m or > 87_600m)
             problems.Add("The maximum price age must be between 0 and 87,600 hours.");
         if (problems.Count > 0)
-            return new(nameof(OptimizationStatus.InvalidProblem), false, currency, 0m, evaluatedAt, null, [], problems, [],
+            return new(nameof(OptimizationStatus.InvalidProblem), false, currency, 0m, evaluatedAt, null, [], Shorten(problems), [],
                 WholeUnitAllocationResult.CalculationVersion, null);
 
         var result = new WholeUnitAllocator(engine).Allocate(new WholeUnitAllocationRequest(currency, request.AvailableCash, assets)
@@ -60,7 +78,7 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
             AllowShortPositions = request.AllowShortPositions,
             ShortMarginRate = request.ShortMarginRate,
             MaximumGrossExposure = request.MaximumGrossExposure,
-            PricesAsOf = request.PricesAsOf,
+            PricesAsOf = pricesAsOf,
             PriceSource = request.PriceSource,
             EvaluatedAt = evaluatedAt,
             MaximumPriceAge = request.MaximumPriceAgeHours is { } hours ? TimeSpan.FromHours((double)hours) : null,
@@ -80,6 +98,11 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
     private static List<WholeUnitAsset> ReadTable(string? table, string currency, List<string> problems)
     {
         var assets = new List<WholeUnitAsset>();
+        if (table?.Length > MaxTableLength)
+        {
+            problems.Add($"The asset table is longer than {MaxTableLength} characters.");
+            return assets;
+        }
         var rows = (table ?? string.Empty).ReplaceLineEndings("\n").Split('\n')
             .Select(static (text, index) => (Line: index + 1, Text: text.Trim()))
             .Where(static row => row.Text.Length > 0 && row.Text[0] != '#').ToArray();
@@ -92,13 +115,13 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
         var columns = rows[0].Text.Split(',').Select(static c => c.Trim().ToLowerInvariant()).ToArray();
         problems.AddRange(Required.Except(columns).Select(static name => $"The header is missing the \"{name}\" column."));
         problems.AddRange(columns.Where(static c => !Required.Contains(c) && !Optional.ContainsKey(c))
-            .Select(static c => c.Length == 0 ? "The header has an empty column name." : $"\"{c}\" is not a known column."));
+            .Select(static c => c.Length == 0 ? "The header has an empty column name." : $"\"{(c.Length > 40 ? c[..40] + "…" : c)}\" is not a known column."));
         problems.AddRange(columns.GroupBy(static c => c).Where(static g => g.Key.Length > 0 && g.Count() > 1).Select(static g => $"The \"{g.Key}\" column appears more than once."));
         if (problems.Count > 0)
             return assets;
-        if (rows.Length - 1 > WholeUnitAllocator.MaxAssets)
+        if (rows.Length - 1 > MaxAssets)
         {
-            problems.Add($"At most {WholeUnitAllocator.MaxAssets} assets are supported.");
+            problems.Add($"At most {MaxAssets} assets can be previewed at once.");
             return assets;
         }
 
@@ -127,7 +150,7 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
                 }
                 catch (Exception ex) when (ex is FormatException or OverflowException)
                 {
-                    problems.Add(cell.Length == 0 ? $"Line {line} has no {column}." : $"Line {line}: \"{cell}\" is not a valid {column}{Hint(column)}.");
+                    problems.Add(cell.Length == 0 ? $"Line {line} has no {column}." : $"Line {line}: \"{(cell.Length > 40 ? cell[..40] + "…" : cell)}\" is not a valid {column}{Hint(column)}.");
                 }
             }
             assets.Add(asset);
@@ -148,10 +171,20 @@ public sealed class WholeUnitAllocationPreviewService(OptimizationEngine engine,
 
     private static decimal Fraction(string text) => text.EndsWith('%') ? Number(text[..^1].TrimEnd()) / 100m : Number(text);
 
-    /// <summary>An instant without an offset is ambiguous, and price age depends on it.</summary>
-    private static DateTimeOffset Instant(string text)
+    private static DateTimeOffset Instant(string text) => TryInstant(text, out var instant) ? instant : throw new FormatException();
+
+    /// <summary>
+    /// Price age depends on this, so only full ISO 8601 instants are read. Looser parsing would give a bare time today's date,
+    /// or read a day as a month.
+    /// </summary>
+    private static bool TryInstant(string text, out DateTimeOffset instant)
     {
-        var zoned = text.EndsWith('Z') || (text.Length > 6 && text[^6] is '+' or '-' && text[^3] == ':');
-        return zoned ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.None) : throw new FormatException();
+        instant = default;
+        // DateTimeOffset parsing accepts text without an offset and assumes the host's zone.
+        var zoned = text.EndsWith('Z') || (text.Length > 16 && text[^6] is '+' or '-' && text[^3] == ':');
+        return zoned && DateTimeOffset.TryParseExact(text, InstantFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out instant);
     }
+
+    private static List<string> Shorten(List<string> problems) => problems.Count <= MaxProblems ? problems
+        : [.. problems.Take(MaxProblems), $"{problems.Count - MaxProblems} more problems were found."];
 }

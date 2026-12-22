@@ -21,7 +21,7 @@ public sealed class WholeUnitAllocationViewModelTests
 
         request.AssetTable.Should().Be(Table);
         request.AvailableCash.Should().Be(1000m);
-        request.PricesAsOf.Should().Be(new DateTimeOffset(2026, 12, 22, 21, 0, 0, TimeSpan.Zero));
+        request.PricesAsOf.Should().Be("2026-12-22T21:00:00.0000000+00:00");
         request.MaximumPriceAgeHours.Should().Be(24m);
         request.AllowSales.Should().BeFalse();
         request.ShortMarginRate.Should().BeNull();
@@ -47,7 +47,7 @@ public sealed class WholeUnitAllocationViewModelTests
     public async Task Find_WithInvalidFields_NamesEachOneWithoutCallingTheHost()
     {
         var viewModel = Create();
-        viewModel.AvailableCash = "lots";
+        viewModel.AvailableCash = "1000,50";
         viewModel.PricesAsOf = "yesterday";
 
         await viewModel.FindAsync();

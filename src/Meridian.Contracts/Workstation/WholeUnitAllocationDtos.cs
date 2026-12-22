@@ -10,7 +10,7 @@ namespace Meridian.Contracts.Workstation;
 /// One header line, then one line per asset, comma-separated. Required columns: <c>asset, weight, price</c>. Optional:
 /// <c>held, bid, ask, increment, multiplier, min, max, accrued, fee per unit, fee rate, minimum fee, order fee, purchase tax,
 /// gain tax, cost, settles, price time</c>. Weights, fee rates and tax rates are fractions (<c>0.4</c>) or percentages
-/// (<c>40%</c>). An empty optional cell takes its default. Lines starting with <c>#</c> are ignored.
+/// (<c>40%</c>). <c>cost</c> is quoted like <c>price</c>, before the multiplier. An empty optional cell takes its default. Lines starting with <c>#</c> are ignored.
 /// </param>
 public sealed record WholeUnitAllocationPreviewRequest(string Currency, decimal AvailableCash, string AssetTable)
 {
@@ -25,8 +25,11 @@ public sealed record WholeUnitAllocationPreviewRequest(string Currency, decimal 
     /// <summary>Largest total of absolute position values, as a fraction of portfolio value. Required with short positions.</summary>
     public decimal? MaximumGrossExposure { get; init; }
 
-    /// <summary>When the prices were observed, for every asset without its own <c>price time</c>.</summary>
-    public DateTimeOffset? PricesAsOf { get; init; }
+    /// <summary>
+    /// When the prices were observed, for every asset without its own <c>price time</c>: an ISO 8601 date and time with an offset,
+    /// such as <c>2026-12-22T21:00:00Z</c>. Text, so that a missing offset is refused rather than read in the host's time zone.
+    /// </summary>
+    public string? PricesAsOf { get; init; }
     public string? PriceSource { get; init; }
 
     /// <summary>Oldest accepted price, measured from the host's clock. Required unless <see cref="AcceptUncheckedPrices"/> is set.</summary>

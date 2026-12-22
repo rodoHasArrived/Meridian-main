@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
@@ -19,8 +20,11 @@ public sealed record WholeUnitMethodRow(string Method, string Distance, string C
 /// <c>/api/portfolio/whole-unit-allocation/preview</c> contract. The host reads the table, checks price age and solves;
 /// the desktop only presents the answer and offers no order action.
 /// </summary>
-public sealed class WholeUnitAllocationViewModel : BindableBase
+public sealed partial class WholeUnitAllocationViewModel : BindableBase
 {
+    [GeneratedRegex(@"^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberPattern();
+
     private const string TimeFormat = "yyyy-MM-dd HH:mm";
 
     private readonly ApiClientService _apiClient;
@@ -178,17 +182,19 @@ public sealed class WholeUnitAllocationViewModel : BindableBase
             var cleaned = text.Trim().TrimEnd('%').TrimEnd();
             if (cleaned.Length == 0 && fallback is { } value)
                 return value;
-            if (decimal.TryParse(cleaned, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value))
+            // A comma is accepted only between groups of three digits, so a decimal comma is refused instead of read as thousands.
+            if (NumberPattern().IsMatch(cleaned)
+                && decimal.TryParse(cleaned.Replace(",", string.Empty), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
                 return value;
             issues.Add($"{label} must be a number of zero or more.");
             return 0m;
         }
 
-        DateTimeOffset? pricesAsOf = null;
+        string? pricesAsOf = null;
         if (PricesAsOf.Trim().Length > 0)
         {
             if (DateTimeOffset.TryParseExact(PricesAsOf.Trim(), TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var observed))
-                pricesAsOf = observed;
+                pricesAsOf = observed.ToString("O", CultureInfo.InvariantCulture);
             else
                 issues.Add("Prices observed at must be a UTC date and time such as 2026-12-22 21:00.");
         }

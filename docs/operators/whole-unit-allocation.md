@@ -37,7 +37,7 @@ MSFT, 30%, 415.10, 5, 415.05, 415.15, 1, 2026-12-23
 | `fee per unit`, `fee rate` | Proportional fees | 0 |
 | `minimum fee`, `order fee` | Smallest proportional fee on an order; flat charge added to every order | 0 |
 | `purchase tax` | Transaction tax on purchases, such as stamp duty | 0 |
-| `gain tax`, `cost` | Tax rate on gains and the average cost per unit it applies to | 0; `cost` is required to sell a taxed holding |
+| `gain tax`, `cost` | Tax rate on gains, and the average cost it applies to, quoted like `price` | 0; `cost` is required to sell a taxed holding |
 | `settles` | Date a trade would settle. Give it for every asset or none. | All trades settle together |
 | `price time` | When this price was observed, with an offset (`2026-12-22T21:00:00Z`) | **Prices observed at** |
 
@@ -53,7 +53,7 @@ are** turns the check off, and the answer says so.
 - Purchases use settled cash. With **Sale proceeds may pay for purchases**, a purchase can also use proceeds that settle
   on or before the date it settles.
 - Short positions need two limits. **Cash held against shorts** is at least 100% of their value, so short proceeds are
-  never spent. **Largest gross exposure** caps the total of long and short values.
+  never spent. It must be covered on every settlement date you give, not only at the end. **Largest gross exposure** caps the total of long and short values.
 
 ## Read the answer
 
@@ -72,4 +72,4 @@ and tax. Lower is closer. The table compares the answer with rounding down, and 
 
 Market impact, price moves between the quote and the trade, borrow availability and fees, dividends owed on shorts, tax
 on short positions, and choosing tax lots. Gain tax uses the average cost, gives no credit for losses, and is set aside
-in cash at once. Use `OptimizeLotRelief(request)` to choose lots. At most 250 assets are supported.
+in cash at once. Use `OptimizeLotRelief(request)` to choose lots. The screens and API take at most 120 assets; a script can use 250.

@@ -116,6 +116,11 @@ describe("parseWholeUnitsForm", () => {
     ] });
   });
 
+  it("refuses a decimal comma instead of reading it as thousands", () => {
+    expect(parseWholeUnitsForm({ ...valid, availableCash: "1000,50" })).toMatchObject({ ok: false });
+    expect(parseWholeUnitsForm({ ...valid, availableCash: "1,000.50" })).toMatchObject({ ok: true, request: { availableCash: 1000.5 } });
+  });
+
   it("sends short limits as fractions, and nothing about sales unless sales are allowed", () => {
     const shorts = { ...valid, saleProceedsFundPurchases: true, allowShortPositions: true, shortMarginPercent: "150%", grossExposurePercent: "130" };
     expect(parseWholeUnitsForm({ ...shorts, allowSales: true })).toMatchObject({

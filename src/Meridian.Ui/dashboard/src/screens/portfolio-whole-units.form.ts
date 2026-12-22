@@ -43,13 +43,16 @@ export type ParsedWholeUnits =
 export function parseWholeUnitsForm(form: WholeUnitsForm): ParsedWholeUnits {
   const problems: string[] = [];
   const amount = (text: string, label: string, fallback?: number): number => {
-    const cleaned = text.trim().replace(/,/g, "").replace(/%$/, "").trim();
+    const cleaned = text.trim().replace(/%$/, "").trim();
     if (!cleaned && fallback !== undefined) return fallback;
-    const value = /^\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+    // A comma is accepted only between groups of three digits, so a decimal comma is refused instead of read as thousands.
+    const value = /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(cleaned) ? Number(cleaned.replace(/,/g, "")) : NaN;
     if (Number.isFinite(value)) return value;
     problems.push(`${label} must be a number of zero or more.`);
     return 0;
   };
+  // Dividing in binary would turn 110% into 1.1000000000000001 and move an exactly met limit.
+  const fraction = (text: string, label: string) => Number((amount(text, label) / 100).toPrecision(12));
   const currency = form.currency.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) problems.push("Currency must be a three-letter code such as USD.");
   if (!form.assetTable.trim()) problems.push("Add the asset table: a header line, then one line per asset.");
@@ -72,8 +75,8 @@ export function parseWholeUnitsForm(form: WholeUnitsForm): ParsedWholeUnits {
     acceptUncheckedPrices: form.acceptUncheckedPrices
   };
   if (request.allowShortPositions) {
-    request.shortMarginRate = amount(form.shortMarginPercent, "Short margin") / 100;
-    request.maximumGrossExposure = amount(form.grossExposurePercent, "Largest gross exposure") / 100;
+    request.shortMarginRate = fraction(form.shortMarginPercent, "Short margin");
+    request.maximumGrossExposure = fraction(form.grossExposurePercent, "Largest gross exposure");
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, request };
 }
