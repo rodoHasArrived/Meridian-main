@@ -864,6 +864,9 @@ public static class UiApiRoutes
     public const string PortfolioWatchConditionPreview = "/api/portfolio/watch-conditions/preview";
     public const string PortfolioWatchConditionEvaluate = "/api/portfolio/watch-conditions/evaluate";
 
+    // Whole tradable quantities for target weights within available cash (calculation only)
+    public const string PortfolioWholeUnitAllocationPreview = "/api/portfolio/whole-unit-allocation/preview";
+
     // User-defined analytical classifications (sleeves, themes) and the exposure they group
     public const string PortfolioClassifications = "/api/portfolio/classifications";
     public const string PortfolioClassificationById = "/api/portfolio/classifications/{schemeId}";
