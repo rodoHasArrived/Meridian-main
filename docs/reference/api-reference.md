@@ -511,6 +511,17 @@ recorded by then).
 Commands carry a `commandId` and `expectedRevision`. Repeating a command returns the current
 register. A stale revision, an incomplete valuation or a duplicate order returns `409`. Approval by
 the proposer returns `403`. Decimal amounts are JSON strings. No route posts a journal or moves cash.
+
+| Route | Effect |
+| --- | --- |
+| `GET …/{shareClassId}/ledger-tie-out` | Compares orders and distribution entitlements with posted journals. Each payable row carries `paid` and `outstanding`. |
+| `POST …/{shareClassId}/activities/{activityId}/journal-drafts` | Prepares one journal draft per investor for an approved activity. |
+| `POST …/{shareClassId}/payment-drafts` | Prepares the draft for a payment already made. Needs accepted bank evidence. |
+| `POST /api/ledger/private-capital/unit-register-liquidity` | Builds the liquidity ladder from the book's registers and commitments. Retains nothing. |
+
+Draft routes return the existing draft when repeated. They return `409` for a closed period, a payment
+above what is owed, or capital already posted or drafted elsewhere. The journal workbench checks each
+draft against the register again and raises `manual-je.unit-register-source-required` when they differ.
 [Operator procedure](../operators/investor-unit-register.md)
 
 ### Fiscal-year close plan

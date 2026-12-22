@@ -1353,6 +1353,9 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalUnitRegisterStatements = "/api/ledger/private-capital/unit-registers/{shareClassId}/statements";
     public const string LedgerPrivateCapitalUnitRegisterStatement = "/api/ledger/private-capital/unit-registers/{shareClassId}/statements/{statementId}";
     public const string LedgerPrivateCapitalUnitRegisterLedgerTieOut = "/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-tie-out";
+    public const string LedgerPrivateCapitalUnitRegisterJournalDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/journal-drafts";
+    public const string LedgerPrivateCapitalUnitRegisterPaymentDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/payment-drafts";
+    public const string LedgerPrivateCapitalUnitRegisterLiquidity = "/api/ledger/private-capital/unit-register-liquidity";
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
