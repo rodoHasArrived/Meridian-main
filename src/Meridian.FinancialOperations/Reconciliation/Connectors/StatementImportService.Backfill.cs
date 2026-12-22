@@ -63,15 +63,14 @@ public sealed partial class StatementImportService
         if (replay is not null)
             return replay.ImportId;
 
-        foreach (var retained in accountImports)
+        // Only retained imports whose period overlaps the backfill window can hold the same activity.
+        // Reading identities from unrelated periods would let one legacy import without provider
+        // identifiers block every backfill for the account.
+        foreach (var retained in accountImports.Where(retained =>
+            retained.StatementPeriodStart <= request.PeriodEnd && retained.StatementPeriodEnd >= request.PeriodStart))
         {
-            var prior = await reader.ReadImportAsync(retained, ct).ConfigureAwait(false);
-            if (prior == null)
-            {
-                if (retained.StatementPeriodStart <= request.PeriodEnd && retained.StatementPeriodEnd >= request.PeriodStart)
-                    throw new InvalidDataException("Cannot verify the retained activity population.");
-                continue;
-            }
+            var prior = await reader.ReadImportAsync(retained, ct).ConfigureAwait(false)
+                ?? throw new InvalidDataException("Cannot verify the retained activity population.");
             if (incoming.Overlaps(ActivityIdentities(prior.Records)))
                 throw new InvalidDataException("Backfill overlaps retained source activity. Reconcile the original run.");
         }

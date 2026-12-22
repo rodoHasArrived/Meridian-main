@@ -1980,6 +1980,34 @@ public sealed partial class StatementImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SourceCoverageBackfill_FirstDeliveryIgnoresDisjointRetainedImportsWithoutActivityIds()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var account = Guid.NewGuid().ToString("D");
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-disjoint", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = account });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+
+        // A manual CSV for an earlier, disjoint period carries no provider activity identifiers.
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-05-20,USD\n";
+        await _service.CommitAsync(CommitRequest(new StatementSourceDocument("may.csv", Encoding.UTF8.GetBytes(csv)),
+            fundAccountId: account, externalAccountId: "EXT-001") with
+        {
+            PeriodStart = new DateOnly(2026, 5, 1),
+            PeriodEnd = new DateOnly(2026, 5, 31)
+        });
+
+        _fetchingConnector.EventId = "provider-disjoint";
+        var first = await runner.BackfillAsync(schedule, default);
+
+        first.Should().NotBeNull("a retained import outside the backfill window cannot hold the same activity");
+        first!.Duplicate.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task SourceCoverageBackfill_ReplayWithChangedProviderEnvelopeResolvesToRetainedRun()
     {
         var store = new FileStatementFetchScheduleStore(_root);
