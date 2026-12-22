@@ -71,7 +71,9 @@ public sealed class WorkerSandboxTests
                 try { client.Connect("127.0.0.1", {{((IPEndPoint)listener.LocalEndpoint).Port}}); }
                 catch (System.Net.Sockets.SocketException) { Print("network denied"); }
                 """);
-            result.Success.Should().BeTrue($"{result.RuntimeError} {string.Join(" ", result.CompilationErrors.Select(e => e.Message))}");
+            result.Success.Should().BeTrue(
+                $"{result.RuntimeError} {string.Join(" ", result.CompilationErrors.Select(e => e.Message))} " +
+                $"diagnostics: {string.Join(" | ", result.RuntimeDiagnostics.Select(d => d.Message))}");
             result.ConsoleOutput.Should().Contain("vault denied").And.Contain("network denied");
             result.ConsoleOutput.Should().Contain("selected").And.Contain("write denied");
             File.ReadAllText(Path.Combine(root.FullName, "market.jsonl")).Should().Be("selected");

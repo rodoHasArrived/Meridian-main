@@ -47,7 +47,6 @@
 
     <!-- ASP.NET Core - desktop-local API host -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
 
   </ItemGroup>

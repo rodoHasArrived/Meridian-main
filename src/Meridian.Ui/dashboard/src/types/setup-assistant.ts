@@ -73,6 +73,24 @@ export interface SetupPlanStepDto {
   isDeferred: boolean;
 }
 
+/** Readiness of what one page needs. An empty list means "not assessed", never "ready". */
+export interface SetupPageReadinessDto {
+  evaluatedAtUtc: string;
+  evaluatedBy: string;
+  page: string;
+  capabilities: SetupPageCapabilityDto[];
+}
+
+export interface SetupPageCapabilityDto {
+  id: string;
+  label: string;
+  status: SetupCapabilityStatus;
+  headline: string;
+  statusDetail: string;
+  needsAttention: boolean;
+  steps: SetupPlanStepDto[];
+}
+
 export interface SetupProfileDto {
   id: string;
   label: string;

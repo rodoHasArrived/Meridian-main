@@ -1559,6 +1559,7 @@
         ]
       }
     ],
+    "/api/accounting-system/trial-balance-files/receipts": [],
     "/api/accounting-system/import/latest": {
       "summary": {
         "importId": "qbo-fixture-20260131",
@@ -3718,6 +3719,12 @@
           "createdAt": "2026-04-01T00:00:00Z"
         }
       ]
+    },
+    "/api/workstation/setup-assistant/page-readiness": {
+      "evaluatedAtUtc": "2026-04-05T12:00:00Z",
+      "evaluatedBy": "host",
+      "page": "/",
+      "capabilities": []
     },
     "/api/workstation/settings/feature-capabilities": {
       "capabilities": [

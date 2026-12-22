@@ -69,6 +69,8 @@ STANDALONE_MODULES = {
     "reconciliation-readiness.types",
     "data-quality-watch.types",
     "direct-lending.types",
+    # Loan servicing commands and records, imported by path from the loan book and its API client.
+    "loan-servicing.types",
     # Governed tolerance-profile catalog, imported by path from its settings screen and API client.
     # Its `StatementToleranceProfile` is the versioned catalog entry, while account-oversight's
     # barrelled `StatementToleranceProfile` is the flat profile sent with a cash reconciliation run.

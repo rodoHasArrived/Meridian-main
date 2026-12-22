@@ -135,6 +135,24 @@ public sealed class SetupAssistantService
     }
 
     /// <summary>
+    /// Evaluates the capabilities a workstation page needs, without reading or writing any
+    /// operator's stored progress. A page with no declared capability returns an empty list, which
+    /// means it was not assessed. A value that is not a page path is rejected with
+    /// <see cref="ArgumentException"/>.
+    /// </summary>
+    public async Task<SetupPageReadinessDto> EvaluatePageAsync(string? page, CancellationToken ct = default)
+    {
+        var path = SetupPageCapabilities.NormalizePage(page)
+            ?? throw new ArgumentException("A workstation page path such as /accounting is required.", nameof(page));
+        var capabilityIds = SetupPageCapabilities.Resolve(path);
+        if (capabilityIds.Count == 0)
+            return new SetupPageReadinessDto(_time.GetUtcNow(), _evaluatedBy, path, []);
+
+        var evidence = await CollectEvidenceAsync(ct).ConfigureAwait(false);
+        return SetupAssistantPlanner.BuildPage(path, capabilityIds, evidence, _time.GetUtcNow());
+    }
+
+    /// <summary>
     /// The lifecycle checks this machine can evaluate without a host: the configuration file and
     /// the data directory. Nothing is written; no probe file is created.
     /// </summary>

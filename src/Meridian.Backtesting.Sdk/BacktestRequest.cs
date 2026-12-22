@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -161,6 +162,32 @@ public sealed record BacktestRequest(
     int DelistingGraceDays = 5,
     bool PopulateAssetEventsFromSecurityMaster = false)
 {
+    /// <summary>
+    /// Record-time boundary for corporate-action revisions. The default end-of-period restatement
+    /// is omitted from serialized request identity so v2 sweep and run hashes stay unchanged.
+    /// </summary>
+    [JsonIgnore]
+    public CorporateActionInformation CorporateActions
+    {
+        get => SerializedCorporateActions ?? CorporateActionInformation.EndOfPeriodRestated;
+        init => SerializedCorporateActions = value;
+    }
+
+    /// <summary>
+    /// Serialized form of <see cref="CorporateActions"/>: null for the end-of-period restated default.
+    /// Public only so source-generated serializers in other assemblies can read and write it.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [JsonPropertyName(nameof(CorporateActions))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CorporateActionInformation? SerializedCorporateActions
+    {
+        get => _serializedCorporateActions;
+        init => _serializedCorporateActions = value?.RecordedThroughUtc is null ? null : value;
+    }
+
+    private readonly CorporateActionInformation? _serializedCorporateActions;
+
     /// <summary>Opt-in receivable/pay-date accounting; Legacy retains the configured stored/manual action behavior.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public BacktestCorporateActionMode CorporateActionMode { get; init; } = BacktestCorporateActionMode.Legacy;
@@ -274,6 +301,7 @@ public sealed record BacktestRequest(
         // Only counts when it takes effect: explicit request events win over the source.
         PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
     {
+        CorporateActionRecordedThroughUtc = CorporateActions.RecordedThroughUtc?.ToUniversalTime(),
         OrderBookReplay = OrderBookReplay,
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
         CorporateActionMode = CorporateActionMode,

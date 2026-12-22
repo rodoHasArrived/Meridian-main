@@ -92,6 +92,66 @@ internal static class DirectLendingServiceSupport
             ? null
             : new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Loan must be active before servicing actions can be applied.");
 
+    /// <summary>
+    /// Activation starts a new facility. A loan already in servicing keeps its activation date, and a
+    /// suspended, impaired or closed loan returns to Active through a status transition with a reason.
+    /// </summary>
+    public static DirectLendingCommandError? EnsureCanActivate(LoanStatus status)
+        => status is LoanStatus.Draft or LoanStatus.Approved
+            ? null
+            : new DirectLendingCommandError(DirectLendingErrorCode.Conflict,
+                $"Only a draft or approved loan can be activated; this loan is {status}.");
+
+    /// <summary>
+    /// Rules every status transition must meet. Activation is a separate command because it sets the
+    /// activation date, and a loan is closed only when neither side owes the other anything.
+    /// </summary>
+    public static DirectLendingCommandError? ValidateStatusTransition(
+        LoanStatus current, LoanServicingStateDto servicing, TransitionLoanStatusRequest request)
+    {
+        static DirectLendingCommandError Refuse(DirectLendingErrorCode code, string message) => new(code, message);
+
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            return Refuse(DirectLendingErrorCode.Validation, "A reason is required to change the loan status.");
+        if (!Enum.IsDefined(request.NewStatus))
+            return Refuse(DirectLendingErrorCode.Validation, "The new loan status is not recognised.");
+        if (request.NewStatus == current)
+            return Refuse(DirectLendingErrorCode.Conflict, $"The loan is already {current}.");
+        if (current is LoanStatus.Draft or LoanStatus.Approved)
+        {
+            return request.NewStatus is LoanStatus.Approved or LoanStatus.Closed
+                ? null
+                : Refuse(DirectLendingErrorCode.Conflict, $"A {current} loan starts servicing by being activated, not by a status change.");
+        }
+
+        if (request.NewStatus is LoanStatus.Draft or LoanStatus.Approved)
+            return Refuse(DirectLendingErrorCode.Conflict, $"A loan already in servicing cannot return to {request.NewStatus}.");
+        if (request.NewStatus == LoanStatus.Closed)
+        {
+            // Deferred PIK interest and prepaid interest are owed too, one to each side.
+            if (servicing.PikInterestAccruedUnpaid != 0m)
+                return Refuse(DirectLendingErrorCode.Conflict, "The loan cannot be closed while PIK interest is waiting to be added to principal.");
+            if (servicing.Balances.PrepaidInterest != 0m)
+                return Refuse(DirectLendingErrorCode.Conflict, "The loan cannot be closed while prepaid interest is held for the borrower.");
+            if (servicing.Balances != new OutstandingBalancesDto(0m, 0m, 0m, 0m, 0m))
+                return Refuse(DirectLendingErrorCode.Conflict, "The loan cannot be closed while any balance is outstanding or cash is held for the borrower.");
+        }
+        return null;
+    }
+
+    public static string? ValidateCollateral(string description, decimal estimatedValue)
+        => string.IsNullOrWhiteSpace(description)
+            ? "A collateral description is required."
+            : ValidateCollateralValue(estimatedValue);
+
+    public static string? ValidateCollateralValue(decimal estimatedValue)
+        => estimatedValue < 0m ? "Collateral value cannot be negative." : null;
+
+    public static DirectLendingCommandError? ValidateExceptionResolution(ResolveReconciliationExceptionRequest request)
+        => string.IsNullOrWhiteSpace(request.ResolutionNote)
+            ? new DirectLendingCommandError(DirectLendingErrorCode.Validation, "A resolution note is required.")
+            : null;
+
     public static DirectLendingCommandResult<decimal> ResolveAnnualRate(DirectLendingTermsDto terms, RateResetDto? currentRateReset)
     {
         return terms.RateTypeKind switch
@@ -306,8 +366,12 @@ internal static class DirectLendingServiceSupport
     }
 
     /// <summary>Validates a new restructuring before either service changes retained state.</summary>
-    public static DirectLendingCommandError? ValidateRestructuringRequest(RestructureLoanRequest request, decimal principalOutstanding)
-        => request.Reason is null
+    public static DirectLendingCommandError? ValidateRestructuringRequest(
+        RestructureLoanRequest request, decimal principalOutstanding, int currentTermsVersion)
+        => request.ExpectedTermsVersion is { } expected && expected != currentTermsVersion
+            ? new DirectLendingCommandError(DirectLendingErrorCode.Conflict,
+                "The loan terms changed after they were read. Reload the loan before restructuring it.")
+            : request.Reason is null
             ? new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Restructuring reason must be supplied.")
             : ValidateRestructuringHaircut(request.HaircutAmount, principalOutstanding)
                 ?? (request.NewTerms is not null ? ValidateTerms(request.NewTerms) : null);
@@ -553,9 +617,12 @@ internal static class DirectLendingServiceSupport
         DirectLendingOutboxMessageWrite CreateOutboxMessage(string topic)
             => new(
                 topic,
-                // Each restructuring and committed remittance needs its own handoff. A loan-wide
-                // key collides with loan.created under the (topic, message_key) unique constraint.
-                metadata.Remittance is not null || eventType is "loan.restructured" or "LoanRestructured"
+                // Every event drafts its own journal, and each restructuring and committed remittance
+                // needs its own handoff. A loan-wide key collides with loan.created under the
+                // (topic, message_key) unique constraint, which silently drops the later message.
+                // Projection and reconciliation stay loan-wide otherwise: a projection starts at its
+                // as-of date, so one per event would drop amounts already due from the obligations.
+                topic == "direct-lending.journal.requested" || metadata.Remittance is not null || eventType is "loan.restructured" or "LoanRestructured"
                     ? $"{loanId:D}/{sourceEventId:D}"
                     : loanId.ToString("D"),
                 JsonSerializer.Serialize(new

@@ -81,7 +81,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
     }
 
     [Fact]
-    public async Task AddMarketDataServices_FailClosedPosture_WithholdsUnattributedDirectLendingWorkers()
+    public async Task AddMarketDataServices_FailClosedPosture_WithholdsOnlyTheUnattributedAccrualWorker()
     {
         using var environment = CompositionRegistrationTestEnvironment.Enable();
         environment.Set(TenantScopeEnforcementOptions.EnvironmentVariable, "fail-closed");
@@ -91,7 +91,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
             WriteConfig(artifacts.RootPath),
             enableProcessWideHostedServices: true);
 
-        hostedServices.Should().NotContain("DirectLendingOutboxDispatcher");
+        hostedServices.Should().Contain("DirectLendingOutboxDispatcher", "each outbox message retains its own tenant");
         hostedServices.Should().NotContain("DailyAccrualWorker");
         hostedServices.Should().Contain(
             "ProjectionReconciliationHostedService",
@@ -101,7 +101,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AddMarketDataServices_LateStrictOverride_WithholdsWorkers(bool useFactory)
+    public async Task AddMarketDataServices_LateStrictOverride_WithholdsWorkersWithoutRetainedTenants(bool useFactory)
     {
         using var environment = CompositionRegistrationTestEnvironment.Enable();
         using var artifacts = TestArtifactDirectory.Create(nameof(ProcessWideHostedServiceRegistrationTests));
@@ -113,7 +113,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
                 services.AddSingleton(TenantScopeEnforcementOptions.FailClosed);
         });
         workers.Should().NotContain("DailyAccrualWorker");
-        workers.Should().NotContain("DirectLendingOutboxDispatcher");
+        workers.Should().Contain("DirectLendingOutboxDispatcher", "each outbox message retains its own tenant");
         workers.Should().Contain("ProjectionReconciliationHostedService");
     }
 
@@ -141,7 +141,6 @@ public sealed class ProcessWideHostedServiceRegistrationTests
             .Select(service => service switch
             {
                 TenantPostureHostedService<DailyAccrualWorker> gate => gate.ActiveWorkerType?.Name,
-                TenantPostureHostedService<DirectLendingOutboxDispatcher> gate => gate.ActiveWorkerType?.Name,
                 _ => service.GetType().Name
             })
             .OfType<string>()

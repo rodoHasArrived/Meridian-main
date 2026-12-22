@@ -66,6 +66,7 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
 | `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
 | `HLS` | Holdings risk and cross-domain product review | 2026-12-21 | 28 | 4 built (holdings loss study); the rest open: [review](../reviews/holdings-loss-study-2026-12-21.md) | — |
+| `HSC` | Forward-looking scenarios and financial resilience | 2026-12-22 | 24 | 5 built (holdings scenario); the rest open: [review](../reviews/holdings-scenario-2026-12-22.md) | — |
 | `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
@@ -148,7 +149,7 @@ reach a strategy decision or an order.
 | `SOG-X1` | One ID chain: decision → intent → order → fill → ledger | Partial. `IntentId` binds to the order; `DesignerDecisionRecorder` exists unlinked. A strategy run now retains its decision price on each order (`OrderRequest.DecisionReference`) and execution quality splits cost into decision→dispatch and dispatch→fill. No decision ID is carried, and unfilled quantity has no opportunity cost. | M–L | `W13-OMS-001` | Add `DecisionId` to the intent contract |
 | `DEP-11` | Full order state machine with legal transitions | Partial. `OrderLifecycleManager` was replaced by `OrderStateTable`, which blocks terminal→non-terminal moves only. | S | `W13-OMS-001` | Explicit transition table with rejection tests |
 | `DEP-1` | Risk residuals | Partial. The workstation no longer shows the empty VaR tile; the [holdings loss study](../../operators/holdings-loss-study.md) calculates it with its evidence (2026-12-21). The always-empty `Var95` contract field remains in `WorkstationEndpoints.PositionValuation.cs`. `RiskContext.RecentOrderRate` was removed; order rate lives in `OrderRateThrottle`. | S | — | Remove the `Var95` field once no client reads it |
-| `HV-1` | Paper/live TCA and best-execution report pack | Partial. `SessionTcaReporter` behind `GET .../sessions/{id}/tca`; no dashboard consumer and no report pack. Shortfall from the decision price is in the journal's execution-quality report, not in the session report. | M | — | Browser panel over the existing session TCA endpoint |
+| `HV-1` | Paper/live TCA and best-execution report pack | Partial. Session cost analysis is shown in the browser (`trading-screen.paper-session-tca.tsx`) and on the desktop (`PaperSessionTcaViewModel`); there is no report pack. Shortfall from the decision price is in the journal's execution-quality report, not in the session report. | M | — | Report pack over the existing session TCA endpoint |
 | `HV-2` | Alpaca gateway inside promotion and governance | Partial. Gateway is wired through `ProviderFactory` and used by brokerage sync and reconciliation; promotion and governance do not reference it. Live authority stays out of scope under `W13-OMS-001`. | M | `W13-OMS-001` | None until live authority is in scope |
 
 ### 4. Reconciliation and close
@@ -220,7 +221,7 @@ Each session found the same few problems from a different angle.
 
 1. **Built but not wired, declared but dead.** Tested components with no runtime caller: the
    alerting registries (`DEP-2`), cross-provider reconciliation outside the data layer (`SOG`),
-   session TCA with no screen (`HV-1`), `DataSamplingService` (`SOG-X4`). Wiring or deleting these
+   `DataSamplingService` (`SOG-X4`). Wiring or deleting these
    is usually cheaper than any new surface.
 2. **Silent failure is the common enemy.** Swallowed errors, "enabled" shown as "connected",
    cost-basis marks shown as live, previews that look like postings. Each fix replaces a silent gap

@@ -158,6 +158,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
+    public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -855,6 +856,7 @@ public static class UiApiRoutes
     public const string PortfolioExposure = "/api/portfolio/exposure";
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
+    public const string PortfolioScenario = "/api/portfolio/scenario";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
@@ -901,6 +903,7 @@ public static class UiApiRoutes
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
+    public const string PromotionApprovalReadiness = "/api/promotion/readiness";
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
@@ -982,6 +985,7 @@ public static class UiApiRoutes
     // Setup Assistant: host-evaluated capability readiness and personal setup progress
     public const string SetupAssistant = "/api/workstation/setup-assistant";
     public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
+    public const string SetupAssistantPageReadiness = "/api/workstation/setup-assistant/page-readiness";
     public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
@@ -1136,6 +1140,7 @@ public static class UiApiRoutes
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
     public const string ReconciliationMarginStressRuns = "/api/workstation/reconciliation/margin-control/stress-runs";
+    public const string ReconciliationMarginStressCompare = "/api/workstation/reconciliation/margin-control/stress-runs/compare";
     public const string ReconciliationMarginStressRunById = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}";
     public const string ReconciliationMarginStressRunVerify = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}/verify";
     public const string ReconciliationCashTransfers = "/api/workstation/reconciliation/cash-transfers";
@@ -1144,6 +1149,36 @@ public static class UiApiRoutes
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingFacilityPreview = "/api/loans/{loanId:guid}/facility/preview";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
+    /// <summary>Loan servicing lifecycle. Commands need <c>ManageDirectLending</c>; reads need the view permission.</summary>
+    public const string DirectLendingLoans = "/api/loans";
+    public const string DirectLendingLoanById = "/api/loans/{loanId:guid}";
+    public const string DirectLendingActivate = "/api/loans/{loanId:guid}/activate";
+    public const string DirectLendingServicingState = "/api/loans/{loanId:guid}/servicing-state";
+    public const string DirectLendingDrawdowns = "/api/loans/{loanId:guid}/drawdowns";
+    public const string DirectLendingDailyAccruals = "/api/loans/{loanId:guid}/accruals/daily";
+    public const string DirectLendingPayments = "/api/loans/{loanId:guid}/payments";
+    /// <summary>Shows how a payment would be allocated, through the payment command's own decision. Records nothing.</summary>
+    public const string DirectLendingPaymentPreview = "/api/loans/{loanId:guid}/payments/preview";
+    public const string DirectLendingFees = "/api/loans/{loanId:guid}/fees";
+    public const string DirectLendingWriteOffs = "/api/loans/{loanId:guid}/writeoffs";
+    public const string DirectLendingStatusTransitions = "/api/loans/{loanId:guid}/status-transitions";
+    public const string DirectLendingRestructures = "/api/loans/{loanId:guid}/restructures";
+    public const string DirectLendingPik = "/api/loans/{loanId:guid}/pik";
+    public const string DirectLendingCollateral = "/api/loans/{loanId:guid}/collateral";
+    public const string DirectLendingCollateralValue = "/api/loans/{loanId:guid}/collateral/value";
+    public const string DirectLendingCollateralRemove = "/api/loans/{loanId:guid}/collateral/remove";
+    public const string DirectLendingUnappliedCashApply = "/api/loans/{loanId:guid}/unapplied-cash/apply";
+    public const string DirectLendingUnappliedCashRefund = "/api/loans/{loanId:guid}/unapplied-cash/refund";
+    public const string DirectLendingCashTransactions = "/api/loans/{loanId:guid}/cash-transactions";
+    public const string DirectLendingPaymentAllocations = "/api/loans/{loanId:guid}/payment-allocations";
+    public const string DirectLendingJournals = "/api/loans/{loanId:guid}/journals";
+    public const string DirectLendingJournalPost = "/api/journals/{journalEntryId:guid}/post";
+    public const string DirectLendingProjections = "/api/loans/{loanId:guid}/projections";
+    public const string DirectLendingReconcile = "/api/loans/{loanId:guid}/reconcile";
+    public const string DirectLendingReconciliationRuns = "/api/loans/{loanId:guid}/reconciliation-runs";
+    public const string DirectLendingReconciliationResults = "/api/reconciliation/{runId:guid}/results";
+    public const string DirectLendingReconciliationExceptions = "/api/reconciliation/exceptions";
+    public const string DirectLendingReconciliationExceptionResolve = "/api/reconciliation/exceptions/{exceptionId:guid}/resolve";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>
@@ -1404,6 +1439,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderProviderSensitivity = "/api/workstation/strategy/builder/provider-sensitivity";
     public const string WorkstationStrategyBuilderPeriods = "/api/workstation/strategy/builder/periods";
     public const string WorkstationStrategyBuilderCombination = "/api/workstation/strategy/builder/combination";
+    public const string WorkstationStrategyBuilderPlacebo = "/api/workstation/strategy/builder/placebo";
     public const string WorkstationStrategyBuilderScanUniverse = "/api/workstation/strategy/builder/scan/universe";
     public const string WorkstationStrategyBuilderScanSignals = "/api/workstation/strategy/builder/scan/signals";
     public const string WorkstationStrategyBuilderScanPairs = "/api/workstation/strategy/builder/scan/pairs";

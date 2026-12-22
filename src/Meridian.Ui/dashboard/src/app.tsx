@@ -115,6 +115,7 @@ import { DegradedModeBanner } from "@/components/meridian/degraded-mode-banner";
 import { resolveWorkstationDataProvenance } from "@/app-shell.data-provenance-badge";
 import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
+import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
@@ -175,6 +176,7 @@ const ImportStartScreen = lazy(() => import("@/screens/import-start-screen").the
 const InstrumentDossierScreen = lazy(() => import("@/screens/instrument-dossier-screen").then((module) => ({ default: module.InstrumentDossierScreen })));
 const EvidenceWorkbenchScreen = lazy(() => import("@/screens/evidence-workbench-screen").then((module) => ({ default: module.EvidenceWorkbenchScreen })));
 const AccountingScreen = lazy(() => import("@/screens/accounting-screen").then((module) => ({ default: memo(module.AccountingScreen) })));
+const AccountingTrialBalanceFileScreen = lazy(() => import("@/screens/accounting-trial-balance-file-screen").then((module) => ({ default: module.AccountingTrialBalanceFileScreen })));
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
 const PortfolioAccountActivityScreen = lazy(() => import("@/screens/portfolio-account-activity-screen").then((module) => ({ default: module.PortfolioAccountActivityScreen })));
@@ -1220,6 +1222,7 @@ function AppShell({
           <div className="workbench-scroll">
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
+            <PageReadinessNotice page={pathname} enabled={!usingDevelopmentFixtures} />
             {shell.canRenderRoutes ? (
               <RouteErrorBoundary routeKey={routeErrorContext.routeKey} context={routeErrorContext}>
                 <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.routePresentation.workspaceLabel ?? shell.routePresentation.pageTitle}`} />}>
@@ -1274,6 +1277,7 @@ function AppShell({
                   <Route path="/accounting/accounts/detail" element={<AccountDetailScreen data={accounting} />} />
                   <Route path="/accounting/journal-entries/detail" element={<JournalEntryDetailScreen />} />
                   <Route path="/accounting/reconciliation/match" element={<ReconciliationMatchWorkbenchScreen data={accounting} />} />
+                  <Route path="/accounting/reconciliation/trial-balance-file" element={<AccountingTrialBalanceFileScreen />} />
                   <Route path="/accounting/statement-import" element={<StatementImportScreen />} />
                   <Route path="/accounting/capital-calls" element={<CapitalCallIssuanceScreen session={session} />} />
                   <Route path="/accounting/margin-control" element={<MarginControlCenterScreen />} />

@@ -56,7 +56,10 @@
   </ItemGroup>
 
   <ItemGroup Label="ASP.NET Core">
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <!-- Transitive pin: Swashbuckle.AspNetCore only requires Microsoft.OpenApi 2.7.5. Keep the
+         2.13.0 that Microsoft.AspNetCore.OpenApi used to pull in before that unused reference
+         was removed (2026-12-21), so the Swagger document library does not move backwards. -->
+    <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>
 
