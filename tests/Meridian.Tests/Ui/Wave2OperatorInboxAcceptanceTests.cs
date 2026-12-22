@@ -3,6 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Tests.Shared.Execution;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -250,16 +251,8 @@ public sealed class Wave2OperatorInboxAcceptanceTests
             new CreatePaperSessionDto("strat-ready", "Ready Test", 100_000m));
 
         // Apply fill and verify replay
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "TEST",
-            Quantity = 1,
-            FillPrice = 100m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("TEST", 1m, 100m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         var replay = await sessionService.VerifyReplayAsync(
             session.SessionId,
@@ -400,16 +393,8 @@ public sealed class Wave2OperatorInboxAcceptanceTests
         var session = await sessionService.CreateSessionAsync(
             new CreatePaperSessionDto("strat-bounded", "Bounded Test", 100_000m));
 
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "TEST",
-            Quantity = 1,
-            FillPrice = 100m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("TEST", 1m, 100m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         var replay = await sessionService.VerifyReplayAsync(
             session.SessionId,

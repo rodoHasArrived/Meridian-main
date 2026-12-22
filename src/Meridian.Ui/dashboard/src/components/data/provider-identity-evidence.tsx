@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { resolveProviderIntegrationIdentity } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type { ProviderIntegrationStagingIdentityResolutionPreview, ProviderIntegrationStagingIdentityResolutionRow } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 export function ProviderIdentityEvidence({ preview, onResolved }: {
   preview: ProviderIntegrationStagingIdentityResolutionPreview;
@@ -69,7 +70,7 @@ function IdentityEvidenceRow({ connectionId, row, onResolved }: {
         </tr>)}</tbody>
       </table>
     </div>
-    {row.operatorResolution ? <p className="mt-2 text-muted-foreground">Retained choice: {row.operatorResolution.selectedSecurityId} · {row.operatorResolution.reviewedBy} · {row.operatorResolution.reviewedAt}<br />{row.operatorResolution.reason}</p> : null}
+    {row.operatorResolution ? <p className="mt-2 text-muted-foreground">Retained choice: {row.operatorResolution.selectedSecurityId} · {row.operatorResolution.reviewedBy} · <TimeText value={row.operatorResolution.reviewedAt} precision="second" /><br />{row.operatorResolution.reason}</p> : null}
     {reviewable && choices.length > 0 ? <div className="mt-2 grid gap-2">
       <label>Chosen security<Select className="mt-1 w-full" value={selection} onChange={(event) => setSelection(event.target.value)} disabled={busy}>
         <option value="">Select an active match</option>

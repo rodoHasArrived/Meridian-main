@@ -72,7 +72,7 @@ public sealed class StrategyRunReviewService(
     {
         var loaded = SelectRun(load, run.RunId, scope);
         var reviews = loaded.Intact;
-        var readScope = scope ?? RetainedScopeOf(run);
+        var readScope = scope ?? StrategyRunRepositoryVisibility.RetainedScopeOf(run);
         var latest = reviews.Count > 0 ? reviews[^1] : null;
         var hold = run.RunType == RunType.Paper ? HoldReason(run, loaded) : null;
         var (comparison, researchLost) = await ReadComparisonAsync(run, latest?.ResearchRunId, readScope, ct).ConfigureAwait(false);
@@ -303,7 +303,7 @@ public sealed class StrategyRunReviewService(
             return $"names review {id}, which concludes {cited.Conclusion}";
 
         // An unscoped caller has already been given the run; read its research within the run's own scope.
-        var readScope = scope ?? RetainedScopeOf(paperRun);
+        var readScope = scope ?? StrategyRunRepositoryVisibility.RetainedScopeOf(paperRun);
         var (comparison, researchLost) = await ReadComparisonAsync(paperRun, cited.ResearchRunId, readScope, ct).ConfigureAwait(false);
         if (researchLost || DescribeChanges(cited, paperRun, comparison, researchLost).Count > 0 ||
             !string.Equals(cited.Fingerprint, ComputeFingerprint(paperRun, comparison), StringComparison.Ordinal))
@@ -341,11 +341,6 @@ public sealed class StrategyRunReviewService(
 
     private async Task<RunReviews> LoadRunAsync(string runId, StrategyRunReadScope? scope, CancellationToken ct) =>
         SelectRun(await store.LoadAsync(ct).ConfigureAwait(false), runId, scope);
-
-    private static StrategyRunReadScope RetainedScopeOf(StrategyRunEntry run) =>
-        StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retained)
-            ? new StrategyRunReadScope(retained.TenantId, retained.CompanyId)
-            : new StrategyRunReadScope(null, null);
 
     private static RunReviews SelectRun(StrategyRunReviewLoad load, string runId, StrategyRunReadScope? scope)
     {

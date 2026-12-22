@@ -87,10 +87,7 @@ internal sealed class BrokerOrderSweep(
             // Defensive: GetOpenOrdersAsync should already return only working orders, but a
             // terminal row slipping through would make the sweep report a failure over an order
             // that cannot fill.
-            .Where(static order => order.Status is OrderStatus.PendingNew
-                or OrderStatus.Accepted
-                or OrderStatus.PartiallyFilled
-                or OrderStatus.PendingCancel)
+            .Where(static order => OrderStatusFacts.IsWorking(order.Status))
             .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
             .ToList();
 
@@ -206,10 +203,7 @@ internal sealed class BrokerOrderSweep(
                 ?? throw new InvalidOperationException("The broker did not return an open-order book.");
             return (
                 brokerOrders
-                    .Where(static order => order.Status is OrderStatus.PendingNew
-                        or OrderStatus.Accepted
-                        or OrderStatus.PartiallyFilled
-                        or OrderStatus.PendingCancel)
+                    .Where(static order => OrderStatusFacts.IsWorking(order.Status))
                     .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
                     .ToList(),
                 null);

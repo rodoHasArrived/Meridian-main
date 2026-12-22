@@ -1,3 +1,4 @@
+import { LocalDateText } from "@/components/ui/local-date-text";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -181,7 +182,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
         onSave={(draft, note) => void mutate(editor.mutation, draft, note)} onCancel={() => { setEditor(null); lastCommand.current = null; setConflict(false); }} /> : null}
       {detail ? <section className="space-y-4 border-t border-border pt-4" aria-label={`Agreement ${detail.code}`}>
         <h3 className="font-semibold">{detail.code} · {detail.name}</h3>
-        <p className="text-sm">{detail.effectiveStatus} as of {detail.asOf} · {detail.currency} · Applicable version {detail.applicableRevision?.agreementVersion ?? "none"}; latest approved version {detail.latestApprovedVersion ?? "none"}</p>
+        <p className="text-sm">{detail.effectiveStatus} as of <LocalDateText value={detail.asOf} /> · {detail.currency} · Applicable version {detail.applicableRevision?.agreementVersion ?? "none"}; latest approved version {detail.latestApprovedVersion ?? "none"}</p>
         {detail.migrationWarnings?.length ? <div role="status" className="space-y-1 rounded border border-warning/40 bg-warning/10 p-3 text-sm" aria-label="Legal agreement migration warnings"><p className="font-semibold">Lifecycle migration evidence needs review</p><ul className="list-disc space-y-1 pl-5">{detail.migrationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
         <IntercompanyAgreementOverview key={`${detail.agreementId}:${detail.asOf}`} agreementId={detail.agreementId} asOf={detail.asOf} initialLedgerBookId={initialLedgerBookId} load={services.getIntercompanyAgreementOverview} />
         {detail.applicableRevision ? <RevisionSummary revision={detail.applicableRevision} /> : <p className="text-sm text-muted-foreground">There is no approved revision effective on this date.</p>}

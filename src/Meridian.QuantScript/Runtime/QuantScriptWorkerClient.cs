@@ -77,7 +77,14 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
         // Bubblewrap remains as the namespace supervisor alongside the worker.
         var processLimit = sandboxed ? checked(options.MaxWorkerProcessCount + 1) : options.MaxWorkerProcessCount;
         using var cgroup = new WorkerCgroup(logger);
-        var launch = StartWorker(options, sandboxed, processLimit, cgroup, logger, DefaultStart);
+        // Bubblewrap ties --die-with-parent to the forking thread, so a sandboxed launch runs on
+        // the long-lived launcher thread rather than a thread-pool thread that may retire mid-run.
+        // The whole spawn-locked region moves there, so the lock is entered and released on the
+        // thread that forks and the launcher never waits on a lock its caller holds.
+        var launch = sandboxed
+            ? await LinuxWorkerSandbox.LaunchAsync(
+                () => StartWorker(options, sandboxed, processLimit, cgroup, logger, DefaultStart)).ConfigureAwait(false)
+            : StartWorker(options, sandboxed, processLimit, cgroup, logger, DefaultStart);
         await using var parentToWorker = launch.ParentToWorker;
         await using var workerToParent = launch.WorkerToParent;
         if (launch.Failure is not null)

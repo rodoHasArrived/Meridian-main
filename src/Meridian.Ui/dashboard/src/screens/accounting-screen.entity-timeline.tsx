@@ -28,7 +28,7 @@ export function EntityLifecycleTimeline({ scope }: { scope: EntityOperationScope
     <OperationField label="Timeline as of (UTC)" value={asOf} onChange={setAsOf} type="date" required />
   </FormGrid><PanelReload reload={() => { if (drafting && !timeline.error && !currentLifecycle.error) return; timeline.refresh(); currentLifecycle.refresh(); }} failed={Boolean(timeline.error || currentLifecycle.error)} busy={timeline.loading} what="entity timeline" />
     <OperationError error={timeline.error} />{timeline.loading ? <p role="status">Loading shared entity history…</p> : null}
-    {timeline.data ? <div className="space-y-4"><p className="text-sm"><strong>{timeline.data.entity.name}</strong> · {timeline.data.entity.baseCurrency} · server as of {timeline.data.asOf}</p>
+    {timeline.data ? <div className="space-y-4"><p className="text-sm"><strong>{timeline.data.entity.name}</strong> · {timeline.data.entity.baseCurrency} · server as of <TimeText value={timeline.data.asOf} precision="second" /></p>
       {timeline.data.warnings.map((warning, index) => <p role="status" className="text-sm text-warning" key={index}>{warning}</p>)}
       <EntityOperationTable label="Entity lifecycle timeline" rows={timeline.data.lifecycleRevisions.flatMap((revision) => revision.timeline.map((state) => ({ revision, state })))} getRowId={({ revision, state }) => `${revision.revision}:${state.transitionId}`} emptyText="No lifecycle windows are retained."
         columns={[
