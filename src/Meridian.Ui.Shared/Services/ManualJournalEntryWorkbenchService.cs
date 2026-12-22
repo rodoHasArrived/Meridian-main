@@ -36,6 +36,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
     private readonly IControlledCloseAuthorizationStore? _controlledCloseAuthorizations;
     private readonly Meridian.FinancialOperations.Intercompany.IntercompanyLedgerPostingAuthority? _intercompanyPostingAuthority;
     private readonly IConsolidationFxAuthority? _intercompanyFxAuthority;
+    private readonly FundUnitRegisterService? _unitRegister;
     private readonly Meridian.Application.FundStructure.LifecycleLedgerPostingAuthority? _lifecycleCloseAuthority;
 
     public ManualJournalEntryWorkbenchService(
@@ -59,7 +60,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         IControlledCloseAuthorizationStore? controlledCloseAuthorizations = null,
         Meridian.Application.FundStructure.LifecycleLedgerPostingAuthority? lifecycleCloseAuthority = null,
         Meridian.FinancialOperations.Intercompany.IntercompanyLedgerPostingAuthority? intercompanyPostingAuthority = null,
-        IConsolidationFxAuthority? intercompanyFxAuthority = null)
+        IConsolidationFxAuthority? intercompanyFxAuthority = null,
+        FundUnitRegisterService? unitRegister = null)
     {
         _draftStore = draftStore ?? throw new ArgumentNullException(nameof(draftStore));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
@@ -74,6 +76,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         _lifecycleCloseAuthority = lifecycleCloseAuthority;
         _intercompanyPostingAuthority = intercompanyPostingAuthority;
         _intercompanyFxAuthority = intercompanyFxAuthority;
+        _unitRegister = unitRegister;
         _mutationRecovery = mutationRecovery ?? DefaultMutationRecoveryFor(draftStore);
         _recurringStore = recurringStore;
         _consolidationGuard = consolidationGuard;
@@ -373,6 +376,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             TreasuryContext = existing is not null &&
                 (existing.PrivateCapitalAuthorityJson is not null ||
                  DistributionDeclarationDraftProducer.IsDeclarationDraft(existing) ||
+                 FundUnitCapitalJournals.IsRegisterKey(existing.TreasuryContext?.IdempotencyKey) ||
                  existing.RequiresRecurringJournalEvidence || existing.RecurringJournalEvidenceJson is not null ||
                  RecurringJournalEvidenceGuard.IsRecurring(existing.TreasuryContext?.IdempotencyKey) ||
                  existing.RequiresValuationMarkEvidence || existing.ValuationMarkEvidenceJson is not null ||
@@ -1801,6 +1805,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             {
                 TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
                 { IdempotencyKey = Meridian.FinancialOperations.Ledger.Exchange.JournalFileStaging.CorrectionIdentity(posted.JournalEntryId, correctionId) }
+            };
+        }
+        if (FundUnitCapitalJournals.IsRegisterKey(posted.TreasuryContext?.IdempotencyKey))
+        {
+            // The clone would otherwise reuse the posted journal's identity for different content.
+            correction = correction with
+            {
+                TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
+                { IdempotencyKey = FundUnitCapitalJournals.CorrectionKey(posted.JournalEntryId, correctionId) }
             };
         }
         if (posted.ThreeWayFeeCorrection is not null)

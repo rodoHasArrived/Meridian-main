@@ -19,7 +19,7 @@ namespace Meridian.FinancialOperations.PrivateCapital;
 /// event, or one missing from the middle of the history, is refused on the next read. A command identity is applied once: repeating it
 /// returns the register as it stands, and reusing it for different input is refused.
 /// </remarks>
-public sealed class FundUnitRegisterService(
+public sealed partial class FundUnitRegisterService(
     IPrivateCapitalRecordStore store, ILedgerJournalStore? journals = null, TimeProvider? timeProvider = null)
 {
     internal const string RecordKind = "fund-unit-register-event";
@@ -237,92 +237,6 @@ public sealed class FundUnitRegisterService(
         Guid statementId, CancellationToken ct = default) =>
         (await LoadAsync(scope, shareClassId, null, ct).ConfigureAwait(false)).Compare(statementId);
 
-    /// <summary>
-    /// Compares each dealt order with the journals whose fund event identifier is that order. Only
-    /// investor equity in the book currency counts. A journal and the reversal that cancels it are left out.
-    /// </summary>
-    /// <exception cref="NotSupportedException">No ledger journal store is configured.</exception>
-    public async Task<FundUnitLedgerTieOut> TieOutAsync(PrivateCapitalScopeDto scope, string shareClassId, CancellationToken ct = default)
-    {
-        scope = PrivateCapitalAuthorityRules.NormalizeScope(scope);
-        if (journals is null)
-            throw new NotSupportedException("The ledger tie-out needs a configured ledger journal store.");
-        var state = await LoadAsync(scope, shareClassId, null, ct).ConfigureAwait(false);
-        var classes = await ListAsync(scope, ct).ConfigureAwait(false);
-        if (classes.Any(static item => !item.IsReadable))
-            throw new InvalidDataException("Another class register in this ledger book failed its integrity check.");
-        var posted = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: scope.LedgerBookId), ct).ConfigureAwait(false);
-        var byEvent = WithoutReversed(posted, scope.Currency).Where(record => IsDealing(record.Entry.Metadata.FundEventType)
-                && !Conflicts(record.Entry.Metadata.Tags?.GetValueOrDefault("tenantId"), scope.TenantId)
-                && !Conflicts(record.Entry.Metadata.Tags?.GetValueOrDefault("companyId"), scope.CompanyId))
-            .ToLookup(static record => record.Entry.Metadata.FundEventId?.Trim() ?? "", StringComparer.OrdinalIgnoreCase);
-
-        var rows = new List<FundUnitLedgerTieRow>();
-        var movements = state.Movements();
-        foreach (var movement in movements)
-        {
-            var amount = movement.Kind == FundDealingOrderKind.Subscription ? movement.CashAmount : -movement.CashAmount;
-            var records = byEvent[movement.MovementId].ToArray();
-            var ids = records.Select(static record => record.Entry.JournalEntryId).ToArray();
-            if (records.Length == 0)
-            {
-                rows.Add(new(movement.MovementId, movement.InvestorId, movement.DealingDate, amount, null,
-                    FundUnitLedgerTieStatus.NotPosted, ids, "No posted journal carries this order as its fund event."));
-                continue;
-            }
-            var equity = Equity(records, scope.Currency);
-            var issue = equity is null ? $"A journal line is not evidenced in {scope.Currency}."
-                : equity != amount ? "Posted investor equity differs from the dealt amount."
-                : records.Any(record => !Same(record.Entry.Metadata.InvestorId, movement.InvestorId)) ? "A journal names a different investor."
-                : records.Any(record => EffectiveDate(record) != movement.DealingDate) ? "A journal is effective on a different date."
-                : null;
-            rows.Add(new(movement.MovementId, movement.InvestorId, movement.DealingDate, amount, equity,
-                issue is null ? FundUnitLedgerTieStatus.Matched : FundUnitLedgerTieStatus.Differs, ids, issue));
-        }
-
-        // Another class in this book may own the event; only an event no class dealt is unexplained.
-        var dealt = movements.Select(static movement => movement.MovementId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var other in classes.Where(item => item.ShareClassId != state.ShareClassId))
-            dealt.UnionWith((await LoadAsync(scope, other.ShareClassId, null, ct).ConfigureAwait(false)).Movements().Select(static movement => movement.MovementId));
-        foreach (var group in byEvent.Where(group => !dealt.Contains(group.Key)).OrderBy(static group => group.Key, StringComparer.Ordinal))
-        {
-            var records = group.ToArray();
-            rows.Add(new(group.Key, records[0].Entry.Metadata.InvestorId, EffectiveDate(records[0]), null, Equity(records, scope.Currency),
-                FundUnitLedgerTieStatus.NotInRegister, records.Select(static record => record.Entry.JournalEntryId).ToArray(),
-                group.Key.Length == 0 ? "A posted capital journal names no fund event." : "No class register in this book dealt this order."));
-        }
-
-        var registerTotal = rows.Sum(static row => row.RegisterAmount ?? 0m);
-        var ledgerTotal = rows.Sum(static row => row.LedgerAmount ?? 0m);
-        return new(scope, state.ShareClassId, state.Revision, registerTotal, ledgerTotal, ledgerTotal - registerTotal,
-            rows.All(static row => row.Status == FundUnitLedgerTieStatus.Matched), rows);
-    }
-
-    private static IEnumerable<LedgerJournalEntryRecord> WithoutReversed(IReadOnlyList<LedgerJournalEntryRecord> posted, string currency)
-    {
-        var originals = posted.ToLookup(static record => record.Entry.JournalEntryId);
-        var cancelled = new HashSet<Guid>();
-        foreach (var reversal in posted)
-            // A rebooking or a partial reversal also names its source but leaves capital posted, so only an exact cancellation counts.
-            if (ReversedJournal(reversal) is { } source && originals[source].FirstOrDefault() is { } original && Equity([original, reversal], currency) == 0m)
-                cancelled.UnionWith([source, reversal.Entry.JournalEntryId]);
-        return posted.Where(record => !cancelled.Contains(record.Entry.JournalEntryId));
-    }
-
-    private static Guid? ReversedJournal(LedgerJournalEntryRecord record) =>
-        Guid.TryParse(record.Entry.Metadata.Tags?.GetValueOrDefault(LedgerJournalReversal.ReversalOfTag), out var tagged) ? tagged
-            : record.PostingKind == LedgerPostingKindDto.Adjustment ? record.SourceJournalEntryId : null;
-
-    private static decimal? Equity(IEnumerable<LedgerJournalEntryRecord> records, string currency)
-    {
-        var lines = records.SelectMany(static record => record.Entry.Lines).Where(static line => line.Account.AccountType == LedgerAccountType.Equity).ToArray();
-        return lines.Length == 0 || lines.Any(line => line.Currency is { } evidence && !Same(evidence.FunctionalCurrency, currency))
-            ? null : lines.Sum(static line => line.Credit - line.Debit);
-    }
-
-    private static DateOnly EffectiveDate(LedgerJournalEntryRecord record) =>
-        record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
-
     private DateOnly Today => DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
 
     private async Task<FundUnitRegisterState> LoadAsync(PrivateCapitalScopeDto scope, string shareClassId, DateTimeOffset? knownAt, CancellationToken ct)
@@ -509,8 +423,4 @@ public sealed class FundUnitRegisterService(
         }
         return ordered.Select(static item => item.Event).ToArray();
     }
-
-    private static bool IsDealing(string? type) => Same(type, "Subscription") || Same(type, "Redemption");
-    private static bool Conflicts(string? value, string expected) => !string.IsNullOrWhiteSpace(value) && !Same(value, expected);
-    private static bool Same(string? value, string? expected) => string.Equals(value?.Trim(), expected?.Trim(), StringComparison.OrdinalIgnoreCase);
 }
