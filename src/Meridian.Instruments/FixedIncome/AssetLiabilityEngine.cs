@@ -339,46 +339,82 @@ public static class AssetLiabilityEngine
 
         static bool InHorizon(DateOnly date, DateOnly start, DateOnly horizon) => date > start && date <= horizon;
 
-        var stressedFlowIds = new HashSet<string>(StringComparer.Ordinal);
+        var evidence = new List<AlmStressMovementDto>();
+        var changed = new Dictionary<string, int>(StringComparer.Ordinal);
         var flows = inputs.Profile.Flows.Select(flow =>
         {
-            if (flow.Basis != AlmLiabilityBasis.Projected)
-                return flow;
-            var amount = flow.Amount is { } value && stress.ProjectedLiabilityIncreasePercent > 0m
+            var projected = flow.Basis == AlmLiabilityBasis.Projected;
+            var amount = projected && flow.Amount is { } value && stress.ProjectedLiabilityIncreasePercent > 0m
                 ? value * (1m + stress.ProjectedLiabilityIncreasePercent / 100m)
                 : flow.Amount;
-            // An overdue flow is already treated as payable on the start date; acceleration never moves a flow before it.
-            var date = flow.PaymentDate > start && stress.ProjectedLiabilityAccelerationDays > 0
+            var original = flow.PaymentDate < start ? start : flow.PaymentDate;
+            var date = projected && flow.PaymentDate > start && stress.ProjectedLiabilityAccelerationDays > 0
                 ? DateOnly.FromDayNumber(Math.Max(start.DayNumber, flow.PaymentDate.DayNumber - stress.ProjectedLiabilityAccelerationDays))
                 : flow.PaymentDate;
-            if (amount == flow.Amount && date == flow.PaymentDate)
-                return flow;
-            stressedFlowIds.Add(flow.FlowId);
+            var effective = date < start ? start : date;
+            if (amount != flow.Amount || date != flow.PaymentDate)
+                changed[flow.Currency] = changed.GetValueOrDefault(flow.Currency) + 1;
+            if (effective <= horizon || amount != flow.Amount || date != flow.PaymentDate)
+            {
+                var reasons = new List<string>();
+                if (effective > horizon)
+                    reasons.Add("Outside funding horizon");
+                else if (original > horizon)
+                    reasons.Add("Moved into funding horizon");
+                if (flow.PaymentDate < start)
+                    reasons.Add("Overdue payment due at start");
+                if (effective != original)
+                    reasons.Add("Projected payment accelerated");
+                if (amount != flow.Amount)
+                    reasons.Add("Projected payment increased");
+                if (amount is null)
+                    reasons.Add("Payment amount unavailable");
+                evidence.Add(new(stress.Name, flow.Currency, flow.FlowId, null, flow.Basis.ToString(),
+                    flow.PaymentDate, original, effective, -flow.Amount, -amount,
+                    reasons.Count == 0 ? "Unchanged payment" : string.Join(", ", reasons)));
+            }
             return flow with { Amount = amount, PaymentDate = date };
         }).ToArray();
 
         var removed = new Dictionary<string, int>(StringComparer.Ordinal);
         var pushed = new Dictionary<string, int>(StringComparer.Ordinal);
-        var assets = inputs.Assets.Select(asset => asset with
+        var assets = inputs.Assets.Select((asset, position) =>
         {
-            CashFlows = asset.CashFlows.Where(f =>
+            var retained = new List<AlmAssetCashFlowDto>();
+            for (var index = 0; index < asset.CashFlows.Count; index++)
             {
-                // Only positive receipts are removed: payments owed on a short holding stay, so a stress never flatters liquidity.
-                var remove = f.Total > 0m && (defaulted.Contains(asset.SecurityId) || (stress.ExcludeForecastReceipts && f.IsForecast));
-                if (remove && InHorizon(f.PaymentDate, start, horizon))
+                var f = asset.CashFlows[index];
+                // Delay cannot bring a settled receipt back into the funding window.
+                if (asset.Currency != f.Currency || !InHorizon(f.PaymentDate, start, horizon))
+                    continue;
+                var defaults = f.Total > 0m && defaulted.Contains(asset.SecurityId);
+                var excluded = f.Total > 0m && stress.ExcludeForecastReceipts && f.IsForecast;
+                DateOnly? date = f.PaymentDate;
+                var reason = "Unchanged asset flow";
+                if (defaults || excluded)
+                {
+                    date = null;
                     removed[f.Currency] = removed.GetValueOrDefault(f.Currency) + 1;
-                return !remove;
-            }).Select(f =>
-            {
-                // Only positive receipts are delayed: a payment owed on a short holding keeps its due date,
-                // so a delay never pushes an outflow past the horizon and flatters liquidity.
-                if (stress.AssetReceiptDelayDays == 0 || f.Total <= 0m)
-                    return f;
-                var delayed = f with { PaymentDate = f.PaymentDate.AddDays(stress.AssetReceiptDelayDays) };
-                if (InHorizon(f.PaymentDate, start, horizon) && delayed.PaymentDate > horizon)
-                    pushed[f.Currency] = pushed.GetValueOrDefault(f.Currency) + 1;
-                return delayed;
-            }).ToArray()
+                    reason = defaults && excluded ? "Security default and forecast exclusion"
+                        : defaults ? "Security default" : "Forecast excluded";
+                }
+                else if (f.Total > 0m && stress.AssetReceiptDelayDays > 0)
+                {
+                    date = f.PaymentDate.AddDays(stress.AssetReceiptDelayDays);
+                    reason = "Receipt delayed";
+                    if (date > horizon)
+                    {
+                        pushed[f.Currency] = pushed.GetValueOrDefault(f.Currency) + 1;
+                        reason = "Receipt delayed beyond horizon";
+                    }
+                }
+                if (date is { } due)
+                    retained.Add(f with { PaymentDate = due });
+                evidence.Add(new(stress.Name, f.Currency, FormattableString.Invariant($"asset:{position}:{index}"),
+                    f.SecurityId, f.IsForecast ? "Forecast" : "Contractual", f.PaymentDate, f.PaymentDate,
+                    date, f.Total, date is null ? null : f.Total, reason));
+            }
+            return asset with { CashFlows = retained };
         }).ToArray();
 
         var stressed = inputs with
@@ -392,11 +428,16 @@ public static class AssetLiabilityEngine
             var baseLadder = baseLadders.Single(l => l.Currency == currency);
             var ladder = Ladder(stressed, currency);
             var bothComplete = ladder.IsComplete && baseLadder.IsComplete;
-            var stressedCount = flows.Count(f => f.Currency == currency && stressedFlowIds.Contains(f.FlowId));
             return new AlmFundingStressCurrencyDto(currency, ladder.IsComplete, ladder.ClosingLiquidity, ladder.FirstShortfallDate,
                 ladder.LargestShortfall, bothComplete ? ladder.ClosingLiquidity - baseLadder.ClosingLiquidity : null,
                 bothComplete ? baseLadder.FirstShortfallDate is null && ladder.FirstShortfallDate is not null : null,
-                removed.GetValueOrDefault(currency), pushed.GetValueOrDefault(currency), stressedCount, ladder.Issues);
+                removed.GetValueOrDefault(currency), pushed.GetValueOrDefault(currency), changed.GetValueOrDefault(currency), ladder.Issues)
+            {
+                ReserveBreachEpisodes = ladder.ReserveBreachEpisodes,
+                Movements = evidence.Where(m => m.Currency == currency)
+                    .OrderBy(m => m.StressedEffectiveDate is { } date && date < m.OriginalEffectiveDate ? date : m.OriginalEffectiveDate)
+                    .ThenBy(m => m.FlowId, StringComparer.Ordinal).ToArray()
+            };
         }).ToArray();
         return new(FundingStressMethodologyVersion, stress, rows, notes);
     }

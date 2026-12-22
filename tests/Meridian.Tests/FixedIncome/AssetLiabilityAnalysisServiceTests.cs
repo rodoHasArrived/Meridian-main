@@ -98,6 +98,46 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DelayedCoupon_ReopensWithDisplacedReceiptAndTemporaryDeficit()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var due = new DateOnly(2027, 1, 5);
+        var profile = new AlmLiabilityProfileDto("scheduled", "Synthetic", "v1", "fixture", [],
+            [new("claim", due, "USD", 40m, AlmLiabilityBasis.Contractual, "Claim")]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2027, 1, 31))
+        {
+            RunId = "delayed-coupon",
+            FundingStresses = [new("late", AssetReceiptDelayDays: 10)]
+        };
+        var result = await service.AnalyzeAsync(f.Scope, request);
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", result.RunId, new AssetLiabilityAnalysisSnapshotDto(request, result));
+        var saved = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", result.RunId);
+        saved!.Result.Ladders.Single().FirstShortfallDate.Should().BeNull();
+        var row = saved.Result.FundingStresses!.Single().Currencies.Single();
+        row.NewShortfall.Should().BeTrue();
+        row.ClosingLiquidityChange.Should().Be(0m);
+        row.ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(due, 40m, due, new DateOnly(2027, 1, 11), AlmReserveBreachStatus.Recovered));
+        var movements = row.Movements!;
+        movements.Should().HaveCount(2);
+        movements.Should().OnlyContain(m => m.Currency == "USD" && m.Scenario == "late");
+        var receipt = movements.Single(m => m.SecurityId == result.Assets.Single().SecurityId);
+        receipt.FlowId.Should().Be("asset:0:0");
+        receipt.OriginalEffectiveDate.Should().Be(new DateOnly(2027, 1, 1));
+        receipt.StressedEffectiveDate.Should().Be(new DateOnly(2027, 1, 11));
+        receipt.OriginalAmount.Should().Be(40m);
+        receipt.StressedAmount.Should().Be(40m);
+        receipt.Reason.Should().Be("Receipt delayed");
+        var claim = movements.Single(m => m.FlowId == "claim");
+        claim.StressedEffectiveDate.Should().Be(due);
+        claim.StressedAmount.Should().Be(-40m);
+        row.Should().BeEquivalentTo(result.FundingStresses!.Single().Currencies.Single());
+    }
+
+    [Fact]
     public async Task EarlierPaymentInCouponBucket_RetainsTheDatedBreachAfterLiquidityRecovers()
     {
         var f = Fixture.Create();

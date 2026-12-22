@@ -148,6 +148,19 @@ describe("AccountAssetLiabilityPanel", () => {
     const list = vi.fn(async () => [{ runId: "alm-1", generatedAt: "2027-01-01T00:00:00Z", analysisStart: "2027-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc", isComplete: true, currencies: [{ currency: "USD", surplus: "200000", fundingRatio: "1.2", netDv01: "-200", firstShortfallBucketEnd: null, largestShortfall: null }] }]);
     const load = vi.fn(async () => ({ request: { context: result.context } as never, result: {
       ...result, ladders: [{ ...result.ladders[0], firstShortfallDate: "2027-01-20" }],
+      fundingStresses: [{
+        methodologyVersion: "alm-funding-stress-v1", definition: { name: "late", assetReceiptDelayDays: 10 }, notes: [],
+        currencies: [{ currency: "USD", isComplete: true, closingLiquidity: "20000", closingLiquidityChange: "0",
+          firstShortfallDate: "2027-01-20", largestShortfall: "40000", newShortfall: false, receiptsRemoved: 0,
+          receiptsPushedBeyondHorizon: 0, liabilityFlowsStressed: 0, issues: [], movements: [
+            { scenario: "late", currency: "USD", flowId: "asset:0:0", securityId: "note", basis: "Contractual",
+              paymentDate: "2027-01-15", originalEffectiveDate: "2027-01-15", stressedEffectiveDate: "2027-01-25",
+              originalAmount: "20000", stressedAmount: "20000", reason: "Receipt delayed" },
+            { scenario: "late", currency: "USD", flowId: "jan", securityId: null, basis: "Contractual",
+              paymentDate: "2027-01-20", originalEffectiveDate: "2027-01-20", stressedEffectiveDate: "2027-01-20",
+              originalAmount: "-50000", stressedAmount: "-50000", reason: "Unchanged payment" }
+          ] }]
+      }],
       liabilities: [{ ...profile.flows[0], basis: "Contractual" as const, discountFactor: null, presentValue: null, issue: null }]
     } }));
     const compare = vi.fn(async () => ({ baseRunId: "alm-1", compareRunId: "alm-2", holdingsChanged: false, liabilityProfileChanged: true, discountBasisChanged: false, economicDateChanged: false, currencies: [{ currency: "USD", surplusBase: "200000", surplusCompare: "150000", surplusChange: "-50000", fundingRatioBase: "1.2", fundingRatioCompare: "1.14", netDv01Base: null, netDv01Compare: null, largestShortfallBase: null, largestShortfallCompare: null }], notes: ["Liability profile synthetic was revised (v1 → v2); the earlier run keeps its original projection."] }));
@@ -156,6 +169,13 @@ describe("AccountAssetLiabilityPanel", () => {
     await screen.findByRole("region", { name: "Retained asset-liability analyses" });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    fireEvent.click(screen.getByText("late · USD stress movements (2)"));
+    const table = await screen.findByRole("table", { name: "late · USD stress movements" });
+    expect(table.textContent).toContain("asset:0:0 note");
+    expect(table.textContent).toContain("2027-01-15 · 20,000");
+    expect(table.textContent).toContain("2027-01-25 · 20,000");
+    expect(table.textContent).toContain("Missing at first breach on 2027-01-20");
+    expect(table.textContent).toContain("-50,000");
     fireEvent.click(screen.getByText("Investigate USD shortfall on 2027-01-20"));
     expect(screen.getByText(/jan · Contractual · 50,000/)).toBeTruthy();
     expect(screen.getByText(/First reported close at or above reserve after breach: 2027-02-28/).textContent).toContain("20,000 USD");
@@ -187,6 +207,7 @@ describe("AccountAssetLiabilityPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
 
     await screen.findByText("New shortfall from 2027-01-31");
+    expect(screen.getByText(/Movement evidence unavailable for this run/)).toBeTruthy();
     expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
       fundingStresses: [{ name: "withdrawal surge", projectedLiabilityIncreasePercent: "50", assetReceiptDelayDays: 10 }]
     }), expect.anything());
