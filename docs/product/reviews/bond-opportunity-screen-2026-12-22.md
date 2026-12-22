@@ -6,9 +6,9 @@ Reviewed baseline: `origin/main` at `de21a0725c5186461bc2b80d65616d18d609cb3a`. 
 repeated. Behaviour is specified in
 [Bond workflows](../../operators/bond-workflows.md#price-and-order-matching-bonds).
 
-The opportunities are engineering judgments, not evidence of customer demand. Open
-[#4580](https://github.com/rodoHasArrived/Meridian-main/pull/4580) covers growth, margins and earnings
-yield in Strategy Builder discovery. This batch leaves that area alone and touches none of its source files.
+The opportunities are engineering judgments, not evidence of customer demand. Growth,
+margins and earnings yield for equities ([#4580](https://github.com/rodoHasArrived/Meridian-main/pull/4580))
+merged after this baseline and is included in the branch. This batch does not change Strategy Builder discovery.
 
 Question: a credit researcher can find bonds by maturity, issuer and rating. Can they ask which of them
 yield enough today, over what funding cost, and which cannot be priced at all?
@@ -45,7 +45,7 @@ How much quote coverage real deployments retain is unmeasured. The screen report
 | 7 | Researcher: tell me when a study changes | Daily recheck through the existing monitor pattern | Scope and failure history | M | Next |
 | 8 | Desktop researcher: same screen in WPF | View over the shared routes | Needs a Windows host | M | Next |
 | 9 | Rates researcher: rich or cheap to a fitted curve? | Residual to a fitted issuer or sector curve | Enough same-date peers | L | Later |
-| 10 | Credit analyst: does the issuer cover its interest? | Reported EDGAR ratio through the issuer link | Follows #4580; link coverage unmeasured | M | Later |
+| 10 | Credit analyst: does the issuer cover its interest? | Reported EDGAR ratio through the issuer link | Reuses #4580; link coverage unmeasured | M | Later |
 | 11 | Loan analyst: same question for loans | Separate loan screen; loan projection | Private terms; few retained quotes | L | Later |
 | 12 | Researcher: carry and roll-down over a horizon | Reprice at a horizon date on an unchanged curve | Needs an explicit curve assumption | M | Later |
 | 13 | Researcher: inflation-linked bonds too | Retain real or nominal basis with each quote | Observation contract change | M | Later |
