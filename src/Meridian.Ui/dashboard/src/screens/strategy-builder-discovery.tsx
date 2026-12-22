@@ -32,8 +32,12 @@ import {
   comparable,
   describeRun,
   DISCOVERY_METRICS,
+  EARNINGS_PER_SHARE_CONCEPTS,
+  factDefaults,
   formatMetricValue,
   formatShare,
+  fundamentalKey,
+  fundamentalLabel,
   HOLDING_MATCH_LABELS,
   MAX_COMPARED,
   metricLabel,
@@ -182,9 +186,31 @@ function MetricSelect({ id, value, onChange, adjusted }: { id: string; value: St
   );
 }
 
-/** Which issuer-reported value a reported-fact term reads: concept, unit and period shape, nothing converted. */
-function ReportedFactFields({ id, draft, onChange }: { id: string; draft: ReportedFactDraft; onChange: (patch: Partial<ReportedFactDraft>) => void }) {
+const FUNDAMENTAL_HELP: Partial<Record<StrategyBuilderDiscoveryMetric, string>> = {
+  ReportedFact: "Read from the issuer's retained EDGAR filings: the latest period filed before the screen date, in the unit reported, with the filing shown beside each value. Not converted, not a valuation multiple.",
+  ReportedGrowth: "The latest period filed before the screen date against the one that ended a year earlier, as most recently filed by then. A restated prior year is read as restated and says so. A zero or negative base has no growth.",
+  ReportedRatio: "Two reported amounts in one unit for the same period, for example a net margin; or an amount over a balance at the period's end, for example a return on equity. A zero or negative denominator, or a concept the issuer did not report, leaves the ratio unavailable.",
+  EarningsYield: "Last fiscal year's reported earnings per share over the latest as-traded close. Unavailable for issuers with several common share classes, other currencies, forms other than 10-K, and where a split or similar action is recorded since the fiscal year ended. Not a forecast."
+};
+
+/** Which issuer-reported values a fundamental term reads: concept, unit and period shape, nothing converted. */
+function ReportedFactFields({ id, metric, draft, onChange }: { id: string; metric: StrategyBuilderDiscoveryMetric; draft: ReportedFactDraft; onChange: (patch: Partial<ReportedFactDraft>) => void }) {
   const listId = `${id}-concepts`;
+  if (metric === "EarningsYield") {
+    return (
+      <div className="grid min-w-0 gap-2 rounded-[var(--radius-button)] bg-muted/40 p-2 sm:grid-cols-2" data-testid="discovery-reported-fact">
+        <Labelled id={`${id}-concept`} label="Earnings per share">
+          <Select id={`${id}-concept`} value={draft.concept} onChange={(event) => onChange({ concept: event.target.value })}>
+            {EARNINGS_PER_SHARE_CONCEPTS.map((item) => <option key={item.concept} value={item.concept}>{item.label}</option>)}
+          </Select>
+        </Labelled>
+        <Labelled id={`${id}-unit`} label="Reported unit">
+          <Input id={`${id}-unit`} className="font-mono" value={draft.unit} onChange={(event) => onChange({ unit: event.target.value })} />
+        </Labelled>
+        <p className="text-xs leading-5 text-muted-foreground sm:col-span-2">{FUNDAMENTAL_HELP[metric]}</p>
+      </div>
+    );
+  }
   return (
     <div className="grid min-w-0 gap-2 rounded-[var(--radius-button)] bg-muted/40 p-2 sm:grid-cols-3" data-testid="discovery-reported-fact">
       <Labelled id={`${id}-concept`} label="Reported concept (us-gaap)">
@@ -205,9 +231,22 @@ function ReportedFactFields({ id, draft, onChange }: { id: string; draft: Report
           {(Object.keys(REPORTING_PERIOD_LABELS) as EdgarReportingPeriod[]).map((period) => <option key={period} value={period}>{REPORTING_PERIOD_LABELS[period]}</option>)}
         </Select>
       </Labelled>
-      <p className="text-xs leading-5 text-muted-foreground sm:col-span-3">
-        Read from the issuer's retained EDGAR filings: the latest period filed before the screen date, in the unit reported, with the filing shown beside each value. Not converted, not a valuation multiple.
-      </p>
+      {metric === "ReportedRatio" ? (
+        <>
+          <Labelled id={`${id}-denominator`} label="Divided by (us-gaap)">
+            <Input id={`${id}-denominator`} className="font-mono" list={listId} value={draft.denominatorConcept}
+              onChange={(event) => {
+                const preset = REPORTED_FACT_PRESETS.find((item) => item.concept === event.target.value);
+                onChange({ denominatorConcept: event.target.value, ...(preset ? { denominatorIsBalance: preset.period === "Instant" } : {}) });
+              }} />
+          </Labelled>
+          <div className="flex items-end sm:col-span-2">
+            <Checkbox checked={draft.denominatorIsBalance} onCheckedChange={(checked) => onChange({ denominatorIsBalance: checked })}
+              label="Divide by a balance at the period's end" />
+          </div>
+        </>
+      ) : null}
+      <p className="text-xs leading-5 text-muted-foreground sm:col-span-3">{FUNDAMENTAL_HELP[metric]}</p>
     </div>
   );
 }
@@ -225,7 +264,7 @@ function CriteriaEditor({ discovery }: { discovery: StrategyBuilderDiscoveryStat
         return (
           <div key={rowId} className="min-w-0 space-y-2">
           <div className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(4,minmax(0,1fr))_auto]">
-            <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateCriterion(index, { metric })} /></Labelled>
+            <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateCriterion(index, { metric, ...factDefaults(metric) })} /></Labelled>
             <Labelled id={`${rowId}-cmp`} label="Comparison">
               <Select id={`${rowId}-cmp`} value={row.comparison} onChange={(event) => discovery.updateCriterion(index, { comparison: event.target.value as StrategyBuilderDiscoveryComparison })}>
                 <option value="AtLeast">At least</option>
@@ -249,7 +288,7 @@ function CriteriaEditor({ discovery }: { discovery: StrategyBuilderDiscoveryStat
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
-          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} draft={row} onChange={(patch) => discovery.updateCriterion(index, patch)} /> : null}
+          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} metric={row.metric} draft={row} onChange={(patch) => discovery.updateCriterion(index, patch)} /> : null}
           </div>
         );
       })}
@@ -271,7 +310,7 @@ function RankingEditor({ discovery }: { discovery: StrategyBuilderDiscoveryState
         return (
           <div key={rowId} className="min-w-0 space-y-2">
           <div className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_auto]">
-            <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateRank(index, { metric })} /></Labelled>
+            <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateRank(index, { metric, ...factDefaults(metric) })} /></Labelled>
             <Labelled id={`${rowId}-dir`} label="Prefer">
               <Select id={`${rowId}-dir`} value={row.direction} onChange={(event) => discovery.updateRank(index, { direction: event.target.value as typeof row.direction })}>
                 <option value="HigherIsBetter">Higher</option>
@@ -291,7 +330,7 @@ function RankingEditor({ discovery }: { discovery: StrategyBuilderDiscoveryState
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
-          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} draft={row} onChange={(patch) => discovery.updateRank(index, patch)} /> : null}
+          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} metric={row.metric} draft={row} onChange={(patch) => discovery.updateRank(index, patch)} /> : null}
           </div>
         );
       })}
@@ -368,7 +407,7 @@ function resultColumns(discovery: StrategyBuilderDiscoveryState): DenseDataTable
           <details className="mt-1 text-xs">
             <summary className="text-muted-foreground">Values</summary>
             <ul>{row.metrics.map((metric) => (
-              <li key={`${metric.metric}-${metric.window}-${metric.unit}-${metric.fact?.concept ?? ""}-${metric.fact?.period ?? ""}`} title={metric.basis ?? metric.unavailable ?? undefined}>
+              <li key={metric.fact ? fundamentalKey(metric.metric, metric.fact) : `${metric.metric}-${metric.window}-${metric.unit}`} title={metric.basis ?? metric.unavailable ?? undefined}>
                 {metricLabel(metric)}: {formatMetricValue(metric)}
                 {metric.reported ? <div className="text-muted-foreground">{metric.basis ?? metric.unavailable}</div> : null}
               </li>
@@ -451,9 +490,47 @@ function Comparison({ discovery }: { discovery: StrategyBuilderDiscoveryState })
           ) : null}
           <DenseDataTable ariaLabel="Compared candidates" columns={COMPARE_COLUMNS} rows={comparison.series ?? []} getRowId={(series) => series.identityKey}
             maxVisibleRows={null} emptyText="Nothing was compared." />
+          <FundamentalComparison series={comparison.series ?? []} />
         </>
       ) : null}
     </section>
+  );
+}
+
+/** The screen's fundamental metrics for each compared candidate, with what each was worked out from. */
+function FundamentalComparison({ series }: { series: StrategyBuilderDiscoveryCompareSeries[] }) {
+  const terms = series.find((item) => item.fundamentals?.length)?.fundamentals ?? [];
+  if (terms.length === 0) return null;
+  const columns: DenseDataTableColumn<StrategyBuilderDiscoveryCompareSeries>[] = [
+    { id: "candidate", label: "Candidate", rowHeader: true, render: (item) => <span className="font-mono">{item.symbol}{item.currency ? ` (${item.currency})` : ""}</span> },
+    ...terms.map((term, index): DenseDataTableColumn<StrategyBuilderDiscoveryCompareSeries> => ({
+      id: term.fact ? fundamentalKey(term.metric, term.fact) : `${term.metric}-${index}`,
+      label: term.fact ? fundamentalLabel(term.metric, term.fact) : term.metric,
+      render: (item) => {
+        const value = item.fundamentals?.[index];
+        if (!value) return VALUE_STATE_LABELS.unavailable;
+        return (
+          <div className="min-w-0 text-xs">
+            <div className="tabular-nums text-sm font-semibold">{formatMetricValue(value)}</div>
+            {value.reported ? <div className="text-muted-foreground">Period to <LocalDateText value={value.reported.periodEnd} /></div> : null}
+            {value.unavailable ? <div className="text-warning">{value.unavailable}</div> : null}
+            {value.basis ? (
+              <details>
+                <summary className="text-muted-foreground">How it was obtained</summary>
+                <p className="leading-5 text-muted-foreground">{value.basis}</p>
+              </details>
+            ) : null}
+          </div>
+        );
+      }
+    }))
+  ];
+  return (
+    <div className="min-w-0 space-y-1" data-testid="discovery-fundamental-comparison">
+      <h4 className="text-xs font-semibold text-foreground">Fundamentals used by the screen</h4>
+      <DenseDataTable ariaLabel="Compared fundamentals" columns={columns} rows={series} getRowId={(item) => item.identityKey}
+        maxVisibleRows={null} emptyText="No fundamentals were compared." />
+    </div>
   );
 }
 

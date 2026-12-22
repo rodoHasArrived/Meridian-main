@@ -540,6 +540,9 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 issues.Add(Issue("manual-je.capital-authority-required", AccountingConfigurationValidationSeverityDto.Critical,
                     capitalReason, "privateCapitalAuthority", "Recreate the draft from an approved commitment and retained call plan."));
         }
+        if (await FindUnitRegisterConflictAsync(draft, ct).ConfigureAwait(false) is { } registerReason)
+            issues.Add(Issue("manual-je.unit-register-source-required", AccountingConfigurationValidationSeverityDto.Critical,
+                registerReason, "treasuryContext.idempotencyKey", "Review the unit register, then prepare the journal from it again."));
         if (draft.AssetAccountingDraft is not null)
             issues.Add(Issue("manual-je.asset-approval-workflow-required", AccountingConfigurationValidationSeverityDto.Warning,
                 "Asset candidate source and financial lines are immutable; approval and posting require fresh server capabilities.",

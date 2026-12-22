@@ -5,11 +5,13 @@ using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
-/// Retained unit registers: open a class, deal, distribute, correct, state and tie out. Every route
+/// Retained unit registers: open a class, deal, distribute, correct, state, tie out, draft journals
+/// and ladder what is owed. Every route
 /// resolves its tenant, legal entity, fund and currency from the selected ledger book, never the body.
 /// </summary>
 public static partial class LedgerEndpoints
@@ -106,11 +108,45 @@ public static partial class LedgerEndpoints
                 ExecuteUnitRegisterAsync(context, ledgerBookId, async (scope, service, _) =>
                     Results.Json(await service.TieOutAsync(scope, shareClassId, context.RequestAborted).ConfigureAwait(false), json)))
             .WithName("GetFundUnitRegisterLedgerTieOut").Produces<FundUnitLedgerTieOut>());
+
+        CapitalMutation(app.MapPost(UiApiRoutes.LedgerPrivateCapitalUnitRegisterJournalDrafts,
+            (Guid ledgerBookId, string shareClassId, Guid activityId, PrepareFundUnitJournalsRequest request, HttpContext context) =>
+                ExecuteUnitRegisterAsync<FundUnitJournalIntakeService>(context, ledgerBookId, async (scope, service, actor) =>
+                {
+                    await VerifyUnitRegisterEvidenceAsync(context, scope, request.EvidenceLinks).ConfigureAwait(false);
+                    var activity = (await context.RequestServices.GetRequiredService<FundUnitRegisterService>().GetAsync(scope, shareClassId, DateOnly.MaxValue, ct: context.RequestAborted)
+                        .ConfigureAwait(false)).Activities.SingleOrDefault(item => item.ActivityId == activityId) ?? throw new KeyNotFoundException();
+                    await VerifyPrivateCapitalPeriodAsync(context, scope, request.PeriodId, activity.EffectiveDate).ConfigureAwait(false);
+                    return Results.Json(await service.PrepareAsync(scope, shareClassId, activityId, request, actor, context.RequestAborted).ConfigureAwait(false), json);
+                }))
+            .WithName("PrepareFundUnitRegisterJournals").Produces<FundUnitJournalIntakeResult>());
+
+        CapitalMutation(app.MapPost(UiApiRoutes.LedgerPrivateCapitalUnitRegisterPaymentDrafts,
+            (Guid ledgerBookId, string shareClassId, PrepareFundUnitPaymentRequest request, HttpContext context) =>
+                ExecuteUnitRegisterAsync<FundUnitJournalIntakeService>(context, ledgerBookId, async (scope, service, actor) =>
+                {
+                    // A payment always needs its own accepted bank evidence; the declaration does not show it was paid.
+                    await VerifyPrivateCapitalEvidenceAsync(context, scope, request.EvidenceLinks).ConfigureAwait(false);
+                    await VerifyPrivateCapitalPeriodAsync(context, scope, request.PeriodId, request.PaymentDate).ConfigureAwait(false);
+                    return Results.Json(await service.PreparePaymentAsync(scope, shareClassId, request, actor, context.RequestAborted).ConfigureAwait(false), json);
+                }))
+            .WithName("PrepareFundUnitRegisterPayment").Produces<FundUnitJournalIntakeResult>());
+
+        CapitalRead(app.MapPost(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLiquidity,
+            (Guid ledgerBookId, FundCapitalLiquidityFromRecordsRequest request, HttpContext context) =>
+                ExecuteUnitRegisterAsync<FundCapitalLiquidityService>(context, ledgerBookId, async (scope, service, _) =>
+                    Results.Json(await service.BuildAsync(scope, request, context.RequestAborted).ConfigureAwait(false), json)))
+            .WithName("BuildFundUnitRegisterLiquidity").Produces<FundCapitalLiquidityFromRecords>()
+            .DeclareNonMutating("Ladders retained register and commitment records against the supplied bank balance; nothing is called, posted, paid or retained."));
     }
 
     private static Task<IResult> ExecuteUnitRegisterAsync(HttpContext context, Guid bookId,
         Func<PrivateCapitalScopeDto, FundUnitRegisterService, string, Task<IResult>> execute) =>
-        ExecuteScopedCapitalAsync<FundUnitRegisterService>(context, bookId, async (scope, service, actor) =>
+        ExecuteUnitRegisterAsync<FundUnitRegisterService>(context, bookId, execute);
+
+    private static Task<IResult> ExecuteUnitRegisterAsync<TService>(HttpContext context, Guid bookId,
+        Func<PrivateCapitalScopeDto, TService, string, Task<IResult>> execute) where TService : class =>
+        ExecuteScopedCapitalAsync<TService>(context, bookId, async (scope, service, actor) =>
         {
             try
             {
