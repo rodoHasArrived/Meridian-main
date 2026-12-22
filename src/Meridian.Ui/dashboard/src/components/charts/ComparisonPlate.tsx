@@ -18,6 +18,7 @@
 //  - the label gutters widen, identically for every plate of a grid, when a label is longer than
 //    the default gutter, so a long tick or end label is neither clipped nor drawn over the trace.
 import { cn } from "@/lib/utils";
+import { formatFixed } from "@/lib/format";
 
 /** Series roles from the visualization ledger. Colour and dash are assigned by role, never by instance. */
 export type PlateRole = "actual" | "prior" | "benchmark" | "scenario" | "target" | "estimated";
@@ -220,7 +221,7 @@ export function platePath(
       penDown = false;
       return;
     }
-    path += `${penDown ? "L" : "M"}${x(index).toFixed(2)} ${y(value).toFixed(2)}`;
+    path += `${penDown ? "L" : "M"}${formatFixed(x(index), 2)} ${formatFixed(y(value), 2)}`;
     penDown = true;
   });
   return path;

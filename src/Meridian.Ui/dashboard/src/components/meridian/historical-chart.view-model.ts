@@ -17,6 +17,7 @@ import {
 } from "@/lib/historical-chart/indicators";
 import { createIndicatorsWorker } from "@/lib/historical-chart/indicators-worker-client";
 import { useOffThreadCompute } from "@/lib/perf/off-thread-compute";
+import { formatFixed } from "@/lib/format";
 
 // Re-exported for backward compatibility with existing importers/tests.
 export {
@@ -1058,7 +1059,7 @@ function buildSmaOverlays({ closes, midXs, yForPrice, precomputed }: BuildSmaOve
       .map((value, i) =>
         value === null
           ? null
-          : `${midXs[i]!.toFixed(2)},${yForPrice(value).toFixed(2)}`
+          : `${formatFixed(midXs[i]!, 2)},${formatFixed(yForPrice(value), 2)}`
       )
       .filter((p): p is string => p !== null)
       .join(" ");
@@ -1156,7 +1157,7 @@ function buildRsiPanel({
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
     if (v === null || !Number.isFinite(v)) continue;
-    pts.push(`${midXs[i]!.toFixed(2)},${yForRsi(v).toFixed(2)}`);
+    pts.push(`${formatFixed(midXs[i]!, 2)},${formatFixed(yForRsi(v), 2)}`);
     lastValue = v;
   }
 
@@ -1447,7 +1448,7 @@ export function buildCompareChartViewModel({
       color: input.color,
       isBase: input.isBase,
       status: "ready",
-      points: observations.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" "),
+      points: observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" "),
       observations,
       lastChangePct,
       lastChangeLabel: formatChangePct(lastChangePct),
@@ -1508,7 +1509,7 @@ export function buildHistoricalChartSparklineViewModel({
     ...historicalBarEvidence(symbol, timeframe, bar, index, [barPrice("Close", bar.close, "Last stored trade price in the bar.")]),
     x: xFor(timestamp), y: yFor(bar.close)
   }));
-  const points = observations.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  const points = observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" ");
   const last = chartBars[chartBars.length - 1]!;
   const lastPoint = {
     x: xFor(last.timestamp),
@@ -1518,7 +1519,7 @@ export function buildHistoricalChartSparklineViewModel({
   const areaSegments = [`M ${xFor(chartBars[0]!.timestamp).toFixed(2)} ${baseY}`];
 
   for (const { bar, timestamp } of chartBars) {
-    areaSegments.push(`L ${xFor(timestamp).toFixed(2)} ${yFor(bar.close).toFixed(2)}`);
+    areaSegments.push(`L ${formatFixed(xFor(timestamp), 2)} ${formatFixed(yFor(bar.close), 2)}`);
   }
 
   areaSegments.push(`L ${lastPoint.x.toFixed(2)} ${baseY} Z`);

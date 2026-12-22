@@ -7,6 +7,7 @@ import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { niceTicks } from "./ticks";
 import { useChartSize } from "./use-chart-size";
+import { formatFixed } from "@/lib/format";
 
 export interface Candle {
   /** X-axis time label, e.g. "10:48". */
@@ -118,7 +119,7 @@ export function CandleChart({
     let started = false;
     ma(win).forEach((v, i) => {
       if (v == null) return;
-      d += `${started ? "L" : "M"}${x(i).toFixed(1)},${yP(v).toFixed(1)} `;
+      d += `${started ? "L" : "M"}${formatFixed(x(i), 1)},${formatFixed(yP(v), 1)} `;
       started = true;
     });
     return d.trim();
