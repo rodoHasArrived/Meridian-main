@@ -676,6 +676,28 @@ describe("App", () => {
     }
   });
 
+  it("explains missing setup when workspace data failed to load, which is when it is needed most", async () => {
+    const headline = "Investment accounting: not configured on this host";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (!String(input).includes("/setup-assistant/page-readiness?page=%2Faccounting")) throw new Error("offline");
+      return new Response(JSON.stringify({
+        evaluatedAtUtc: "2026-12-22T15:00:00Z",
+        evaluatedBy: "host",
+        page: "/accounting",
+        capabilities: [{ id: "investment-accounting", label: "Investment accounting", status: "NotConfigured", headline, statusDetail: "Needs: Ledger database connection", needsAttention: true, steps: [] }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    try {
+      mockWorkstationData({ loading: false, usingDevelopmentFixtures: false, session: null, accounting: null, error: "Permission denied." });
+      renderWithRouter(<App />, { initialEntries: ["/accounting"] });
+
+      expect(await screen.findByRole("region", { name: headline })).toBeInTheDocument();
+      expect(screen.getByText("Workspace data unavailable")).toBeInTheDocument();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("does not read host preferences for a fixture session", async () => {
     vi.mocked(getOperatorPreferences).mockClear();
     mockWorkstationData({

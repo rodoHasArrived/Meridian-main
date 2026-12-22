@@ -44,6 +44,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -60,7 +61,28 @@
                                                             AutomationProperties.AutomationId="WorkspaceShellContextStrip"
                                                             AutomationProperties.Name="Workspace Shell Context Strip" />
 
-                    <DockPanel Grid.Row="3">
+                    <Border Grid.Row="3"
+                            Margin="24,0,24,12"
+                            Padding="12,8"
+                            Background="{StaticResource WorkstationSignifierWarningBrush}"
+                            BorderBrush="{StaticResource WorkstationSignifierWarningBorderBrush}"
+                            BorderThickness="3,1,1,1"
+                            Visibility="{Binding PageReadiness.IsVisible, Converter={StaticResource BoolToVisibilityConverter}}"
+                            AutomationProperties.AutomationId="PageReadinessNotice"
+                            AutomationProperties.LiveSetting="Polite"
+                            AutomationProperties.Name="{Binding PageReadiness.Headline}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding PageReadiness.Headline}"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding PageReadiness.Detail}"
+                                       Margin="0,4,0,0"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <DockPanel Grid.Row="4">
                         <Border x:Name="SplitPaneLayoutChrome"
                                 DockPanel.Dock="Top"
                                 Height="32"
