@@ -7,7 +7,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TimeText } from "@/components/ui/time-text";
 import {
-  unitRegisterPath, type UnitLedgerTieOut, type UnitRegisterActivity, type UnitRegisterStatementComparison,
+  unitRegisterPath, type UnitRegisterActivity, type UnitRegisterStatementComparison,
   type UnitRegisterSummary, type UnitRegisterView
 } from "@/lib/api/fund-unit-register.api";
 import { parseDecimalInput } from "@/lib/api/fund-capital.api";
@@ -16,6 +16,7 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import { MutationFeedback, OperationError, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 import { DealingForm, DistributionForm, Field, StatementForm, StrikeResult, show } from "./accounting-screen.fund-unit-register.forms";
+import { LedgerTieOut, RegisterLiquidity } from "./accounting-screen.fund-unit-settlement";
 import { DistributionResult, StatementResult } from "./accounting-screen.investor-unit-statement";
 
 /** The retained unit register of a share class: who holds what, at which price, and what changed since. */
@@ -26,7 +27,7 @@ export function FundUnitRegisterPanel() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 className="workspace-section-title">Investor unit register</h3>
-        <p className="text-sm text-muted-foreground">Retained dealings, distributions and statements for a share class. It posts no journal and moves no cash.</p>
+        <p className="text-sm text-muted-foreground">Retained dealings, distributions and statements for a share class. It drafts journals for approval; it posts nothing itself and moves no cash.</p>
       </div>
       <Button variant="outline" aria-expanded={open} aria-controls={sectionId} onClick={() => setOpen(value => !value)}>{open ? "Hide register" : "Open unit register"}</Button>
     </div>
@@ -130,6 +131,7 @@ function Register({ bookId, classId }: { bookId: string; classId: string }) {
           <TechnicalDetails label="Build an investor statement"><StatementForm key={view.revision} view={view} onChanged={changed} /></TechnicalDetails>
         </>}
         <LedgerTieOut view={view} />
+        <TechnicalDetails label="Plan cash for what this book owes"><RegisterLiquidity bookId={bookId} currency={view.scope.currency} /></TechnicalDetails>
       </>}
       <Statements view={view} />
     </> : null}
@@ -226,36 +228,6 @@ function Decision({ view, activity, readOnly, onChanged }: { view: UnitRegisterV
       </div>
       <MutationFeedback state={mutation} />
     </fieldset>}
-  </section>;
-}
-
-const TIE_LABELS = { Matched: "Matched", NotPosted: "Not posted", Differs: "Differs", NotInRegister: "Not in register" } as const;
-
-function LedgerTieOut({ view }: { view: UnitRegisterView }) {
-  const [requested, setRequested] = useState(false);
-  const currency = view.scope.currency;
-  const load = useEntityData<UnitLedgerTieOut>(requested ? unitRegisterPath("LedgerPrivateCapitalUnitRegisterLedgerTieOut", view.scope.ledgerBookId, { shareClassId: view.shareClassId }) : null);
-  const tie = load.data;
-  return <section className="space-y-3" aria-label="Ledger tie-out">
-    <Button type="button" variant="outline" onClick={() => requested ? load.refresh() : setRequested(true)}>{requested ? "Compare with the ledger again" : "Compare with posted journals"}</Button>
-    <OperationError error={load.error} />
-    {load.loading ? <p role="status">Comparing with posted journals…</p> : null}
-    {tie ? <>
-      <StatusBanner tone={tie.isTied ? "success" : "warning"} title={tie.isTied ? "Every dealt order matches its posted capital" : "Dealt orders and posted capital do not agree yet"}
-        detail={`Register ${show(tie.registerNetCapital, currency)} · ledger ${show(tie.ledgerNetCapital, currency)} · difference ${show(tie.difference, currency)}`} />
-      <TableWorkbench workbenchId="fund-unit-register-ledger-tie" sourceKey={`${view.shareClassId}:${view.revision}`} rows={tie.rows}
-        getRowId={row => `${row.status}:${row.fundEventId}`} getSearchText={row => `${row.fundEventId} ${row.investorId} ${row.status}`} ariaLabel="Order to journal comparison"
-        emptyText="No orders have been dealt and no capital has been posted." completePopulation
-        sourceDescription="Orders are matched to journals whose fund event is the order identifier. Neither side is adjusted."
-        columns={[
-          { id: "order", label: "Order / fund event", rowHeader: true, exportValue: row => row.fundEventId, render: row => row.fundEventId || "Unidentified" },
-          { id: "investor", label: "Investor", exportValue: row => row.investorId ?? "", render: row => row.investorId ?? "Unidentified" },
-          { id: "register", label: "Dealt", exportType: "decimal", exportValue: row => row.registerAmount ?? "", render: row => row.registerAmount === null ? "Not dealt" : show(row.registerAmount, currency) },
-          { id: "ledger", label: "Posted", exportType: "decimal", exportValue: row => row.ledgerAmount ?? "", render: row => show(row.ledgerAmount, row.ledgerAmount ? currency : "") },
-          { id: "status", label: "Result", exportValue: row => row.status, render: row => TIE_LABELS[row.status] },
-          { id: "issue", label: "Detail", exportValue: row => row.issue ?? "", render: row => row.issue ?? "None" }
-        ]} />
-    </> : null}
   </section>;
 }
 

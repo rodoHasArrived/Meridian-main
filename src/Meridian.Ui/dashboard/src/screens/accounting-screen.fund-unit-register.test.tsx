@@ -161,15 +161,4 @@ describe("Investor unit register", () => {
     expect(screen.queryByText("Record a dealing")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Correct dealing/ })).toBeNull();
   });
-
-  it("shows orders that posted journals do not support", async () => {
-    serve({ "ledger-tie-out": { registerNetCapital: "1090000", ledgerNetCapital: "1200000", difference: "110000", isTied: false,
-      rows: [{ fundEventId: "red-a", investorId: "investor-a", dealingDate: "2026-06-30", registerAmount: "-110000", ledgerAmount: null, status: "NotPosted", issue: "No posted journal carries this order as its fund event." }] } });
-    await openPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Compare with posted journals" }));
-    const table = await screen.findByRole("table", { name: "Order to journal comparison" });
-    expect(within(table).getByText("Not posted")).toBeInTheDocument();
-    expect(within(table).getByText(VALUE_STATE_LABELS.unavailable)).toBeInTheDocument();
-    expect(screen.getByText("Dealt orders and posted capital do not agree yet")).toBeInTheDocument();
-  });
 });
