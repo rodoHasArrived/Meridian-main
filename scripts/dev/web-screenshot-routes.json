@@ -271,7 +271,7 @@
         "Total NAV",
         "Fixed income",
         "Material",
-        "NAV, last 12 month-ends"
+        "NAV, 11 prior month-ends and latest as of 2026-07-13"
       ]
     },
     {
