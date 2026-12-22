@@ -179,11 +179,11 @@ its "next" items at the baseline:
 
 | Origin | Opportunity | State at baseline |
 | --- | --- | --- |
-| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Not started. `accounting-screen.capital-liquidity.tsx` still parses CSV. |
-| `CAP-2` | Retain struck dealings, statements, ladders and class returns with the report-pack workflow by input digest | Not started. All `FundCapitalEndpoints` routes are stateless previews. |
-| `CAP-3` | WPF parity for the fund-capital previews | Not started |
+| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Not started. Struck dealings and distributions are now retained in the unit register, so they can be read instead of pasted. |
+| `CAP-2` | Retain struck dealings, statements, ladders and class returns with the report-pack workflow by input digest | Partial. Dealings, distributions and statements are retained in the unit register (`FundUnitRegisterService`). Ladders, class returns and the report-pack link are not. |
+| `CAP-3` | WPF parity for the fund-capital previews | Not started. This now includes the unit register. |
 | `CAP-4` | Post unit-distribution payables through the governed journal path | Partial. The private-capital waterfall already posts payables through `FundEconomicsJournalFactory`; the unit distribution preview does not. |
-| `CAP-5` | Feed the class register from posted dealing journals | Partial. `PrivateCapitalUnitRegisterPreview` reconciles to hard-close journals but does not build from them. |
+| `CAP-5` | Feed the class register from posted dealing journals | Partial. The unit register compares its orders with posted journals by fund event; it is not built from them. |
 
 ### 7. Onboarding, integrations and data access
 
