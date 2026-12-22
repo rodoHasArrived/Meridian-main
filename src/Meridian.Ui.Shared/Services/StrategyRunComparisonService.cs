@@ -48,6 +48,9 @@ public sealed class StrategyRunComparisonService
         var sourceWarnings = StrategyRunContractCompatibility.DescribeSourceMixDifferences(comparison
             .Where(static row => row.Mode == StrategyRunMode.Backtest)
             .Select(static row => row.SourceMixHash).ToArray());
+        var securityWarnings = StrategyRunContractCompatibility.DescribeSecurityInputDifferences(comparison
+            .Where(static row => row.Mode == StrategyRunMode.Backtest)
+            .Select(static row => row.SecurityInputsHash).ToArray());
 
         return comparison
             .Select(row =>
@@ -60,7 +63,10 @@ public sealed class StrategyRunComparisonService
                 }
 
                 if (row.Mode == StrategyRunMode.Backtest)
+                {
                     warnings.AddRange(sourceWarnings);
+                    warnings.AddRange(securityWarnings);
+                }
 
                 return row with
                 {
@@ -269,6 +275,8 @@ public sealed class StrategyRunComparisonService
             ("commissionRate", "Commission rate", Number(a.CommissionRate)),
             ("commissionMinimum", "Commission minimum", Number(a.CommissionMinimum)),
             ("commissionMaximum", "Commission maximum", a.CommissionMaximum is { } maximum ? Number(maximum) : "Uncapped"),
+            ("commissionScheduleId", "Broker fee schedule", a.CommissionScheduleId ?? "None"),
+            ("commissionScheduleVersion", "Broker fee schedule version", a.CommissionScheduleVersion ?? "None"),
             ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
             ("fillTiming", "Fill timing", a.FillTiming),
             ("fillConservatism", "Limit and stop fills", a.FillConservatism),
@@ -339,6 +347,8 @@ public sealed class StrategyRunComparisonService
         {
             warnings.AddRange(StrategyRunContractCompatibility.DescribeSourceMixDifferences(
                 [baseRun.ReplayProvenance?.SourceMixHash, targetRun.ReplayProvenance?.SourceMixHash]));
+            warnings.AddRange(StrategyRunContractCompatibility.DescribeSecurityInputDifferences(
+                [baseRun.ReplayProvenance?.SecurityInputsHash, targetRun.ReplayProvenance?.SecurityInputsHash]));
         }
 
         return warnings;

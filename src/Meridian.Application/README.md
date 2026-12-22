@@ -11,6 +11,11 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+`BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
+historical routes from the service that validates requests. The adapter catalog
+stays separate. A composite route can combine several adapters and their
+intervals. Listing a route does not verify credentials, quota or availability.
+
 Direct-lending in-memory terms validation, terms versions and projection runs reuse the durable
 command support's validation and terms-hash owners. Commitment and servicing command amounts
 follow the stored currency scale in both paths; persistence and lifecycle handling remain separate.
@@ -134,6 +139,11 @@ revision, retained impact receipt and subject-scoped approval workflow whose aut
 scope. Only the original maker stages; the reviewer must differ from maker and submitter; the maker
 cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
 [operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
+
+The picker projects only the frozen request ID, manifest timestamp, source system and roster count.
+It takes the newest 200 joined batches in the tenant before matching the manifest company. Missing
+or duplicate outcomes for a frozen item fail the read. Opening a batch still resolves current
+revision and workflow authority.
 
 Replay, posting and impact comparison share `SecurityCashFlowRowValidation` in Contracts.
 Comparison uses only the retained schedules. Posting additionally requires matching lot

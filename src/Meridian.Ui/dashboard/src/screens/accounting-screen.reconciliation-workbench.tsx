@@ -986,7 +986,11 @@ export function ReconciliationStatementRuns({ reconciliation, initiallyOpen = fa
             panelId={reconciliation.statementRunsView.detailPanelId}
             runId={reconciliation.selectedRunId}
             tabs={reconciliation.statementRunsView.tabs}
-            onRunReconciled={() => void reconciliation.refreshStatementRuns()}
+            bankReportWorkflowId={reconciliation.statementRunsView.bankReportWorkflowId}
+            onRunReconciled={(id) => {
+              reconciliation.selectRun(id);
+              void reconciliation.refreshStatementRuns();
+            }}
           />
           <p className="text-xs text-muted-foreground">
             Matching, tolerance, validation, and case-state decisions remain in reconciliation services; this view shows service-reviewed results.

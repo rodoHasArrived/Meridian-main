@@ -199,6 +199,7 @@ export interface StatementMappingProfileDraft {
   csvDelimiter: string;
   csvQuote: string;
   csvHasHeader: boolean;
+  bank?: { version: number; encoding: string; signConvention: string } | null;
   culture: string;
   dateFormatsText: string;
   fields: StatementMappingProfileFieldDraft[];
@@ -224,6 +225,7 @@ export function buildStatementMappingProfileDraft(
     csvDelimiter: profile.csv?.delimiter ?? ",",
     csvQuote: profile.csv?.quote ?? "\"",
     csvHasHeader: profile.csv?.hasHeader ?? true,
+    bank: profile.csv?.bank ? { ...profile.csv.bank, version: clone ? 1 : profile.csv.bank.version } : undefined,
     culture: profile.culture ?? "",
     dateFormatsText: (profile.dateFormats ?? []).join(", "),
     fields: profile.fields.map((field) => ({
@@ -254,7 +256,8 @@ export function statementMappingProfileFromDraft(draft: StatementMappingProfileD
       : {
           delimiter: draft.csvDelimiter || ",",
           quote: draft.csvQuote || "\"",
-          hasHeader: draft.csvHasHeader
+          hasHeader: draft.csvHasHeader,
+          ...(draft.bank ? { bank: draft.bank } : {})
         },
     culture: draft.culture.trim() || null,
     dateFormats: splitDraftList(draft.dateFormatsText),

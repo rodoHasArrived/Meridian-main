@@ -1261,7 +1261,7 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
             EvidenceReferencesReportIdentifier(link, restatement.PriorPackageId));
     }
 
-    private static bool EvidenceReferencesReportIdentifier(string evidenceLink, string identifier)
+    internal static bool EvidenceReferencesReportIdentifier(string evidenceLink, string identifier)
     {
         if (string.IsNullOrWhiteSpace(identifier))
         {
@@ -1392,7 +1392,8 @@ public sealed partial class AccountingReportPackageService : IAccountingReportPa
     }
 
     private static bool IsEvidenceTokenBoundary(string reference, int index)
-        => index >= reference.Length ||
+        => index < 0 ||
+           index >= reference.Length ||
            reference[index] is '/' or ':' or '?' or '&' or '#' or ';' or ',' or ')' or ']' or '}' or ' ' or '\t' or '\r' or '\n';
 
     private static void EnsureHumanOrigin(OperationsActionOriginDto actionOrigin, string action)

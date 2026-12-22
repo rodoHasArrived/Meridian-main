@@ -253,7 +253,12 @@ public sealed record BrokerageCashFlowEntryDto(
     string Currency,
     DateTimeOffset PostedAt,
     string? Symbol = null,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>Local reader evidence. Only an untyped legacy row can fall back from Other to a raw provider code.</summary>
+    [JsonIgnore]
+    public bool CategoryInferredFromText { get; init; }
+}
 
 /// <summary>
 /// Observed cash in a single native currency. Outflows are positive magnitudes. The three signed

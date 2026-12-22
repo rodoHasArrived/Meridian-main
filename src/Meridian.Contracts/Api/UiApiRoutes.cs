@@ -431,6 +431,7 @@ public static class UiApiRoutes
     // Security Master endpoints
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
+    public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";
@@ -908,6 +909,8 @@ public static class UiApiRoutes
     public const string WorkstationDataUploadWorkbook = "/api/workstation/data/uploads/templates/workbook";
     public const string WorkstationDataUploadWorkbookPreview = "/api/workstation/data/uploads/workbook/preview";
     public const string WorkstationBankStatementImport = "/api/workstation/data/uploads/bank-statements/import";
+    public const string WorkstationBankStatementPublications = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications";
+    public const string WorkstationBankStatementRetry = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry";
     public const string WorkstationProviderIntegrationTemplates = "/api/workstation/provider-integrations/templates";
     public const string WorkstationProviderIntegrationTemplateById = "/api/workstation/provider-integrations/templates/{manifestId}";
     public const string WorkstationProviderIntegrationOpenApiImport = "/api/workstation/provider-integrations/import/openapi";
@@ -1155,6 +1158,12 @@ public static class UiApiRoutes
     public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
     public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
     public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
+    /// <summary>The deployment drafts that concern a run. Read-only.</summary>
+    public const string RunsDeploymentDrafts = "/api/workstation/runs/{runId}/deployment-drafts";
+    public const string DeploymentDrafts = "/api/workstation/deployment-drafts";
+    public const string DeploymentDraftById = "/api/workstation/deployment-drafts/{draftId}";
+    public const string DeploymentDraftRevisions = "/api/workstation/deployment-drafts/{draftId}/revisions";
+    public const string DeploymentDraftWithdrawals = "/api/workstation/deployment-drafts/{draftId}/withdrawals";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
@@ -1190,6 +1199,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSet = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}";
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
+    public const string LedgerAccountReceiptStress = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/receipt-stress";
     public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";
@@ -1343,6 +1353,7 @@ public static class UiApiRoutes
     public const string StrategyCostAndFillPresets = "/api/strategies/cost-and-fill-presets";
     public const string StrategyCostAndFillPresetById = "/api/strategies/cost-and-fill-presets/{presetId}";
     public const string StrategyCostAndFillPresetDefault = "/api/strategies/cost-and-fill-presets/default";
+    public const string StrategyBrokerFeeSchedules = "/api/strategies/broker-fee-schedules";
     public const string WorkstationStrategyDesignerTemplates = "/api/workstation/strategy/designer/templates";
     public const string WorkstationStrategyDesignerFieldCatalog = "/api/workstation/strategy/designer/field-catalog";
     public const string WorkstationStrategyDesignerDrafts = "/api/workstation/strategy/designer/drafts";

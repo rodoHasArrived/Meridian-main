@@ -131,6 +131,8 @@ public sealed class PortfolioRecordsCompositionIntegrationTests : IDisposable
         provider.GetRequiredService<IAccountManagementService>().Should().BeSameAs(accounts);
         provider.GetRequiredService<IAccountQueryService>().Should().BeSameAs(accounts);
         provider.GetRequiredService<FundAccountStoreOptions>().Schema.Should().Be("retained_accounts");
+        provider.GetRequiredService<Func<IBankReconciliationStore?>>()().Should().BeNull(
+            "the custom account authority supplies balances without a statement reader");
         (await provider.GetRequiredService<IAccountQueryService>().GetLatestBalanceSnapshotAsync(_accountId))!
             .CashBalance.Should().Be(725m);
         (await provider.GetRequiredService<IAccountQueryService>().GetBalanceTimelineAsync(_accountId))
@@ -198,6 +200,8 @@ public sealed class PortfolioRecordsCompositionIntegrationTests : IDisposable
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IAccountQueryService>().Should().BeOfType<PostgresFundAccountService>();
         provider.GetRequiredService<IFundAccountStore>().Should().BeOfType<PostgresFundAccountStore>();
+        provider.GetRequiredService<Func<IBankReconciliationStore?>>()().Should().BeSameAs(
+            provider.GetRequiredService<IFundAccountStore>(), "bank evidence must come from the configured account authority");
         provider.GetRequiredService<FundAccountStoreOptions>().ConnectionString
             .Should().Be(MeridianDatabaseEnvironment.NormalizeToConnectionString("postgresql://unused:unused@localhost/account_authority"));
         Func<Task> read = () => provider.GetRequiredService<IAccountQueryService>().GetAccountAsync(_accountId);

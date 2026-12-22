@@ -91,5 +91,8 @@ public sealed record FinancialRunDetail(
     IReadOnlyList<FinancialImportIssue> Exceptions, IReadOnlyList<FinancialControlTotal> Controls,
     IReadOnlyList<FinancialReviewDecision> Decisions, IReadOnlyList<FinancialRevisionSummary> Revisions)
 {
+    /// <summary>Latest assessment of the connection, distinct from the original run controls.</summary>
+    public IReadOnlyList<FinancialBalanceAssessment> BalanceAssessments { get; init; } = [];
+    public bool BalanceRefreshPending { get; init; }
     public IReadOnlyList<FinancialDeliveryFailure> FailedDeliveries { get; init; } = [];
 }

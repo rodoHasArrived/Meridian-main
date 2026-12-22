@@ -15,6 +15,13 @@ The workstation checks `StrategyRunStore.UsesHistory` before attesting complete 
 coverage. A different journal instance or data root cannot authorize automatic disposition.
 Retain the operational history and its independent strategy checkpoint together.
 
+`CrossStrategyExposureReport` keeps the historical gross and net fields for existing
+consumers. Workstation displays should use `GrossCostExposure` and `NetCostExposure`,
+which carry the basis, exact amount, currency and coverage. These are costs at the
+calculation time. Market marks and their freshness are separate. Only a scoped host
+read at `GET /api/portfolio/exposure?includePositions=true` can attach the positions
+used in that calculation. The obsolete unscoped method cannot supply this evidence.
+
 [DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
 data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
 describes caller-supplied inputs and the limits of the advisory results.
@@ -137,6 +144,15 @@ Security Master consumers import the shared Contracts interfaces. Strategies doe
 an Application dependency through Execution.
 
 Portfolio position read models carry shared mark-freshness assessments. A position snapshot timestamp is not a mark observation date: when historical mark provenance is absent, the projection reports review required rather than treating the snapshot as current valuation evidence.
+
+## Security Master cash reconciliation
+
+Accounting periods include the first UTC calendar date and exclude the end date.
+The adapter passes the last included day to inclusive cash sources. A supplied
+security ID must match the expected security for the account and payment date.
+For cash without an ID, the account, date and trimmed ticker must identify one
+distinct security with expected interest or principal. Both scan and index paths
+use this resolution. Unmatched receipts retain their source evidence for review.
 
 ## Security Master accounting rate units and disposition
 

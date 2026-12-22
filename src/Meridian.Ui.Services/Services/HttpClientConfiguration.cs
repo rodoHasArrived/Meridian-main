@@ -18,6 +18,9 @@ public static class HttpClientNames
     public const string ApiClient = "api-client";
     public const string BackfillClient = "backfill-client";
     public const string RetentionScope = "retention-scope";
+    public const string EndpointCommand = "endpoint-command";
+    public const string SafetyCommand = "safety-command";
+    public const string EmergencyStop = "emergency-stop";
 
     // Credential testing
     public const string CredentialTest = "credential-test";
@@ -117,6 +120,29 @@ public static class HttpClientConfiguration
                 UseCookies = true
             })
             .AddStandardResiliencePolicy();
+
+        // A redirect can replay an unsafe POST even if the retry policy is disabled.
+        // Isolate the transport for operator interventions from acquisition failures.
+        foreach (var name in new[] { HttpClientNames.EndpointCommand, HttpClientNames.SafetyCommand, HttpClientNames.EmergencyStop })
+        {
+            var command = services.AddHttpClient(name)
+                .ConfigureHttpClient(client =>
+                {
+                    client.Timeout = DefaultTimeout;
+                    client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                })
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                {
+                    CookieContainer = ApiClientSession.Cookies,
+                    UseCookies = true,
+                    AllowAutoRedirect = false
+                });
+            // An explicit Stop must reach the server even if a previous host or the
+            // order manager was unavailable. Never retry it in the HTTP layer.
+            // The execution circuit breaker and command authority remain server-owned.
+            if (name != HttpClientNames.EmergencyStop)
+                command.AddStandardResiliencePolicy();
+        }
 
         // Credential test client (short timeout)
         services.AddHttpClient(HttpClientNames.CredentialTest)
@@ -282,13 +308,14 @@ public static class HttpClientFactoryProvider
 
         public HttpClient CreateClient(string name)
         {
-            var sharesApiSession = string.Equals(name, HttpClientNames.ApiClient, StringComparison.Ordinal)
-                || string.Equals(name, HttpClientNames.BackfillClient, StringComparison.Ordinal);
+            var command = name is HttpClientNames.EndpointCommand or HttpClientNames.SafetyCommand or HttpClientNames.EmergencyStop;
+            var sharesApiSession = command || name is HttpClientNames.ApiClient or HttpClientNames.BackfillClient;
             var handler = name == HttpClientNames.RetentionScope
                 ? HttpClientConfiguration.CreateRetentionScopeHandler()
                 : new HttpClientHandler
                 {
                     UseCookies = sharesApiSession,
+                    AllowAutoRedirect = !command,
                     CookieContainer = sharesApiSession ? ApiClientSession.Cookies : new System.Net.CookieContainer()
                 };
             var client = new HttpClient(handler, disposeHandler: true);
@@ -308,6 +335,9 @@ public static class HttpClientFactoryProvider
             if (name is HttpClientNames.Default
                 or HttpClientNames.ApiClient
                 or HttpClientNames.BackfillClient
+                or HttpClientNames.EndpointCommand
+                or HttpClientNames.SafetyCommand
+                or HttpClientNames.EmergencyStop
                 or HttpClientNames.Alpaca
                 or HttpClientNames.Polygon
                 or HttpClientNames.Tiingo

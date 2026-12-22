@@ -20,7 +20,34 @@ public sealed partial class StatementActionsViewModel
     public bool CanMatch => Workspace?.CanMatch == true && Balanced
         && !string.IsNullOrWhiteSpace(Reason) && Reason.Length <= 2000;
 
-    partial void OnRunIdChanged(string? value) => ShowWorkspace(null);
+    private string? _bankReportId;
+    public bool CanResumeBankReport => HasRun && !string.IsNullOrWhiteSpace(_bankReportId);
+
+    public void SetBankReport(string? workflowId)
+    {
+        _bankReportId = workflowId;
+        OnPropertyChanged(nameof(CanResumeBankReport));
+    }
+
+    partial void OnRunIdChanged(string? value)
+    {
+        SetBankReport(null);
+        ShowWorkspace(null);
+    }
+
+    [RelayCommand]
+    private Task ResumeBankReportAsync() => ExecuteAsync(async ct =>
+    {
+        if (!CanResumeBankReport || RunId is not { } runId || _bankReportId is not { } workflowId)
+            return;
+        var report = await api.ResumeBankReportAsync(workflowId, runId, ct);
+        ct.ThrowIfCancellationRequested();
+        if (RunId != runId || _bankReportId != workflowId || report.StatementRunId is not { } comparisonId)
+            return;
+        RunId = comparisonId;
+        Feedback = report.RecoveryAction ?? $"Statement report status is {report.Status}.";
+        await RefreshAsync(comparisonId, ct);
+    });
 
     [RelayCommand]
     private Task LoadCandidatesAsync() => ExecuteAsync(async ct =>

@@ -257,8 +257,7 @@ public sealed partial class SecurityMasterCashFlowService
             source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics, rejectNegativeInterest,
             factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs);
         projection = SecurityCashFlowScheduleRowCodec.ForVersion(projection, rowVersion);
-        var normalized = terms.PrincipalFace is not > 0m && (!terms.HasLegs || terms.Legs!.Any(leg => leg.Notional is not > 0m));
-        return normalized ? projection with
+        return UsesNormalizedBasis(terms) ? projection with
         {
             IsNormalizedPer100 = true,
             BlockedReason = projection.BlockedReason ?? "Schedule is normalized per 100 units; retained principal or leg notional is required before ledger posting."

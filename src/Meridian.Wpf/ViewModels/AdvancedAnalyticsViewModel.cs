@@ -1,6 +1,9 @@
 using System;
+using System.Globalization;
 using Meridian.Contracts.Api.Quality;
 using Meridian.Ui.Services;
+using Meridian.Ui.Services.DataQuality;
+using DesktopAuthenticationSession = Meridian.Wpf.Services.DesktopAuthenticationSession;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -12,12 +15,14 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class AdvancedAnalyticsViewModel : BindableBase
 {
     private readonly AdvancedAnalyticsServiceBase _analyticsService;
+    private readonly DesktopAuthenticationSession? _authenticationSession;
     private GapAnalysisResult? _lastGapAnalysis;
 
     // ---- Symbol / date inputs ----
     private string _gapSymbol = string.Empty;
     private string _compareSymbol = string.Empty;
-    private DateTime _compareDate = DateTime.Today;
+    private DateTime? _compareDate = DateTime.UtcNow.Date;
+    private string _compareEventType = "Trade";
 
     // ---- Quality report state ----
     private string _overallScoreText = "--";
@@ -37,9 +42,8 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     // ---- Comparison state ----
     private bool _isComparisonBusy;
-    private bool _isComparisonResultsVisible;
-    private string _consistencyScoreText = "--";
-    private string _discrepancyCountText = "0";
+    private DataQualityProviderComparisonPresentation? _comparison;
+    private CancellationTokenSource? _comparisonCts;
 
     // ---- Recommendations ----
     private bool _isRecommendationsVisible;
@@ -54,9 +58,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     // ---- Busy guard ----
     private bool _isRefreshBusy;
 
-    public AdvancedAnalyticsViewModel(AdvancedAnalyticsServiceBase analyticsService)
+    public AdvancedAnalyticsViewModel(AdvancedAnalyticsServiceBase analyticsService, DesktopAuthenticationSession? authenticationSession = null)
     {
         _analyticsService = analyticsService ?? throw new ArgumentNullException(nameof(analyticsService));
+        _authenticationSession = authenticationSession;
 
         RefreshAllCommand = new AsyncRelayCommand(() => RefreshAllAsync(), () => CanRefreshAll);
         GenerateReportCommand = new AsyncRelayCommand(() => GenerateReportAsync(), () => CanGenerateReport);
@@ -64,7 +69,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         RequestRepairGapsCommand = new RelayCommand(RequestRepairGaps, () => CanRequestRepairGaps);
         ConfirmRepairGapsCommand = new AsyncRelayCommand(() => RepairGapsAsync(), () => CanConfirmRepairGaps);
         CancelRepairGapsCommand = new RelayCommand(CancelRepairGaps, () => IsRepairConfirmationVisible);
-        CompareProvidersCommand = new AsyncRelayCommand(() => CompareProvidersAsync(), () => CanCompareProviders);
+        CompareProvidersCommand = new AsyncRelayCommand(CompareProvidersAsync, () => CanCompareProviders);
         DismissStatusCommand = new RelayCommand(DismissStatus, () => IsStatusVisible);
     }
 
@@ -83,7 +88,6 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     public ObservableCollection<SymbolQualityDisplayItem> SymbolQualityItems { get; } = new();
     public ObservableCollection<string> Recommendations { get; } = new();
     public ObservableCollection<GapDisplayItem> GapItems { get; } = new();
-    public ObservableCollection<DiscrepancyDisplayItem> DiscrepancyItems { get; } = new();
     public ObservableCollection<LatencyDisplayItem> LatencyItems { get; } = new();
     public ObservableCollection<RateLimitDisplayItem> RateLimitItems { get; } = new();
 
@@ -100,24 +104,85 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         set
         {
             if (SetProperty(ref _compareSymbol, value))
-            {
-                RaisePropertyChanged(nameof(CanCompareProviders));
-                RaisePropertyChanged(nameof(CompareGuidanceText));
-                CompareProvidersCommand.NotifyCanExecuteChanged();
-            }
+                InvalidateComparison();
         }
     }
 
-    public DateTime CompareDate
+    public DateTime? CompareDate
     {
         get => _compareDate;
         set
         {
             if (SetProperty(ref _compareDate, value))
-            {
-                RaisePropertyChanged(nameof(CompareGuidanceText));
-            }
+                InvalidateComparison();
         }
+    }
+
+    public string CompareEventType
+    {
+        get => _compareEventType;
+        set
+        {
+            if (SetProperty(ref _compareEventType, value))
+                InvalidateComparison();
+        }
+    }
+
+    private long? _comparisonEndpointRevision;
+
+    public void ObserveComparisonService()
+    {
+        if (_authenticationSession is not null)
+        {
+            _authenticationSession.SignedOut -= OnSignedOut;
+            _authenticationSession.SignedOut += OnSignedOut;
+        }
+        _analyticsService.ComparisonServiceChanged -= OnComparisonServiceChanged;
+        _analyticsService.ComparisonServiceChanged += OnComparisonServiceChanged;
+        if (_comparisonEndpointRevision is { } previous && previous != _analyticsService.ComparisonEndpointRevision)
+            InvalidateComparison();
+    }
+
+    public void StopObservingComparisonService()
+    {
+        if (_authenticationSession is not null)
+            _authenticationSession.SignedOut -= OnSignedOut;
+        _analyticsService.ComparisonServiceChanged -= OnComparisonServiceChanged;
+        CompareProvidersCommand.Cancel();
+        InvalidateComparison();
+    }
+
+    private void OnSignedOut(object? sender, EventArgs e)
+    {
+        void Clear()
+        {
+            StopObservingComparisonService();
+            CompareSymbol = string.Empty;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            Clear();
+        else
+            _ = dispatcher.InvokeAsync(Clear, System.Windows.Threading.DispatcherPriority.Send);
+    }
+
+    private void OnComparisonServiceChanged(object? sender, ServiceUrlChangedEventArgs e)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            InvalidateComparison();
+        else
+            _ = dispatcher.InvokeAsync(InvalidateComparison);
+    }
+
+    private void InvalidateComparison()
+    {
+        _comparisonCts?.Cancel();
+        Comparison = null;
+        RaisePropertyChanged(nameof(CanCompareProviders));
+        RaisePropertyChanged(nameof(CompareGuidanceText));
+        CompareProvidersCommand.NotifyCanExecuteChanged();
     }
 
     // ---- Quality report properties ----
@@ -247,22 +312,16 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
-    public bool IsComparisonResultsVisible
-    {
-        get => _isComparisonResultsVisible;
-        private set => SetProperty(ref _isComparisonResultsVisible, value);
-    }
+    public bool IsComparisonResultsVisible => Comparison is not null;
 
-    public string ConsistencyScoreText
+    public DataQualityProviderComparisonPresentation? Comparison
     {
-        get => _consistencyScoreText;
-        private set => SetProperty(ref _consistencyScoreText, value);
-    }
-
-    public string DiscrepancyCountText
-    {
-        get => _discrepancyCountText;
-        private set => SetProperty(ref _discrepancyCountText, value);
+        get => _comparison;
+        private set
+        {
+            if (SetProperty(ref _comparison, value))
+                RaisePropertyChanged(nameof(IsComparisonResultsVisible));
+        }
     }
 
     // ---- Recommendations visibility ----
@@ -335,7 +394,8 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     public bool CanConfirmRepairGaps => CanRequestRepairGaps && IsRepairConfirmationVisible;
 
-    public bool CanCompareProviders => !IsComparisonBusy && !string.IsNullOrWhiteSpace(CompareSymbol);
+    public bool CanCompareProviders => !IsComparisonBusy && !string.IsNullOrWhiteSpace(CompareSymbol)
+        && CompareDate is not null && CompareEventType is "Trade" or "Quote";
 
     public string CompareGuidanceText
     {
@@ -344,11 +404,15 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
             if (IsComparisonBusy)
                 return "Provider comparison is running.";
 
-            var symbol = CompareSymbol.Trim();
-            if (string.IsNullOrWhiteSpace(symbol))
-                return "Enter a symbol before comparing provider consistency.";
+            if (string.IsNullOrWhiteSpace(CompareSymbol))
+                return "Enter a symbol to compare retained streaming observations.";
+            if (CompareDate is null)
+                return "Choose a UTC date.";
+            if (CompareEventType is not ("Trade" or "Quote"))
+                return "Choose Trade or Quote observations.";
 
-            return $"Ready to compare {symbol.ToUpperInvariant()} provider data for {CompareDate:MMM d, yyyy}.";
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{CompareSymbol.Trim().ToUpperInvariant()} · {CompareEventType} · {CompareDate:yyyy-MM-dd} UTC · All recorded providers");
         }
     }
 
@@ -610,51 +674,47 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     public async Task CompareProvidersAsync(CancellationToken ct = default)
     {
-        var symbol = CompareSymbol.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(symbol))
-        {
-            ShowError("Validation", "Please enter a symbol to compare.");
+        if (!CanCompareProviders || CompareDate is not { } date || ct.IsCancellationRequested)
             return;
-        }
 
+        var symbol = CompareSymbol.Trim().ToUpperInvariant();
+        _comparisonEndpointRevision = _analyticsService.ComparisonEndpointRevision;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _comparisonCts = request;
+        Comparison = null;
         IsComparisonBusy = true;
         try
         {
             var result = await _analyticsService.CompareProvidersAsync(new CrossProviderComparisonOptions
             {
                 Symbol = symbol,
-                Date = DateOnly.FromDateTime(CompareDate)
-            }, ct);
+                Date = DateOnly.FromDateTime(date),
+                EventType = CompareEventType
+            }, request.Token);
 
-            if (result.Success)
-            {
-                IsComparisonResultsVisible = true;
-                ConsistencyScoreText = $"{result.OverallConsistencyScore:F1}%";
-                DiscrepancyCountText = result.Discrepancies.Count.ToString();
-
-                DiscrepancyItems.Clear();
-                foreach (var d in result.Discrepancies)
-                {
-                    DiscrepancyItems.Add(new DiscrepancyDisplayItem
-                    {
-                        TimestampText = d.Timestamp.ToString("HH:mm:ss"),
-                        DiscrepancyType = d.DiscrepancyType,
-                        Values = $"{d.Provider1}: {d.Value1} | {d.Provider2}: {d.Value2}",
-                        DifferenceText = $"{d.Difference:F2}%"
-                    });
-                }
-            }
+            // Some transports return an unavailable result on cancellation. Never show it for a new scope.
+            if (request.IsCancellationRequested)
+                return;
+            if (result.Error is { } error)
+                ShowError("Comparison unavailable", error);
             else
-            {
-                ShowError("Comparison failed", result.Error ?? "Unknown error");
-            }
+                Comparison = DataQualityPresentationService.BuildSourceAgreement(symbol, result.Agreement, DateTimeOffset.UtcNow);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // The user changed scope or left the page.
         }
         catch (Exception ex)
         {
-            ShowError("Comparison failed", ex.Message);
+            if (!request.IsCancellationRequested)
+            {
+                Comparison = DataQualityPresentationService.BuildSourceAgreement(symbol, null, DateTimeOffset.UtcNow);
+                ShowError("Comparison unavailable", ex.Message);
+            }
         }
         finally
         {
+            _comparisonCts = null;
             IsComparisonBusy = false;
         }
     }
@@ -824,17 +884,6 @@ public sealed class GapDisplayItem
     public string DurationText { get; set; } = string.Empty;
     public string RepairableText { get; set; } = string.Empty;
     public SolidColorBrush? RepairableBackground { get; set; }
-}
-
-/// <summary>
-/// Presents a discrepancy's timestamp, type, compared values, and difference.
-/// </summary>
-public sealed class DiscrepancyDisplayItem
-{
-    public string TimestampText { get; set; } = string.Empty;
-    public string DiscrepancyType { get; set; } = string.Empty;
-    public string Values { get; set; } = string.Empty;
-    public string DifferenceText { get; set; } = string.Empty;
 }
 
 /// <summary>

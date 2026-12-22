@@ -52,6 +52,8 @@ public sealed class BackfillCoordinator : IDisposable
 
     public IEnumerable<object> DescribeProviders(string? tenantId) => _core.DescribeProviders(tenantId);
 
+    public IEnumerable<object> DescribeRequestProviders(string? tenantId) => _core.DescribeRequestProviders(tenantId);
+
     /// <summary>
     /// Tries to read the last backfill result.
     /// </summary>

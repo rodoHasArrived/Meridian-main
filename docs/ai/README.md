@@ -10,6 +10,8 @@ This document is the master index for AI guidance in the Meridian repository.
 
 ---
 
+For cash forecast analysis, start with the [receipt dependency review](../product/receipt-dependency-review.md) and [operator scope](../operators/account-oversight.md).
+
 ## Rebuild Contract Envelope
 
 For every AI/systems task in this repository, use this canonical order:

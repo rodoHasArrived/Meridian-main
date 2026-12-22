@@ -1,3 +1,5 @@
+using Meridian.FSharp.Ledger;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -34,8 +36,8 @@ public static class ShadowNavValidator
         var actualBalances = actualLedger.TrialBalanceAsOf(asOf, financialAccountId);
         var shadowBalances = shadowLedger.TrialBalanceAsOf(asOf, financialAccountId);
         var findings = BuildFindings(actualBalances, shadowBalances, policy.AccountTolerance);
-        var actualNav = actualStatements.TotalAssets - actualStatements.TotalLiabilities;
-        var shadowNav = shadowStatements.TotalAssets - shadowStatements.TotalLiabilities;
+        var actualNav = PortfolioValuation.NetAssets(actualStatements.TotalAssets, actualStatements.TotalLiabilities);
+        var shadowNav = PortfolioValuation.NetAssets(shadowStatements.TotalAssets, shadowStatements.TotalLiabilities);
 
         return new ShadowNavValidationReport(
             actualKey,

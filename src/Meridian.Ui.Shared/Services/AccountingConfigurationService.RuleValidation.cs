@@ -842,7 +842,7 @@ public sealed partial class AccountingConfigurationService
                 && lotMutationComponents.TryGetValue(formula.FormulaId, out var component) ? component : 0m,
             // The measured component or nothing; never the event amount or the line's static amount.
             // A component the event did not supply is reported by the dry run, which then generates no lines.
-            AccountingRuleFormulaKindDto.EconomicComponent => ResolveEconomicComponent(formula.FormulaId, economicComponents),
+            AccountingRuleFormulaKindDto.EconomicComponent => AccountingEconomicComponents.ResolveAmount(formula.FormulaId, economicComponents),
             AccountingRuleFormulaKindDto.EconomicComponentTotal => ResolveEconomicComponentTotal(economicComponents),
             _ => fallbackAmount
         };

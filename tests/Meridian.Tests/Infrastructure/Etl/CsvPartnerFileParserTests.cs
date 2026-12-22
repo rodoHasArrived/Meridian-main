@@ -165,6 +165,48 @@ public sealed class CsvPartnerFileParserTests : IDisposable
         rows[0].Fields["timestamp"].Should().Be("2026-01-01T00:00:00.0000000Z");
     }
 
+    [Theory]
+    [InlineData("xl/worksheets/sheet1.xml")]
+    [InlineData("xl/sharedStrings.xml")]
+    public async Task ParseAsync_RejectsDtdInWorkbookParts(string part)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "dtd.xlsx");
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry(part).Open()))
+            writer.Write("<!DOCTYPE worksheet><worksheet/>");
+
+        var read = () => ParseWorkbookRows(path);
+        await read.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ParseAsync_RejectsOversizedWorkbookPart_EvenWhenLengthIsUnderstated(bool understate)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "limit.xlsx");
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open()))
+        {
+            writer.Write("<worksheet>");
+            var spaces = new string(' ', 64 * 1024);
+            for (var i = 0; i < Meridian.Core.IO.BoundedXml.MaxPartBytes / spaces.Length; i++)
+                writer.Write(spaces);
+            writer.Write("</worksheet>");
+        }
+        if (understate)
+        {
+            var zip = File.ReadAllBytes(path);
+            var directory = zip.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(directory + 24), 1024);
+            File.WriteAllBytes(path, zip);
+        }
+        var read = () => ParseWorkbookRows(path);
+        await read.Should().ThrowAsync<InvalidDataException>();
+    }
+
     private static async Task<List<PartnerRecordEnvelope>> ParseWorkbookRows(string path)
     {
         var parser = new CsvPartnerFileParser(new PartnerSchemaRegistry());

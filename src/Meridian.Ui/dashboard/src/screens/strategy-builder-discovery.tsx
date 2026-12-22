@@ -186,7 +186,7 @@ function MetricSelect({ id, value, onChange, adjusted }: { id: string; value: St
 function ReportedFactFields({ id, draft, onChange }: { id: string; draft: ReportedFactDraft; onChange: (patch: Partial<ReportedFactDraft>) => void }) {
   const listId = `${id}-concepts`;
   return (
-    <div className="grid min-w-0 gap-2 rounded-[var(--radius-control)] bg-muted/40 p-2 sm:grid-cols-3" data-testid="discovery-reported-fact">
+    <div className="grid min-w-0 gap-2 rounded-[var(--radius-button)] bg-muted/40 p-2 sm:grid-cols-3" data-testid="discovery-reported-fact">
       <Labelled id={`${id}-concept`} label="Reported concept (us-gaap)">
         <Input id={`${id}-concept`} className="font-mono" list={listId} value={draft.concept}
           onChange={(event) => {

@@ -34,6 +34,32 @@ public sealed class FinancialImportControlServiceTests
     }
 
     [Fact]
+    public void AFlatBalanceWithOnlyPendingRowsDoesNotProveCoverage()
+    {
+        var pending = new FinancialObservation("bank", "p", FinancialOperation.Added, Date, null, 10m, "USD", true);
+        var flat = new FinancialBalanceWindow(_account.AccountId, "USD", Date.AddDays(-1), 1000m, Date, 1000m);
+        foreach (var page in new[] { PageOf(), PageOf(pending) })
+        {
+            var result = FinancialImportControlService.Validate(Request, 1, [page], [], [flat]);
+            result.Verification.Should().Be(FinancialVerification.Unavailable);
+            result.Controls.Single().Variance.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void AnExcludedRemovalAffectsOnlyItsOwnAccount()
+    {
+        var other = new FinancialAccountBinding("other", Guid.NewGuid(), Guid.NewGuid(), "USD");
+        var request = Request with { Accounts = [_account, other] };
+        var page = PageOf(new("bank", "orphan", FinancialOperation.Removed),
+            new("other", "wire", FinancialOperation.Added, Date, null, -25m, "USD", false));
+        var window = new FinancialBalanceWindow(other.AccountId, "USD", Date.AddDays(-1), 1000m, Date, 1025m);
+        var result = FinancialImportControlService.Validate(request, 1, [page], [], [window], new HashSet<int> { 1 });
+        result.Controls.Single(c => c.AccountId == other.AccountId).Verification.Should().Be(FinancialVerification.Verified);
+        result.Verification.Should().Be(FinancialVerification.Unavailable);
+    }
+
+    [Fact]
     public void Controls_CannotCombineAttemptsOrPublishPartialPages()
     {
         var page = PageOf();

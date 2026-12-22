@@ -2,7 +2,16 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
 using Meridian.Application.Composition;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.UI;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Lifecycle;
+using Meridian.Identity;
+using Meridian.Storage.AssetOperations;
+using Meridian.Storage.Banking;
+using Meridian.Storage.DirectLending;
+using Meridian.Storage.MoneyMarket;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.FundAccounts;
@@ -46,7 +55,15 @@ public sealed record SetupUpgradeEvidence(
     bool DataRootExists,
     long? DataRootFreeBytes,
     bool DatabaseStartupPending,
-    IReadOnlyList<SetupSchemaInspectionEvidence> Schemas);
+    IReadOnlyList<SetupSchemaInspectionEvidence> Schemas)
+{
+    public bool HostDatabaseFailure { get; init; }
+    public bool LifecycleUnavailable { get; init; }
+    public bool InventoryUnavailable { get; init; }
+    public string? EffectiveDataRoot { get; init; }
+    public bool EffectiveRootExists { get; init; }
+    public long? EffectiveRootFreeBytes { get; init; }
+}
 
 /// <summary>
 /// Explains whether this installation is ready for an application upgrade: whether its databases
@@ -96,78 +113,73 @@ public sealed class SetupUpgradeReadinessService
 
     internal async Task<SetupUpgradeEvidence> CollectAsync(CancellationToken ct)
     {
-        PersistenceStatusSnapshot persistence;
+        ct.ThrowIfCancellationRequested();
+        var inventoryUnavailable = false;
+        PersistenceStatusSnapshot? persistence = null;
+        IReadOnlyList<SetupSchemaInspectionSource> sources = [];
         try
         {
             persistence = _persistence();
+            sources = _sources(_services);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            persistence = new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, Array.Empty<string>(), Array.Empty<string>());
+            inventoryUnavailable = true;
+            // An unavailable inventory is different from an empty one. Keep any known
+            // domains for recovery planning even when the host options cannot be resolved.
         }
 
         string? loadError = null;
-        try
-        {
-            _configStore.Load();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException)
-        {
-            loadError = ex.GetType().Name;
-        }
-
         string dataRoot;
         try
         {
-            dataRoot = Path.GetFullPath(_configStore.GetDataRoot());
+            var config = _configStore.Load();
+            dataRoot = Path.GetFullPath(_configStore.GetDataRoot(config));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
+            loadError = ex.GetType().Name;
             dataRoot = "(unreadable)";
         }
 
-        var dataRootExists = Directory.Exists(dataRoot);
-        long? freeBytes = null;
-        if (dataRootExists)
-        {
-            try
-            {
-                var drive = new DriveInfo(Path.GetPathRoot(dataRoot) ?? dataRoot);
-                freeBytes = drive.IsReady ? drive.AvailableFreeSpace : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                freeBytes = null;
-            }
-        }
+        var dataRootExists = loadError is null && Directory.Exists(dataRoot);
+        var effective = SetupAssistantService.EffectiveDataRoot(_services);
+        var effectiveExists = effective is not null && Directory.Exists(effective);
 
         var startupPending = false;
-        var lifecycle = _services.GetService<Meridian.Application.Composition.Startup.IRuntimeReadinessService>();
+        var databaseFailure = false;
+        var lifecycleUnavailable = false;
+        var lifecycle = _services.GetService<IRuntimeReadinessService>();
         if (lifecycle is not null)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(_timeout);
             try
             {
-                var snapshot = await lifecycle.EvaluateAsync(timeout.Token).ConfigureAwait(false);
-                startupPending = snapshot.Checks.Any(check =>
-                    check.Id.Equals("postgresql", StringComparison.OrdinalIgnoreCase)
-                    && check.Status == Meridian.Contracts.Lifecycle.LifecycleCheckStatus.Pending);
+                var snapshot = await lifecycle.EvaluateAsync(timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
+                var database = snapshot.Checks.FirstOrDefault(check => check.Id.Equals("postgresql", StringComparison.OrdinalIgnoreCase));
+                startupPending = database?.Status == LifecycleCheckStatus.Pending;
+                databaseFailure = database?.Status == LifecycleCheckStatus.Failing;
+                lifecycleUnavailable = database is null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                // Lifecycle evidence is advisory here; schema inspection below is the primary source.
+                lifecycleUnavailable = true;
             }
         }
 
-        var configured = new HashSet<string>(persistence.ConfiguredDomains, StringComparer.OrdinalIgnoreCase);
+        var configured = new HashSet<string>(persistence?.ConfiguredDomains ?? [], StringComparer.OrdinalIgnoreCase);
         var schemas = new List<SetupSchemaInspectionEvidence>();
-        foreach (var source in _sources(_services))
+        foreach (var source in sources)
         {
             ct.ThrowIfCancellationRequested();
-            if (!configured.Contains(source.Domain))
+            if (!configured.Remove(source.Domain))
             {
-                schemas.Add(new SetupSchemaInspectionEvidence(source.Domain, source.Label, source.ConnectionVariable, false, null, null));
+                // A retained runtime binding disagrees with the current environment. Do
+                // not probe an unrequested target or silently drop it from backup scope.
+                var bound = source.Inspect is not null;
+                schemas.Add(new SetupSchemaInspectionEvidence(source.Domain, source.Label, source.ConnectionVariable, bound, null,
+                    bound ? "the running store and the host environment disagree about this connection" : null));
                 continue;
             }
 
@@ -181,6 +193,14 @@ public sealed class SetupUpgradeReadinessService
             schemas.Add(await InspectAsync(source, ct).ConfigureAwait(false));
         }
 
+        foreach (var domain in configured)
+        {
+            // Keep future persistence domains visible until they gain an inspector.
+            schemas.Add(new SetupSchemaInspectionEvidence(domain, domain,
+                string.Empty, true, null, "no migration inspection is available"));
+        }
+
+        ct.ThrowIfCancellationRequested();
         return new SetupUpgradeEvidence(
             ApplicationVersion(),
             _configStore.ConfigPath,
@@ -188,9 +208,17 @@ public sealed class SetupUpgradeReadinessService
             loadError,
             dataRoot,
             dataRootExists,
-            freeBytes,
+            dataRootExists ? DataRootReadiness.AvailableFreeBytes(dataRoot) : null,
             startupPending,
-            schemas);
+            schemas)
+        {
+            InventoryUnavailable = inventoryUnavailable,
+            HostDatabaseFailure = databaseFailure,
+            LifecycleUnavailable = lifecycleUnavailable,
+            EffectiveDataRoot = effective,
+            EffectiveRootExists = effectiveExists,
+            EffectiveRootFreeBytes = effectiveExists ? DataRootReadiness.AvailableFreeBytes(effective!) : null
+        };
     }
 
     private async Task<SetupSchemaInspectionEvidence> InspectAsync(SetupSchemaInspectionSource source, CancellationToken ct)
@@ -199,12 +227,13 @@ public sealed class SetupUpgradeReadinessService
         timeout.CancelAfter(_timeout);
         try
         {
-            var inspection = await source.Inspect!(timeout.Token).ConfigureAwait(false);
+            var inspection = await source.Inspect!(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            timeout.Token.ThrowIfCancellationRequested();
             return new SetupSchemaInspectionEvidence(source.Domain, source.Label, source.ConnectionVariable, true, inspection, null);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return Failed(source, $"the inspection did not finish within {_timeout.TotalSeconds:0} seconds");
+            return Failed(source, $"the inspection did not finish within {_timeout.TotalSeconds:0.###} seconds");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -232,45 +261,41 @@ public sealed class SetupUpgradeReadinessService
         _ => $"the inspection failed ({ex.GetType().Name})"
     };
 
-    private static IReadOnlyList<SetupSchemaInspectionSource> ResolveSources(IServiceProvider services)
+    internal static IReadOnlyList<SetupSchemaInspectionSource> ResolveSources(IServiceProvider services)
     {
-        Func<CancellationToken, Task<PostgresMigrationInspection>>? Ledger()
+        // Bind the exact options and runner used by each store at startup, including
+        // feature-specific ledger names, schema quoting and migration drift policies.
+        SetupSchemaInspectionSource Source<T>(string id, string label, string variable,
+            Func<T, string?> connection, Func<T, CancellationToken, Task<PostgresMigrationInspection>> inspect) where T : class
         {
-            var options = services.GetService<LedgerJournalStoreOptions>();
-            return string.IsNullOrWhiteSpace(options?.ConnectionString) ? null : ct => new LedgerMigrationRunner(options).InspectAsync(ct);
-        }
-
-        Func<CancellationToken, Task<PostgresMigrationInspection>>? FundAccounts()
-        {
-            var options = services.GetService<FundAccountStoreOptions>();
-            return string.IsNullOrWhiteSpace(options?.ConnectionString) ? null : ct => new FundAccountMigrationRunner(options).InspectAsync(ct);
-        }
-
-        Func<CancellationToken, Task<PostgresMigrationInspection>>? FundStructure()
-        {
-            var options = services.GetService<FundStructureStoreOptions>();
-            return string.IsNullOrWhiteSpace(options?.ConnectionString) ? null : ct => new FundStructureMigrationRunner(options).InspectAsync(ct);
-        }
-
-        Func<CancellationToken, Task<PostgresMigrationInspection>>? SecurityMaster()
-        {
-            var options = services.GetService<SecurityMasterOptions>();
-            return string.IsNullOrWhiteSpace(options?.ConnectionString) ? null : ct => new SecurityMasterMigrationRunner(options).InspectAsync(ct);
-        }
-
-        Func<CancellationToken, Task<PostgresMigrationInspection>>? Reporting()
-        {
-            var options = services.GetService<ReportingArtifactStoreOptions>();
-            return string.IsNullOrWhiteSpace(options?.ConnectionString) ? null : ct => new ReportingMigrationRunner(options).InspectAsync(ct);
+            var options = services.GetService<T>();
+            return new(id, label, variable, options is null || string.IsNullOrWhiteSpace(connection(options))
+                ? null
+                : ct => inspect(options, ct));
         }
 
         return
         [
-            new("security-master", "Security Master", "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING", SecurityMaster()),
-            new("ledger", "Ledger", "MERIDIAN_LEDGER_CONNECTION_STRING", Ledger()),
-            new("fund-accounts", "Fund accounts", "MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING", FundAccounts()),
-            new("fund-structure", "Fund structure", "MERIDIAN_FUND_STRUCTURE_CONNECTION_STRING", FundStructure()),
-            new("reporting", "Reporting", "MERIDIAN_REPORTING_CONNECTION_STRING", Reporting())
+            Source<SecurityMasterOptions>("security-master", "Security Master", "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new SecurityMasterMigrationRunner(o).InspectAsync(ct)),
+            Source<LedgerJournalStoreOptions>("ledger", "Ledger", "MERIDIAN_LEDGER_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new LedgerMigrationRunner(o).InspectAsync(ct)),
+            Source<FundAccountStoreOptions>("fund-accounts", "Fund accounts", "MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new FundAccountMigrationRunner(o).InspectAsync(ct)),
+            Source<FundStructureStoreOptions>("fund-structure", "Fund structure", "MERIDIAN_FUND_STRUCTURE_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new FundStructureMigrationRunner(o).InspectAsync(ct)),
+            Source<ReportingArtifactStoreOptions>("reporting", "Reporting", "MERIDIAN_REPORTING_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new ReportingMigrationRunner(o).InspectAsync(ct)),
+            Source<DirectLendingOptions>("direct-lending", "Direct lending", DirectLendingStartup.ConnectionStringVariable,
+                o => o.ConnectionString, (o, ct) => new DirectLendingMigrationRunner(o).InspectAsync(ct)),
+            Source<AssetOperationsOptions>("asset-operations", "Asset operations", AssetOperationsStartup.ConnectionStringVariable,
+                o => o.ConnectionString, (o, ct) => new AssetOperationsMigrationRunner(o).InspectAsync(ct)),
+            Source<BankingStoreOptions>("banking", "Banking", BankingStartup.ConnectionStringVariable,
+                o => o.ConnectionString, (o, ct) => new BankingMigrationRunner(o).InspectAsync(ct)),
+            Source<MoneyMarketStoreOptions>("money-market", "Money market", MoneyMarketStartup.ConnectionStringVariable,
+                o => o.ConnectionString, (o, ct) => new MoneyMarketMigrationRunner(o).InspectAsync(ct)),
+            Source<ScopedAccessStoreOptions>("scoped-access", "Scoped access", "MERIDIAN_SCOPED_ACCESS_CONNECTION_STRING",
+                o => o.ConnectionString, (o, ct) => new PostgresScopedAccessAssignmentStore(o).InspectMigrationsAsync(ct))
         ];
     }
 
@@ -287,9 +312,10 @@ public sealed class SetupUpgradeReadinessService
 public static class SetupUpgradeReadinessAssessor
 {
     /// <summary>Matches the host data-root readiness threshold below which it reports failing.</summary>
-    public const long CriticalFreeBytes = 2L * 1024 * 1024 * 1024;
+    public const long CriticalFreeBytes = DataRootReadiness.CriticalFreeBytes;
 
     private const string DatabaseDocumentation = SetupAssistantPlanner.DatabaseDocumentation;
+    private const string RecoveryDocumentation = "docs/operators/failover-and-recovery.md";
     private const string UpgradeDocumentation = "docs/operators/setup-assistant.md";
 
     public static SetupUpgradeReadinessDto Build(SetupUpgradeEvidence evidence, DateTimeOffset evaluatedAtUtc)
@@ -299,27 +325,49 @@ public static class SetupUpgradeReadinessAssessor
         var checks = new List<SetupUpgradeCheckDto>
         {
             ConfigurationCheck(evidence),
-            StorageCheck(evidence)
+            StorageCheck(evidence.DataRoot, evidence.DataRootExists, evidence.DataRootFreeBytes)
         };
+        AddRuntimeStorageChecks(evidence, checks);
+        if (evidence.HostDatabaseFailure || evidence.LifecycleUnavailable)
+        {
+            checks.Add(Check("database-host", "database", "Host database readiness",
+                evidence.HostDatabaseFailure ? SetupUpgradeCheckStatus.Blocking : SetupUpgradeCheckStatus.Unverified,
+                evidence.HostDatabaseFailure
+                    ? "The host reports a PostgreSQL failure. Individual migration ledgers cannot confirm the required persistence configuration."
+                    : "The host database readiness check could not be read.",
+                [], Remediate("Review the host persistence requirements and check startup diagnostics before reassessing.",
+                    "Open Diagnostics", "/settings/diagnostics", [], false, DatabaseDocumentation)));
+        }
+        if (evidence.InventoryUnavailable || evidence.DatabaseStartupPending)
+        {
+            checks.Add(Check("database-inventory", "database", "Database inventory",
+                SetupUpgradeCheckStatus.Unverified,
+                evidence.InventoryUnavailable
+                    ? "The host could not identify the configured databases. Backup scope is unknown."
+                    : "Database startup is still running. The migration ledgers may change during this assessment.",
+                [], Remediate("Check host diagnostics and assess again after startup completes.",
+                    "Open Diagnostics", "/settings/diagnostics", [], false, DatabaseDocumentation)));
+        }
         checks.AddRange(evidence.Schemas.Select(schema => SchemaCheck(schema, evidence.DatabaseStartupPending)));
         checks.Add(DatabaseBackupCheck(evidence));
         checks.Add(DataDirectoryBackupCheck(evidence));
 
-        var status = checks.Any(check => check.Status == SetupUpgradeCheckStatus.Blocking)
+        var blocking = checks.Count(check => check.Status == SetupUpgradeCheckStatus.Blocking);
+        var attention = checks.Count(check => check.Status == SetupUpgradeCheckStatus.Attention
+            || (check.Category != "recovery" && check.Status == SetupUpgradeCheckStatus.Unverified));
+        var unverified = checks.Count(check => check.Category == "recovery" && check.Status == SetupUpgradeCheckStatus.Unverified);
+        var status = blocking > 0
             ? SetupUpgradeReadinessStatus.Blocked
-            : checks.Any(check => check.Status == SetupUpgradeCheckStatus.Attention)
+            : attention > 0
                 ? SetupUpgradeReadinessStatus.NeedsAttention
                 : SetupUpgradeReadinessStatus.TechnicallyPossibleRecoveryUnverified;
 
-        var blocking = checks.Count(check => check.Status == SetupUpgradeCheckStatus.Blocking);
-        var attention = checks.Count(check => check.Status == SetupUpgradeCheckStatus.Attention);
-        var unverified = checks.Count(check => check.Status == SetupUpgradeCheckStatus.Unverified);
         var summary = status switch
         {
             SetupUpgradeReadinessStatus.Blocked =>
                 $"Do not upgrade yet: {blocking} {Plural(blocking, "condition")} would stop the host or put data at risk.",
             SetupUpgradeReadinessStatus.NeedsAttention =>
-                $"No blockers, but {attention} {Plural(attention, "item")} {(attention == 1 ? "needs" : "need")} attention before upgrading.",
+                $"{attention} {Plural(attention, "item")} {(attention == 1 ? "needs" : "need")} attention before upgrading.",
             _ => $"No technical blockers found. {unverified} recovery {Plural(unverified, "condition")} {(unverified == 1 ? "is" : "are")} not established by Meridian, so this is not a statement that the installation can be recovered."
         };
 
@@ -354,30 +402,49 @@ public static class SetupUpgradeReadinessAssessor
                 Remediate("Save settings once from Settings so the values you rely on are recorded before upgrading.", "Open Settings", "/settings", [evidence.ConfigurationPath], false, null));
     }
 
-    private static SetupUpgradeCheckDto StorageCheck(SetupUpgradeEvidence evidence)
+    private static void AddRuntimeStorageChecks(SetupUpgradeEvidence evidence, List<SetupUpgradeCheckDto> checks)
     {
+        var active = evidence.EffectiveDataRoot;
+        if (active is not null && SetupDataRootService.SamePath(active, evidence.DataRoot))
+            return;
+
+        checks.Add(Check("data-root-activation", "storage", "Running data directory",
+            active is null ? SetupUpgradeCheckStatus.Unverified : SetupUpgradeCheckStatus.Attention,
+            active is null
+                ? "The host could not confirm the data directory in use. A saved path alone cannot identify what to protect."
+                : $"The host uses {active}. The saved directory is {evidence.DataRoot}. A restart can switch stores without moving any records.",
+            [], Remediate("Confirm the running and saved locations with the host operator. Protect retained data in both before a restart, then reassess.",
+                "Open Diagnostics", "/settings/diagnostics", ["DataRoot"], false, RecoveryDocumentation)));
+        if (active is not null)
+            checks.Add(StorageCheck(active, evidence.EffectiveRootExists, evidence.EffectiveRootFreeBytes, running: true));
+    }
+
+    private static SetupUpgradeCheckDto StorageCheck(string path, bool exists, long? capacity, bool running = false)
+    {
+        var id = running ? "running-data-root-space" : "data-root-space";
+        var label = running ? "Running directory space" : "Saved directory space";
         var remediation = Remediate(
             "Free space on the drive that holds the data directory, or point DataRoot at a larger drive. Changing DataRoot does not move existing data.",
             "Open Diagnostics", "/settings/diagnostics", ["DataRoot"], true, null);
 
-        if (!evidence.DataRootExists)
+        if (!exists)
         {
-            return Check("data-root-space", "storage", "Data directory space", SetupUpgradeCheckStatus.Blocking,
-                $"The data directory {evidence.DataRoot} does not exist.", [], remediation);
+            return Check(id, "storage", label, SetupUpgradeCheckStatus.Blocking,
+                $"The data directory {path} is missing or inaccessible.", [], remediation);
         }
 
-        if (evidence.DataRootFreeBytes is not { } free)
+        if (capacity is not { } free)
         {
-            return Check("data-root-space", "storage", "Data directory space", SetupUpgradeCheckStatus.Unverified,
-                $"Free space on the drive holding {evidence.DataRoot} could not be read.", [], remediation);
+            return Check(id, "storage", label, SetupUpgradeCheckStatus.Unverified,
+                $"Free space on the drive holding {path} could not be read.", [], remediation);
         }
 
         var gib = free / (1024d * 1024 * 1024);
         return free < CriticalFreeBytes
-            ? Check("data-root-space", "storage", "Data directory space", SetupUpgradeCheckStatus.Blocking,
-                $"Only {gib:0.0} GiB is free on the drive holding {evidence.DataRoot}; the host reports its data root as failing below 2 GiB.", [], remediation)
-            : Check("data-root-space", "storage", "Data directory space", SetupUpgradeCheckStatus.Passed,
-                $"{gib:0.0} GiB is free on the drive holding {evidence.DataRoot}.", [], null);
+            ? Check(id, "storage", label, SetupUpgradeCheckStatus.Blocking,
+                $"Only {gib:0.0} GiB is free on the drive holding {path}; the host reports degraded storage below 2 GiB.", [], remediation)
+            : Check(id, "storage", label, SetupUpgradeCheckStatus.Passed,
+                $"{gib:0.0} GiB is free on the drive holding {path}.", [], null);
     }
 
     internal static SetupUpgradeCheckDto SchemaCheck(SetupSchemaInspectionEvidence schema, bool startupPending)
@@ -388,8 +455,16 @@ public static class SetupUpgradeReadinessAssessor
         if (!schema.Configured)
         {
             return Check(id, "database", label, SetupUpgradeCheckStatus.NotApplicable,
-                $"No {schema.Label} database is configured. This store runs in memory, so there is no schema to upgrade and its data does not survive a restart.",
+                $"No {schema.Label} database is configured. This check cannot establish retention for file or in-memory stores.",
                 [], null);
+        }
+
+        if (string.IsNullOrEmpty(schema.ConnectionVariable))
+        {
+            return Check(id, "database", label, SetupUpgradeCheckStatus.Unverified,
+                $"The host reports {schema.Label} persistence but has no migration inspection for it.",
+                [], Remediate("Have the host operator confirm schema compatibility and include this store in the recovery plan.",
+                    "Open Diagnostics", "/settings/diagnostics", [], false, UpgradeDocumentation));
         }
 
         var logRemediation = Remediate(
@@ -404,6 +479,14 @@ public static class SetupUpgradeReadinessAssessor
                     ? $"Database startup is still running, and the {schema.Label} migration ledger could not be read: {reason}."
                     : $"The {schema.Label} connection is configured, but its migration ledger could not be read: {reason}. Connectivity and schema compatibility are unknown.",
                 [], logRemediation);
+        }
+
+        if (inspection.BundledScriptCount == 0)
+        {
+            return Check(id, "database", label, SetupUpgradeCheckStatus.Unverified,
+                $"The database responded but no bundled {schema.Label} scripts were found for comparison.", [],
+                Remediate("Verify the installed migration files against the release package, then assess again.",
+                    null, null, [], false, UpgradeDocumentation));
         }
 
         if (inspection.ScriptsUnknownToThisVersion.Count > 0)
@@ -434,7 +517,7 @@ public static class SetupUpgradeReadinessAssessor
         if (!inspection.LedgerExists)
         {
             return Check(id, "database", label, SetupUpgradeCheckStatus.Attention,
-                $"The {schema.Label} database is reachable but has never been migrated. The host creates the schema and applies {inspection.BundledScriptCount} {Plural(inspection.BundledScriptCount, "migration")} at its next start.",
+                $"The {schema.Label} database is reachable but has no visible migration ledger. The host creates the schema and applies {inspection.BundledScriptCount} {Plural(inspection.BundledScriptCount, "migration")} at its next start.",
                 inspection.PendingScripts, BackupFirst(schema));
         }
 
@@ -446,32 +529,34 @@ public static class SetupUpgradeReadinessAssessor
         }
 
         return Check(id, "database", label, SetupUpgradeCheckStatus.Passed,
-            $"All {inspection.BundledScriptCount} bundled {schema.Label} {Plural(inspection.BundledScriptCount, "migration")} are applied, with matching content, in schema '{inspection.Schema}'.",
+            $"All {inspection.BundledScriptCount} bundled {schema.Label} {Plural(inspection.BundledScriptCount, "migration")} are applied, with no recorded conflicts, in schema '{inspection.Schema}'.",
             [], null);
     }
 
     private static SetupUpgradeCheckDto DatabaseBackupCheck(SetupUpgradeEvidence evidence)
     {
         var configured = evidence.Schemas.Where(schema => schema.Configured).Select(schema => schema.Label).ToArray();
-        if (configured.Length == 0)
+        if (configured.Length == 0 && !evidence.InventoryUnavailable)
         {
             return Check("database-backup", "recovery", "Database backup", SetupUpgradeCheckStatus.NotApplicable,
                 "No database is configured, so there is no database to back up.", [], null);
         }
 
         return Check("database-backup", "recovery", "Database backup", SetupUpgradeCheckStatus.Unverified,
-            "Meridian does not take or record PostgreSQL backups, so it cannot confirm that these databases can be restored. Confirm a recent, restorable backup outside Meridian before upgrading.",
+            evidence.InventoryUnavailable
+                ? "Database coverage is unknown. Inventory the stores before relying on a backup."
+                : "These stores need recovery coverage. This assessment does not verify backups or restore drills.",
             configured,
-            Remediate("Back up each configured database with your PostgreSQL tooling (for example pg_dump) and test a restore to a scratch database. Meridian never restores over existing data.",
-                null, null, [], false, DatabaseDocumentation));
+            Remediate("Match every store and the active data directory to a coordinated recovery point. Review the backup receipt and a successful isolated restore drill.",
+                null, null, [], false, RecoveryDocumentation));
     }
 
     private static SetupUpgradeCheckDto DataDirectoryBackupCheck(SetupUpgradeEvidence evidence) =>
         Check("data-directory-backup", "recovery", "Data directory backup", SetupUpgradeCheckStatus.Unverified,
-            $"Meridian does not record backups of {evidence.DataRoot}. The Windows installer leaves this directory in place during upgrades, but that does not protect it against loss.",
-            [],
-            Remediate("Copy the data directory and the configuration file somewhere safe while the host is stopped. Provider credentials in the encrypted store are tied to this machine and user, so plan to re-enter them after a restore elsewhere.",
-                null, null, ["DataRoot"], false, null));
+            "The installer keeps files in place. This does not establish that the configuration or retained records can be recovered.",
+            new[] { evidence.EffectiveDataRoot, evidence.DataRoot }.OfType<string>().Distinct().ToArray(),
+            Remediate("Verify coverage of the running directory and configuration. Keep recovery keys separate and test access on an isolated restore target.",
+                null, null, ["DataRoot"], false, RecoveryDocumentation));
 
     private static SetupRemediationDto BackupFirst(SetupSchemaInspectionEvidence schema) =>
         Remediate($"Back up the {schema.Label} database, then restart the host to apply migrations through its governed startup path. Setup does not run migrations.",

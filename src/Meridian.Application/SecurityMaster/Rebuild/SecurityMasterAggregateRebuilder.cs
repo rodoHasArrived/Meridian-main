@@ -32,6 +32,12 @@ public sealed class SecurityMasterAggregateRebuilder
         Guid securityId,
         SecurityProjectionRecord? projectionWithAliases,
         CancellationToken ct = default)
+        => (await ReadEconomicStateAsync(securityId, projectionWithAliases, ct).ConfigureAwait(false)).Definition;
+
+    // An amendment needs the same read of the complete event history to establish whether
+    // an approved revision already committed, including events covered by a snapshot.
+    internal async Task<(SecurityEconomicDefinitionRecord? Definition, IReadOnlyList<SecurityMasterEventEnvelope> History)>
+        ReadEconomicStateAsync(Guid securityId, SecurityProjectionRecord? projectionWithAliases, CancellationToken ct)
     {
         var snapshot = await _snapshotStore.LoadAsync(securityId, ct).ConfigureAwait(false);
         SecurityEconomicDefinitionRecord? rebuilt = snapshot is null
@@ -44,14 +50,9 @@ public sealed class SecurityMasterAggregateRebuilder
             rebuilt = SecurityMasterMapping.FromEventEnvelope(@event);
         }
 
-        if (rebuilt is null)
-        {
-            return projectionWithAliases is null
-                ? null
-                : SecurityEconomicDefinitionAdapter.ToEconomicRecord(projectionWithAliases);
-        }
-
-        return rebuilt;
+        if (rebuilt is null && projectionWithAliases is not null)
+            rebuilt = SecurityEconomicDefinitionAdapter.ToEconomicRecord(projectionWithAliases);
+        return (rebuilt, events);
     }
 
     /// <summary>

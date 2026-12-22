@@ -9,7 +9,7 @@ import { readdir, readFile, mkdir, writeFile, appendFile } from "node:fs/promise
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { identityDigest } from "./vitest-evidence.mjs";
+import { identityDigest, FAILED_TEST_LIMIT } from "./vitest-evidence.mjs";
 import { findTestFiles, toPosixPath } from "./vitest-files.mjs";
 
 const SUMMARY_SUFFIX = "test-results/browser/summary.json";
@@ -54,11 +54,16 @@ export function merge(summaries, expectedShards, expectedFiles) {
 
   const counts = { passed: 0, failed: 0, skipped: 0, other: 0 };
   const identities = [];
+  const failedTests = [];
+  let failedTestTotal = 0;
   const owners = new Map();
   for (const payload of shards) {
     const index = payload.shard.index;
     if (payload.exitCode !== 0) errors.push(`shard ${index}: test run exited ${payload.exitCode}`);
     for (const result of payload.results ?? []) {
+      // Named failures are diagnostics; the batch is rejected below either way.
+      failedTests.push(...(result.failedTests ?? []));
+      failedTestTotal += result.failedTestTotal ?? 0;
       if (result.exitCode !== 0 || result.error || !result.evidence) {
         errors.push(`shard ${index}: a batch failed or lacks evidence (${result.error ?? `exit ${result.exitCode}`})`);
         continue;
@@ -98,6 +103,7 @@ export function merge(summaries, expectedShards, expectedFiles) {
     })),
     accepted: errors.length === 0,
     errors,
+    ...(failedTestTotal ? { failedTests: failedTests.slice(0, FAILED_TEST_LIMIT), failedTestTotal } : {}),
   };
 }
 
@@ -107,7 +113,9 @@ export function render(combined, expectedShards) {
     `- Shards reporting: ${combined.shards.length} of ${expectedShards}`,
     `- Test files: ${combined.testFiles} of ${combined.expectedTestFiles}`,
     `- Tests: ${JSON.stringify(combined.counts)}`,
-    `- Verdict: ${combined.accepted ? "accepted" : "rejected"}`, "",
+    `- Verdict: ${combined.accepted ? "accepted" : "rejected"}`,
+    ...(combined.failedTestTotal ? [`- Failed tests: ${combined.failedTestTotal} (named in the browser test evidence and annotations)`] : []),
+    "",
   ];
   if (combined.errors.length) {
     // A wholly missing shard would otherwise list every one of its files.

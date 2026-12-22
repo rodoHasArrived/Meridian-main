@@ -86,6 +86,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             await service.RunSyncAsync(id, ct: ct);
             var flow = await service.GetCashFlowAsync(id, new DateOnly(2026, 7, 29), null, ct);
             flow.TransactionCount.Should().Be(4);
+            flow.Entries.Single(e => e.TransactionId == "other").CategoryInferredFromText.Should().BeTrue();
             flow.CurrencyTotals.Should().Equal(new BrokerageCashFlowCurrencyTotalDto(
                 "USD", 101.123456789012345678m, 0.75m, 100.373456789012345678m, 4, 100m, 0.873456789012345678m, -0.5m));
             var json = JsonSerializer.SerializeToElement(flow, JsonSerializerOptions.Web);
@@ -125,6 +126,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             var flow = await service.GetCashFlowAsync(id, null, null, ct);
             flow.NetCashFlow.Should().Be(5_000m, "the typed activity enriches the original cash row exactly once");
             flow.Entries.Should().ContainSingle().Which.Category.Should().Be(conflict ? "Other" : "Deposit");
+            flow.Entries.Single().CategoryInferredFromText.Should().BeFalse();
             flow.CurrencyTotals.Should().ContainSingle().Which.ExternalCapital.Should().Be(conflict ? 0m : 5_000m);
             var performance = await service.GetPerformanceAsync(id, null, null, ct);
             var twr = performance.ReturnFigures.Should().ContainSingle(row => row.Convention == "TimeWeighted").Which;

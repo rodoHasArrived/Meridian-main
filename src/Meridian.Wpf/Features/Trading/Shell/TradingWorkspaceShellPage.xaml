@@ -22,7 +22,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -33,13 +33,38 @@
                                            DataContext="{Binding AttentionRibbon}"
                                            Margin="0,16,0,0" />
 
-        <views:WorkspaceCommandBarControl x:Name="CommandBar"
-                                           Grid.Row="2"
-                                           CommandGroup="{Binding CommandGroup}"
-                                           CommandInvoked="OnCommandBarCommandInvoked"
-                                           ResetLayoutCommand="{Binding ResetLayoutCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                           Margin="0,16,0,0"
-                                           AutomationProperties.AutomationId="WorkspaceCommandSurfaceTrading" />
+        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+            <views:WorkspaceCommandBarControl x:Name="CommandBar"
+                                              CommandGroup="{Binding CommandGroup}"
+                                              CommandInvoked="OnCommandBarCommandInvoked"
+                                              ResetLayoutCommand="{Binding ResetLayoutCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                              AutomationProperties.AutomationId="WorkspaceCommandSurfaceTrading" />
+            <TextBlock Text="Stop requests a desk halt and an order sweep. Stop and Cancel All cover the entire configured order book. Account, run and blotter filters do not narrow either request."
+                       Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"
+                       AutomationProperties.AutomationId="TradingSafetyScope" />
+            <Border Visibility="{Binding SafetyReceiptVisibility}" Style="{StaticResource WorkspaceInspectorCardStyle}"
+                    Padding="12" Margin="0,8,0,0" AutomationProperties.AutomationId="TradingSafetyReceipt">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Review visible orders"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ReviewWorkingOrdersCommand}"
+                                ToolTip="For account-bound books, select the affected account in Web Trading. Verify directly at the broker."
+                                AutomationProperties.HelpText="The visible order list may be incomplete. Verify directly at the broker."
+                                AutomationProperties.AutomationId="TradingSafetyReviewOrders" />
+                        <TextBlock Text="{Binding SafetyReceipt.Headline}" TextWrapping="Wrap" Margin="0,0,12,0"
+                                   Style="{StaticResource CardHeaderStyle}" VerticalAlignment="Center"
+                                   AutomationProperties.LiveSetting="Assertive"
+                                   AutomationProperties.AutomationId="TradingSafetyVerdict" />
+                    </DockPanel>
+                    <TextBox Text="{Binding SafetyReceipt.Details, Mode=OneWay}" IsReadOnly="True"
+                             TextWrapping="Wrap" AcceptsReturn="True" IsUndoEnabled="False" VerticalScrollBarVisibility="Auto"
+                             MaxHeight="150" Margin="0,6,0,0"
+                             AutomationProperties.AutomationId="TradingSafetyEvidence"
+                             AutomationProperties.Name="Latest desk request, cancellation evidence and orders requiring verification" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
 
         <ScrollViewer Grid.Row="3"
                       Margin="0,16,0,16"
@@ -447,8 +472,9 @@
                                  <TextBlock x:Name="DeskActionStatusText"
                                             Margin="0,14,0,0"
                                             FontSize="12"
+                                            TextWrapping="Wrap"
                                             Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                            Text="{Binding DeskActionStatusText}" />
+                                            Text="{Binding DeskReadinessStatusText}" />
                             </StackPanel>
                         </Border>
 

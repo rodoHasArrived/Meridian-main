@@ -1287,21 +1287,21 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs](../../
 | --- | --- | --- | --- | --- | --- |
 | `/api/maintenance/schedules/{scheduleId}` | PUT | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, UpdateMaintenanceScheduleRequest req, CancellationToken ct) => …` | `Results.NotFound`; `Results.Json`; `Results.BadRequest`; `Results.Conflict` | — | [L37](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L37) |
 | `/api/maintenance/schedules/{scheduleId}` | DELETE | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, CancellationToken ct) => …` | `Results.Ok`; `Results.NotFound` | — | [L99](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L99) |
-| `/api/maintenance/schedules/{scheduleId}/trigger` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, string scheduleId, CancellationToken ct) => …` | `Results.Json`; `Results.NotFound`; `Results.Conflict` | — | [L119](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L119) |
-| `/api/maintenance/execute` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, ExecuteMaintenanceRequest req, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json` | — | [L142](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L142) |
-| `/api/maintenance/executions/{executionId}/cancel` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, string executionId) => …` | `Results.Ok`; `Results.NotFound` | — | [L166](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L166) |
-| `/api/maintenance/executions` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? limit) => …` | `Results.Json` | — | [L183](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L183) |
-| `/api/maintenance/executions/{executionId}` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string executionId) => …` | `Results.NotFound`; `Results.Json` | — | [L197](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L197) |
-| `/api/maintenance/schedules/{scheduleId}/executions` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, int? limit) => …` | `Results.Json` | — | [L213](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L213) |
-| `/api/maintenance/executions/failed` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? limit) => …` | `Results.Json` | — | [L228](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L228) |
-| `/api/maintenance/schedules/summary` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager) => …` | `Results.Json` | — | [L244](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L244) |
-| `/api/maintenance/schedules/{scheduleId}/summary` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, int? recentCount) => …` | `Results.Json` | — | [L256](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L256) |
-| `/api/maintenance/statistics` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? hours) => …` | `Results.Json` | — | [L271](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L271) |
-| `/api/maintenance/status` | GET | `async (ScheduledArchiveMaintenanceService maintenanceService) => …` | `Results.Json` | — | [L299](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L299) |
-| `/api/maintenance/validate-cron` | POST | `async (ValidateMaintenanceCronRequest req) => …` | `Results.BadRequest`; `Results.Json` | — | [L313](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L313) |
-| `/api/maintenance/presets` | GET | `async () => …` | `Results.Json` | — | [L353](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L353) |
-| `/api/maintenance/task-types` | GET | `async () => …` | `Results.Json` | — | [L410](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L410) |
-| `/api/maintenance/executions/cleanup` | POST | `async (ArchiveMaintenanceScheduleManager scheduleManager, CleanupHistoryRequest? req) => …` | `Results.Ok` | — | [L432](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L432) |
+| `/api/maintenance/schedules/{scheduleId}/trigger` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, string scheduleId, CancellationToken ct) => …` | `Results.Json`; `Results.BadRequest`; `Results.NotFound`; `Results.Conflict` | — | [L119](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L119) |
+| `/api/maintenance/execute` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, ExecuteMaintenanceRequest req, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json` | — | [L143](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L143) |
+| `/api/maintenance/executions/{executionId}/cancel` | POST | `async (ScheduledArchiveMaintenanceService maintenanceService, string executionId) => …` | `Results.Ok`; `Results.NotFound` | — | [L168](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L168) |
+| `/api/maintenance/executions` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? limit) => …` | `Results.Json` | — | [L185](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L185) |
+| `/api/maintenance/executions/{executionId}` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string executionId) => …` | `Results.NotFound`; `Results.Json` | — | [L199](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L199) |
+| `/api/maintenance/schedules/{scheduleId}/executions` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, int? limit) => …` | `Results.Json` | — | [L215](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L215) |
+| `/api/maintenance/executions/failed` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? limit) => …` | `Results.Json` | — | [L230](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L230) |
+| `/api/maintenance/schedules/summary` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager) => …` | `Results.Json` | — | [L246](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L246) |
+| `/api/maintenance/schedules/{scheduleId}/summary` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, string scheduleId, int? recentCount) => …` | `Results.Json` | — | [L258](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L258) |
+| `/api/maintenance/statistics` | GET | `async (ArchiveMaintenanceScheduleManager scheduleManager, int? hours) => …` | `Results.Json` | — | [L273](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L273) |
+| `/api/maintenance/status` | GET | `async (ScheduledArchiveMaintenanceService maintenanceService) => …` | `Results.Json` | — | [L301](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L301) |
+| `/api/maintenance/validate-cron` | POST | `async (ValidateMaintenanceCronRequest req) => …` | `Results.BadRequest`; `Results.Json` | — | [L315](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L315) |
+| `/api/maintenance/presets` | GET | `async () => …` | `Results.Json` | — | [L355](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L355) |
+| `/api/maintenance/task-types` | GET | `async () => …` | `Results.Json` | — | [L412](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L412) |
+| `/api/maintenance/executions/cleanup` | POST | `async (ArchiveMaintenanceScheduleManager scheduleManager, CleanupHistoryRequest? req) => …` | `Results.Ok` | — | [L434](../../src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs#L434) |
 
 ### BankingEndpoints
 
@@ -1924,6 +1924,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs](..
 | `/api/ledger/intercompany/proposals/{proposalId}/counterpart-candidates` | GET | `async (Guid proposalId, Guid targetBookId, HttpContext context) => …` | `Results.Json`; `Results.Conflict` | — | [L256](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L256) |
 | `/api/ledger/intercompany/proposals/{proposalId}/link` | POST | `async (Guid proposalId, LinkIntercompanyCounterpartRequest request, HttpContext context) => …` | `Results.Unauthorized`; `Results.Json`; `Results.Conflict` | — | [L279](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L279) |
 
+### LedgerEndpoints.AccountingConfiguration
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber}/journal-preview` | POST | `async (string stageId, int rowNumber, string fundProfileId, Guid? ledgerBookId, string? entityId, HttpContext context) => …` | `Results.NotFound`; `Results.Conflict`; `Results.Json`; `Results.BadRequest` | `WithName("PreviewAccountActivityJournal")` | [L245](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs#L245) |
+
 ### LedgerEndpoints.BasisReconciliation
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs)
@@ -2095,11 +2103,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs](../../src/Merid
 | --- | --- | --- | --- | --- | --- |
 | `/api/packaging/create` | POST | `async (PackageRequest request, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | — | [L34](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L34) |
 | `/api/packaging/import` | POST | `async (ImportRequest request, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | — | [L88](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L88) |
-| `/api/packaging/validate` | POST | `async (ValidateRequest request, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json` | — | [L137](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L137) |
-| `/api/packaging/contents` | GET | `async (string path, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json`; `Results.NotFound` | — | [L171](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L171) |
-| `/api/packaging/list` | GET | `async (string? directory) => …` | `Results.BadRequest`; `Results.Json` | — | [L204](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L204) |
-| `/api/packaging/{fileName}` | DELETE | `async (string fileName, string? directory) => …` | `Results.BadRequest`; `Results.NotFound`; `Results.Ok` | — | [L249](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L249) |
-| `/api/packaging/download/{fileName}` | GET | `async (string fileName, string? directory) => …` | `Results.BadRequest`; `Results.NotFound`; `Results.File` | — | [L290](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L290) |
+| `/api/packaging/validate` | POST | `async (ValidateRequest request, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json` | — | [L131](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L131) |
+| `/api/packaging/contents` | GET | `async (string path, CancellationToken ct) => …` | `Results.BadRequest`; `Results.Json`; `Results.NotFound` | — | [L165](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L165) |
+| `/api/packaging/list` | GET | `async (string? directory) => …` | `Results.BadRequest`; `Results.Json` | — | [L198](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L198) |
+| `/api/packaging/{fileName}` | DELETE | `async (string fileName, string? directory) => …` | `Results.BadRequest`; `Results.NotFound`; `Results.Ok` | — | [L243](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L243) |
+| `/api/packaging/download/{fileName}` | GET | `async (string fileName, string? directory) => …` | `Results.BadRequest`; `Results.NotFound`; `Results.File` | — | [L284](../../src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs#L284) |
 
 ### PortfolioCashLadderEndpoints
 
@@ -2274,8 +2282,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1327](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1327) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1330) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1328](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1328) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1331](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1331) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -2301,10 +2309,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImp
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L17](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L17) |
-| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L26](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L26) |
-| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` | [L42](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L42) |
-| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L73](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L73) |
+| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L19](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L19) |
+| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L28](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L28) |
+| `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` | [L44](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L44) |
+| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L70) |
+| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L101](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L101) |
 
 ### WorkstationEndpoints.SecurityRateRepairs
 
@@ -2313,10 +2322,10 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepai
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L19) |
-| `/api/security-master/rate-repairs` | GET | `async (HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` | [L29](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L29) |
-| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` | [L38](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L38) |
-| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` | [L48](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L48) |
-| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` | [L66](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L66) |
+| `/api/security-master/rate-repairs` | GET | `async (bool? summary, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` | [L29](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L29) |
+| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` | [L40](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L40) |
+| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` | [L50](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L50) |
+| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` | [L68](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L68) |
 
 ### UiServer
 
@@ -2324,10 +2333,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L778](../../src/Meridian/UiServer.cs#L778) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L791](../../src/Meridian/UiServer.cs#L791) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L825](../../src/Meridian/UiServer.cs#L825) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L879](../../src/Meridian/UiServer.cs#L879) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L900](../../src/Meridian/UiServer.cs#L900) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L777](../../src/Meridian/UiServer.cs#L777) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L790](../../src/Meridian/UiServer.cs#L790) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L824](../../src/Meridian/UiServer.cs#L824) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L878](../../src/Meridian/UiServer.cs#L878) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L899](../../src/Meridian/UiServer.cs#L899) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

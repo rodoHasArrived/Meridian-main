@@ -90,6 +90,25 @@ public sealed class FillPriceBoundaryTests
         model.TryFill(order, Bar(quantity > 0 ? 101m : 99m)).Fills.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Replay_GridEvidence_KeepsOnlyOpeningAndInWindowChangesIncludingNull()
+    {
+        var id = Guid.NewGuid();
+        var history = new ReplayTickHistory();
+        history.Add("SPY", id,
+        [
+            new(id, 1m, .10m, null, null, null, null, At.AddMinutes(-3)),
+            new(id, 1m, .05m, null, null, null, null, At.AddMinutes(-1)),
+            new(id, 1m, null, null, null, null, null, At.AddMinutes(1)),
+            new(id, 1m, .01m, null, null, null, null, At.AddMinutes(2))
+        ]);
+
+        var inputs = history.Window("spy", At, At.AddMinutes(1));
+        inputs.Select(row => row.TickSize).Should().Equal(.05m, null);
+        history.TickAt("SPY", At.AddMinutes(1)).Should().Be(0m);
+        history.TickAt("SPY", At).Should().Be(.05m);
+    }
+
     [Theory]
     [InlineData(10)]
     [InlineData(-10)]

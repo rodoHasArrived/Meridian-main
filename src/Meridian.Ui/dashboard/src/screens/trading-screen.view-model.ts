@@ -30,9 +30,10 @@ export type {
   BuildOrderTicketStateOptions
 } from "./trading-screen.order-ticket-state";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useJournalRecheck } from "./trading-screen.journal-recheck";
 import { useOrderRecovery } from "@/hooks/order-recovery";
 import { useOrderReview } from "./trading-screen.order-review";
-import { getExecutionOrderTerms, getJournalOrder, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
+import { getExecutionOrderTerms, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import { hasTradingOrders, matchesReadinessScope, readTradingPositions } from "@/lib/trading-book-availability";
 import { findUniqueRecord, positionRecordIdentity, positionReference, type RecordIdentity } from "@/lib/record-workspace-context";
@@ -3497,14 +3498,19 @@ export function useOrderTicketViewModel({
   // Late replies must not mutate the next operator's editor, even after an A → B → A change.
   const submissionOwner = useMemo(() => ({ scope }), [scope]);
   const currentOwner = useRef<typeof submissionOwner | null>(submissionOwner);
-  const journalLookup = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     currentOwner.current = submissionOwner;
-    return () => {
-      currentOwner.current = null;
-      journalLookup.current?.abort();
-    };
+    return () => { currentOwner.current = null; };
   }, [submissionOwner]);
+  const journal = useJournalRecheck(unconfirmedSubmission, scope, open, orderId, (id, status) => {
+    clearRecovery(id);
+    setForm(emptyOrderTicketForm);
+    resetEditor();
+    setOrderId(id);
+    setPhase(status === "Filled" ? "submitted" : "error");
+    setErrorText(null);
+    void refreshAfterSettledOutcome();
+  });
   const currentSubmission = useRef<(() => Promise<void>) | null>(null);
   const submitOrderTicket = useCallback(async function submit() {
     if (currentSubmission.current !== submit || phase === "submitting" || submittingRef.current || unconfirmedSubmission || manualEntryDisabledReason) {
@@ -3623,7 +3629,7 @@ export function useOrderTicketViewModel({
       if (submitted && request.intentId && confirmedRefusal) clearPendingPaperIntent(paperIntentStorageKey);
       if (submitted && submission && confirmedRefusal === null) {
         setPhase("error");
-        setErrorText(`Submission outcome is unconfirmed for ${submission.id}. Inspect the journal and use Run checks again before another submission.`);
+        setErrorText(null);
         return;
       }
       refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
@@ -3665,8 +3671,9 @@ export function useOrderTicketViewModel({
     acknowledgement: reviewBlocker && !state.validationError
       ? { ...state.acknowledgement, checked: false, disabled: true, disabledReason: reviewBlocker }
       : state.acknowledgement,
-    statusAnnouncement: unconfirmedSubmission ? "Submission unconfirmed. Check the journal before submitting another order." : state.statusAnnouncement,
-    serverPreview, serverPreviewError: unconfirmedSubmission ? `Submission ${unconfirmedSubmission.id} is unconfirmed. Run checks again to inspect its retained outcome. Do not resubmit.` : serverPreviewError,
+    journalFeedback: journal.feedback,
+    statusAnnouncement: journal.feedback?.message ?? state.statusAnnouncement,
+    serverPreview, serverPreviewError: unconfirmedSubmission ? journal.feedback?.message ?? null : serverPreviewError,
     serverPreviewLoading, serverPreviewExpired, sessionIntent,
     setSessionIntent: (intent: SessionIntent) => {
       if (pending || submittingRef.current) return;
@@ -3677,20 +3684,7 @@ export function useOrderTicketViewModel({
       const submission = unconfirmedSubmission;
       if (currentOwner.current !== submissionOwner) return;
       if (!submission) { setAcknowledged(false); setPreviewRevision((value) => value + 1); return; }
-      journalLookup.current?.abort();
-      const lookup = new AbortController();
-      journalLookup.current = lookup;
-      void getJournalOrder(submission.account, submission.id, { signal: lookup.signal }).then((order) => {
-        if (lookup.signal.aborted || currentOwner.current !== submissionOwner || order.orderId !== submission.id
-          || order.accountId?.toLowerCase() !== submission.account.toLowerCase()
-          || !["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status)) return;
-        clearRecovery(submission.id);
-        setForm(emptyOrderTicketForm);
-        resetEditor();
-        setOrderId(order.orderId); setPhase(order.status === "Filled" ? "submitted" : "error");
-        setErrorText(`Retained outcome for ${order.orderId}: ${order.status}. Review its journal before creating a new order.`);
-        void refreshAfterSettledOutcome();
-      }).catch(() => { /* Absence is not proof that nothing reached the broker. */ });
+      void journal.check();
     },
     canSubmit: manualEntryDisabledReason === null && (phase === "reconciliation"
       ? Boolean(pending && editorMatchesScope) : state.canSubmit && !reviewBlocker),

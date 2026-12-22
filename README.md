@@ -27,7 +27,7 @@
   <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
-**Documentation snapshot:** 2026-12-16. Current status is registry-owned; the generated roadmap
+**Documentation snapshot:** 2026-12-21. Current status is registry-owned; the generated roadmap
 snapshot below remains authoritative at its rendered date.
 
 <p align="center">
@@ -166,7 +166,7 @@ The table follows the design charter's
 | **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
 | **Portfolio** | Implemented | Positions, brokerage sync and ledger-backed NAV. Portfolio and investor return measurement is in progress (`W10-PERF-001`) | `Meridian.PortfolioRecords` |
 | **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, and close. Intercompany agreements, pairing, income and balance confirmation are accepted; governed accruals, fees, compounding and schedules await operator acceptance; intercompany elimination (`W10-CONSOL-001`) and amendments (`W12-ICAMEND-001`) are in progress. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
-| **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework; QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
+| **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework. Bank statements add reviewed CSV mappings, recoverable publication history, comparison with posted ledger activity, category suggestions and preview-only fee and interest journals ([bank statement lifecycle](docs/operators/statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance)). QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
 | **Reporting** | Implemented | Governed report packs with line provenance and PDF/XLSX export | `Meridian.Reporting`, `Meridian.Documents` |
 | **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests; operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
 | **Treasury and payments** | Foundation | Cash-flow views and account seams; no live payment execution | — |
@@ -244,7 +244,7 @@ flowchart TB
 | Provider SDK with streaming, historical, search and brokerage contracts | New data sources plug in without touching the pipeline or storage |
 | Bounded channels and a write-ahead log (WAL) before archives | Queue admission and durability are separate. With WAL enabled, crash recovery starts at WAL flush and can replay duplicates. See [ingest replay](docs/operators/failover-and-recovery.md#ingest-wal-replay-semantics). |
 | Event-based ledger with approval, period locks and reversal/rebook | Corrections are new entries with history, never silent edits |
-| F# kernels for ledger, trading and direct-lending rules | Financial rules are expressed as small, testable pure functions |
+| F# kernels for ledger, trading, pricing and direct-lending rules | Financial rules are expressed as small, testable pure functions ([F# project family](docs/integrations/fsharp-integration.md#f-project-family)) |
 | Startup checks and labeled synthetic data | Durable-store requirements depend on deployment posture, and demo records carry seeded provenance. |
 
 More detail: [Architecture overview](docs/architecture/README.md),

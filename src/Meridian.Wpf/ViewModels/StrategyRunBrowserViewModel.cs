@@ -106,10 +106,15 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
     /// <summary><c>true</c> when a comparison result is available to display.</summary>
     public bool IsComparisonVisible => ComparisonResult is { Count: > 0 };
 
-    public IReadOnlyList<string> ReplayComparisonWarnings =>
-        StrategyRunContractCompatibility.DescribeSourceMixDifferences(ComparisonResult?
-            .Where(static row => row.Mode == StrategyRunMode.Backtest)
-            .Select(static row => row.SourceMixHash).ToArray() ?? []);
+    public IReadOnlyList<string> ReplayComparisonWarnings
+    {
+        get
+        {
+            var backtests = ComparisonResult?.Where(row => row.Mode == StrategyRunMode.Backtest).ToArray() ?? [];
+            return [.. StrategyRunContractCompatibility.DescribeSourceMixDifferences(backtests.Select(row => row.SourceMixHash).ToArray()),
+                .. StrategyRunContractCompatibility.DescribeSecurityInputDifferences(backtests.Select(row => row.SecurityInputsHash).ToArray())];
+        }
+    }
 
     /// <summary>Flat metric rows suitable for binding in the comparison diff panel.</summary>
     public IReadOnlyList<ComparisonRow> ComparisonRows
