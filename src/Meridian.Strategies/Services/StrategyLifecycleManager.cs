@@ -557,7 +557,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         {
             if (sessionActive || strategy.Status != StrategyStatus.Faulted)
             {
-                return RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
+                return StrategyRunStore.RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
             }
 
             // Retry only failed external cleanup after the session has retired. Its fills,
@@ -750,7 +750,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         {
             // An observed external state can confirm an action, but cannot repair failed
             // session callbacks, lost fills, or cancellation retained in that attempt.
-            return RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
+            return StrategyRunStore.RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
         }
 
         StrategyRunEntry reconciled;
@@ -811,7 +811,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 StrategyRunLifecycleEventType.Recovered:
             case StrategyStatus.Paused when currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.Paused:
             case StrategyStatus.Stopped when currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.Completed:
-                return RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
+                return StrategyRunStore.RequireTerminalOutcome(currentRun, currentRun.LastLifecycleEvent);
             default:
                 throw new InvalidOperationException(
                     $"Strategy '{strategyId}' external state '{strategy.Status}' cannot be reconciled from " +
@@ -1170,7 +1170,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 if (retained is not null && retained.LastLifecycleEvent == eventType)
                 {
                     UpdateCurrentRun(strategyId, strategy, retained);
-                    return RequireTerminalOutcome(retained, eventType);
+                    return StrategyRunStore.RequireTerminalOutcome(retained, eventType);
                 }
             }
             catch (Exception verificationException)
@@ -1245,13 +1245,6 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 new AggregateException(operationException, persistenceException));
         }
     }
-
-    private static VerifiedOperationOutcome RequireTerminalOutcome(
-        StrategyRunEntry entry,
-        StrategyRunLifecycleEventType eventType) =>
-        StrategyRunStore.CreateLifecycleOutcome(entry, eventType)
-        ?? throw new InvalidOperationException(
-            $"Lifecycle event '{eventType}' did not produce a terminal operation receipt.");
 
     private static void RequireExternalStatus(
         ILiveStrategy strategy,

@@ -122,7 +122,7 @@ import { applyCrossScreenCounts, countProviderHealth, formatProviderHealth, sele
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { statusPanelClass, statusTextClass } from "@/design-system/status-styles";
 
-import { VALUE_STATE_LABELS } from "@/lib/format";
+import { VALUE_STATE_LABELS, formatTimestamp } from "@/lib/format";
 interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
@@ -2178,7 +2178,7 @@ function BackfillLiveProgress({ state }: { state: BackfillLiveProgressState }) {
           {state.droppedNotificationWarning}
         </p>
       ) : null}
-      <p className="text-right text-xs text-muted-foreground">Observed {state.observedAt}</p>
+      <p className="text-right text-xs text-muted-foreground">Observed {formatTimestamp(state.observedAt, { precision: "second" })}</p>
     </section>
   );
 }

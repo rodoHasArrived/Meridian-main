@@ -40,7 +40,9 @@ mass, including a fractional boundary observation. A 95% calculation needs at le
 20 observations. `WeightedHistory` accepts signed, fixed weights and a row per
 synchronous period. Residual cash earns zero. Compensated sums and a rounding
 bound relative to gross exposure keep exact hedges from acquiring spurious tail
-losses or volatility contributions. `Diversification` returns annual
+losses or volatility contributions. `TailContributions` splits that expected shortfall
+across the input columns using the same tail, with rows tied at the cutoff sharing its
+remaining mass equally, so the parts add up to the whole. `Diversification` returns annual
 sample covariance, correlation and signed Euler contributions to annual volatility
 in input column order. A hedge can contribute negatively. A constant column has no
 correlation, and contributions are undefined for a portfolio with zero volatility.

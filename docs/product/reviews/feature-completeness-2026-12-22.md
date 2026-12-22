@@ -32,7 +32,7 @@ direct lending and desktop Data Export; its findings are not repeated here.
 | 16 | Servicer statement import | WPF points users to the endpoints | Desktop or browser import | M |
 | 17 | Service-level status (`/api/sla/*`) | API-only | Data-quality panel | S |
 | 18 | Vendor data entitlements, including expiry | API-only | Settings list | S–M |
-| 19 | Fund capital allocation, dealing and restatement previews | API-only previews | Capital accounts actions; check draft PR #4570 first | M |
+| 19 | Fund capital allocation, dealing and restatement previews | API-only previews | Capital accounts actions, on top of the unit register merged in #4570 | M |
 | 20 | Ownership links between fund-structure nodes | API-only for create, expire and replace | Entity setup actions | M |
 | 21 | `IWalkForwardService` in WPF | Registered, never resolved | Use it in run detail or remove it | S |
 | 22 | Access reviews | API-only, and intentionally left so: reviews are held in memory | Make durable before any screen | M |

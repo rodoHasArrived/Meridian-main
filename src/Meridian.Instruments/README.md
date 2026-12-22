@@ -59,6 +59,12 @@ late payments. The result compares dates, amounts, accrued interest, yield and p
 without changing Meridian figures. Missing coverage, unsupported conventions and legacy calendar
 pricing return `NotComparable`. See [convention boundaries](../../docs/reference/third-party-components.md).
 
+For floating `bond-analytics-v3` results the same check rebuilds each coupon with QLNet's floating and
+capped/floored coupons. It converts the retained fixings, interpolates the retained forward curve, applies
+spread, cap and floor, and compares every reset, payment and measure, including `SpreadDv01`. A missing
+observed fixing is never projected, and an ambiguous curve unit returns `NotComparable`. Agreement does not
+validate the shared fixings or curve. Cases are in `QlNetFloatingBondScheduleCheckTests`.
+
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to
 worst. General option-screen validation preserves resolved contract identities, signed delta,

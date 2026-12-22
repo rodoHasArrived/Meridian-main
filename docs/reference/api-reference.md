@@ -491,6 +491,18 @@ the difference between posted equity movement and posted activity. Decimal amoun
 strings. Review `isComplete` and the row exceptions before using a subtotal.
 [Operator procedure](../operators/capital-posting-workpaper.md)
 
+### Investor unit registers
+
+Routes under `/api/ledger/private-capital/unit-registers?ledgerBookId={guid}` retain a share class's
+dealings, distributions and investor statements. They use the same book, tenant and permission
+checks as the posting workpaper. Reads accept `asOf` (ownership date) and `knownAt` (only events
+recorded by then).
+
+Commands carry a `commandId` and `expectedRevision`. Repeating a command returns the current
+register. A stale revision, an incomplete valuation or a duplicate order returns `409`. Approval by
+the proposer returns `403`. Decimal amounts are JSON strings. No route posts a journal or moves cash.
+[Operator procedure](../operators/investor-unit-register.md)
+
 ### Fiscal-year close plan
 
 `GET /api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan` returns a
@@ -2286,8 +2298,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1328](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1328) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1331](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1331) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1329](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1329) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1332](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1332) |
 
 ### WorkstationEndpoints.OperatorTriage
 

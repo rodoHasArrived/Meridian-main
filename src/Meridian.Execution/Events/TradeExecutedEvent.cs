@@ -137,7 +137,7 @@ public sealed record TradeExecutedEvent(
     public decimal GrossValue =>
         FilledQuantity * (UsesFaceValuePercentageOfPar
             ? FillPrice / 100m
-            : FillPrice * (ContractMultiplier > 0m ? ContractMultiplier : 1m));
+            : FillPrice * ContractSizing.MultiplierOrOne(ContractMultiplier));
 }
 
 /// <summary>A separately identified source fee; commission is not repeated here.</summary>
