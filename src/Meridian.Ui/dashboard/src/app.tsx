@@ -177,6 +177,7 @@ const InstrumentDossierScreen = lazy(() => import("@/screens/instrument-dossier-
 const EvidenceWorkbenchScreen = lazy(() => import("@/screens/evidence-workbench-screen").then((module) => ({ default: module.EvidenceWorkbenchScreen })));
 const AccountingScreen = lazy(() => import("@/screens/accounting-screen").then((module) => ({ default: memo(module.AccountingScreen) })));
 const AccountingTrialBalanceFileScreen = lazy(() => import("@/screens/accounting-trial-balance-file-screen").then((module) => ({ default: module.AccountingTrialBalanceFileScreen })));
+const FixedAssetsScreen = lazy(() => import("@/screens/fixed-assets-screen").then((module) => ({ default: module.FixedAssetsScreen })));
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
 const PortfolioAccountActivityScreen = lazy(() => import("@/screens/portfolio-account-activity-screen").then((module) => ({ default: module.PortfolioAccountActivityScreen })));
@@ -1273,6 +1274,7 @@ function AppShell({
                   <Route path="/accounting/ledger" element={<LedgerExplorerScreen data={accounting} />} />
                   <Route path="/accounting/factor-paydown" element={<FactorPaydownScreen />} />
                   <Route path="/accounting/consolidation" element={<ConsolidationWorkflowScreen />} />
+                  <Route path="/accounting/fixed-assets" element={<FixedAssetsScreen />} />
                   <Route path="/accounting/trial-balance" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/accounting/accounts/detail" element={<AccountDetailScreen data={accounting} />} />
                   <Route path="/accounting/journal-entries/detail" element={<JournalEntryDetailScreen />} />

@@ -49,6 +49,7 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondComparisonService, BondComparisonService>();
         services.TryAddSingleton<IBondPortfolioRiskService, BondPortfolioRiskService>();
         services.TryAddSingleton<IAssetLiabilityAnalysisService, AssetLiabilityAnalysisService>();
+        services.TryAddSingleton<IAssetLiabilityAlternativeService, AssetLiabilityAlternativeService>();
         // Dedicated funding proposals solve on the governed HiGHS seam; a missing native runtime reports SolverUnavailable.
         services.TryAddSingleton<IAssetLiabilityDedicationService>(sp => new AssetLiabilityDedicationService(
             sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),

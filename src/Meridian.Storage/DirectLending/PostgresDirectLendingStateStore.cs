@@ -987,6 +987,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         }
     }
 
+    /// <summary>
+    /// Makes the loan's accrual projection equal to <paramref name="accrualEntries"/> in two
+    /// commands. Only rows that were removed or changed are deleted, and only missing rows are
+    /// inserted, so a daily accrual writes one row instead of the loan's whole history.
+    /// </summary>
     private async Task ReplaceAccrualEntriesAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -994,54 +999,109 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         IReadOnlyList<DailyAccrualEntryDto> accrualEntries,
         CancellationToken ct)
     {
+        // The casts round exactly as storing into the column does, so an unchanged row compares equal.
+        const string incoming =
+            """
+            select accrual_entry_id,
+                   accrual_date,
+                   interest_amount::numeric(24,8) as interest_amount,
+                   commitment_fee_amount::numeric(24,8) as commitment_fee_amount,
+                   penalty_amount::numeric(24,8) as penalty_amount,
+                   annual_rate_applied::numeric(18,8) as annual_rate_applied,
+                   recorded_at,
+                   pik_interest_amount::numeric(24,8) as pik_interest_amount,
+                   pik_capitalization_deferred,
+                   row_number() over (partition by accrual_entry_id) as occurrence
+            from unnest(
+                @accrual_entry_ids, @accrual_dates, @interest_amounts, @commitment_fee_amounts,
+                @penalty_amounts, @annual_rates_applied, @recorded_ats, @pik_interest_amounts,
+                @pik_capitalizations_deferred)
+                as source(
+                    accrual_entry_id, accrual_date, interest_amount, commitment_fee_amount,
+                    penalty_amount, annual_rate_applied, recorded_at, pik_interest_amount,
+                    pik_capitalization_deferred)
+            """;
+
         await using (var delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
-            delete.CommandText = $"delete from {Qualified("accrual_entry_projection")} where loan_id = @loan_id;";
-            delete.Parameters.AddWithValue("loan_id", loanId);
+            delete.CommandText =
+                $"""
+                delete from {Qualified("accrual_entry_projection")} retained
+                where retained.loan_id = @loan_id
+                  and not exists (
+                      select 1
+                      from ({incoming}) incoming
+                      where incoming.accrual_entry_id = retained.accrual_entry_id
+                        and incoming.accrual_date = retained.accrual_date
+                        and incoming.interest_amount = retained.interest_amount
+                        and incoming.commitment_fee_amount = retained.commitment_fee_amount
+                        and incoming.penalty_amount = retained.penalty_amount
+                        and incoming.annual_rate_applied = retained.annual_rate_applied
+                        and incoming.recorded_at = retained.recorded_at
+                        and incoming.pik_interest_amount = retained.pik_interest_amount
+                        and incoming.pik_capitalization_deferred = retained.pik_capitalization_deferred);
+                """;
+            AddAccrualParameters(delete);
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        foreach (var entry in accrualEntries)
+        if (accrualEntries.Count == 0)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText =
-                $"""
-                insert into {Qualified("accrual_entry_projection")} (
-                    accrual_entry_id,
-                    loan_id,
-                    accrual_date,
-                    interest_amount,
-                    commitment_fee_amount,
-                    penalty_amount,
-                    annual_rate_applied,
-                    recorded_at,
-                    pik_interest_amount,
-                    pik_capitalization_deferred)
-                values (
-                    @accrual_entry_id,
-                    @loan_id,
-                    @accrual_date,
-                    @interest_amount,
-                    @commitment_fee_amount,
-                    @penalty_amount,
-                    @annual_rate_applied,
-                    @recorded_at,
-                    @pik_interest_amount,
-                    @pik_capitalization_deferred);
-                """;
-            insert.Parameters.AddWithValue("accrual_entry_id", entry.AccrualEntryId);
-            insert.Parameters.AddWithValue("loan_id", loanId);
-            insert.Parameters.AddWithValue("accrual_date", entry.AccrualDate);
-            insert.Parameters.AddWithValue("interest_amount", entry.InterestAmount);
-            insert.Parameters.AddWithValue("commitment_fee_amount", entry.CommitmentFeeAmount);
-            insert.Parameters.AddWithValue("penalty_amount", entry.PenaltyAmount);
-            insert.Parameters.AddWithValue("annual_rate_applied", entry.AnnualRateApplied);
-            insert.Parameters.AddWithValue("recorded_at", entry.RecordedAt.UtcDateTime);
-            insert.Parameters.AddWithValue("pik_interest_amount", entry.PikInterestAmount);
-            insert.Parameters.AddWithValue("pik_capitalization_deferred", entry.PikCapitalizationDeferred);
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        // A plain insert: an entry id held by another loan must still violate the primary key. A
+        // repeated id is always inserted, even when its first occurrence is already retained, so a
+        // history that lists an accrual twice fails here rather than being absorbed.
+        await using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText =
+            $"""
+            insert into {Qualified("accrual_entry_projection")} (
+                accrual_entry_id,
+                loan_id,
+                accrual_date,
+                interest_amount,
+                commitment_fee_amount,
+                penalty_amount,
+                annual_rate_applied,
+                recorded_at,
+                pik_interest_amount,
+                pik_capitalization_deferred)
+            select incoming.accrual_entry_id,
+                   @loan_id,
+                   incoming.accrual_date,
+                   incoming.interest_amount,
+                   incoming.commitment_fee_amount,
+                   incoming.penalty_amount,
+                   incoming.annual_rate_applied,
+                   incoming.recorded_at,
+                   incoming.pik_interest_amount,
+                   incoming.pik_capitalization_deferred
+            from ({incoming}) incoming
+            where incoming.occurrence > 1
+               or not exists (
+                select 1
+                from {Qualified("accrual_entry_projection")} retained
+                where retained.loan_id = @loan_id
+                  and retained.accrual_entry_id = incoming.accrual_entry_id);
+            """;
+        AddAccrualParameters(insert);
+        await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        void AddAccrualParameters(NpgsqlCommand command)
+        {
+            command.Parameters.AddWithValue("loan_id", loanId);
+            command.Parameters.AddWithValue("accrual_entry_ids", accrualEntries.Select(static entry => entry.AccrualEntryId).ToArray());
+            command.Parameters.AddWithValue("accrual_dates", accrualEntries.Select(static entry => entry.AccrualDate).ToArray());
+            command.Parameters.AddWithValue("interest_amounts", accrualEntries.Select(static entry => entry.InterestAmount).ToArray());
+            command.Parameters.AddWithValue("commitment_fee_amounts", accrualEntries.Select(static entry => entry.CommitmentFeeAmount).ToArray());
+            command.Parameters.AddWithValue("penalty_amounts", accrualEntries.Select(static entry => entry.PenaltyAmount).ToArray());
+            command.Parameters.AddWithValue("annual_rates_applied", accrualEntries.Select(static entry => entry.AnnualRateApplied).ToArray());
+            command.Parameters.AddWithValue("recorded_ats", accrualEntries.Select(static entry => entry.RecordedAt.UtcDateTime).ToArray());
+            command.Parameters.AddWithValue("pik_interest_amounts", accrualEntries.Select(static entry => entry.PikInterestAmount).ToArray());
+            command.Parameters.AddWithValue("pik_capitalizations_deferred", accrualEntries.Select(static entry => entry.PikCapitalizationDeferred).ToArray());
         }
     }
 

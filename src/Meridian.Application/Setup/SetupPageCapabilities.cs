@@ -21,10 +21,17 @@ public static class SetupPageCapabilities
         new("/trading", true, ["paper-execution"]),
         new("/data", true, ["market-data-collection"]),
         new("/strategy", true, ["historical-research"]),
-        // Only the workspace home reads fund accounts first. Loans, obligations, NAV, account
-        // activity and the other portfolio pages read stores the Setup Assistant does not assess.
+        // Only the workspace home reads fund accounts first. NAV, account activity and the other
+        // undeclared portfolio pages combine several stores and report their own source status.
         new("/portfolio", false, ["portfolio-records"]),
+        new("/portfolio/loan-book", true, ["loan-servicing"]),
+        // Loan debt service is one of the agenda's sources. The agenda cannot tell that the loans
+        // behind it are held in memory, so the page has to say it.
+        new("/portfolio/obligations", true, ["loan-servicing"]),
         new("/accounting", true, ["investment-accounting"]),
+        // The approvals page lists journal approvals and bank payments. Its inbox is another page.
+        new("/accounting/approvals", false, ["investment-accounting", "payment-approvals"]),
+        new("/accounting/factor-paydown", true, ["investment-accounting", "asset-operations"]),
         new("/accounting/security-master", true, ["security-master"]),
         // Margin control reads ingested collateral files, not the ledger.
         new("/accounting/margin-control", true, []),

@@ -2,7 +2,7 @@
 title: Bond workflows
 status: active
 owner: core-team
-reviewed: 2026-11-13
+reviewed: 2026-12-22
 audience: operators
 ---
 
@@ -35,6 +35,7 @@ posting a journal or executing a payment.
 | Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
 | Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
 | Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
+| Test/list/read portfolio alternatives | `POST /asset-liability-alternatives`, `GET /asset-liability-alternatives`, `GET /asset-liability-alternatives/{runId}` |
 | Explain period performance | `POST /bond-performance` |
 | Import reviewed performance transactions | `POST /bond-performance/transactions/import` |
 | Preview/revalidate lot income | `POST /bond-accounting/preview`, `POST /bond-accounting/prepare` |
@@ -653,6 +654,49 @@ and result.
 
 Proposals are retained under their run ID like analyses. A different request under a retained ID is
 refused. A proposal is analytical: it creates no order, holding, journal, transfer or mandate change.
+
+### Test portfolio alternatives before deciding
+
+**Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
+this bond were called, which liability measures would improve and which would worsen?* It starts from one
+retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
+The methodology is `alm-alternatives-v1`, routed at
+`POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
+for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
+
+- **Inputs.** `baseRunId` and 1 to 10 uniquely named `alternatives`. Each holds `trades`
+  (`securityId`, signed `faceChange`, stated `cleanPricePer100`, optional `transactionCost`), optional
+  `contributions` of new money (`currency`, `amount`, `source`) and optional `exercises` (`securityId`,
+  `kind` `Call` or `Put`, `exerciseDate`). Alternatives are independent of each other.
+- **Base check.** The base run must reproduce exactly from its retained inputs. A run from an earlier
+  methodology, or one whose curve version is gone, is refused; run the analysis again.
+- **Trades.** They settle on the analysis start at the stated nominal clean price per 100 of current face plus
+  modeled accrued interest, and change that currency's opening cash. For an inflation-linked bond enter the
+  index-adjusted price, not the real quote. A holding with unresolved terms or receipts cannot be traded. A resized holding keeps its retained value per face. A new bond is
+  valued by the shared bond model from the stated price. Selling below retained value lowers surplus by the
+  difference and the cost. A sale cannot exceed the holding, and a short holding can only be reduced.
+- **Cash.** A purchase beyond available cash shows as a shortfall on the analysis start; it is not financed.
+  A trade in a currency without exactly one opening row is unavailable, never converted.
+- **Assumed calls and puts.** The date must be declared in the terms and coincide with an unadjusted coupon period end. Remaining
+  principal is received at the declared price and later interest is lost. The redemption appears under
+  forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
+  and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
+  a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
+- **Results.** For each currency: the largest shortfall, surplus including cash, net DV01 and the largest net
+  key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
+  status are listed. Measures are not weighted or scored, and no alternative is recommended.
+- **From a proposal.** The panel can add a retained dedicated funding proposal's purchases and new money, if
+  it was solved for the same start date and liability profile and stated a price for each purchase. The base run's
+  own cash, reserve and holdings still apply. Proposals round accrued interest per 100 face and evaluations round
+  it on the full face, so a minimum-funding proposal can show a small residual shortfall.
+
+For example, an account holds 1,000 face of a two-year 5% bond and 500 of cash. It owes 500 in one year and
+1,000 in four. Selling the bond and buying 1,200 of a four-year 4% bond, both at 100, brings net DV01 closer to
+zero. It also leaves 300 + 48 − 500 = −152 after the first payment, where the base run had no shortfall.
+
+Evaluations are retained like analyses and never change the base run. They are hypothetical: they create no
+order, holding, journal, transfer or mandate change. Price, credit, tax, concentration and mandate eligibility
+need separate review.
 
 ## Adopt US GAAP income and coupon policies
 

@@ -1583,7 +1583,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalStore>(sp =>
             sp.GetRequiredService<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>());
         services.TryAddSingleton<IRecurringJournalSubjectAuthority, RecurringJournalSubjectAuthority>();
-        services.TryAddSingleton<IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
         // Posting calculations a calculated recurring template can name. Each reads authoritative
         // inputs and yields one approval draft per occurrence; none submits, approves or posts.
         services.TryAddSingleton<IRecurringJournalCalculationInputs>(sp =>
@@ -1620,6 +1620,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IRecurringJournalCalculationInputs>(),
                 sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FixedAssetDepreciationService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(

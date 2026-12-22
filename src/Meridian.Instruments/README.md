@@ -35,6 +35,11 @@ infeasibility is reported rather than relaxed. See
 evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
 See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
 
+`AssetLiabilityAlternativeService` (`alm-alternatives-v1`) applies hypothetical trades, new money and
+assumed exercises to one retained asset-liability run and passes both populations through the same
+`AssetLiabilityEngine`. It refuses a base run that no longer reproduces. See
+[portfolio alternatives](../../docs/operators/bond-workflows.md#test-portfolio-alternatives-before-deciding).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
 

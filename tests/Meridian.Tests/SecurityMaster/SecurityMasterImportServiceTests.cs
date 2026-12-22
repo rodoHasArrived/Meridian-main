@@ -11,9 +11,18 @@ namespace Meridian.Tests.SecurityMaster;
 
 public sealed class SecurityMasterImportServiceTests
 {
-    [Fact]
-    public async Task ImportAsync_WhenRecordsAreCreated_TriggersAutomaticConflictRecordingPerSecurity()
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ImportAsync_DuringUnrelatedCreationAndResolution_ReportsOnlyIdsOpenedByAcceptedRows(
+        bool colliding, int expectedCount)
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var firstSecurityId = Guid.NewGuid();
+        var secondSecurityId = Guid.NewGuid();
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
         var snapshotStore = Substitute.For<ISecurityMasterSnapshotStore>();
         var store = Substitute.For<ISecurityMasterStore>();
@@ -24,6 +33,12 @@ public sealed class SecurityMasterImportServiceTests
             .Returns(call =>
             {
                 var projection = call.Arg<SecurityProjectionRecord>();
+                if (projection.SecurityId == secondSecurityId)
+                {
+                    paused.SetResult();
+                    return PersistAfterResumeAsync(projection);
+                }
+
                 persisted[projection.SecurityId] = projection;
                 return Task.CompletedTask;
             });
@@ -31,27 +46,23 @@ public sealed class SecurityMasterImportServiceTests
             .Returns(call => Task.FromResult<SecurityProjectionRecord?>(persisted.TryGetValue(call.Arg<Guid>(), out var projection)
                 ? projection
                 : null));
-        var conflictService = Substitute.For<ISecurityMasterConflictService>();
-        conflictService.GetOpenConflictsAsync(Arg.Any<CancellationToken>())
-            .Returns(
-                Array.Empty<SecurityMasterConflict>(),
-                new[]
-                {
-                    new SecurityMasterConflict(
-                        Guid.NewGuid(),
-                        Guid.NewGuid(),
-                        "IdentifierAmbiguity",
-                        "Identifiers.Isin",
-                        "polygon",
-                        Guid.NewGuid().ToString(),
-                        "alpaca",
-                        Guid.NewGuid().ToString(),
-                        DateTimeOffset.UtcNow,
-                        "Open")
-                });
+        async Task PersistAfterResumeAsync(SecurityProjectionRecord projection)
+        {
+            await resume.Task.WaitAsync(ct);
+            persisted[projection.SecurityId] = projection;
+        }
+
+        store.FindIdentifierCandidatesAsync(
+                Arg.Any<IReadOnlyList<SecurityIdentifierDto>>(),
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => persisted.Values.Where(row =>
+                !call.ArgAt<IReadOnlyCollection<Guid>>(1).Contains(row.SecurityId)).ToArray());
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(_ => persisted.Values.ToArray());
+        var conflictService = new SecurityMasterConflictService(store, NullLogger<SecurityMasterConflictService>.Instance);
 
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
-        var securityMasterService = new SecurityMasterService(
+        using var securityMasterService = new SecurityMasterService(
             eventStore,
             snapshotStore,
             store,
@@ -70,25 +81,89 @@ public sealed class SecurityMasterImportServiceTests
             NullLogger<SecurityMasterImportService>.Instance,
             conflictService);
 
-        var firstSecurityId = Guid.NewGuid();
-        var secondSecurityId = Guid.NewGuid();
+        const string unrelatedIsin = "US0378331005";
+        await securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "AAA", unrelatedIsin, "other"), ct);
+        await securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "BBB", unrelatedIsin, "other"), ct);
+        var before = await conflictService.GetOpenConflictsAsync(ct);
+        var original = before.Single();
+
         var fileContent = JsonSerializer.Serialize(new[]
         {
             CreateRequest(firstSecurityId, "IMPA", "US0000000001", "polygon"),
-            CreateRequest(secondSecurityId, "IMPB", "US0000000001", "alpaca")
+            CreateRequest(secondSecurityId, "IMPB", colliding ? "US0000000001" : "US5949181045", "alpaca")
         });
 
-        var result = await importService.ImportAsync(fileContent, ".json", "test.operator", ct: CancellationToken.None);
+        var import = importService.ImportAsync(fileContent, ".json", "test.operator", ct: ct);
+        await paused.Task.WaitAsync(ct);
+        try
+        {
+            await Task.WhenAll(
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", unrelatedIsin, "other"), ct),
+                conflictService.ResolveAsync(new ResolveConflictRequest(original.ConflictId, "AcceptA", "other"), ct));
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
 
+        var result = await import;
+        await store.Received(3).LoadAllAsync(Arg.Any<CancellationToken>()); // Initial snapshot and both refreshes.
+        var after = await conflictService.GetOpenConflictsAsync(ct);
+        // Two unrelated opens and one resolution bias the old global delta by +1.
+        (after.Count - before.Count).Should().Be(expectedCount + 1);
+        var expected = after.Where(c => c.ValueA == secondSecurityId.ToString() || c.ValueB == secondSecurityId.ToString())
+            .Select(c => c.ConflictId).ToArray();
+        expected.Should().HaveCount(expectedCount);
         result.Imported.Should().Be(2);
-        result.ConflictsDetected.Should().Be(1);
+        result.ConflictsDetected.Should().Be(expectedCount);
+        result.Rows.Select(row => row.SecurityId!.Value).Should().Equal(firstSecurityId, secondSecurityId);
+        result.Rows[0].ConflictIds.Should().BeEmpty();
+        result.Rows[1].ConflictIds.Should().Equal(expected);
+        importService.GetSnapshot().LastCompleted!.ConflictsDetected.Should().Be(expectedCount);
 
-        await conflictService.Received(1).RecordConflictsForProjectionAsync(
-            Arg.Is<SecurityProjectionRecord>(projection => projection.SecurityId == firstSecurityId),
-            Arg.Any<CancellationToken>());
-        await conflictService.Received(1).RecordConflictsForProjectionAsync(
-            Arg.Is<SecurityProjectionRecord>(projection => projection.SecurityId == secondSecurityId),
-            Arg.Any<CancellationToken>());
+        var replay = await conflictService.RecordAndCollectConflictIdsAsync(persisted[secondSecurityId], ct);
+        replay.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImportAsync_WhenPostCommitRecordingFails_KeepsAcceptedRowsAndKnownIds()
+    {
+        var events = Substitute.For<ISecurityMasterEventStore>();
+        var snapshots = Substitute.For<ISecurityMasterSnapshotStore>();
+        var store = Substitute.For<ISecurityMasterStore>();
+        SecurityProjectionRecord? persisted = null;
+        store.UpsertProjectionAsync(Arg.Any<SecurityProjectionRecord>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                persisted = call.Arg<SecurityProjectionRecord>();
+                return Task.CompletedTask;
+            });
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => persisted);
+        var conflicts = Substitute.For<ISecurityMasterConflictService, IIdentifierConflictRecorder>();
+        Guid[] ids = [Guid.NewGuid(), Guid.NewGuid()];
+        ((IIdentifierConflictRecorder)conflicts)
+            .RecordAndCollectConflictIdsAsync(Arg.Any<SecurityProjectionRecord>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ids, _ => throw new IOException("conflict store unavailable"));
+        using var writer = new SecurityMasterService(events, snapshots, store,
+            new SecurityMasterAggregateRebuilder(events, snapshots), new SecurityMasterOptions(),
+            NullLogger<SecurityMasterService>.Instance, conflicts);
+        var importer = new SecurityMasterImportService(writer, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance);
+        var input = JsonSerializer.Serialize(new[]
+        {
+            CreateRequest(Guid.NewGuid(), "IMPA", "US0000000001", "polygon"),
+            CreateRequest(Guid.NewGuid(), "IMPB", "US5949181045", "alpaca")
+        });
+
+        var result = await importer.ImportAsync(input, ".json", "test.operator", ct: CancellationToken.None);
+
+        result.Rows[0].ConflictIds.Should().Equal(ids);
+        result.Rows[1].ConflictIds.Should().BeNull();
+        result.ConflictsDetected.Should().BeNull();
+        result.Errors.Should().BeEmpty();
+        var completed = importer.GetSnapshot().LastCompleted!;
+        (completed.Imported, completed.Skipped, completed.Failed).Should().Be((2, 0, 0));
+        completed.ConflictsDetected.Should().BeNull();
     }
 
     private static CreateSecurityRequest CreateRequest(Guid securityId, string ticker, string isin, string provider)
