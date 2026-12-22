@@ -32,7 +32,7 @@ public sealed record FinancialObligationAgendaDto(
 /// <c>RequiresLedgerBook</c>, <c>NotAuthorized</c>, <c>NotConfigured</c>, <c>NoRetainedObservation</c>,
 /// <c>NoAuthority</c> (Meridian holds no record that could establish these rows) or <c>ReadFailed</c>.
 /// </summary>
-/// <param name="Source"><c>Loans</c>, <c>BondIncome</c>, <c>Dividends</c>, <c>Settlements</c> or <c>Intercompany</c>.</param>
+/// <param name="Source"><c>Loans</c>, <c>BondIncome</c>, <c>CapitalCalls</c>, <c>Dividends</c>, <c>Settlements</c> or <c>Intercompany</c>.</param>
 /// <param name="ObservedAsOf">The date of the retained observation the rows come from, when it differs from a live read.</param>
 /// <param name="Authority">The owning read model, for drill-through and audit.</param>
 public sealed record FinancialObligationAgendaSourceDto(
@@ -48,7 +48,7 @@ public sealed record FinancialObligationAgendaSourceDto(
 /// One dated row. Amounts are present only when the owning source establishes them; otherwise they
 /// are null and <see cref="AmountBasis"/> says why. A null amount is never zero.
 /// </summary>
-/// <param name="Category"><c>DebtService</c>, <c>Income</c>, <c>Settlement</c>, <c>CorporateAction</c> or <c>Intercompany</c>.</param>
+/// <param name="Category"><c>DebtService</c>, <c>Income</c>, <c>CapitalCall</c>, <c>Settlement</c>, <c>CorporateAction</c> or <c>Intercompany</c>.</param>
 /// <param name="EventKind">The source's own kind, for example <c>Interest</c>, <c>Coupon</c>, <c>PaymentDate</c> or <c>AgreementExpiry</c>.</param>
 /// <param name="Direction"><c>Receivable</c>, <c>Payable</c> or <c>None</c> when the row is a deadline without cash.</param>
 /// <param name="SettledAmount">Received, paid or covered by the source's own evidence; never inferred from a passed date.</param>
