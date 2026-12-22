@@ -3,6 +3,7 @@ import { SecurityResearchLineage } from "@/components/meridian/security-research
 import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
 import { getImpactReportReferences, type SecurityImpactReportReferences, getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 import { TimeText } from "@/components/ui/time-text";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { AsOfText } from "@/components/ui/as-of-text";
 
 export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion }: {
@@ -40,8 +41,19 @@ export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurity
     <p className="font-medium">Accounting owns restatement decisions. This preview changes no reports or postings.</p>
     <p>Books: {receipt.books.completeness}. {receipt.books.basis}</p>
     <p>{receipt.books.bookIds.length} candidate books.</p>
-    <div className="overflow-x-auto"><table className="w-full text-left"><caption>Potentially affected retained periods</caption><thead><tr><th>Book</th><th>Period</th><th>Status</th><th>Version</th></tr></thead>
-      <tbody>{receipt.periods.map(period => <tr key={`${period.bookId}:${period.periodId}`}><td>{period.bookId}</td><td>{period.startDate}–{period.endDate}</td><td>{period.status}</td><td>{period.version}</td></tr>)}</tbody></table></div>
+    <div><p>Potentially affected retained periods</p><DenseDataTable
+      ariaLabel="Potentially affected retained periods"
+      emptyText="No affected retained periods"
+      maxVisibleRows={null}
+      rows={receipt.periods}
+      getRowId={period => `${period.bookId}:${period.periodId}`}
+      columns={[
+        { id: "book", label: "Book", render: period => period.bookId },
+        { id: "period", label: "Period", render: period => <>{period.startDate}–{period.endDate}</> },
+        { id: "status", label: "Status", render: period => period.status },
+        { id: "version", label: "Version", render: period => period.version }
+      ]}
+    /></div>
     <ImpactEvidence key={receipt.contentSha256} receipt={receipt} />
     <details><summary>Inspect previous and proposed contractual terms</summary>
       {receipt.previousTerms && receipt.proposedTerms ? <div className="grid grid-cols-2 gap-3">
