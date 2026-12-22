@@ -1,0 +1,127 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { AccountAlternativesPanel } from "./account-alternatives-panel";
+import type {
+  AssetLiabilityAlternativesResult, AssetLiabilityAnalysisRequest, AssetLiabilityAnalysisResult, AssetLiabilityDedicationRequest, AssetLiabilityDedicationResult
+} from "@/types/asset-liability.types";
+
+const base = {
+  runId: "base-1", analysisStart: "2026-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc",
+  assets: [{ securityId: "bond-a", currency: "USD", signedOriginalFace: "1000", presentValue: "1000", dv01: "0.2", hasEmbeddedOptionality: true, isCurveDiscounted: true, issues: [] }]
+} as unknown as AssetLiabilityAnalysisResult;
+const measures = { settledCash: "500", surplusIncludingCash: "225", fundingRatioIncludingCash: "1.17", netDv01: "-0.18", largestNetKeyRateDv01: "0.3", durationGap: "-1", closingLiquidity: "100", firstShortfallDate: null, largestShortfall: "0" };
+const evaluated: AssetLiabilityAlternativesResult = {
+  runId: "alternatives-1", methodologyVersion: "alm-alternatives-v1", analysisMethodologyVersion: "alm-analysis-v5",
+  scope: { tenantId: "t", companyId: "c", accountId: "account", bookId: "book", baseCurrency: "USD" }, baseRunId: "base-1", baseGeneratedAt: "2026-01-01T00:00:00Z",
+  analysisStart: "2026-01-01", horizonEnd: "2030-01-01", holdingsBatchId: "batch", holdingsContentHash: "hash", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1",
+  liabilityProfileContentSha256: "abc", limitations: ["Alternatives are hypothetical."], generatedAt: "2026-01-01T00:00:00Z",
+  alternatives: [{
+    definition: { name: "Extend", trades: [] }, status: "Evaluated", isComplete: true, exercises: [], economicPositions: [], ladders: [], immunization: [], issues: [], notes: [],
+    trades: [{ securityId: "bond-a", currency: "USD", faceBefore: "1000", faceAfter: "0", accruedInterest: "0", dirtyConsideration: "1000", transactionCost: "0", cashChange: "1000" }],
+    currencies: [{
+      currency: "USD", base: measures, alternative: { ...measures, settledCash: "300", netDv01: "0.05", firstShortfallDate: "2027-01-01", largestShortfall: "152" },
+      effects: [
+        { measure: "FundingShortfall", direction: "Worsened", change: "152" }, { measure: "SurplusIncludingCash", direction: "Unchanged", change: "0" },
+        { measure: "ParallelRateExposure", direction: "Improved", change: "-0.13" }, { measure: "KeyRateExposure", direction: "Unavailable", change: null }
+      ]
+    }],
+    checkChanges: [{ currency: "USD", condition: "Every interim payment funded", base: "Met", alternative: "NotMet", detail: "End-of-day liquidity first falls below the reserve on 2027-01-01." }]
+  }]
+};
+const loadBase = () => vi.fn(async () => ({ request: {} as AssetLiabilityAnalysisRequest, result: base }));
+
+async function openBase() {
+  fireEvent.change(screen.getByLabelText("Base analysis run ID"), { target: { value: "base-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open base run" }));
+  await screen.findByRole("table", { name: "Base run holdings" });
+}
+function add(kind: string, fields: Record<string, string>) {
+  fireEvent.change(screen.getByLabelText("Change"), { target: { value: kind } });
+  for (const [label, value] of Object.entries(fields)) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: "Add change" }));
+}
+
+describe("AccountAlternativesPanel", () => {
+  it("groups signed changes by name and shows what improves beside what worsens", async () => {
+    const evaluate = vi.fn(async () => evaluated);
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
+    await openBase();
+    fireEvent.change(screen.getByLabelText("Alternative name"), { target: { value: "Extend" } });
+    add("Sell", { "Security ID": "bond-a", "Original face": "1000", "Assumed clean price per 100": "100" });
+    add("Buy", { "Security ID": "bond-b", "Original face": "1200", "Assumed clean price per 100": "99.5", "Transaction cost": "3" });
+    add("New money", { Amount: "250", "Source of the money": "Sponsor" });
+    add("Call", { "Security ID": "bond-c", "Assumed exercise date": "2028-01-01" });
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+
+    const table = await screen.findByRole("table", { name: "Extend USD comparison" });
+    expect(evaluate).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      baseRunId: "base-1",
+      alternatives: [{
+        name: "Extend",
+        trades: [{ securityId: "bond-a", faceChange: "-1000", cleanPricePer100: "100" }, { securityId: "bond-b", faceChange: "1200", cleanPricePer100: "99.5", transactionCost: "3" }],
+        contributions: [{ currency: "USD", amount: "250", source: "Sponsor" }],
+        exercises: [{ securityId: "bond-c", kind: "Call", exerciseDate: "2028-01-01" }]
+      }]
+    }), expect.anything());
+    expect(within(table).getByText("Largest funding shortfall").closest("tr")?.textContent).toContain("Worsened");
+    expect(within(table).getByText(/Net DV01/).closest("tr")?.textContent).toContain("Improved");
+    expect(within(table).getByText("Largest net key-rate DV01").closest("tr")?.textContent).toContain("Not available");
+    expect(within(screen.getByRole("table", { name: "Extend changed checks" })).getByText("Not met")).toBeTruthy();
+  });
+
+  it("shows why an alternative is unavailable without any measures", async () => {
+    const evaluate = vi.fn(async () => ({ ...evaluated, alternatives: [{ ...evaluated.alternatives[0], status: "Unavailable" as const, isComplete: false, currencies: [], trades: [], checkChanges: [], issues: ["Declared call dates are 2028-01-01."] }] }));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
+    await openBase();
+    add("Call", { "Security ID": "bond-a", "Assumed exercise date": "2027-01-01" });
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+
+    expect(await screen.findByText("Declared call dates are 2028-01-01.")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Extend USD comparison" })).toBeNull();
+  });
+
+  it("imports a dedicated funding proposal only when it was solved for the same liabilities", async () => {
+    const proposal = { runId: "p1", status: "Proposed", analysisStart: "2026-01-01", liabilityProfileContentSha256: "abc", currency: "USD", newMoney: "350", purchases: [{ securityId: "bond-b", issuer: null, face: "432.69", cost: "430", costShare: "1" }] } as unknown as AssetLiabilityDedicationResult;
+    const request = { candidates: [{ securityId: "bond-b", cleanPricePer100: "99" }] } as unknown as AssetLiabilityDedicationRequest;
+    const loadProposal = vi.fn().mockResolvedValueOnce({ request, result: { ...proposal, liabilityProfileContentSha256: "other" } }).mockResolvedValue({ request, result: proposal });
+    render(<AccountAlternativesPanel bookId="book" accountId="account" loadBase={loadBase()} loadProposal={loadProposal} />);
+    await openBase();
+    fireEvent.change(screen.getByLabelText("Dedicated funding proposal ID"), { target: { value: "p1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add proposal purchases" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("another date or liability profile");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add proposal purchases" }));
+    const declared = screen.getByRole("table", { name: "Declared changes" });
+    expect(await within(declared).findByText("432.69 face of bond-b at 99")).toBeTruthy();
+    expect(within(declared).getByText("350 USD from Dedicated funding proposal p1")).toBeTruthy();
+  });
+
+  it("clears a reopened evaluation when a new one fails and retries under the same run identity", async () => {
+    const evaluate = vi.fn().mockRejectedValue(new Error("Connection lost."));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()}
+      list={vi.fn(async () => [{ runId: "alternatives-1", generatedAt: "2026-01-01T00:00:00Z", baseRunId: "base-1", analysisStart: "2026-01-01", alternatives: ["Extend"] }])}
+      load={vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] }, result: evaluated }))} />);
+    await openBase();
+    add("Sell", { "Security ID": "bond-a", "Original face": "5", "Assumed clean price per 100": "100" });
+    fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await screen.findByRole("table", { name: "Extend USD comparison" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("table", { name: "Extend USD comparison" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
+    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledTimes(2));
+    expect(evaluate.mock.calls[1][2].runId).toBe(evaluate.mock.calls[0][2].runId);
+  });
+
+  it("rejects a non-positive face before anything is sent", async () => {
+    const evaluate = vi.fn(async () => evaluated);
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} loadBase={loadBase()} />);
+    await openBase();
+    add("Sell", { "Security ID": "bond-a", "Original face": "-5", "Assumed clean price per 100": "100" });
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Face must be a positive decimal number.");
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+});

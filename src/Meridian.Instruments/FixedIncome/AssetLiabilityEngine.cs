@@ -279,6 +279,7 @@ public static class AssetLiabilityEngine
             inputs.HoldingsBatchId, inputs.HoldingsContentHash, inputs.Profile.ProfileId, inputs.Profile.Version, profileHash,
             inputs.Discount?.Basis, inputs.Assets, liabilities, ladders, positions, checks, limitations, issues, complete, inputs.GeneratedAt)
         {
+            HoldingsPopulationIncomplete = inputs.HoldingsPopulationIncomplete,
             FundingStresses = inputs.FundingStresses.Count == 0
                 ? null
                 : inputs.FundingStresses.Select(stress => FundingStress(inputs, stress, currencies, ladders)).ToArray()
