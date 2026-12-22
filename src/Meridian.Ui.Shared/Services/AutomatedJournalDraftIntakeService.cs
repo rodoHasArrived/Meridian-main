@@ -188,6 +188,13 @@ public sealed class AutomatedJournalDraftIntakeService
         return IntakeCoreAsync(request, [], ct);
     }
 
+    /// <summary>Admits unit-register capital journals; the <c>AdmitCapitalJournalDrafts</c> port.</summary>
+    public async Task<IReadOnlySet<Guid>> AdmitCapitalDraftsAsync(PrivateCapitalScopeDto scope, IReadOnlyList<AutomatedJournalDraft> drafts,
+        string periodId, AccountingBasisKindDto accountingBasis, string actor, CancellationToken ct)
+        => (await IntakeDraftsAsync(new(scope.FundProfileId, scope.Currency, drafts, actor, scope.LedgerBookId, periodId,
+            scope.EntityId, scope.TenantId, scope.CompanyId, AccountingBasis: accountingBasis), ct).ConfigureAwait(false))
+            .Created.Select(static draft => draft.JournalEntryId).ToHashSet();
+
     private async Task<AutomatedJournalDraftIntakeResult> IntakeCoreAsync(
         AutomatedJournalPreparedDraftIntakeRequest request,
         List<AutomatedJournalDraftIntakeSkip> skipped,

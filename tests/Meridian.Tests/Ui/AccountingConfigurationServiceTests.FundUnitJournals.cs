@@ -277,7 +277,7 @@ public sealed partial class AccountingConfigurationServiceTests
                 Workbench = workbench,
                 Drafts = drafts,
                 Journals = memory,
-                Intake = new(register, new AutomatedJournalDraftIntakeService(workbench, drafts, configuration), drafts, time)
+                Intake = new(register, new AutomatedJournalDraftIntakeService(workbench, drafts, configuration).AdmitCapitalDraftsAsync, drafts, time)
             };
         }
 

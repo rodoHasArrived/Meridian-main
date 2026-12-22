@@ -3,7 +3,6 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
-using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;

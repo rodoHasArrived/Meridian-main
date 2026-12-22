@@ -1,8 +1,8 @@
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.PrivateCapital;
 
 /// <summary>The ledger capital account that holds an investor's interest; the unit register does not record one.</summary>
 public sealed record FundUnitCapitalAccount(string InvestorId, string CapitalAccountId);
@@ -25,12 +25,19 @@ public sealed record FundUnitJournalDraftSummary(
 public sealed record FundUnitJournalIntakeResult(string ShareClassId, IReadOnlyList<FundUnitJournalDraftSummary> Drafts);
 
 /// <summary>
+/// Saves prepared journals to the journal queue and returns the identities of those it created. A
+/// journal whose idempotency key is already queued is left as it is.
+/// </summary>
+public delegate Task<IReadOnlySet<Guid>> AdmitCapitalJournalDrafts(PrivateCapitalScopeDto scope, IReadOnlyList<AutomatedJournalDraft> drafts,
+    string periodId, AccountingBasisKindDto accountingBasis, string actor, CancellationToken ct);
+
+/// <summary>
 /// Turns what the unit register approved, and the payments that settle it, into journal drafts. A
 /// draft changes no balance: it follows the ordinary submit, independent approval and post steps, and
 /// is checked against the register again at each of them.
 /// </summary>
 public sealed class FundUnitJournalIntakeService(
-    FundUnitRegisterService register, AutomatedJournalDraftIntakeService intake, IManualJournalEntryDraftStore drafts, TimeProvider? timeProvider = null)
+    FundUnitRegisterService register, AdmitCapitalJournalDrafts admit, IManualJournalEntryDraftStore drafts, TimeProvider? timeProvider = null)
 {
     // Two payments prepared together must see each other before either is counted as owed.
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -136,9 +143,7 @@ public sealed class FundUnitJournalIntakeService(
     private async Task<FundUnitJournalIntakeResult> AdmitAsync(FundUnitLedgerTieOut tie, IReadOnlyList<AutomatedJournalDraft> prepared, string periodId, string actor, CancellationToken ct)
     {
         var scope = tie.Scope;
-        var result = await intake.IntakeDraftsAsync(new(scope.FundProfileId, scope.Currency, prepared, actor, scope.LedgerBookId, periodId,
-            scope.EntityId, scope.TenantId, scope.CompanyId, AccountingBasis: await register.GetAccountingBasisAsync(scope, ct).ConfigureAwait(false)), ct).ConfigureAwait(false);
-        var created = result.Created.Select(static draft => draft.JournalEntryId).ToHashSet();
+        var created = await admit(scope, prepared, periodId, await register.GetAccountingBasisAsync(scope, ct).ConfigureAwait(false), actor, ct).ConfigureAwait(false);
         var queue = await QueueAsync(scope, ct).ConfigureAwait(false);
         return new(tie.ShareClassId, prepared.Select(draft =>
         {

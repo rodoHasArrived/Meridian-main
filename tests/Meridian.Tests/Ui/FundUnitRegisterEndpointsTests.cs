@@ -11,7 +11,6 @@ using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
-using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,8 +54,7 @@ public sealed class FundUnitRegisterEndpointsTests : IDisposable
                 services.AddSingleton(register);
                 services.AddSingleton(new FundCapitalLiquidityService(register));
                 if (withJournalQueue)
-                    services.AddSingleton(new FundUnitJournalIntakeService(register, new AutomatedJournalDraftIntakeService(Substitute.For<IManualJournalEntryWorkbenchService>(),
-                        Substitute.For<IManualJournalEntryDraftStore>(), Substitute.For<IAccountingConfigurationService>()), Substitute.For<IManualJournalEntryDraftStore>()));
+                    services.AddSingleton(new FundUnitJournalIntakeService(register, Substitute.For<AdmitCapitalJournalDrafts>(), Substitute.For<IManualJournalEntryDraftStore>()));
             },
             context =>
             {
