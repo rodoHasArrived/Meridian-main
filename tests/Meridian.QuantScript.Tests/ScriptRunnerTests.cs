@@ -207,6 +207,22 @@ public sealed class ScriptRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_IsolatedWorker_AllocatesWholeUnitsFromDocumentedExample()
+    {
+        var runner = BuildRunner(runTimeoutSeconds: 30);
+        var source = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Examples", "whole-unit-allocation.csx"));
+        var result = await runner.RunAsync(source, NoParams);
+
+        result.Success.Should().BeTrue("{0}", Describe(result));
+        result.ConsoleOutput.Should().Contain("Status:Optimal").And.Contain("Buy A:3 ").And.Contain("Buy B:1 ")
+            .And.Contain("Cash left:10.00").And.Contain("RoundDown: tracking cost 440.00");
+
+        var infeasible = await runner.RunAsync(source.Replace("300m),", "300m) { MinQuantity = 4m },"), NoParams);
+        infeasible.Success.Should().BeTrue("{0}", Describe(infeasible));
+        infeasible.ConsoleOutput.Should().Contain("Status:Infeasible").And.NotContain("Buy ").And.Contain("no recommendation");
+    }
+
+    [Fact]
     public async Task RunAsync_PrintMetricCall_AppearsInMetrics()
     {
         var runner = BuildRunner();

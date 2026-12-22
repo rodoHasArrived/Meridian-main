@@ -673,7 +673,7 @@ modules:
     layer: Strategy Analytics
     status: active
     owner_lane: Strategy Analytics
-    purpose: Governed HiGHS optimization (LP, MIP, convex QP) with explicit outcomes, finite feasibility/objective verification, Math.NET covariance admission, minimum-variance and probability-weighted expected-shortfall portfolios, cash-flow matching and tax-lot relief; continuous dual checks and original-decimal currency verification preserve analytical authority boundaries.
+    purpose: Governed HiGHS optimization (LP, MIP, convex QP) with explicit outcomes, finite feasibility/objective verification, Math.NET covariance admission, minimum-variance and probability-weighted expected-shortfall portfolios, whole-unit allocation of target weights within available cash, cash-flow matching and tax-lot relief; continuous dual checks and original-decimal currency verification preserve analytical authority boundaries.
     readme: src/Meridian.Optimization/README.md
     roadmap_items:
       - W6-BTSTUDIO-001
