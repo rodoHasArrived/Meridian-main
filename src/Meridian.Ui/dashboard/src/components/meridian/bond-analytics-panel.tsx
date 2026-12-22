@@ -25,6 +25,7 @@ type IndependentCheck = NonNullable<BondAnalyticsResult["independentCheck"]>;
 type IndependentComparison = IndependentCheck["comparisons"][number];
 type ScheduleCheck = NonNullable<BondAnalyticsResult["independentScheduleCheck"]>;
 type ScheduleFlow = ScheduleCheck["cashFlows"][number];
+type ScheduleReset = NonNullable<ScheduleCheck["floatingCoupons"]>[number];
 
 const independentColumns: DenseDataTableColumn<IndependentComparison>[] = [
   { id: "measure", label: "Measure", render: (row) => row.measure },
@@ -85,6 +86,20 @@ const scheduleFlowColumns: DenseDataTableColumn<ScheduleFlow>[] = [
   { id: "matches", label: "Result", render: (row) => (row.matches ? "Matches" : "Differs") }
 ];
 
+const resetBasis = (observed?: boolean | null) => observed == null ? "Missing" : observed ? "Observed" : "Projected";
+const resetRate = (rate: ScheduleReset["meridianIndexRate"]) => rate == null ? "Missing" : bondDecimalText(rate);
+
+const scheduleResetColumns: DenseDataTableColumn<ScheduleReset>[] = [
+  { id: "date", label: "Reset date", render: (row) => row.resetDate },
+  { id: "basis", label: "Meridian / independent fixing", render: (row) => `${resetBasis(row.meridianObserved)} / ${resetBasis(row.independentObserved)}` },
+  { id: "meridianIndex", label: "Meridian index", align: "right", render: (row) => resetRate(row.meridianIndexRate) },
+  { id: "independentIndex", label: "Independent index", align: "right", render: (row) => resetRate(row.independentIndexRate) },
+  { id: "spread", label: "Meridian / independent spread (bp)", render: (row) => `${resetRate(row.meridianSpreadBps)} / ${resetRate(row.independentSpreadBps)}` },
+  { id: "meridianCoupon", label: "Meridian coupon", align: "right", render: (row) => resetRate(row.meridianCouponRate) },
+  { id: "independentCoupon", label: "Independent coupon", align: "right", render: (row) => resetRate(row.independentCouponRate) },
+  { id: "matches", label: "Result", render: (row) => (row.matches ? "Matches" : "Differs") }
+];
+
 const scheduleTitle: Record<ScheduleCheck["status"], string> = {
   Agreed: "Schedule check agreed",
   Diverged: "Schedule check diverged",
@@ -95,6 +110,8 @@ const scheduleTitle: Record<ScheduleCheck["status"], string> = {
 function ScheduleCheckSection({ check }: { check: ScheduleCheck }) {
   const engine = check.engineVersion ? `${check.engine} ${check.engineVersion}` : check.engine;
   const differing = check.cashFlows.filter((row) => !row.matches);
+  const resets = check.floatingCoupons ?? [];
+  const differingResets = resets.filter((row) => !row.matches);
   return (
     <section aria-label="Independent schedule check" className="flex flex-col gap-2">
       <StatusBanner
@@ -124,6 +141,18 @@ function ScheduleCheckSection({ check }: { check: ScheduleCheck }) {
             ? `${differing.length} of ${check.cashFlows.length} payment dates differ`
             : `All ${check.cashFlows.length} payment dates match`}
           emptyText="No payments were compared."
+        />
+      ) : null}
+      {resets.length ? (
+        <DenseDataTable
+          columns={scheduleResetColumns}
+          rows={differingResets.length ? differingResets : resets}
+          getRowId={(row) => row.resetDate}
+          ariaLabel="Independent floating resets"
+          caption={differingResets.length
+            ? `${differingResets.length} of ${resets.length} floating resets differ (annual fractions)`
+            : `All ${resets.length} floating resets match (annual fractions)`}
+          emptyText="No floating resets were compared."
         />
       ) : null}
       <p className="text-xs text-muted-foreground">{check.scope}</p>
@@ -537,7 +566,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
                 onChange={(event) => edit(() => setIndependentCheck(event.target.checked))} />
               <span>
                 Independent check: re-derive price, yield, duration, convexity and DV01 with a second pricing engine.
-                <span className="block text-xs text-muted-foreground">Advisory only. Uses Meridian&apos;s cash flows and year fractions; the Meridian figures are unchanged.</span>
+                <span className="block text-xs text-muted-foreground">Advisory only. Checks Meridian&apos;s cash flows, then rebuilds the bond from its declared terms, retained fixings and curve; the Meridian figures are unchanged.</span>
               </span>
             </label>
             <Button type="submit" className="w-fit" disabled={pending} aria-busy={pending}>
