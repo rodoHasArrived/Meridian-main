@@ -1,7 +1,9 @@
 // The loss study's inputs, kept in the address so a study can be reopened, shared with someone who
 // can read the same account, or opened from an order ticket. The host validates and calculates.
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
-import type { HoldingsLossPriceBasis, HoldingsLossStudyRequest, HoldingsLossTrade } from "@/types/holdings-loss-study";
+import { parseTrades, tradeTextForOrder } from "@/screens/portfolio-symbol-list";
+import type { ParsedStudy } from "@/hooks/use-addressed-study";
+import type { HoldingsLossPriceBasis, HoldingsLossStudyRequest } from "@/types/holdings-loss-study";
 
 export const PORTFOLIO_LOSS_STUDY_SECTION_ID = "portfolio-loss-study";
 
@@ -66,23 +68,12 @@ export function writeLossStudyForm(params: URLSearchParams, form: LossStudyForm)
   return next;
 }
 
-export type ParsedLossStudy = { ok: true; request: HoldingsLossStudyRequest } | { ok: false; problems: string[] };
+export type ParsedLossStudy = ParsedStudy<HoldingsLossStudyRequest>;
 
 /** Trades are `SYMBOL quantity`, separated by commas or lines; a minus sign sells. */
 export function parseLossStudyForm(form: LossStudyForm): ParsedLossStudy {
   const problems: string[] = [];
-  const trades: HoldingsLossTrade[] = [];
-  for (const entry of form.trades.split(/[,;\n]/).map(part => part.trim()).filter(Boolean)) {
-    const match = /^(\S+)\s+([+-]?\d+(?:\.\d+)?)$/.exec(entry);
-    const quantity = match ? Number(match[2]) : 0;
-    if (!match || !Number.isFinite(quantity) || quantity === 0) {
-      problems.push(`"${entry}" is not a trade. Write a symbol and a quantity, such as AAPL -50.`);
-      continue;
-    }
-    const symbol = match[1].toUpperCase();
-    if (trades.some(trade => trade.symbol === symbol)) problems.push(`${symbol} appears more than once. Combine its quantities.`);
-    else trades.push({ symbol, quantity });
-  }
+  const trades = parseTrades(form.trades, problems);
   return problems.length > 0 ? { ok: false, problems } : {
     ok: true,
     request: {
@@ -100,13 +91,9 @@ export function parseLossStudyForm(form: LossStudyForm): ParsedLossStudy {
  * order is not offered: past option prices do not describe the contract as it stands today.
  */
 export function lossStudyHrefForOrder(order: { symbol: string; side: string; quantity: string; fundAccountId?: string | null }): string | null {
-  const symbol = order.symbol.trim().toUpperCase();
-  const quantity = order.quantity.trim();
-  if (!/^[^\s,;]+$/.test(symbol) || !/^\d+(\.\d+)?$/.test(quantity) || Number(quantity) === 0) return null;
-  if (/^[A-Z0-9.]{1,6}\d{6}[CP]\d{8}$/.test(symbol)) return null;
-  const sells = /^sell/i.test(order.side.trim());
-  if (!sells && !/^buy/i.test(order.side.trim())) return null;
-  return lossStudyHref(order.fundAccountId, `${symbol} ${sells ? "-" : ""}${quantity}`);
+  if (/^[A-Z0-9.]{1,6}\d{6}[CP]\d{8}$/i.test(order.symbol.trim())) return null;
+  const trade = tradeTextForOrder(order);
+  return trade ? lossStudyHref(order.fundAccountId, trade) : null;
 }
 
 /** Address that opens the study of an account's holdings with the default inputs. */

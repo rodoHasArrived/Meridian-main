@@ -87,6 +87,15 @@ and a move counts only when every included holding has both closes. Tried trades
 by name. It retains nothing, and no risk control reads it. See the
 [operator guide](../../docs/operators/holdings-loss-study.md).
 
+## Holdings scenario
+
+`HoldingsRisk/HoldingsScenarioService.cs` reprices the same authorized book under hypothetical prices,
+volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
+what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
+volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
+mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+[operator guide](../../docs/operators/holdings-scenario.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
@@ -226,9 +235,38 @@ compatibility merger economics are unchanged; this API is not a governed corpora
 Corporate-action-adjusted engine runs capture the exact symbol/date-filtered JSONL event window
 once per shared storage root, prepare one immutable adjustment plan per symbol from its complete bar
 history and one Security Master query snapshot, and execute from that captured window. Every symbol
-sharing a source is captured before any of those plans is prepared. `BacktestRequest.To` is the economic cutoff for
-effective actions; it is not a transaction-time Security Master revision boundary. Only confirmed
-(or legacy confirmed-by-default), non-cancelled actions effective by that cutoff are eligible.
+sharing a source is captured before any of those plans is prepared. Only confirmed (including legacy
+confirmed-by-default), non-cancelled actions effective by the end of `BacktestRequest.To` in UTC are eligible.
+
+### Corporate-action information cutoff
+
+For adjusted-price research, set `BacktestRequest.CorporateActions` with
+`ApplyStoredCorporateActions = false` or use QuantScript's `WithCorporateActionInformation`.
+Fixed cutoffs cannot be combined with raw-price portfolio action accounting.
+
+- `CorporateActionInformation.EndOfPeriodRestated` is the compatibility default. Current revisions
+  can restate earlier prices even when a correction was recorded after the period ended.
+- `new CorporateActionInformation(cutoff)` selects revisions recorded through that instant inclusive,
+  before resolving supersession and cancellation. A missing timestamp or incomplete visible chain
+  fails the run. The same cutoff applies to every bar in the window.
+
+Only a cutoff reads record times, through
+`ISecurityCorporateActionsQueryService.GetCorporateActionRevisionsAsync`. The ordinary
+corporate-action query leaves `CorporateActionDto.RecordedAtUtc` unset, so the serialized and
+hashed form of stored actions and the `EndOfPeriodRestated` plan version stay as they were.
+
+Compare `BacktestResult.CorporateActionPlans` by ticker and decisions by original action ID.
+With unchanged market data, identifier resolution and economic window, replaying the same cutoff
+must reproduce the decisions, plan version and adjusted bars. Advance the cutoff to see which
+revision superseded the earlier terms, when it was recorded and why the adjustment changed.
+For a $200 pre-split bar, correcting a 2-for-1 split to 4-for-1 changes $100 to $50.
+Cancellation instead restores $200. Bars on or after the ex-date stay unchanged.
+
+This requires stable, completed Security Master history. PostgreSQL assigns
+`corporate_actions.recorded_at` at transaction start. It cannot establish commit visibility,
+provider publication time or when a trader learned the news. Daily knowledge reconstruction
+remains deferred. Both modes can expose earlier sessions to later information. The cutoff covers
+Security Master bar adjustments only. Caller-supplied portfolio events remain explicit inputs.
 
 Historical price adjustments require an explicit `HistoricalPriceBasis.Raw` declaration before
 any source close can enter a dividend factor or split calculation. Active plans reject adjusted
@@ -481,6 +519,18 @@ definition model) to the workstation:
     sleeve's own warnings are repeated under its label. The study describes the past of
     sleeves that never shared cash; it is not an allocation instruction, proposes no orders and
     grants no authority to trade.
+  - **Placebo** (`/placebo`): one run's closed trades against the same trades entered on random
+    dates. Each trade keeps its instruments, sides, leg weights and holding length; a draw
+    moves every entry to a session chosen at random (seeded, 100 to 5,000 draws) and takes the
+    mean close-to-close return per trade. The response gives the actual mean, the draws' mean,
+    median, 5th and 95th percentiles (nearest rank) and standard deviation, the difference
+    (`timingContribution`), a one-sided add-one p-value, a histogram of the draws and a
+    reading. Both sides are priced at closes before costs; the run's net return per trade is
+    given for reference only. It needs at least 10 priced closed trades and 30 sessions, and
+    counts any trade it leaves out instead of treating it as zero. Trades are treated as
+    independent, capital limits are ignored and nothing corrects for the number of variants
+    tried. It is evidence about past timing in one sample: not a forecast, and no authority to
+    trade. See [the method and limits](../../docs/engineering/strategy-builder-research-evidence.md#placebo-random-timing-comparison).
 - A builder backtest response lists `dataSources`: per instrument, how many replayed bars came
   from each stored source (from the engine's `BacktestInputCoverage.SourceMix`). An instrument
   whose bars came from more than one source adds a warning, because providers can disagree on a
@@ -520,7 +570,7 @@ for an instrument. Without it every stored bar is replayed, so a session stored 
 replayed twice: orders can fill against either copy and the copy read last sets the close. A
 backtest now says so, per instrument, with the number of repeated sessions.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
 trade.
@@ -590,7 +640,7 @@ trade.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need

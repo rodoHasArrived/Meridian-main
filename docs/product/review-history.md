@@ -54,6 +54,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.
 - [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.
 - [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
@@ -226,6 +227,11 @@ finding into implementation work.
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
+- [Strategy, Order Management & Governed Execution Review (2026-12-20)](reviews/strategy-oms-governance-review-2026-12-20.md) —
+  status of the 2026-12-06 remainder at `4e42bf11`, a confirmed defect (the browser's live
+  promotion checklist lacked one required item, so no Paper -> Live approval sent from the browser
+  could succeed), the batch implemented alongside it (random-timing comparison, approval
+  readiness, orders awaiting broker evidence), and the ranked remainder
 - [Strategy, Order Management & Governed Execution Review (2026-12-21)](reviews/strategy-oms-governance-review-2026-12-21.md) —
   findings at `7572e5d5`, the batch implemented alongside it (variants tried on a saved definition
   are counted into the sweep's selection evidence; an admitted order retains each risk rule's

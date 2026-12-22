@@ -34,6 +34,8 @@ import type {
   StrategyBuilderPopulationScanRequest,
   StrategyBuilderPopulationScanResponse,
   StrategyBuilderPeriodResponse,
+  StrategyBuilderPlaceboRequest,
+  StrategyBuilderPlaceboResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderRecordEvidenceRequest,
@@ -279,6 +281,14 @@ export function runStrategyBuilderCombination(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderCombinationResponse> {
   return postRun<StrategyBuilderCombinationResponse>(STRATEGY_BUILDER_API_ENDPOINTS.combination, request, options);
+}
+
+/** Compares one backtest's entry dates with random ones. Records nothing. */
+export function runStrategyBuilderPlacebo(
+  request: StrategyBuilderPlaceboRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPlaceboResponse> {
+  return postRun<StrategyBuilderPlaceboResponse>(STRATEGY_BUILDER_API_ENDPOINTS.placebo, request, options);
 }
 
 export function getStrategyBuilderDividends(options: ApiRequestOptions = {}) {

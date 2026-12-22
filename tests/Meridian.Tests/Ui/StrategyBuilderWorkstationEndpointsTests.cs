@@ -691,6 +691,100 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Placebo_ComparesTheRunsTradesWithRandomTimingOverTheWire()
+    {
+        var backtest = await CycleRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var run = await RunAsync(client, backtest);
+        var closed = run.Trades!.Count(trade => trade.Status == ComposedTradeStatus.Closed);
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/placebo", new StrategyBuilderPlaceboRequest(backtest, Draws: 200, Seed: 5), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderPlaceboResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Error.Should().BeNull();
+        closed.Should().BeGreaterThanOrEqualTo(10);
+        result.Result!.TradesCompared.Should().Be(closed);
+        result.Result.ExcludedTrades.Should().Be(0);
+        result.Result.Draws.Should().Be(200);
+        result.Result.Seed.Should().Be(5);
+        // Every trade decides to buy on a cycle's low and to sell two sessions later. It is held
+        // from the close after each decision: 98 to 104, not the decision-day 96 to 101.
+        result.Result.ActualMeanReturn.Should().BeApproximately(104d / 98d - 1d, 1e-12);
+        result.Result.PValue.Should().Be((result.Result.DrawsAtOrAboveActual + 1d) / 201d);
+        result.Result.Histogram.Sum(bin => bin.Count).Should().Be(200);
+        result.Result.Reading.Should().Be(StrategyBuilderPlaceboReading.BeatsRandomTiming);
+        result.Method.Should().Contain(line => line.Contains("no authority to trade"));
+        (await response.Content.ReadAsStringAsync()).Should().Contain("\"reading\":\"BeatsRandomTiming\"", "enums travel as their names");
+    }
+
+    [Theory]
+    [InlineData(99)]
+    [InlineData(5001)]
+    public async Task Placebo_RefusesDrawsOutOfRange_WithoutFigures(int draws)
+    {
+        var backtest = await CycleRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/placebo", new StrategyBuilderPlaceboRequest(backtest, Draws: draws), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderPlaceboResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Error.Should().Be("Draws must be between 100 and 5000.");
+        result.Result.Should().BeNull();
+        result.Validation.Should().NotBeNull("the browser reads a refusal by its validation");
+    }
+
+    [Fact]
+    public async Task Placebo_WithTooFewClosedTrades_IsRefusedWithTheCount()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var closed = (await RunAsync(client, backtest)).Trades!.Count(trade => trade.Status == ComposedTradeStatus.Closed);
+
+        var response = await client.PostAsJsonAsync($"{Base}/placebo", new StrategyBuilderPlaceboRequest(backtest), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderPlaceboResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        closed.Should().BeLessThan(10);
+        result.Error.Should().Be($"A placebo comparison needs at least 10 closed trades; this run closed {closed}.");
+        result.Result.Should().BeNull();
+    }
+
+    /// <summary>
+    /// One instrument on a six-session cycle (100, 96, 98, 101, 104, 102) and a rule that buys
+    /// each low and decides to sell two sessions later: 16 trades over 96 sessions.
+    /// </summary>
+    private async Task<StrategyBuilderBacktestRequest> CycleRequestAsync()
+    {
+        decimal[] cycle = [100m, 96m, 98m, 101m, 104m, 102m];
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 96);
+        await ImportAsync("CYCL", sessions, i => cycle[i % 6]);
+        return new StrategyBuilderBacktestRequest(
+            new StrategyDefinition
+            {
+                Name = "Buy the low",
+                Instruments = [new() { Alias = "X", Symbol = "CYCL" }],
+                Rules =
+                [
+                    new()
+                    {
+                        Name = "low",
+                        Entry = "X.close < 97",
+                        Notional = "5000",
+                        Legs = [new() { Instrument = "X", Side = TradeLegSide.Buy }],
+                        Exits = [new() { Reason = "held", When = "holding_days >= 2" }]
+                    }
+                ]
+            },
+            sessions[0], sessions[^1]);
+    }
+
+    [Fact]
     public async Task Backtest_ReportsItsDataSourcesOverTheWire()
     {
         var backtest = await PairRequestAsync();
@@ -777,6 +871,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     [InlineData("provider-sensitivity")]
     [InlineData("periods")]
     [InlineData("combination")]
+    [InlineData("placebo")]
     public async Task Studies_NeedPermissionToRunBacktests(string study)
     {
         await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
