@@ -126,6 +126,86 @@ public sealed class ContinuousOptimalityTests
         Reject(Solve(problem, [1, 1, 1], new([], [1e9, -1e9, 1])));
     }
 
+    [Theory]
+    [InlineData(1e-20)]
+    [InlineData(1)]
+    [InlineData(1e20)]
+    public void ZeroCostCarry_InheritedDualRoundoffWithinLocalBudget_IsUsable(double scale)
+    {
+        // Native two-regime CVaR produced these opposing multipliers. The smaller one was
+        // formed from a unit-scale threshold cost; their difference is 1.39e-16 at scale=1.
+        var problem = CarryProblem(scale, 2);
+        var result = Solve(problem, [0, 1], new(
+            [0.05494505494505508 * scale, -0.054945054945054944 * scale], [0, scale]));
+
+        result.IsUsable.Should().BeTrue(string.Join("; ", result.Diagnostics));
+        // The connected nonzero-cost coordinate can retain a one-ulp relative residual;
+        // the zero-gradient carry would report residual 1 if the roundoff allowance failed.
+        result.Verification!.Optimality!.MaxScaledStationarity.Should().BeLessThan(4 * 2.2204460492503131e-16);
+    }
+
+    [Fact]
+    public void ZeroCostCarry_UnrelatedLargeCostCannotHideLocalGradientError()
+    {
+        Reject(Solve(CarryProblem(1e20, 1), [0, 1], new([1], [0, 1e20])));
+    }
+
+    [Theory]
+    [InlineData(1e-20)]
+    [InlineData(1)]
+    [InlineData(1e20)]
+    public void ZeroCostCarry_CancellingDualsCannotHideMaterialRelativeError(double scale)
+    {
+        // A unit/100,000 gradient error remains invalid under any objective denomination.
+        Reject(Solve(CarryProblem(scale, 3), [0, 1], new([1e20 * scale, -1e20 * scale, 1e-5 * scale], [0, scale])));
+    }
+
+    [Fact]
+    public void ZeroCostCarry_ZeroObjectiveHasNoRoundingAllowance()
+    {
+        Reject(Solve(CarryProblem(0, 1), [0, 1], new([1e-30], [0, 0])));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ZeroCostCarry_LargeUnrelatedCostAndCancellingDualsCannotHideSuboptimality(bool fixedLargeCost)
+    {
+        // carry=x, so x=0 is cheaper than x=1 by one. A separate 1e20 cost rounds
+        // the global objective/gap to the same binary64 value; it must not hide carry's error.
+        var problem = new OptimizationProblem("joint-scales",
+            [new("carry", 0, 1), new("x", 0, 1), new("unrelated", 1, fixedLargeCost ? 1 : 2)], [0, 1, 1e20],
+            Enumerable.Range(0, 3).Select(i => LinearConstraint.Equal($"duplicate-{i}", [1, -1, 0], 0)).ToArray());
+        Reject(Solve(problem, [1, 1, 1], new([1e20, -1e20, -1], [0, 0, 1e20])));
+    }
+
+    [Fact]
+    public void ZeroCostCarry_ZeroRowPaddingDoesNotIncreaseRoundoffBudget()
+    {
+        var rows = Enumerable.Range(0, 2000).Select(i => LinearConstraint.Equal($"zero-{i}", [0, 0], 0)).ToList();
+        rows.Add(LinearConstraint.Equal("carry", [1, 0], 0));
+        var problem = new OptimizationProblem("padding", [new("carry", -1, 1), new("cost", 1, 2)], [0, 1], rows);
+        var duals = new double[rows.Count];
+        duals[^1] = 1e-12;
+        Reject(Solve(problem, [0, 1], new(duals, [0, 1])));
+    }
+
+    private static OptimizationProblem CarryProblem(double cost, int duplicateRows) =>
+        new("carry", [new("carry", -10, 10), new("cost", 1, 2)], [0, cost],
+            Enumerable.Range(0, duplicateRows).Select(i => LinearConstraint.Equal($"carry-{i}", [1, 1], 1)).ToArray());
+
+    [Fact]
+    public void ZeroCostCarry_SharedFixedColumnDoesNotConnectIndependentCostBlocks()
+    {
+        // Substituting fixed=1 leaves carry=x and unrelated=1. The shared constant
+        // must not connect the carry/x decision to the unrelated 1e20 objective scale.
+        var rows = Enumerable.Range(0, 3).Select(i => LinearConstraint.Equal($"duplicate-{i}", [1, -1, 0, 1], 1)).ToList();
+        rows.Add(LinearConstraint.Equal("unrelated", [0, 0, 1, 1], 2));
+        var problem = new OptimizationProblem("fixed-bridge",
+            [new("carry", 0, 1), new("x", 0, 1), new("unrelated", 1, 2), new("fixed", 1, 1)], [0, 1, 1e20, 0], rows);
+        Reject(Solve(problem, [1, 1, 1, 1], new([1e20, -1e20, -1, 0], [0, 0, 1e20, 1])));
+    }
+
     private static OptimizationResult Solve(OptimizationProblem problem, double[] x, ContinuousDuals? duals) =>
         new OptimizationEngine(new OptimizationEngineTests.ScriptedBackend(p =>
             new BackendRun(BackendTermination.Optimal, x, p.EvaluateObjective(x), "synthetic", 0)

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Meridian.Application.SecurityMaster;
 using FluentAssertions;
 using System.Net;
 using Meridian.Application.Commands;
@@ -13,6 +15,78 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Collection("Sequential")]
 public sealed class PolygonSecurityMasterIngestProviderTests
 {
+    [Fact]
+    public async Task MixedBatch_ComparesAdmissionBeforeWrites_AndRetainsStagedEvidence()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "test-key");
+        using var client = new HttpClient(new StubHandler((_, _) => Json("""
+                    {"status":"OK","results":[
+                      {"ticker":"A","type":"CS","currency_name":" cad "},
+                      {"ticker":"B","type":"CS","currency_symbol":"gbp"},
+                      {"ticker":"C","type":"CS","currency_name":"Euro"},
+                      {"ticker":"D","type":"CS","locale":"us","primary_exchange":"XNAS","extra":42},
+                      {"ticker":"E","type":"CS","currency_name":null,"base_currency_symbol":"USD"},
+                      {"ticker":"F","type":"CS","currency_name":" "},
+                      {"ticker":"G","type":"CS","currency_name":"ZZZ"},
+                      {"ticker":"H","type":"CS","currency_name":"USD","currency_symbol":"CAD"}
+                    ]}
+                    """)));
+        using var provider = new PolygonSecurityMasterIngestProvider(
+            NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+        var candidates = await provider.FetchMappingsAsync();
+        var batch = new PolygonAdmission(candidates);
+
+        batch.Previous.Should().Be(new PolygonAdmissionRates(8, 4));
+        batch.Proposed.Should().Be(new PolygonAdmissionRates(8, 3));
+        batch.Proposed.CompletionRate.Should().Be(0.375);
+        batch.Proposed.ExceptionRate.Should().Be(0.625);
+        candidates.Select(x => x.Currency.Status)
+            .Should().Equal("observed", "observed", "derived", "missing", "missing", "missing", "missing", "missing");
+        candidates.Select(x => x.Currency.Code)
+            .Should().Equal("CAD", "GBP", "EUR", null, null, null, null, null);
+
+        PolygonAdmission.IsAdmitted(candidates[3] with { Request = candidates[0].Request }).Should().BeFalse();
+        PolygonAdmission.IsAdmitted(candidates[0] with { Request = candidates[1].Request }).Should().BeFalse();
+
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var master = Substitute.For<ISecurityMasterService>();
+            var command = new SecurityMasterCommands(null, Serilog.Core.Logger.None, master, dataRoot: root.FullName);
+            (await command.AdmitPolygonAsync(candidates, true, CancellationToken.None)).Success.Should().BeTrue();
+            root.GetFileSystemInfos().Should().BeEmpty();
+            master.ReceivedCalls().Should().BeEmpty();
+
+            var blocked = Path.Combine(root.FullName, "blocked");
+            await File.WriteAllTextAsync(blocked, "not a directory");
+            var unwritable = new SecurityMasterCommands(null, Serilog.Core.Logger.None, master, dataRoot: blocked);
+            var import = () => unwritable.AdmitPolygonAsync(candidates, false, CancellationToken.None);
+            await import.Should().ThrowAsync<IOException>();
+            master.ReceivedCalls().Should().BeEmpty();
+
+            var result = await command.AdmitPolygonAsync(candidates, false, CancellationToken.None);
+            result.Error.Should().Be(ErrorCode.ValidationFailed);
+            master.ReceivedCalls().Select(call => call.GetArguments()[0]).Should().Equal(candidates.Take(3).Select(x => x.Request));
+            var file = root.GetFiles("*.json", SearchOption.AllDirectories).Single();
+            var json = await File.ReadAllTextAsync(file.FullName);
+            json.Should().NotContain("test-key");
+            using var saved = JsonDocument.Parse(json);
+            var rows = saved.RootElement.GetProperty("Rows");
+            rows[3].GetProperty("Status").GetString().Should().Be("Incomplete");
+            static JsonElement Evidence(JsonElement row) =>
+                row.GetProperty("Evidence");
+            Evidence(rows[0]).GetProperty("currency_name").GetString().Should().Be(" cad ");
+            Evidence(rows[3]).TryGetProperty("currency_name", out _).Should().BeFalse();
+            Evidence(rows[3]).GetProperty("extra").GetInt32().Should().Be(42);
+            Evidence(rows[4]).GetProperty("currency_name").ValueKind.Should().Be(JsonValueKind.Null);
+            Evidence(rows[5]).GetProperty("currency_name").GetString().Should().Be(" ");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     [Fact]
     public async Task PolygonCommand_MissingKey_ReturnsConfigurationErrorWithoutWrites()
     {
@@ -91,7 +165,8 @@ public sealed class PolygonSecurityMasterIngestProviderTests
         var request = rows.Single(row => row.Request != null).Request!;
         rows.Last().Source.ShareClassFigi.Should().Be("CLASS2");
         request.AssetClass.Should().Be("ETF");
-        request.CommonTerms.GetProperty("currency").GetString().Should().Be("cad");
+        rows.Last().Source.Currency.Should().Be("cad");
+        request.CommonTerms.GetProperty("currency").GetString().Should().Be("CAD");
         request.CommonTerms.GetProperty("exchangeCode").GetString().Should().Be("XTSE");
         request.Identifiers.Select(id => id.Value).Should().Equal("VALID", "FIGI2");
         request.AssetSpecificTerms.GetProperty("polygonType").GetString().Should().Be("ETF");

@@ -1,0 +1,1869 @@
+[
+  {
+    "id": "ANA-01",
+    "project": "QLNet",
+    "component": "Declared-term floating-coupon and callable-bond verification",
+    "upstream_repository": "https://github.com/amaggiulli/QLNet",
+    "source_locations": [
+      "LICENSE",
+      "src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "src/QLNet/Math/Solvers1d/Brent.cs",
+      "src/QLNet/QLNet.csproj",
+      "tests/QLNet.Tests/T_Bonds.cs",
+      "src/QLNet/Instruments/Bonds/FloatingRateBond.cs",
+      "src/QLNet/Cashflows/IborCoupon.cs"
+    ],
+    "inspected_version_or_commit": "d43938fb047f03d425f0a2ba64ebf0ca472ca237",
+    "license": "BSD-3-Clause",
+    "capability": "FloatingRateBond builds IborLeg cash flows; BondFunctions supplies accrual, price/yield and sensitivity calculations. Fixed/zero-bond checks are already integrated.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs"
+    ],
+    "current_gap": "The current declared-term independent checker explicitly supports fixed/zero bonds and excludes exercise scenarios; floating analytics has no equivalent declared-term cross-check in that checker.",
+    "integration_mechanism": "Extend existing IBondScheduleIndependentCheck with a separately declared support matrix; use current pinned package after API/convention checks.",
+    "dependencies": [
+      "QLNet 1.13.2 already pinned; inspected current source is a separate develop snapshot",
+      "Managed .NET, binary64; no new worker"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid roughly 3–8 engineer-weeks recreating an independent schedule, fixing, discount and sensitivity engine; existing fixed/zero integration has already avoided part of this work.",
+    "correctness_implications": "Fixing availability, gearing, spread, payment lag, day-count, cap/floor and evaluation-date state must match; QLNet output stays verification evidence.",
+    "user_value": "Explain floating-coupon discrepancies in the existing bond analysis workflow.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–3 engineer-weeks for a bounded floating-rate verifier plus independently calculated fixtures.",
+    "maintenance_burden": "Moderate: keep support matrix and version-dependent conventions explicit.",
+    "security_implications": "No network required; test concurrent calls and restore any evaluation-date state; bound schedule lengths.",
+    "licensing_complexity": "Low for package use with shipped BSD copyright/license notices.",
+    "required_validation": [
+      "Past observed fixings versus projected future resets",
+      "Known coupon cash, accrued interest and one-period PV",
+      "Missing fixing, unsupported option, concurrent evaluation dates",
+      "Deliberate reset-date and spread mutations must diverge"
+    ],
+    "prerequisites": [
+      "Align supported 1.13.2 API before implementation",
+      "Do not expand authoritative accounting valuation"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/LICENSE",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Math/Solvers1d/Brent.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/QLNet.csproj",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/tests/QLNet.Tests/T_Bonds.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Instruments/Bonds/FloatingRateBond.cs",
+      "https://github.com/amaggiulli/QLNet/blob/d43938fb047f03d425f0a2ba64ebf0ca472ca237/src/QLNet/Cashflows/IborCoupon.cs"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit d43938fb047f03d425f0a2ba64ebf0ca472ca237 dated 2026-12-16T18:13:44Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "7c60b309bbd1c7c4418fd83a1c3a59bf2242c29e",
+        "line_count": 30
+      },
+      {
+        "path": "src/QLNet/Pricingengines/Bond/BondFunctions.cs",
+        "blob_sha": "532636b6266c2094c234e369d9991fae67261960",
+        "line_count": 604
+      },
+      {
+        "path": "src/QLNet/Math/Solvers1d/Brent.cs",
+        "blob_sha": "c158524216684d5683d9b8cb94bdc442418d73e0",
+        "line_count": 135
+      },
+      {
+        "path": "src/QLNet/QLNet.csproj",
+        "blob_sha": "13139003f550a93f5916e1e5fce7038e9df1715e",
+        "line_count": 28
+      },
+      {
+        "path": "tests/QLNet.Tests/T_Bonds.cs",
+        "blob_sha": "6dbce6c3c7587d26b8d6eb18d843f10f4eff9a06",
+        "line_count": 2085
+      },
+      {
+        "path": "src/QLNet/Instruments/Bonds/FloatingRateBond.cs",
+        "blob_sha": "1eab4e05c65dec831830384aad6493a0bd09fcd6",
+        "line_count": 139
+      },
+      {
+        "path": "src/QLNet/Cashflows/IborCoupon.cs",
+        "blob_sha": "cc69bfeb36ae3610e583c9c05c5261548476463a",
+        "line_count": 175
+      }
+    ],
+    "baseline_capability_status": "Already integrated in narrower existing workflows; proposed extensions only"
+  },
+  {
+    "id": "ANA-02",
+    "project": "QuantLib",
+    "component": "BondFunctions and callable/term-structure analytics",
+    "upstream_repository": "https://github.com/lballabio/QuantLib",
+    "source_locations": [
+      "LICENSE.TXT",
+      "ql/pricingengines/bond/bondfunctions.cpp",
+      "test-suite/bonds.cpp"
+    ],
+    "inspected_version_or_commit": "e367902384c1ea027859e8d4d117c7defb54101b",
+    "license": "BSD-style three-clause license (full LICENSE.TXT)",
+    "capability": "Native bond pricing/yield/sensitivity routines and upstream bond regression tests; richer C++ model ecosystem than the bounded Meridian verifier.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs"
+    ],
+    "current_gap": "Additional native model comparisons require pinned curve/calendar/model inputs; existing QLNet already handles many simpler checks.",
+    "integration_mechanism": "Optional QuantLib worker or language binding for a narrowly selected model, after checking QLNet availability.",
+    "dependencies": [
+      "C++/Boost/native build or reviewed Python bindings",
+      "Per-platform binaries and transitive notices"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–12 engineer-weeks for a selected advanced model and numerical engine, not full QuantLib parity.",
+    "correctness_implications": "Binary64, curve conventions and cash-flow ownership must align; correlated QuantLib/QLNet lineage is not fully independent model evidence.",
+    "user_value": "Extend model comparison for callable bonds, curves and derivatives without changing ledger values.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–6 engineer-weeks for one model worker and conformance package.",
+    "maintenance_burden": "Moderate to high: C++/binding and runtime upgrades.",
+    "security_implications": "Native dependency and untrusted-input resource risk; isolate worker and enforce time/memory limits.",
+    "licensing_complexity": "Low to moderate; preserve long contributor notices and bundled component licenses.",
+    "required_validation": [
+      "Analytical plain-bond limit",
+      "Exercise-free versus callable limit",
+      "Negative rates and settlement cash-flow ownership",
+      "Worker timeout/version mismatch"
+    ],
+    "prerequisites": [
+      "Pinned market inputs and supported model configuration",
+      "Need beyond existing QLNet demonstrated"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/LICENSE.TXT",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/ql/pricingengines/bond/bondfunctions.cpp",
+      "https://github.com/lballabio/QuantLib/blob/e367902384c1ea027859e8d4d117c7defb54101b/test-suite/bonds.cpp"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit e367902384c1ea027859e8d4d117c7defb54101b dated 2026-12-17T15:18:41Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.TXT",
+        "blob_sha": "a1af6cec4ba8c3b8334c3537290b06a9cc27ef1f",
+        "line_count": 245
+      },
+      {
+        "path": "ql/pricingengines/bond/bondfunctions.cpp",
+        "blob_sha": "0cde890c334b023e40f1c252c56ac830f570752c",
+        "line_count": 584
+      },
+      {
+        "path": "test-suite/bonds.cpp",
+        "blob_sha": "f1cb31bdd5b8f08f0df40448324f37e005c26528",
+        "line_count": 2280
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-03",
+    "project": "OpenGamma Strata",
+    "component": "Bond and ISDA-style CDS pricers",
+    "upstream_repository": "https://github.com/tradingtechnologies/Strata",
+    "source_locations": [
+      "LICENSE.txt",
+      "modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+      "modules/pricer/pom.xml",
+      "modules/pricer/src/test/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricerTest.java",
+      "modules/pricer/src/main/java/com/opengamma/strata/pricer/bond/DiscountingFixedCouponBondProductPricer.java"
+    ],
+    "inspected_version_or_commit": "171b1c3c9347e36534f014779064b1ff1bc19216",
+    "license": "Apache-2.0",
+    "capability": "DiscountingFixedCouponBondProductPricer and IsdaCdsProductPricer expose prices, sensitivities, recovery and default-probability inputs; Java tests compare accrual-on-default formulas and sensitivities.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+    ],
+    "current_gap": "No Strata-backed independent CDS or bond-convention check was found in the inspected native bond integration.",
+    "integration_mechanism": "Optional typed JVM verification worker; retain resolved products and all curve/recovery/model settings.",
+    "dependencies": [
+      "JVM",
+      "Strata pricer/product/market/basics/collect modules",
+      "Maven dependency closure and Guava/Joda-related dependencies require pinned audit"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–10 engineer-weeks reimplementing CDS leg integration, convention handling and sensitivity plumbing.",
+    "correctness_implications": "Recovery, accrual-on-default formula, reference date, settlement and price basis materially affect CDS values.",
+    "user_value": "A second model family can explain valuation differences and support future credit analytics.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–6 engineer-weeks for one CDS verification workflow.",
+    "maintenance_burden": "Moderate: versioned Java schema and dependency closure.",
+    "security_implications": "No live connectivity needed; isolate JVM and refuse malformed curves/oversized requests.",
+    "licensing_complexity": "Low for Apache modules; retain NOTICE if present and dependency notices.",
+    "required_validation": [
+      "Flat hazard closed-form limit",
+      "Zero hazard/recovery boundaries",
+      "Finite-difference sensitivities",
+      "Expired protection, dirty/clean distinction",
+      "Version drift"
+    ],
+    "prerequisites": [
+      "Canonical repo moved from OpenGamma to tradingtechnologies",
+      "JVM support and retained credit-curve inputs"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/LICENSE.txt",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/pom.xml",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/test/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricerTest.java",
+      "https://github.com/tradingtechnologies/Strata/blob/171b1c3c9347e36534f014779064b1ff1bc19216/modules/pricer/src/main/java/com/opengamma/strata/pricer/bond/DiscountingFixedCouponBondProductPricer.java"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 171b1c3c9347e36534f014779064b1ff1bc19216 dated 2026-10-21T06:47:31Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.txt",
+        "blob_sha": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+        "line_count": 203
+      },
+      {
+        "path": "modules/pricer/src/main/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricer.java",
+        "blob_sha": "4e9a801e0fb484895a2ccc1ab95f870986536335",
+        "line_count": 967
+      },
+      {
+        "path": "modules/pricer/pom.xml",
+        "blob_sha": "861f922c06ca1a341dd4223d4a133dc5ae5489ac",
+        "line_count": 96
+      },
+      {
+        "path": "modules/pricer/src/test/java/com/opengamma/strata/pricer/credit/IsdaCdsProductPricerTest.java",
+        "blob_sha": "428676fc2661f455a9a4ae74c8072bf97b297e28",
+        "line_count": 1036
+      },
+      {
+        "path": "modules/pricer/src/main/java/com/opengamma/strata/pricer/bond/DiscountingFixedCouponBondProductPricer.java",
+        "blob_sha": "31d3dc2084fb47717e7d25cd800a15edf5037448",
+        "line_count": 1230
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-04",
+    "project": "Open Source Risk Engine",
+    "component": "ValuationEngine and XVA aggregation",
+    "upstream_repository": "https://github.com/OpenSourceRisk/Engine",
+    "source_locations": [
+      "OREAnalytics/orea/aggregation/xvacalculator.cpp",
+      "OREAnalytics/orea/engine/valuationengine.cpp",
+      "license.txt",
+      "OREAnalytics/test/valuationcalculator.cpp",
+      "ORE-SWIG/test/test_xva_calculators.py"
+    ],
+    "inspected_version_or_commit": "9453346261be64ca8cc9348f28b0a7d908bbeef7",
+    "license": "BSD-style three-clause license (license.txt)",
+    "capability": "ValuationEngine projects instrument values over scenario dates; XvaCalculator consumes exposure/market data for trade and netting-set aggregation.",
+    "meridian_paths": [
+      "src/Meridian.Risk/Scenarios",
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs"
+    ],
+    "current_gap": "Current inspected native risk rules and margin stress workflows do not supply ORE-style multi-date counterparty exposure/XVA modeling.",
+    "integration_mechanism": "Optional offline batch worker supplied with Meridian positions and reviewed netting/CSA/model snapshots.",
+    "dependencies": [
+      "QuantLib/QuantExt/OREData/OREAnalytics",
+      "C++/Boost and build-time/native dependencies",
+      "Optional SWIG bindings"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 8–20 engineer-weeks for a bounded exposure/XVA prototype; production model validation remains substantial.",
+    "correctness_implications": "Netting agreement, collateral, recovery, simulation measure and wrong-way-risk choices are model assumptions, never ledger truth.",
+    "user_value": "Prospective counterparty exposure and model comparison with retained assumptions.",
+    "implementation_effort_estimate": "Estimate, not measured: 6–12 engineer-weeks for a bounded bilateral-netting workflow.",
+    "maintenance_burden": "High: model ecosystem, calibration and native deployment.",
+    "security_implications": "Strict offline input/output allow-list, resource limits and no self-directed market fetches.",
+    "licensing_complexity": "Moderate: main license permissive; every bundled/native dependency needs its own record.",
+    "required_validation": [
+      "Zero exposure and zero default limits",
+      "Single-trade/non-netted reconciliation",
+      "Collateral threshold/MPOR examples",
+      "Seeded scenario replay",
+      "Currency/netting-scope rejection"
+    ],
+    "prerequisites": [
+      "Governed netting/CSA snapshots",
+      "Market-model calibration evidence",
+      "Operator demand beyond current scenario scope"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/aggregation/xvacalculator.cpp",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/orea/engine/valuationengine.cpp",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/license.txt",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/OREAnalytics/test/valuationcalculator.cpp",
+      "https://github.com/OpenSourceRisk/Engine/blob/9453346261be64ca8cc9348f28b0a7d908bbeef7/ORE-SWIG/test/test_xva_calculators.py"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 9453346261be64ca8cc9348f28b0a7d908bbeef7 dated 2026-12-02T10:08:49Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "OREAnalytics/orea/aggregation/xvacalculator.cpp",
+        "blob_sha": "a826386ec77c2009e7951feed40fb869fb06718d",
+        "line_count": 498
+      },
+      {
+        "path": "OREAnalytics/orea/engine/valuationengine.cpp",
+        "blob_sha": "d4f668d1c1187bcd6a0b700769d599ff10b97d1a",
+        "line_count": 530
+      },
+      {
+        "path": "license.txt",
+        "blob_sha": "355bc07ab6ccf73d052d05695661ce1437c67a85",
+        "line_count": 31
+      },
+      {
+        "path": "OREAnalytics/test/valuationcalculator.cpp",
+        "blob_sha": "76ea8a3b2c1705789be770f2f49a01fadadc642c",
+        "line_count": 113
+      },
+      {
+        "path": "ORE-SWIG/test/test_xva_calculators.py",
+        "blob_sha": "2146a1e204b83fa46714dec3a0b607b428c10266",
+        "line_count": 206
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-05",
+    "project": "FinancePy",
+    "component": "Bond yield, spread and key-rate analytics",
+    "upstream_repository": "https://github.com/FinancePy-Org/FinancePy",
+    "source_locations": [
+      "LICENSE",
+      "financepy/products/bonds/bond.py",
+      "tests/unit/test_bond.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "43fd1893b2d614c9846c96dc20e8ba196970a9d7",
+    "license": "GPL-3.0-or-later (pyproject.toml)",
+    "capability": "Bond provides yield, accrued interest, duration, convexity, key-rate and spread routines; tests cover ex-dividend ownership and final-period conventions.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs"
+    ],
+    "current_gap": "Potential independent convention oracle, but importing a broad Python library is unnecessary for current fixed-bond checks.",
+    "integration_mechanism": "Optional verifier only after distribution/licensing review; no source copied in this batch.",
+    "dependencies": [
+      "Python >=3.10,<3.15 at inspected manifest",
+      "NumPy, SciPy, pandas, matplotlib, Numba"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 2–6 engineer-weeks implementing selected comparison conventions; not a substitute for independent fixture calculation.",
+    "correctness_implications": "Bond.dirty_price_from_oas adds a spread to discounting and is not by itself a callable-bond option model; YTM bracketing and nonconvergence need explicit admission.",
+    "user_value": "Expose differing market conventions and known limits rather than a single unexplained price.",
+    "implementation_effort_estimate": "Estimate, not measured: 2–4 engineer-weeks plus licensing decision.",
+    "maintenance_burden": "Moderate: tightly ranged Python scientific dependencies.",
+    "security_implications": "Reject NaN/nonconverged output; isolate optional process and bound schedules.",
+    "licensing_complexity": "High for intended distribution until GPL obligations are reviewed; process isolation alone does not resolve them.",
+    "required_validation": [
+      "Ex-dividend final redemption",
+      "Coupon/stub conventions",
+      "Nonconvergence and negative rates",
+      "Distinguish discount spread from modeled OAS"
+    ],
+    "prerequisites": [
+      "Canonical repository moved to FinancePy-Org",
+      "Approved distribution model"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/LICENSE",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/financepy/products/bonds/bond.py",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/tests/unit/test_bond.py",
+      "https://github.com/FinancePy-Org/FinancePy/blob/43fd1893b2d614c9846c96dc20e8ba196970a9d7/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 43fd1893b2d614c9846c96dc20e8ba196970a9d7 dated 2026-12-19T18:28:05Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "line_count": 675
+      },
+      {
+        "path": "financepy/products/bonds/bond.py",
+        "blob_sha": "9b84dc02258319f8efa7c174757ba2a1658f12a6",
+        "line_count": 2110
+      },
+      {
+        "path": "tests/unit/test_bond.py",
+        "blob_sha": "7708c3e6db3f149dd6fe567cad5d0f19a1324647",
+        "line_count": 616
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "02734be58a34fa969c742816fa75643a6fab5209",
+        "line_count": 81
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-06",
+    "project": "finmath-lib",
+    "component": "Monte Carlo swap product and schedule analytics",
+    "upstream_repository": "https://github.com/finmath/finmath-lib",
+    "source_locations": [
+      "LICENSE.txt",
+      "src/main/java/net/finmath/montecarlo/interestrate/products/Swap.java",
+      "pom.xml",
+      "src/test/java/net/finmath/marketdata/products/SwapTest.java"
+    ],
+    "inspected_version_or_commit": "d90b7672d7e22d4fda826869ded2c59c49732c2b",
+    "license": "Apache-2.0",
+    "capability": "Swap composes receiver and payer legs and evaluates them against a term-structure Monte Carlo model; market-data swap tests cover regular and metadata schedules.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/Derivatives/SwapProjectionService.cs",
+      "src/Meridian.Risk/Scenarios"
+    ],
+    "current_gap": "The inspected deterministic projection service has no finmath stochastic exposure verifier.",
+    "integration_mechanism": "Optional Java research worker for one swap exposure or sensitivity experiment.",
+    "dependencies": [
+      "JVM; finmath-lib",
+      "commons-math3, commons-lang3, EJML and jblas declared in pom",
+      "Native jblas distribution review"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–10 engineer-weeks of Monte Carlo model, random-variable and product plumbing.",
+    "correctness_implications": "Binary64 stochastic outputs require seeded paths, time grid, numeraire, calibration and sampling uncertainty.",
+    "user_value": "Reproducible exposure experiments and independent swap valuation comparisons.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–6 engineer-weeks for bounded research-only workflow.",
+    "maintenance_burden": "Moderate to high; native math/runtime closure.",
+    "security_implications": "Process limits, deterministic seed admission and version provenance; no authority to trade or post.",
+    "licensing_complexity": "Low to moderate with full Apache/native dependency notice audit.",
+    "required_validation": [
+      "Deterministic zero-volatility limit",
+      "Receiver/payer sign reversal",
+      "Par-swap near-zero PV",
+      "Seed/repeatability and confidence intervals"
+    ],
+    "prerequisites": [
+      "Versioned term structures and market inputs",
+      "JVM worker prerequisite"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/LICENSE.txt",
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/src/main/java/net/finmath/montecarlo/interestrate/products/Swap.java",
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/pom.xml",
+      "https://github.com/finmath/finmath-lib/blob/d90b7672d7e22d4fda826869ded2c59c49732c2b/src/test/java/net/finmath/marketdata/products/SwapTest.java"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit d90b7672d7e22d4fda826869ded2c59c49732c2b dated 2026-12-06T17:28:13Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.txt",
+        "blob_sha": "e454a52586f29b8ce8a6799163eac1f875e9ac01",
+        "line_count": 179
+      },
+      {
+        "path": "src/main/java/net/finmath/montecarlo/interestrate/products/Swap.java",
+        "blob_sha": "5ff90ab051ded76656e64b86d0ca7b69d75c8f7b",
+        "line_count": 101
+      },
+      {
+        "path": "pom.xml",
+        "blob_sha": "f403213f8bb9e3e288c4ce43cb9d8dbf46d41af4",
+        "line_count": 810
+      },
+      {
+        "path": "src/test/java/net/finmath/marketdata/products/SwapTest.java",
+        "blob_sha": "7059f74585e280243dbfbd15ef657cd644b0734f",
+        "line_count": 171
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-07",
+    "project": "ACTUS",
+    "component": "Java event service wrapper and core dependency",
+    "upstream_repository": "https://github.com/actusfrf/actus-service",
+    "source_locations": [
+      "LICENSE",
+      "LICENSE.md",
+      "src/main/java/org/actus/webapp/controllers/EventController.java",
+      "build.gradle.kts"
+    ],
+    "inspected_version_or_commit": "7293157a7f272925dbce68b5a037d2e23c585c9e",
+    "license": "Apache-2.0 wrapper; core licensing/artifact unresolved",
+    "capability": "EventController parses contract maps and invokes ContractType.schedule/apply, returning projected event lists and per-contract batch failures.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs"
+    ],
+    "current_gap": "A possible standardized cross-contract oracle, but the required actus-core 1.1.0 source/artifact was not available through the public core repository.",
+    "integration_mechanism": "Defer core incorporation; later a pinned optional event worker with explicit projection horizon and typed results.",
+    "dependencies": [
+      "Java 17",
+      "Spring Boot 3.3.1 in inspected build.gradle.kts",
+      "org.actus:actus-core:1.1.0; mavenCentral/mavenLocal",
+      "Core repository returned 404"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Potentially avoid 6–16 engineer-weeks of contract-type schedule/state algorithms once source and rights are resolved.",
+    "correctness_implications": "Controller uses LocalDateTime.now()+5 years when contract dates are absent and scales risk factors by base; Meridian must require explicit dates/base/availability.",
+    "user_value": "Standardized projected contract-event comparisons across loan/deposit/swap families.",
+    "implementation_effort_estimate": "Estimate, not measured: Blocked; estimated 4–8 engineer-weeks after core access/license closure.",
+    "maintenance_burden": "High while core source and release provenance are unresolved.",
+    "security_implications": "Wrapper allows cross-origin requests; never expose it as financial authority; bound inputs and disallow implicit current-time defaults.",
+    "licensing_complexity": "Unresolved: Apache wrapper does not establish rights for actus-core; historical core-license repository is CC-BY-SA-4.0, not proof of exact 1.1.0 terms.",
+    "required_validation": [
+      "Explicit horizon determinism",
+      "Principal conservation and signed events",
+      "Missing risk factor/base=0",
+      "Per-contract failure handling",
+      "Projected events cannot become postings"
+    ],
+    "prerequisites": [
+      "Obtain exact core source/artifact/license through normal authorized channel",
+      "No bypass of unavailable/private source"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/LICENSE",
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/LICENSE.md",
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/src/main/java/org/actus/webapp/controllers/EventController.java",
+      "https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/build.gradle.kts"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 7293157a7f272925dbce68b5a037d2e23c585c9e dated 2026-08-22T20:46:35Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+        "line_count": 202
+      },
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+        "line_count": 202
+      },
+      {
+        "path": "src/main/java/org/actus/webapp/controllers/EventController.java",
+        "blob_sha": "7f0ed93524efcc7bd2a5ea997d6033c3de23bbe2",
+        "line_count": 135
+      },
+      {
+        "path": "build.gradle.kts",
+        "blob_sha": "6c4178053bc2f6bceb17cf26c8e325c5b5089415",
+        "line_count": 31
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-08",
+    "project": "ACTUS Dictionary",
+    "component": "Machine-readable terms/applicability taxonomy",
+    "upstream_repository": "https://github.com/actusfrf/actus-dictionary",
+    "source_locations": [
+      "LICENSE.md",
+      "actus-dictionary-terms.json"
+    ],
+    "inspected_version_or_commit": "356f7663f26091105cc4fef4ae3496942dcf0ebf",
+    "license": "CC-BY-SA-4.0",
+    "capability": "JSON dictionary defines standardized financial contract terms, allowed concepts and applicability rather than executing a ledger.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "src/Meridian.Contracts/SecurityMaster/Schedules"
+    ],
+    "current_gap": "Could provide vocabulary crosswalk and unsupported-term diagnostics without replacing governed Meridian economic terms.",
+    "integration_mechanism": "Review a versioned crosswalk; incorporate dictionary excerpts only after attribution/share-alike review.",
+    "dependencies": [
+      "JSON parser; R/Java tooling only to regenerate upstream dictionary"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 2–5 engineer-weeks of contract taxonomy research and exchange-field mapping.",
+    "correctness_implications": "A standardized name is not proof of equal units, schedules, legal meaning or accounting treatment.",
+    "user_value": "Identify unsupported contract features before importing or comparing them.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–3 engineer-weeks for a bounded mapped contract family.",
+    "maintenance_burden": "Moderate: term/version drift and schema compatibility.",
+    "security_implications": "Validate input types and size; dictionary is not executable authority.",
+    "licensing_complexity": "Moderate: CC attribution, modifications and ShareAlike obligations need review.",
+    "required_validation": [
+      "Round-trip mapped terms",
+      "Unknown enum/units rejection",
+      "Missing-versus-zero preserved",
+      "Dictionary version change distinguished"
+    ],
+    "prerequisites": [
+      "Explicit crosswalk owner",
+      "Existing canonical economic codec retained"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/actusfrf/actus-dictionary/blob/356f7663f26091105cc4fef4ae3496942dcf0ebf/LICENSE.md",
+      "https://github.com/actusfrf/actus-dictionary/blob/356f7663f26091105cc4fef4ae3496942dcf0ebf/actus-dictionary-terms.json"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 356f7663f26091105cc4fef4ae3496942dcf0ebf dated 2026-03-23T09:46:19Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "22dc42ec3bd490e54c7fa15cd756b6ef1bab8c1d",
+        "line_count": 176
+      },
+      {
+        "path": "actus-dictionary-terms.json",
+        "blob_sha": "1d33c53d3bf8a09d97d5f5d1a78b887821f1c2ac",
+        "line_count": 2205
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-09",
+    "project": "ACTUS Tests",
+    "component": "Principal-at-maturity financial reference fixtures",
+    "upstream_repository": "https://github.com/actusfrf/actus-tests",
+    "source_locations": [
+      "LICENSE.md",
+      "tests/actus-tests-pam.json"
+    ],
+    "inspected_version_or_commit": "f7a8064872b69db1f0beabac771c99dc3ce0c397",
+    "license": "CC-BY-SA-4.0",
+    "capability": "tests/actus-tests-pam.json contains contract terms and expected event/state sequences for principal-at-maturity cases.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs"
+    ],
+    "current_gap": "Additional external event vectors could complement current synthetic fixtures after convention mapping.",
+    "integration_mechanism": "Keep reviewed, licensed reference fixtures separate from independently calculated Meridian expectations.",
+    "dependencies": [
+      "JSON fixture loader",
+      "Exact dictionary/spec/core version alignment"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 1–3 engineer-weeks assembling broader edge-case reference vectors.",
+    "correctness_implications": "Upstream expected values are not independent truth; date/sign/precision conventions must be explained and mutations must be detected.",
+    "user_value": "Broader reproducible cross-engine schedule coverage.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–2 engineer-weeks for a small verified subset after rights review.",
+    "maintenance_burden": "Low to moderate; fixture provenance and expected changes on upgrades.",
+    "security_implications": "Static data only; reject malformed and excessive arrays.",
+    "licensing_complexity": "Moderate: attribute and review ShareAlike for redistributed fixtures.",
+    "required_validation": [
+      "PAM initial exchange/coupons/maturity",
+      "Independent principal/interest arithmetic",
+      "Mutated final principal and shifted dates diverge"
+    ],
+    "prerequisites": [
+      "License review",
+      "Map each selected term to Meridian semantics",
+      "Freeze fixture and source version"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/LICENSE.md",
+      "https://github.com/actusfrf/actus-tests/blob/f7a8064872b69db1f0beabac771c99dc3ce0c397/tests/actus-tests-pam.json"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit f7a8064872b69db1f0beabac771c99dc3ce0c397 dated 2025-04-14T13:25:05Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "22dc42ec3bd490e54c7fa15cd756b6ef1bab8c1d",
+        "line_count": 176
+      },
+      {
+        "path": "tests/actus-tests-pam.json",
+        "blob_sha": "318201025a1e6ed2ff3c61e91b63f15f2efa6fe9",
+        "line_count": 4010
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-10",
+    "project": "ACTUS Technical Specifications",
+    "component": "Contract-state and payoff definitions",
+    "upstream_repository": "https://github.com/actusfrf/actus-techspecs",
+    "source_locations": [
+      "LICENSE.md",
+      "README.md",
+      "actus-techspecs.tex",
+      "VERSION.md"
+    ],
+    "inspected_version_or_commit": "94ef09e4992f79d573f84f41d8480f557365870e",
+    "license": "CC-BY-SA-4.0",
+    "capability": "actus-techspecs.tex defines contract event schedules, payoff functions and state transitions for multiple contract types.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs",
+      "src/Meridian.FSharp.DirectLending.Aggregates/ServicingSchedule.fs"
+    ],
+    "current_gap": "Useful common vocabulary and conformance specification; Meridian already has generalized contractual cash flows and lending states.",
+    "integration_mechanism": "Use as architectural/conformance reference, not a replacement contract engine.",
+    "dependencies": [
+      "No runtime dependency for reference use",
+      "TeX toolchain only for upstream document generation"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 2–6 engineer-weeks discovering standardized lifecycle semantics.",
+    "correctness_implications": "Reference definitions still require currency, date, day-count and perspective mapping; projected and observed events remain distinct.",
+    "user_value": "A coherent review framework for future contract families.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–2 engineer-weeks to define a reviewed PAM/LAM/ANN mapping.",
+    "maintenance_burden": "Low to moderate; track spec version and explicit deviations.",
+    "security_implications": "No runtime exposure in the proposed reference use.",
+    "licensing_complexity": "Moderate if derived specification content is redistributed; preserve attribution and ShareAlike review.",
+    "required_validation": [
+      "Spec-to-code traceability",
+      "Boundary-day examples",
+      "Principal conservation and event-order fixtures"
+    ],
+    "prerequisites": [
+      "Do not conflate reference-inspired implementation with upstream code reuse"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/LICENSE.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/README.md",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/actus-techspecs.tex",
+      "https://github.com/actusfrf/actus-techspecs/blob/94ef09e4992f79d573f84f41d8480f557365870e/VERSION.md"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 94ef09e4992f79d573f84f41d8480f557365870e dated 2026-05-16T02:36:43Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "22dc42ec3bd490e54c7fa15cd756b6ef1bab8c1d",
+        "line_count": 176
+      },
+      {
+        "path": "README.md",
+        "blob_sha": "6d5ab0e33913d0542db79c003b86b3a7fb46ac0f",
+        "line_count": 24
+      },
+      {
+        "path": "actus-techspecs.tex",
+        "blob_sha": "dabcd9d7993e4d44f30165438801a1bd8430a300",
+        "line_count": 2785
+      },
+      {
+        "path": "VERSION.md",
+        "blob_sha": "aa4da3531e6a914649c4b28c04b86f6e1b81dc33",
+        "line_count": 10
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-11",
+    "project": "Apache Fineract",
+    "component": "Embeddable progressive loan schedule generator",
+    "upstream_repository": "https://github.com/apache/fineract",
+    "source_locations": [
+      "LICENSE_SOURCE",
+      "NOTICE_SOURCE",
+      "fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+      "fineract-progressive-loan-embeddable-schedule-generator/src/main/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGenerator.java",
+      "fineract-progressive-loan-embeddable-schedule-generator/src/test/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGeneratorTest.java",
+      "fineract-progressive-loan-embeddable-schedule-generator/dependencies.gradle"
+    ],
+    "inspected_version_or_commit": "94ea7ca5c06be147c606385c9eaad650fd8ad308",
+    "license": "Apache-2.0 with NOTICE_SOURCE",
+    "capability": "EmbeddableProgressiveLoanScheduleGenerator delegates generate(MathContext, modelData) to mature ProgressiveLoanScheduleGenerator/EMICalculator with a no-op persistence adapter.",
+    "meridian_paths": [
+      "src/Meridian.FSharp.DirectLending.Aggregates/ServicingSchedule.fs",
+      "src/Meridian.Application/DirectLending/DirectLendingSchedulePeriods.cs",
+      "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs"
+    ],
+    "current_gap": "Independent amortizing-loan schedule comparisons can target a narrow module rather than deploy a competing servicing/ledger system.",
+    "integration_mechanism": "Optional isolated Java schedule verifier; investigate a minimal transitive module bundle.",
+    "dependencies": [
+      "fineract-progressive-loan",
+      "fineract-loan",
+      "JVM and Gradle",
+      "Jakarta persistence compile-only; Lombok/MapStruct annotation processors; full transitive closure still to lock"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–10 engineer-weeks rebuilding progressive EMI/date/rounding mechanics for an independent oracle.",
+    "correctness_implications": "BigDecimal MathContext and rounding policy must be pinned; date rolling, partial periods and payment allocations are contractual choices.",
+    "user_value": "Detect loan schedule divergence before economic projections support posting candidates.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–5 engineer-weeks for a bounded fixed-rate/partial-period verifier.",
+    "maintenance_burden": "Moderate: evolving module boundaries and Java dependency closure.",
+    "security_implications": "No-op repository limits persistence but does not remove all framework dependencies; worker gets no financial credentials.",
+    "licensing_complexity": "Low to moderate after exact module/transitive Apache notice audit.",
+    "required_validation": [
+      "100 principal at 7% fixture from upstream plus independent arithmetic",
+      "Zero-rate equal installments",
+      "Month-end clamping versus rolling",
+      "Partial repayment and final residual",
+      "Missing worker leaves native workflow usable"
+    ],
+    "prerequisites": [
+      "Validate distributable isolated module and Java support",
+      "Retain Meridian servicing and ledger authority"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/LICENSE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/NOTICE_SOURCE",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/src/main/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGenerator.java",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/src/test/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGeneratorTest.java",
+      "https://github.com/apache/fineract/blob/94ea7ca5c06be147c606385c9eaad650fd8ad308/fineract-progressive-loan-embeddable-schedule-generator/dependencies.gradle"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 94ea7ca5c06be147c606385c9eaad650fd8ad308 dated 2026-12-20T22:35:19Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE_SOURCE",
+        "blob_sha": "7dddbd984f74c79de11746ae9d70d4218577b11f",
+        "line_count": 228
+      },
+      {
+        "path": "NOTICE_SOURCE",
+        "blob_sha": "b9a53390529471af153c0b51c563d73c5c127098",
+        "line_count": 6
+      },
+      {
+        "path": "fineract-progressive-loan-embeddable-schedule-generator/build.gradle",
+        "blob_sha": "b150208eb218d8ab04d82b0e9cc11dd1440d08b2",
+        "line_count": 42
+      },
+      {
+        "path": "fineract-progressive-loan-embeddable-schedule-generator/src/main/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGenerator.java",
+        "blob_sha": "f2cfd4f29f72443a101c5f6d78254efd20c19828",
+        "line_count": 98
+      },
+      {
+        "path": "fineract-progressive-loan-embeddable-schedule-generator/src/test/java/org/apache/fineract/portfolio/loanaccount/loanschedule/domain/EmbeddableProgressiveLoanScheduleGeneratorTest.java",
+        "blob_sha": "68c9bdb82b6ed09f6e45e42d304febd9f65c48f8",
+        "line_count": 202
+      },
+      {
+        "path": "fineract-progressive-loan-embeddable-schedule-generator/dependencies.gradle",
+        "blob_sha": "cd9b466f12238fa456853cb5169d33923f4a1cda",
+        "line_count": 30
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-12",
+    "project": "Math.NET Numerics",
+    "component": "Bracketed roots and managed numerical primitives",
+    "upstream_repository": "https://github.com/mathnet/mathnet-numerics",
+    "source_locations": [
+      "LICENSE.md",
+      "src/Numerics/RootFinding/Brent.cs",
+      "src/Numerics.Tests/RootFindingTests/BrentTest.cs",
+      "src/Numerics/Numerics.csproj"
+    ],
+    "inspected_version_or_commit": "84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1",
+    "license": "MIT",
+    "capability": "Brent.TryFindRoot provides bounded root solving with convergence status; managed eigendecomposition is already used by Meridian covariance admission.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs",
+      "src/Meridian.Optimization/QuadraticMatrixAnalysis.cs"
+    ],
+    "current_gap": "A root-finder benchmark/conformance comparison may reduce bespoke numerical maintenance; replacing the already-guarded bond bisection is not automatically valuable.",
+    "integration_mechanism": "Reuse pinned stable 5.0.0 for test/benchmark comparison; alter authoritative arithmetic only after numerical and historical behavior review.",
+    "dependencies": [
+      "MathNet.Numerics 5.0.0 already present",
+      "Managed binary64; native providers remain disabled"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 1–3 engineer-weeks maintaining a new bracketed-root implementation; EVD reuse is already delivered.",
+    "correctness_implications": "TryFindRoot assumes a valid bracket and returns false on nonconvergence; caller must verify price residual in original financial units and handle nonfinite functions.",
+    "user_value": "Faster or better-diagnosed calibration where measured, without unsupported exactness claims.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–7 engineer-days for evidence/benchmark; replacement only if benefit is demonstrated.",
+    "maintenance_burden": "Low for stable managed pin; latest inspected master is a 6.0 beta development snapshot.",
+    "security_implications": "Bound iterations, handle callback exceptions/nonfinite values; no new native loader.",
+    "licensing_complexity": "Low with MIT notice.",
+    "required_validation": [
+      "Analytical roots and absent bracket",
+      "Near-boundary negative yields",
+      "Independent repricing residual",
+      "Tolerance/iteration exhaustion",
+      "Historical rounding comparison"
+    ],
+    "prerequisites": [
+      "Measured need beyond existing bisection",
+      "No blanket migration of decimal accounting arithmetic"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/LICENSE.md",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics/RootFinding/Brent.cs",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics.Tests/RootFindingTests/BrentTest.cs",
+      "https://github.com/mathnet/mathnet-numerics/blob/84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1/src/Numerics/Numerics.csproj"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 84e9432bc1e8a6b2ae7acd32cda4175abeaeaed1 dated 2025-03-02T15:31:34Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "0b258c3f6237007284b75c1f05c351e001948264",
+        "line_count": 21
+      },
+      {
+        "path": "src/Numerics/RootFinding/Brent.cs",
+        "blob_sha": "a8e47156d207b7171508a521c2ef5255a4acf6ce",
+        "line_count": 210
+      },
+      {
+        "path": "src/Numerics.Tests/RootFindingTests/BrentTest.cs",
+        "blob_sha": "c5a06200515c468592f2f758360aab2e23e80e20",
+        "line_count": 754
+      },
+      {
+        "path": "src/Numerics/Numerics.csproj",
+        "blob_sha": "b0c7b5ac0b8ee94c37e3f3e395290d125bca9786",
+        "line_count": 34
+      }
+    ],
+    "baseline_capability_status": "Already integrated in narrower existing workflows; proposed extensions only"
+  },
+  {
+    "id": "ANA-13",
+    "project": "ISDA CDS Standard Model",
+    "component": "Official C model 1.8.3 and standard test grids",
+    "upstream_repository": "https://www.cdsmodel.com/",
+    "source_locations": [
+      "download.html (production release 1.8.3)",
+      "cds-disclaimer.html (license acceptance and email download gate)",
+      "documentation.html"
+    ],
+    "inspected_version_or_commit": "1.8.3 (official production version effective 2021-04-07); C archive not downloaded",
+    "license": "ISDA CDS Standard Model Public License 1.0 (custom)",
+    "capability": "Official standard-model source is offered for CDS upfront/spread conversion; only primary release/license/documentation pages were inspected.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs"
+    ],
+    "current_gap": "No official-model CDS cross-check in inspected Meridian bond integration; source and exact downloaded archive remain unreviewed.",
+    "integration_mechanism": "Research-only lead; obtain official source through its normal license process before considering a narrow C worker.",
+    "dependencies": [
+      "C build/runtime; exact dependencies unverified because source archive not downloaded",
+      "RFR curves/data rights separately governed"
+    ],
+    "development_acceleration_estimate": "Not estimated until source access and exact component review complete.",
+    "correctness_implications": "Recovery, coupon, accrual-on-default, curve inputs and fee conventions must match official test vectors; maturity of the model does not establish correct mapping.",
+    "user_value": "Potential market-standard CDS tie-out evidence.",
+    "implementation_effort_estimate": "Blocked pending normal source acquisition/license review; not estimated.",
+    "maintenance_burden": "Custom source distribution and model-change monitoring; official release remained 1.8.3 on inspected page.",
+    "security_implications": "No runtime introduced; future worker must bound native inputs and use no credentials.",
+    "licensing_complexity": "Custom license requires notices and external-application attribution; full redistribution review required. No license acceptance or registration performed.",
+    "required_validation": [
+      "Official published test grids",
+      "Independent zero-hazard and boundary-date examples",
+      "Pinned input curve/model/version evidence"
+    ],
+    "prerequisites": [
+      "User/owner obtains exact source through official accepted terms",
+      "Verify exact source package license and dependencies",
+      "Separate RFR data terms"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Official release/license/documentation only; source-code review blocked by download gate, not claimed complete.",
+    "evidence_urls": [
+      "https://www.cdsmodel.com/download.html",
+      "https://www.cdsmodel.com/cds-disclaimer.html",
+      "https://www.cdsmodel.com/documentation.html"
+    ],
+    "maintenance_status": "Official site news updated June 15, 2026; RFR URL transition documented separately from source license.",
+    "baseline_capability_status": "Blocked by source acquisition and licensing review"
+  },
+  {
+    "id": "ANA-14",
+    "project": "Rateslib",
+    "component": "Fixed-income library research lead",
+    "upstream_repository": "https://github.com/attack68/rateslib",
+    "source_locations": [
+      "LICENCE",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "1c4e6f060e1b251f166221a03323336c295ba68a",
+    "license": "Source-available noncommercial/commercial dual license; not approved for incorporation",
+    "capability": "Package metadata advertises rateslib 2.7.1; license and official site state commercial use requires a commercial agreement.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs"
+    ],
+    "current_gap": "Potential rate analytics research lead only; no approved integration gap can justify unresolved rights.",
+    "integration_mechanism": "No incorporation or copied implementation in this batch.",
+    "dependencies": [
+      "Python/Rust bindings in project metadata; dependency closure not approved or reviewed"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Not estimated for acquisition because intended-use rights remain unresolved.",
+    "correctness_implications": "No claim of financial correctness or API suitability: financial source was deliberately not assessed for reuse.",
+    "user_value": "Useful license-screening result prevents an invalid dependency recommendation.",
+    "implementation_effort_estimate": "Estimate, not measured: Blocked by licensing; no implementation estimate.",
+    "maintenance_burden": "High uncertainty until contractual rights and support are understood.",
+    "security_implications": "No runtime introduced.",
+    "licensing_complexity": "Blocking: default license does not authorize intended commercial incorporation/modification/distribution; AI-related restrictions also present.",
+    "required_validation": [
+      "If revisited, review exact signed rights and pinned version before financial source assessment"
+    ],
+    "prerequisites": [
+      "Separate license approval"
+    ],
+    "recommendation": "Reject",
+    "evidence_level": "License and package metadata only; no financial source reuse assessment",
+    "evidence_urls": [
+      "https://github.com/attack68/rateslib/blob/1c4e6f060e1b251f166221a03323336c295ba68a/LICENCE",
+      "https://github.com/attack68/rateslib/blob/1c4e6f060e1b251f166221a03323336c295ba68a/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 1c4e6f060e1b251f166221a03323336c295ba68a dated 2026-04-09T05:00:59Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENCE",
+        "blob_sha": "a36b22b52b70b442e8fb3a337d2166c7fcef0583",
+        "line_count": 149
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "b1cd121708dfaffaa1614d5d0168727f93fe6cbd",
+        "line_count": 178
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-15",
+    "project": "Riskfolio-Lib",
+    "component": "CVaR and other portfolio risk formulations",
+    "upstream_repository": "https://github.com/dcajasn/Riskfolio-Lib",
+    "source_locations": [
+      "LICENSE.txt",
+      "riskfolio/src/Portfolio.py",
+      "tests/test_portfolio.py",
+      "setup.py",
+      "riskfolio/src/RiskFunctions.py"
+    ],
+    "inspected_version_or_commit": "344b899eb72e5636330647f08e3c5d88a8f71a84",
+    "license": "BSD-3-Clause",
+    "capability": "Portfolio.optimization builds CVXPY risk models; CVaR uses tail probability alpha, and CVaR_Hist independently sorts equal-probability returns with fractional cutoff arithmetic.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/OptimizationEngine.cs"
+    ],
+    "current_gap": "Meridian currently exposes minimum variance, cash-flow matching and lot relief, but no scenario-tail-loss allocation workflow at baseline.",
+    "integration_mechanism": "Use inspected formulation as reference; execute the new bounded CVaR workflow through existing HiGHS. Consider a Python worker only for additional risk models.",
+    "dependencies": [
+      "Python >=3.10",
+      "NumPy/SciPy/pandas/CVXPY/Clarabel, matplotlib, scikit-learn, arch, networkx, astropy, pybind11"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 2–5 engineer-weeks of formulation research; the mature LP engine is reused through HiGHS, not copied from Riskfolio.",
+    "correctness_implications": "Riskfolio alpha is tail mass, not confidence; its long-only output normalization must not be inherited without revalidating constraints.",
+    "user_value": "Tail-loss allocation without covariance assumptions, plus transparent comparisons to mean-variance.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–7 engineer-days for bounded native CVaR integration; broader Riskfolio worker 3–5 weeks.",
+    "maintenance_burden": "Low for reference-only bounded formulation; high for broad Python runtime.",
+    "security_implications": "No network required; optional worker must restrict arbitrary callable inputs and bound scenario/model size.",
+    "licensing_complexity": "Low for BSD code if selected later; each Python/native dependency separately reviewed.",
+    "required_validation": [
+      "Two-scenario analytic optimum",
+      "Fractional probability tail",
+      "All-gain negative ES",
+      "Budget/group/target violations",
+      "Infeasible outcome and intentionally altered weights"
+    ],
+    "prerequisites": [
+      "Explicit scenario probabilities and confidence convention",
+      "Independent original-constraint and empirical-tail verification"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/LICENSE.txt",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/riskfolio/src/Portfolio.py",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/tests/test_portfolio.py",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/setup.py",
+      "https://github.com/dcajasn/Riskfolio-Lib/blob/344b899eb72e5636330647f08e3c5d88a8f71a84/riskfolio/src/RiskFunctions.py"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 344b899eb72e5636330647f08e3c5d88a8f71a84 dated 2026-11-04T03:11:11Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.txt",
+        "blob_sha": "4c041489b7cd925cb6f5c7af1616ba4188557da8",
+        "line_count": 28
+      },
+      {
+        "path": "riskfolio/src/Portfolio.py",
+        "blob_sha": "12d433c3ea1a6b65675736534544ca055b23685f",
+        "line_count": 6656
+      },
+      {
+        "path": "tests/test_portfolio.py",
+        "blob_sha": "5628454aab76b002310d2fafd94589038f63102a",
+        "line_count": 443
+      },
+      {
+        "path": "setup.py",
+        "blob_sha": "6d85c63f78425cdab7843d8816fdfb9d5b7a86e8",
+        "line_count": 146
+      },
+      {
+        "path": "riskfolio/src/RiskFunctions.py",
+        "blob_sha": "623d29db4a3bb0c9469f67e74392821ed02af0cc",
+        "line_count": 3505
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-16",
+    "project": "PyPortfolioOpt",
+    "component": "EfficientCVaR and discrete allocation",
+    "upstream_repository": "https://github.com/PyPortfolio/PyPortfolioOpt",
+    "source_locations": [
+      "pypfopt/discrete_allocation.py",
+      "pypfopt/efficient_frontier/efficient_frontier.py",
+      "tests/test_discrete_allocation.py",
+      "pyproject.toml",
+      "LICENSE",
+      "pypfopt/efficient_frontier/efficient_cvar.py"
+    ],
+    "inspected_version_or_commit": "a6638d2e06dae6f444fd022cfd4b3c528902a85b",
+    "license": "MIT",
+    "capability": "EfficientCVaR builds mean-CVaR programs using confidence beta; DiscreteAllocation turns weights into integer allocations with explicit remaining cash.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/LotRelief/LotReliefOptimizer.cs"
+    ],
+    "current_gap": "Scenario allocation and cash-aware rounding are distinct from existing minimum variance and disposal lot relief.",
+    "integration_mechanism": "Reference formulation now; optional independent Python comparison later; prefer existing HiGHS for production decision models.",
+    "dependencies": [
+      "Python >=3.10,<3.15",
+      "CVXPY, NumPy, pandas, SciPy, scikit-base",
+      "Optional MIP solver"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 2–5 engineer-weeks researching mean-CVaR/discrete-allocation edge cases; solver integration already exists in Meridian.",
+    "correctness_implications": "Beta is confidence; report recomputes auxiliary objective rather than independent tail. Discrete allocation accepts optimal_inaccurate and rounds x, requiring stricter Meridian checks.",
+    "user_value": "Connect analytical weights to cash-constrained proposed quantities without automatically placing orders.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–3 engineer-weeks for a reviewed discrete-allocation workflow; native CVaR is smaller.",
+    "maintenance_burden": "Moderate for worker; low for pinned formulation reference.",
+    "security_implications": "Refuse nonfinite/approximate infeasible output; never inherit silent rounding or automatic data downloads.",
+    "licensing_complexity": "Low for MIT source; CVXPY/solver closure remains separate.",
+    "required_validation": [
+      "Weighted versus uniform CVaR semantics",
+      "Independent cash residual after integer rounding",
+      "Price currency/multiplier/quantity-step checks",
+      "Solver inaccurate status and infeasible target"
+    ],
+    "prerequisites": [
+      "Canonical repository moved to PyPortfolio",
+      "Use Security Master quantity conventions before proposed trades"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/discrete_allocation.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/efficient_frontier/efficient_frontier.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/tests/test_discrete_allocation.py",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pyproject.toml",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/LICENSE",
+      "https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/efficient_frontier/efficient_cvar.py"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit a6638d2e06dae6f444fd022cfd4b3c528902a85b dated 2026-07-07T21:13:11Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "pypfopt/discrete_allocation.py",
+        "blob_sha": "f4033e0db9ec8aa6d3c6af78eaac2e307eaddada",
+        "line_count": 391
+      },
+      {
+        "path": "pypfopt/efficient_frontier/efficient_frontier.py",
+        "blob_sha": "04e9d627deee532cbbdc366785809034f2b3f663",
+        "line_count": 518
+      },
+      {
+        "path": "tests/test_discrete_allocation.py",
+        "blob_sha": "f095318689ab3ab9406c874e60603ebb3a2d1070",
+        "line_count": 457
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "b2c99ee1ea376a3987fa0303b1b7a2680254ffb2",
+        "line_count": 121
+      },
+      {
+        "path": "LICENSE",
+        "blob_sha": "9d1971ba64ddf933ba1572b77c1295e29ea9d225",
+        "line_count": 22
+      },
+      {
+        "path": "pypfopt/efficient_frontier/efficient_cvar.py",
+        "blob_sha": "2cb21bb66f5ff3b7472a11eea0dad4bd22ee8434",
+        "line_count": 281
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-17",
+    "project": "skfolio",
+    "component": "MeanRisk pipeline and constrained model selection",
+    "upstream_repository": "https://github.com/skfolio/skfolio",
+    "source_locations": [
+      "LICENSE",
+      "src/skfolio/optimization/convex/_mean_risk.py",
+      "tests/test_optimization/test_convex/test_mean_risk.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "fbd426f8b428ed7323be4921a704efdc071473be",
+    "license": "BSD-3-Clause",
+    "capability": "MeanRisk exposes estimator fit/predict patterns, alternative risk measures, custom constraints and transaction-cost/turnover controls; extensive parameterized tests.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.QuantScript"
+    ],
+    "current_gap": "Reusable research pipelines could compare model families, but importing a full estimator stack is unnecessary for the selected CVaR slice.",
+    "integration_mechanism": "Optional reproducible research worker after point-in-time dataset and feature-availability contracts are defined.",
+    "dependencies": [
+      "Python >=3.10",
+      "NumPy/SciPy/pandas, cvxpy-base, Clarabel, scikit-learn, Plotly",
+      "Optional MIP extras"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 3–8 engineer-weeks of estimator/model-selection composition.",
+    "correctness_implications": "Positions missing from the new universe may be treated as fully liquidated; this assumption must be explicit and cannot silently mutate Meridian holdings.",
+    "user_value": "Compare allocation models on held-out periods with cost assumptions.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–5 engineer-weeks for a bounded walk-forward experiment.",
+    "maintenance_burden": "Moderate to high due fast-moving scientific stack.",
+    "security_implications": "No arbitrary estimator execution on authoritative records; strict worker and dataset boundaries.",
+    "licensing_complexity": "Low for BSD core, moderate transitive review.",
+    "required_validation": [
+      "No look-ahead feature/data cutoff",
+      "Universe-drop liquidation disclosure",
+      "Transaction-cost dimensional checks",
+      "Infeasible and failed-fit outcomes"
+    ],
+    "prerequisites": [
+      "Research dataset provenance",
+      "Separate train/validation/test time scopes"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/LICENSE",
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/src/skfolio/optimization/convex/_mean_risk.py",
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/tests/test_optimization/test_convex/test_mean_risk.py",
+      "https://github.com/skfolio/skfolio/blob/fbd426f8b428ed7323be4921a704efdc071473be/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit fbd426f8b428ed7323be4921a704efdc071473be dated 2026-12-18T08:46:04Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "96b2a96a077c8daad196a2fc093e585942f67101",
+        "line_count": 29
+      },
+      {
+        "path": "src/skfolio/optimization/convex/_mean_risk.py",
+        "blob_sha": "56b2f3792b046537e548d99a6a18aef0f3f00e0f",
+        "line_count": 2170
+      },
+      {
+        "path": "tests/test_optimization/test_convex/test_mean_risk.py",
+        "blob_sha": "1b2e0a254a6432885712b168f830d54e685199ff",
+        "line_count": 3705
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "77853e39dabf9bfd0beaaf1391ce90af66fc9186",
+        "line_count": 263
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-18",
+    "project": "cvxportfolio",
+    "component": "Multi-period trading policy optimization",
+    "upstream_repository": "https://github.com/cvxgrp/cvxportfolio",
+    "source_locations": [
+      "LICENSE",
+      "cvxportfolio/policies.py",
+      "cvxportfolio/costs.py",
+      "cvxportfolio/tests/test_policies.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "351c782b9b8b395c1a5f886b77e0d55f1bc9396e",
+    "license": "GPL-3.0-or-later in source headers",
+    "capability": "MultiPeriodOptimization composes forecast, holding/trading costs and constraints across horizons, with explicit infeasible/unbounded exceptions.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.QuantScript",
+      "src/Meridian.Execution"
+    ],
+    "current_gap": "Multi-period research decisions are beyond current three optimizer workflows; no need to introduce autonomous trading authority.",
+    "integration_mechanism": "Optional research-only worker after license review; use policy outputs solely as proposed allocations.",
+    "dependencies": [
+      "Python; pandas, NumPy, CVXPY",
+      "Data download dependencies and solver closure"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 5–12 engineer-weeks of multi-period objective/cost/constraint orchestration.",
+    "correctness_implications": "Self-financing, forecast horizons, transaction/borrow costs and fallback solver behavior affect decisions; soft constraints cannot silently replace hard mandates.",
+    "user_value": "Study turnover and financing consequences of rebalancing over time.",
+    "implementation_effort_estimate": "Estimate, not measured: 4–8 engineer-weeks plus distribution review.",
+    "maintenance_burden": "High: evolving policy, data and solver stack.",
+    "security_implications": "Disable upstream data fetching by default, restrict input artifacts and enforce resource bounds.",
+    "licensing_complexity": "High until GPL distribution obligations are explicitly reviewed; isolation alone is not an exemption.",
+    "required_validation": [
+      "One-period collapse",
+      "Zero-cost limit",
+      "Cash conservation after every period",
+      "Infeasible hard limits",
+      "No automatic order dispatch"
+    ],
+    "prerequisites": [
+      "Approved licensing/distribution model",
+      "Multi-period input and authority contracts"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/LICENSE",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/policies.py",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/costs.py",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/tests/test_policies.py",
+      "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 351c782b9b8b395c1a5f886b77e0d55f1bc9396e dated 2026-04-27T14:01:55Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "53d1f3d01864c35841739c55aeba9700657627b7",
+        "line_count": 676
+      },
+      {
+        "path": "cvxportfolio/policies.py",
+        "blob_sha": "426b44ff29f10d460e30cfed342e7d042fad02a6",
+        "line_count": 1074
+      },
+      {
+        "path": "cvxportfolio/costs.py",
+        "blob_sha": "4477807cbf6d17cb9ed2a4925eeffaf7bfd9e246",
+        "line_count": 1121
+      },
+      {
+        "path": "cvxportfolio/tests/test_policies.py",
+        "blob_sha": "ef9a11aa1a9096b85330e003901a94ae206356f0",
+        "line_count": 843
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "24002f712f0bc19f2ac26037898dfb1f795e1d7f",
+        "line_count": 118
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-19",
+    "project": "Google OR-Tools",
+    "component": "C# LP/MIP and CP-SAT discrete planning",
+    "upstream_repository": "https://github.com/google/or-tools",
+    "source_locations": [
+      "LICENSE",
+      "ortools/linear_solver/csharp/linear_solver.i",
+      "ortools/linear_solver/samples/LinearProgrammingExample.cs",
+      "ortools/linear_solver/csharp/LinearSolverTests.cs",
+      "ortools/sat/csharp/SatSolverTests.cs"
+    ],
+    "inspected_version_or_commit": "513dbd6655b8d14205aad5ebe36455102367128a",
+    "license": "Apache-2.0",
+    "capability": "SWIG C# linear-solver wrappers and .NET examples/tests provide LP/MIP access; separate CP-SAT C# tests cover discrete constraints.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs"
+    ],
+    "current_gap": "Native HiGHS already supplies LP/MIP/QP; CP-SAT is potentially useful for future schedule/disjunctive decisions rather than a second general LP backend now.",
+    "integration_mechanism": "Adopt only a demonstrated CP-SAT scheduling use case through a narrow existing optimization boundary.",
+    "dependencies": [
+      "Google.OrTools managed/native package and platform-specific runtime",
+      "Solver-specific dependencies; verify final package transitive licenses"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–10 engineer-weeks of discrete scheduling/constraint search for a bounded use case.",
+    "correctness_implications": "CP-SAT integer scaling must preserve financial quantities; feasible/optimal/unknown statuses cannot be conflated.",
+    "user_value": "Collateral eligibility or trade scheduling under operational constraints.",
+    "implementation_effort_estimate": "Estimate, not measured: 2–4 engineer-weeks after a concrete integer model is selected.",
+    "maintenance_burden": "Moderate: native binaries, integer-scaling and release testing.",
+    "security_implications": "Bound time/search limits; unsupported platform produces unavailable outcome.",
+    "licensing_complexity": "Low to moderate after solver-transitive review.",
+    "required_validation": [
+      "Hand-enumerated integer optimum",
+      "Scaling/overflow limits",
+      "Infeasible and time-limited outputs",
+      "Cancellation and missing native runtime"
+    ],
+    "prerequisites": [
+      "Demonstrated benefit beyond HiGHS",
+      "Explicit integer unit model"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/google/or-tools/blob/513dbd6655b8d14205aad5ebe36455102367128a/LICENSE",
+      "https://github.com/google/or-tools/blob/513dbd6655b8d14205aad5ebe36455102367128a/ortools/linear_solver/csharp/linear_solver.i",
+      "https://github.com/google/or-tools/blob/513dbd6655b8d14205aad5ebe36455102367128a/ortools/linear_solver/samples/LinearProgrammingExample.cs",
+      "https://github.com/google/or-tools/blob/513dbd6655b8d14205aad5ebe36455102367128a/ortools/linear_solver/csharp/LinearSolverTests.cs",
+      "https://github.com/google/or-tools/blob/513dbd6655b8d14205aad5ebe36455102367128a/ortools/sat/csharp/SatSolverTests.cs"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 513dbd6655b8d14205aad5ebe36455102367128a dated 2026-12-19T17:33:34Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "faa716304ebe60f0f22a999429635f2a959e51f9",
+        "line_count": 225
+      },
+      {
+        "path": "ortools/linear_solver/csharp/linear_solver.i",
+        "blob_sha": "8089d99106fb7b47e59fa9f2d4ad0b940c84cbf0",
+        "line_count": 318
+      },
+      {
+        "path": "ortools/linear_solver/samples/LinearProgrammingExample.cs",
+        "blob_sha": "35dd906b4cda9a609c72e86dc6e56264b7ebcb0c",
+        "line_count": 78
+      },
+      {
+        "path": "ortools/linear_solver/csharp/LinearSolverTests.cs",
+        "blob_sha": "c5f73d965909b7210b62c82ff031e38d88490831",
+        "line_count": 452
+      },
+      {
+        "path": "ortools/sat/csharp/SatSolverTests.cs",
+        "blob_sha": "d046f7f4b773a5c2a8a636077b933ffcc22d92de",
+        "line_count": 744
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-20",
+    "project": "HiGHS",
+    "component": "Native LP/MIP/QP plus official .NET wrapper",
+    "upstream_repository": "https://github.com/ERGO-Code/HiGHS",
+    "source_locations": [
+      "LICENSE.txt",
+      "highs/interfaces/highs_c_api.h",
+      "check/TestLpSolvers.cpp",
+      "check/TestHighsCDouble.cpp",
+      "highs/interfaces/highs_csharp_api.cs",
+      "nuget/Highs.csproj",
+      "docs/src/interfaces/csharp.md",
+      "check/TestCSharpCancellation.cs",
+      "nuget/Highs.csproj.in",
+      "nuget/README.md"
+    ],
+    "inspected_version_or_commit": "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da",
+    "license": "MIT",
+    "capability": "Official highs_csharp_api.cs wraps passLp/passMip/passHessian, native run, solution/dual/status retrieval and cooperative cancellation. Current Meridian integration already checks primal/dual outcomes.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
+      "src/Meridian.Optimization/SolutionVerifier.cs",
+      "src/Meridian.Optimization/ContinuousOptimality.cs"
+    ],
+    "current_gap": "Scenario-tail-loss allocation can use the existing solver and verification seam without another solver dependency. The existing Meridian adapter does not pass cancellation into the running native solve, although this upstream pin exposes a cancellation-token overload.",
+    "integration_mechanism": "Reuse existing Highs.Native 1.16.1 through OptimizationEngine for a bounded CVaR LP; no source vendoring and no authoritative writes.",
+    "dependencies": [
+      "Highs.Native 1.16.1; upstream ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da",
+      "Official netstandard2.0 wrapper and RID-native binaries",
+      "Native availability remains optional"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid implementing and maintaining LP presolve, sparse matrix/basis work, primal/dual algorithms and stopping logic; bounded internal substitute estimated 8–24 engineer-weeks. Existing integration already avoided that cost; incremental CVaR adapter estimated days.",
+    "correctness_implications": "Binary64 solution tolerances and termination must pass Meridian original-input checks; independent empirical CVaR must agree before allocation is exposed.",
+    "user_value": "Immediately usable tail-loss allocation in existing QuantScript workflow.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–7 engineer-days for financial formulation, reports, examples and meaningful tests using existing seam.",
+    "maintenance_burden": "Low incremental burden; native solver upgrade conformance still required.",
+    "security_implications": "No credentials/network required; restrict model size and propagate cancellation/native-unavailable outcomes.",
+    "licensing_complexity": "Low: preserve existing MIT notices and exact NuGet package source provenance.",
+    "required_validation": [
+      "Analytical CVaR optimum and weighted fractional tail",
+      "Deliberate solver output/dual/constraint mutations",
+      "Invalid probabilities and confidence",
+      "Unavailable/cancelled/failed native solve",
+      "Independent return and budget recomputation"
+    ],
+    "prerequisites": [
+      "Use actual nuspec/backend commit ae2dc9e, correcting stale package comment if needed",
+      "Existing conformance checks remain mandatory"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_c_api.h",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestLpSolvers.cpp",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestHighsCDouble.cpp",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/highs/interfaces/highs_csharp_api.cs",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/nuget/Highs.csproj",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/docs/src/interfaces/csharp.md",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/check/TestCSharpCancellation.cs",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/nuget/Highs.csproj.in",
+      "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/nuget/README.md"
+    ],
+    "maintenance_status": "Reviewed package pin ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da is dated 2026-12-02T18:28:29Z. The source snapshot is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.txt",
+        "blob_sha": "fd511ea4cdaba5dde10e1ee96b231c755e213583",
+        "line_count": 22
+      },
+      {
+        "path": "highs/interfaces/highs_c_api.h",
+        "blob_sha": "205b9be1ead28d2666433abc575e13c1c5c80c06",
+        "line_count": 2809
+      },
+      {
+        "path": "check/TestLpSolvers.cpp",
+        "blob_sha": "1dc7dbbaea91f9be5fe5705b895dd3aa99e08203",
+        "line_count": 775
+      },
+      {
+        "path": "check/TestHighsCDouble.cpp",
+        "blob_sha": "5f2d2f43c164d9c09c17bd53ae5f820f853422da",
+        "line_count": 178
+      },
+      {
+        "path": "highs/interfaces/highs_csharp_api.cs",
+        "blob_sha": "94dbd654d405368fb6438e05ed82cb7a17790c79",
+        "line_count": 1349
+      },
+      {
+        "path": "nuget/Highs.csproj",
+        "blob_sha": "b5f933708379e1d819e2cbffaf87afafb1ee1c40",
+        "line_count": 25
+      },
+      {
+        "path": "docs/src/interfaces/csharp.md",
+        "blob_sha": "d6e95f85ce94e7da608c7a253994fc38cf8b5f42",
+        "line_count": 75
+      },
+      {
+        "path": "check/TestCSharpCancellation.cs",
+        "blob_sha": "7452477e3a45f1747e21b1a57eaceb86bb39f8ae",
+        "line_count": 116
+      },
+      {
+        "path": "nuget/Highs.csproj.in",
+        "blob_sha": "5baa6ffc7dcbfcfdfe56c8c40e9dc8913c2788f7",
+        "line_count": 37
+      },
+      {
+        "path": "nuget/README.md",
+        "blob_sha": "729eda253da82ec8622dd587a6fd0fe2525047a6",
+        "line_count": 59
+      }
+    ],
+    "baseline_capability_status": "Already integrated in narrower existing workflows; proposed extensions only"
+  },
+  {
+    "id": "ANA-21",
+    "project": "CVXPY",
+    "component": "Convex model construction and solver adapters",
+    "upstream_repository": "https://github.com/cvxpy/cvxpy",
+    "source_locations": [
+      "LICENSE",
+      "cvxpy/problems/problem.py",
+      "cvxpy/tests/test_conic_solvers.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "19fbfcde35352ef4acc07871e4fca01a177420f2",
+    "license": "Apache-2.0",
+    "capability": "Problem compiles convex objectives/constraints, delegates to configured solvers and exposes status/results; conic-solver tests include infeasible and unbounded models.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/ContinuousOptimality.cs"
+    ],
+    "current_gap": "Useful independent formulation route, but a second modeling framework is unnecessary for native CVaR.",
+    "integration_mechanism": "Optional independent verification worker using a solver different from production; never treat matching HiGHS-via-CVXPY results as independent solver evidence.",
+    "dependencies": [
+      "Python >=3.11 in inspected head",
+      "OSQP, Clarabel, SCS, NumPy >=2.0, SciPy >=1.13",
+      "Optional solver extras have separate licenses"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 3–8 engineer-weeks of convex canonicalization and adapter work for future conic models.",
+    "correctness_implications": "OPTIMAL_INACCURATE and numerical/model errors need explicit mapping; original financial constraints must be checked outside CVXPY.",
+    "user_value": "Cross-model conformance and future second-order-cone research.",
+    "implementation_effort_estimate": "Estimate, not measured: 2–4 engineer-weeks for one independent worker oracle.",
+    "maintenance_burden": "Moderate to high scientific/native dependency burden.",
+    "security_implications": "Do not allow untrusted Python code/callables; pass typed models and cap problem sizes.",
+    "licensing_complexity": "Low for core, potentially variable for optional solvers.",
+    "required_validation": [
+      "Independent backend on small LP/QP fixtures",
+      "Inaccurate/infeasible statuses",
+      "Original-unit residual and objective checks",
+      "Solver version disclosure"
+    ],
+    "prerequisites": [
+      "Different solver lineage for independence claim",
+      "Pinned environment and typed schema"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/LICENSE",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/problems/problem.py",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/cvxpy/tests/test_conic_solvers.py",
+      "https://github.com/cvxpy/cvxpy/blob/19fbfcde35352ef4acc07871e4fca01a177420f2/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 19fbfcde35352ef4acc07871e4fca01a177420f2 dated 2026-12-20T20:28:40Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "c645dd504bb06a148af455715109bb744317340c",
+        "line_count": 202
+      },
+      {
+        "path": "cvxpy/problems/problem.py",
+        "blob_sha": "fa4a1308670c32fca02992e0a3056e8cfe5eca41",
+        "line_count": 1662
+      },
+      {
+        "path": "cvxpy/tests/test_conic_solvers.py",
+        "blob_sha": "09226f997fc60d6db3a2672b4355059732fcb093",
+        "line_count": 4286
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "57986ab2a9d14fc85d209dfb00f462719f51f82d",
+        "line_count": 183
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-22",
+    "project": "OSQP",
+    "component": "Sparse convex QP solver",
+    "upstream_repository": "https://github.com/osqp/osqp",
+    "source_locations": [
+      "LICENSE",
+      "include/public/osqp_api_functions.h",
+      "src/osqp_api.c",
+      "tests/primal_infeasibility/test_primal_infeasibility.cpp"
+    ],
+    "inspected_version_or_commit": "1572ae068e9ce9ca723cf8223548ade1ff7acc29",
+    "license": "Apache-2.0 core; bundled AMD license separately present",
+    "capability": "C API supplies convex QP setup/solve and bounded ADMM termination; tests explicitly verify primal-infeasible outcomes.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "src/Meridian.Optimization/OptimizationEngine.cs"
+    ],
+    "current_gap": "An alternative QP oracle may test HiGHS output, but does not add necessary capability to the current native optimizer.",
+    "integration_mechanism": "Optional independent conformance backend, not a replacement default.",
+    "dependencies": [
+      "C native runtime",
+      "QDLDL/AMD linear algebra components; separate notices",
+      "Optional MKL/CUDA backends excluded unless reviewed"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 3–8 engineer-weeks of a bounded independent QP implementation.",
+    "correctness_implications": "Approximate ADMM convergence, scaled termination, infeasibility tolerances and polishing require explicit acceptance policy.",
+    "user_value": "Independent regression comparison for covariance-constrained allocations.",
+    "implementation_effort_estimate": "Estimate, not measured: 2–4 engineer-weeks for narrow typed backend and tolerance policy.",
+    "maintenance_burden": "Moderate: native API/runtime and backend options.",
+    "security_implications": "Bound iteration/time/memory; no acceptance solely on solver status.",
+    "licensing_complexity": "Moderate after bundled AMD/backend license review.",
+    "required_validation": [
+      "Known QP optimum",
+      "Primal/dual infeasible fixture",
+      "Nonconvex rejection",
+      "Iteration limit and scaled residuals"
+    ],
+    "prerequisites": [
+      "Demonstrated verification need",
+      "Original-constraint verifier reused"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/LICENSE",
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/include/public/osqp_api_functions.h",
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/src/osqp_api.c",
+      "https://github.com/osqp/osqp/blob/1572ae068e9ce9ca723cf8223548ade1ff7acc29/tests/primal_infeasibility/test_primal_infeasibility.cpp"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit 1572ae068e9ce9ca723cf8223548ade1ff7acc29 dated 2025-11-10T12:54:10Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE",
+        "blob_sha": "999bae3fc54f9afbdaf1c5968f11044a9329c1a0",
+        "line_count": 202
+      },
+      {
+        "path": "include/public/osqp_api_functions.h",
+        "blob_sha": "1305681994647a25ec9203c3d8b9dc90ef4814d7",
+        "line_count": 555
+      },
+      {
+        "path": "src/osqp_api.c",
+        "blob_sha": "57b59240e968d91bac39943f8c506dac601a5d2d",
+        "line_count": 1635
+      },
+      {
+        "path": "tests/primal_infeasibility/test_primal_infeasibility.cpp",
+        "blob_sha": "5d38963adf1554ee911826f11bf5c5011679cf19",
+        "line_count": 42
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-23",
+    "project": "SciPy",
+    "component": "Scalar root and linear-program adapters",
+    "upstream_repository": "https://github.com/scipy/scipy",
+    "source_locations": [
+      "LICENSE.txt",
+      "scipy/optimize/_linprog.py",
+      "scipy/optimize/_root_scalar.py",
+      "scipy/optimize/tests/test_linprog.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "d8ad6bdaff02b7a3415414588e56166806aecbbe",
+    "license": "BSD-3-Clause core plus bundled notices",
+    "capability": "root_scalar dispatches bracketed and derivative-based root methods; linprog defaults to HiGHS and tests distinguish success, infeasible and unbounded results.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/FixedIncome/BondPricingMath.cs",
+      "src/Meridian.Optimization/OptimizationEngine.cs"
+    ],
+    "current_gap": "Useful Python research parity; linprog(HiGHS) is not an independent numerical solver against Meridian HiGHS.",
+    "integration_mechanism": "Use only within an already justified Python worker for reference root/model tests.",
+    "dependencies": [
+      "Python/NumPy",
+      "C/C++/Fortran scientific libraries and bundled HiGHS",
+      "BLAS/LAPACK distribution-dependent dependencies"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 1–4 engineer-weeks of Python numerical infrastructure; do not add Python solely for a native root solve.",
+    "correctness_implications": "Root bracket/derivative assumptions and OptimizeResult.success/status must be retained; finiteness and repricing checks stay in Meridian.",
+    "user_value": "Numerical conformance across research notebooks and workstation inputs.",
+    "implementation_effort_estimate": "Estimate, not measured: 1–2 engineer-weeks if Python runtime already exists; otherwise defer.",
+    "maintenance_burden": "Moderate native scientific distribution complexity.",
+    "security_implications": "Isolated runtime and bounded operations; reject pickle/code payloads.",
+    "licensing_complexity": "Moderate: top-level BSD does not cover every bundled native component.",
+    "required_validation": [
+      "Bracket versus nonconvergence",
+      "Nonfinite input/output",
+      "Versioned method/solver identity",
+      "No false independent-solver claim"
+    ],
+    "prerequisites": [
+      "Existing pinned Python research runtime",
+      "Inspected head is development version, not package recommendation"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/scipy/scipy/blob/d8ad6bdaff02b7a3415414588e56166806aecbbe/LICENSE.txt",
+      "https://github.com/scipy/scipy/blob/d8ad6bdaff02b7a3415414588e56166806aecbbe/scipy/optimize/_linprog.py",
+      "https://github.com/scipy/scipy/blob/d8ad6bdaff02b7a3415414588e56166806aecbbe/scipy/optimize/_root_scalar.py",
+      "https://github.com/scipy/scipy/blob/d8ad6bdaff02b7a3415414588e56166806aecbbe/scipy/optimize/tests/test_linprog.py",
+      "https://github.com/scipy/scipy/blob/d8ad6bdaff02b7a3415414588e56166806aecbbe/pyproject.toml"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit d8ad6bdaff02b7a3415414588e56166806aecbbe dated 2026-12-21T02:52:15Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.txt",
+        "blob_sha": "1032aece8a8109d67f238de6865d8b08e750a8c0",
+        "line_count": 31
+      },
+      {
+        "path": "scipy/optimize/_linprog.py",
+        "blob_sha": "c64335142c9e39fe80e0bab688e3edfa88b7b1e6",
+        "line_count": 737
+      },
+      {
+        "path": "scipy/optimize/_root_scalar.py",
+        "blob_sha": "1bee294d0bcd54572155140c656a47db06fe0cda",
+        "line_count": 541
+      },
+      {
+        "path": "scipy/optimize/tests/test_linprog.py",
+        "blob_sha": "3850f586a4ff0b7fe982643d102d643a358570e7",
+        "line_count": 2674
+      },
+      {
+        "path": "pyproject.toml",
+        "blob_sha": "8239509b63b3208c70d85537c7232a405e720fad",
+        "line_count": 367
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  },
+  {
+    "id": "ANA-24",
+    "project": "Clarabel",
+    "component": "Interior-point conic solver",
+    "upstream_repository": "https://github.com/oxfordcontrol/Clarabel.rs",
+    "source_locations": [
+      "LICENSE.md",
+      "src/solver/implementations/default/solver.rs",
+      "src/solver/implementations/default/settings.rs",
+      "Cargo.toml",
+      "tests/basic_lp.rs",
+      "tests/basic_qp.rs"
+    ],
+    "inspected_version_or_commit": "b6aa0421ec818a31c7f26ada8f6cef2558c768bf",
+    "license": "Apache-2.0",
+    "capability": "DefaultSolver supports typed conic models; DefaultSettings exposes feasibility/gap/iteration limits; LP/QP tests distinguish primal/dual infeasibility.",
+    "meridian_paths": [
+      "src/Meridian.Optimization/OptimizationEngine.cs",
+      "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs"
+    ],
+    "current_gap": "Potential independent conic oracle and future SOCP risk constraints; not needed for current LP/QP acquisition.",
+    "integration_mechanism": "Optional worker or typed native binding only when conic constraints justify it.",
+    "dependencies": [
+      "Rust crate/compiled native or Python bindings",
+      "Optional SDP requires BLAS/LAPACK; exclude until independently reviewed",
+      "Serde default feature at inspected manifest"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: Avoid 4–10 engineer-weeks of a bounded conic-solver implementation.",
+    "correctness_implications": "Reduced-accuracy settings, regularization and scaling must not conceal material financial residuals; numerical certificate is tolerance-based.",
+    "user_value": "Alternative solver verification and later conic risk budgets.",
+    "implementation_effort_estimate": "Estimate, not measured: 3–5 engineer-weeks for typed conic integration.",
+    "maintenance_burden": "Moderate: Rust/native distribution and optional math providers.",
+    "security_implications": "Resource limits and status mapping; no arbitrary file/network access in worker.",
+    "licensing_complexity": "Low core; moderate optional native dependency closure.",
+    "required_validation": [
+      "Analytic LP/QP and SOCP examples",
+      "Primal/dual infeasible results",
+      "Reduced-accuracy refusal policy",
+      "Original-unit feasibility and dual gap"
+    ],
+    "prerequisites": [
+      "Actual conic use case",
+      "Pinned solver tolerance policy"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source/API/license and listed tests inspected; upstream tests not executed in this workstream",
+    "evidence_urls": [
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/LICENSE.md",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/src/solver/implementations/default/solver.rs",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/src/solver/implementations/default/settings.rs",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/Cargo.toml",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/tests/basic_lp.rs",
+      "https://github.com/oxfordcontrol/Clarabel.rs/blob/b6aa0421ec818a31c7f26ada8f6cef2558c768bf/tests/basic_qp.rs"
+    ],
+    "maintenance_status": "Latest inspected default-branch commit b6aa0421ec818a31c7f26ada8f6cef2558c768bf dated 2026-04-13T08:08:26Z; inspection is not a release-stability or vulnerability certification.",
+    "source_evidence": [
+      {
+        "path": "LICENSE.md",
+        "blob_sha": "70703507b9fd953e0f86bbdf138c9989a202d66f",
+        "line_count": 191
+      },
+      {
+        "path": "src/solver/implementations/default/solver.rs",
+        "blob_sha": "515141e75ac2cc44c0faa4c0461960cac27b0000",
+        "line_count": 184
+      },
+      {
+        "path": "src/solver/implementations/default/settings.rs",
+        "blob_sha": "691b22cf980b15ccaba779f4199d7962f2fa16f2",
+        "line_count": 497
+      },
+      {
+        "path": "Cargo.toml",
+        "blob_sha": "2b3d359dd21cb31b048d3fed92b677b7889ece23",
+        "line_count": 295
+      },
+      {
+        "path": "tests/basic_lp.rs",
+        "blob_sha": "aa30dd1941aa43d84fe9d17e4b4301be96ce8ae9",
+        "line_count": 103
+      },
+      {
+        "path": "tests/basic_qp.rs",
+        "blob_sha": "5d4ed02d2a36afa2b43aeaa4c852394274ede3e1",
+        "line_count": 212
+      }
+    ],
+    "baseline_capability_status": "Proposed / not incorporated by this batch"
+  }
+]

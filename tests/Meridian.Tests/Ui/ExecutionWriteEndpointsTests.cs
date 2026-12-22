@@ -1655,7 +1655,7 @@ public sealed partial class ExecutionWriteEndpointsTests
                 EvidenceReferences: CreatePromotionEvidenceReferences(RunType.Paper))));
         var walkForward = await client.PostAsync(
             "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
-            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4)));
+            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "reports/wf-foreign.json")));
         var history = await client.GetAsync("/api/promotion/history");
         var historyRecords = await ReadAsync<StrategyPromotionRecord[]>(history);
         var retainedRun = await app.Services
@@ -1668,6 +1668,58 @@ public sealed partial class ExecutionWriteEndpointsTests
         history.StatusCode.Should().Be(HttpStatusCode.OK);
         historyRecords.Should().BeEmpty();
         retainedRun!.WalkForwardEvidence.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PromotionWalkForwardEvidence_WithoutSourceReference_IsRefusedWithoutMutation()
+    {
+        await using var app = await CreateAppAsync(services => RegisterPromotionServices(services));
+        var client = app.GetTestClient();
+
+        var response = await client.PostAsync(
+            "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
+            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "   ")));
+        var retainedRun = await app.Services
+            .GetRequiredService<StrategyRunStore>()
+            .GetRunByIdAsync("run-backtest-01");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("source reference");
+        retainedRun!.WalkForwardEvidence.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PromotionWalkForwardEvidence_WhenRecorded_IsReturnedByTheNextEvaluation()
+    {
+        await using var app = await CreateAppAsync(services => RegisterPromotionServices(services));
+        var client = app.GetTestClient();
+
+        var record = await client.PostAsync(
+            UiApiRoutes.PromotionWalkForwardEvidence.Replace("{runId}", "run-backtest-01", StringComparison.Ordinal),
+            JsonContent(new RecordWalkForwardEvidenceRequest(0.9d, 0.07m, 0.75d, 6, " reports/wf-2026-q4.json ")));
+        var evaluate = await client.GetAsync("/api/promotion/evaluate/run-backtest-01");
+
+        record.StatusCode.Should().Be(HttpStatusCode.Created);
+        evaluate.StatusCode.Should().Be(HttpStatusCode.OK);
+        var evaluation = await ReadAsync<PromotionEvaluationResult>(evaluate);
+        evaluation.WalkForwardEvidence.Should().NotBeNull();
+        evaluation.WalkForwardEvidence!.WindowCount.Should().Be(6);
+        evaluation.WalkForwardEvidence.OutOfSampleMaxDrawdownPercent.Should().Be(0.07m);
+        evaluation.WalkForwardEvidence.SourceReference.Should().Be("reports/wf-2026-q4.json");
+        evaluation.RequiresWalkForwardEvidence.Should().BeFalse("a backtest run targets paper, where walk-forward evidence is optional");
+    }
+
+    [Fact]
+    public async Task PromotionWalkForwardEvidence_WhenUserLacksManageStrategies_ReturnsForbidden()
+    {
+        await using var app = await CreateAppAsync(services => RegisterPromotionServices(services), UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+
+        var response = await client.PostAsync(
+            "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
+            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "reports/wf.json")));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     // ------------------------------------------------------------------ //

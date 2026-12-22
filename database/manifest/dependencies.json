@@ -8476,6 +8476,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffect"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest"
     },
     {
@@ -51087,6 +51105,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffect"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
     },
@@ -51299,6 +51329,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityRunComparisonDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyDeltaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityRunComparisonDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
     },
     {
       "kind": "contract-reference",
@@ -96364,6 +96400,24 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmScenarioDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmScenarioDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmSurplusAttributionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffect",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmSurplusEffect"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmSurplusEffectDto"
     },
     {
       "classification": "request",

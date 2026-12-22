@@ -768,6 +768,7 @@ keeps its own figures and status vocabulary, and the page shows every source's a
 | --- | --- | --- | --- |
 | Loan debt service | The debt-service agenda above (`/api/loans/obligations/agenda`) | Every projected obligation in the window | Expected, covered by retained receipts, outstanding |
 | Bond coupon and principal income | The latest **retained** book receipt run on or before `asOf` for the chosen ledger book | Coupon, interest and principal expectations | Expected, received (allocated receipts), remaining; the run's status is kept |
+| Investor capital-call funding | Retained private-capital call plans and their posting receipts for the chosen ledger book (`/api/ledger/private-capital/workbench`) | One row per investor line of each call due in the window; fully funded calls stay for 30 days after their due date | Issued receivable, funded (posted funding receipts, each tied to a bank line), outstanding. A line whose issuance journal has not posted carries no amount (`NotIssued`); its planned allocation is in the detail. Postings effective after `asOf` are not counted |
 | Cash dividends | The corporate-action calendar (retained proposals and cases) | Ex, record and payment dates and election deadlines for dividend actions | Not established: the calendar holds no holding-level amount or receipt status |
 | Intercompany deadlines | The intercompany obligation monitor for the chosen ledger book | Findings that carry a due date (agreement expiry, pending amendment effective dates, coverage gaps) | None: deadlines only; posted balances stay in the monitor |
 | Unsettled trades | None | None | Meridian keeps no per-trade record of expected settlement, confirmation or failure, so this source is always reported as having no source record. Account-level pending-settlement balances are not used to invent trade obligations. |
@@ -777,18 +778,24 @@ keeps its own figures and status vocabulary, and the page shows every source's a
   run is shown as `Partial` with the run's date; run the queue in Accounting → Reconciliation to refresh it.
 - **Each source keeps its own permission.** Loans need `ViewDirectLending`; bond income and intercompany
   deadlines need a ledger book the operator can read with `ViewLedgerReports` (scoped to the book's
-  entity); dividends need `ViewCorporateActions`. A source the operator cannot read is listed as
+  entity); capital calls need `ManageDirectLending` (or `AdminMaintenance`) and a legal-entity ledger book owned
+  by the operator's tenant and company, the same rule as the private-capital routes; dividends need
+  `ViewCorporateActions`. A source the operator cannot read is listed as
   `NotAuthorized`, not hidden.
 - **Attention.** `Past due` (an amount outstanding, or a deadline the source still reports as open, after its
   date), `Needs review` (the receipt queue reports a dispute, an unposted receipt or incomplete evidence),
   `Due today`, `Due soon`, `Covered`, `Scheduled`, and `Date passed, outcome not tracked` for a dividend date
-  the calendar does not follow to receipt. A passed date never makes a row covered.
+  the calendar does not follow to receipt. A passed date never makes a row covered. For capital calls,
+  `Needs review` also marks a call whose due date passed without a posted issuance, posted funding above the
+  issued receivable (shown as `Overfunded` with the excess in the detail), or an issuance that differs from
+  the planned allocation. Funding is counted per retained posting, so the same receipt read twice is counted
+  once, and partial funding keeps the remainder outstanding.
 - **Missing is not zero.** A missing amount reads `Not established`. Totals include only rows with an
   established amount and are per category and currency; currencies are never combined. A source that is
   not authorized, not configured, needs a ledger book, has no retained run or failed to read is listed with
   that status and contributes no rows. The agenda `status` is `Current`, `Partial` or `Unavailable`.
 - **Drill-through.** Each row opens its owning screen: the loan book facility, Accounting → Reconciliation
-  for the receipt queue, Data for corporate actions, or the monitor's own drill-through for intercompany.
+  for the receipt queue, Accounting → Capital calls for investor funding, Data for corporate actions, or the monitor's own drill-through for intercompany.
 
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/obligation-agenda?asOf=2026-10-15&horizonDays=90&ledgerBookId=$ledgerBookId" -WebSession $operatorSession

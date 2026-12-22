@@ -86,6 +86,14 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
         return stage;
     }
 
+    /// <summary>Headers of the most recently staged files in this scope, so a stage can be found again without its id.</summary>
+    public async Task<HoldingsStageList> ListStagesAsync(string tenantId, string companyId, int? limit = null, CancellationToken ct = default)
+    {
+        var (stages, truncated, unreadable) = await ExchangeStageListing.ReadAsync(Path.Combine(Root(tenantId, companyId), "stages"),
+            tenantId, companyId, limit, HoldingsMigrationJsonContext.Default.HoldingsStageSummary, ct);
+        return new HoldingsStageList(stages, truncated, unreadable);
+    }
+
     /// <summary>
     /// Accepts exactly the previewed population into a governed account-import run. The caller's
     /// stage hash and the profile's current revision must both still match the preview.
@@ -255,6 +263,8 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
 [JsonSerializable(typeof(HoldingsMigrationProfile))]
 [JsonSerializable(typeof(HoldingsMigrationProfileRecord[]))]
 [JsonSerializable(typeof(HoldingsMigrationStage))]
+[JsonSerializable(typeof(HoldingsStageSummary))]
+[JsonSerializable(typeof(HoldingsStageList))]
 [JsonSerializable(typeof(HoldingsMigrationAcceptRequest))]
 [JsonSerializable(typeof(HoldingsReconciliationReport))]
 [JsonSerializable(typeof(HoldingsExportResult))]

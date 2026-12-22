@@ -29,6 +29,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   portfolioCashLadder: "/portfolio/cash-ladder",
   portfolioFamilyOffice: "/portfolio/family-office",
   portfolioHoldingsMigration: "/portfolio/holdings-migration",
+  portfolioAccountActivity: "/portfolio/account-activity",
   portfolioLoanBook: "/portfolio/loan-book",
   portfolioNav: "/portfolio/nav",
   portfolioObligations: "/portfolio/obligations",
