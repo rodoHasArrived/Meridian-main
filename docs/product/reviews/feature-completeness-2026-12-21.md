@@ -15,12 +15,12 @@ reference 820. Many of those are correct: they serve automation, administration,
 | # | Capability | State at baseline | Completion | Effort |
 | --- | --- | --- | --- | --- |
 | 1 | Loan servicing: set-up, activation, drawdown, payment, journals, reconciliation | API-only. The browser named it desktop-owned; the desktop has only daily accrual and unapplied cash | **Implemented in this batch** | — |
-| 2 | WPF Data Export page | **Misleading.** `DataExportViewModel` waits one second, adds an invented file and size to history and reports success; database and webhook tests always succeed; history starts with two invented exports | Connect to the export service, or disable the controls and say so | S to disable, L to connect |
+| 2 | WPF Data Export page | **Misleading.** `DataExportViewModel` waited one second, added an invented file and size to history and reported success; database and webhook tests always succeeded; history started with two invented exports | **Implemented in the follow-up below** | — |
 | 3 | OTC contracts, netting sets, margin calls (`/api/security-master/otc/*`) | API-only over real stores and exposure calculation; no list-all route for contracts or netting sets | List routes, then a collateral view | L |
 | 4 | Fixed-asset register (`/api/ledger/fixed-assets`) | API-only. The browser shows the recurring journals it feeds but cannot register an asset | Register and list beside the recurring-journal queue | M |
 | 5 | Statement transaction history (`.../statement-imports/transaction-history`) | API-only; JSON and CSV | Panel in statement import | S |
 | 6 | Exercise notices (`/api/security-master/{id}/exercise-notices`) | API-only, while the cash-flow workbench asks for an approved notice id that no client can create or find | Notice list and decision on the asset page | M |
-| 7 | Loan fees, collateral, PIK, write-offs, restructures, status transitions | API-only | Extend the servicing record from this batch | M |
+| 7 | Loan fees, collateral, PIK, write-offs, restructures, status transitions | API-only | **Implemented in the follow-up below** | — |
 | 8 | Economic event coverage and source-event duplicates | API-only; real reads of posted journals | Accounting audit-integrity panel | S–M |
 | 9 | Service-level status and violations (`/api/sla/*`) | API-only; the data-quality screen shows a freshness score instead | Data-quality panel | S |
 | 10 | Fund account readiness and custodian positions | API-only | Brokerage review panel | S |
@@ -44,8 +44,7 @@ Ranked by value unlocked, completeness of the existing service, trust risk and e
 Item 1 was selected as one end-to-end workflow. The aggregate, persistence, retry identity, tenancy
 checks, outbox and reconciliation existed and were tested, yet a new host had no way to create the
 first loan without an API call, so the loan book, obligations and agenda screens stayed empty. Item 2
-is the more serious trust problem and is not fixed here: it is unrelated desktop work that needs a
-Windows run to accept. It should be next.
+is the more serious trust problem and followed on the owner's instruction.
 
 ## What this batch changed
 
@@ -61,10 +60,23 @@ Windows run to accept. It should be next.
   `loan.created` request suppressed every later one and no drawdown, accrual or payment was drafted.
   The journal request is now keyed by event.
 
+## Follow-up
+
+- **Data Export** now calls the shared export service and shows only what the host returned, including
+  refusals. Database sync, webhooks and scheduled exports have no service behind them, so the page says
+  so and offers no control. The local batch scheduler was not used for schedules: it copies files
+  without applying data usage rights. Lean export opens its own page.
+- **Loan actions**: fees, unapplied cash, collateral, PIK, status, restructures and write-offs. Status
+  changes had no server rules, so a draft could become Active without an activation date and a loan
+  could close while money was owed. Both services now refuse these, and blank or negative collateral.
+- **Journal worker**: each outbox message retains the tenant that committed it, and the worker acts for
+  that tenant only, so it now runs on strict hosts. Messages without a tenant are held, not guessed.
+
 ## Limits
 
-- Hosts under strict tenant reads withhold the loan outbox worker, so they still draft no servicing
-  journals. That needs a tenant authority per loan and is the next loan servicing step.
+- The Data Export page was not opened on Windows.
+- The daily accrual worker is still withheld on strict hosts, because loans retain no tenant.
+- Loan reads are not filtered by tenant; that predates this work.
 - Journals suppressed before this fix are not created retrospectively.
 - Projections are still not refreshed after each event, because a projection starts at its as-of date
   and would drop amounts already due. The screen reports an out-of-date projection instead.

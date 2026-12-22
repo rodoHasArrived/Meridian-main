@@ -163,7 +163,8 @@ accrual and unapplied cash, which were the only servicing commands any client ha
 | Set-up, activation, drawdown and payment: `POST /api/loans`, `.../activate`, `.../drawdowns`, `.../payments`, with the allocation review `POST /api/loans/{loanId}/payments/preview` (`LoanPaymentPreviewDto`, `LoanPaymentPreviewCalculator`) | `loan-facility-setup.tsx`, `loan-servicing-actions.tsx` | Not ported. Show the server's allocation and warnings before the payment command; do not calculate an allocation. |
 | Servicing journals: `GET /api/loans/{loanId}/journals`, `POST /api/journals/{journalEntryId}/post` | `loan-servicing-panel.tsx` | Not ported. |
 | Loan reconciliation and explanations: `POST /api/loans/{loanId}/reconcile`, `GET /api/reconciliation/{runId}/results`, `POST /api/reconciliation/exceptions/{exceptionId}/resolve` | `loan-reconciliation-panel.tsx` | Not ported. The server names the signed-in operator; send no resolver. |
-| Applying and refunding unapplied cash: `POST /api/loans/{loanId}/unapplied-cash/apply\|refund` | Not ported. The balance is shown. | `Views/DirectLendingPage.xaml` |
+| Applying and refunding unapplied cash: `POST /api/loans/{loanId}/unapplied-cash/apply\|refund` | `loan-servicing-adjustments.tsx` | `Views/DirectLendingPage.xaml` |
+| Fees, collateral, PIK, status, restructures and write-offs: `POST /api/loans/{loanId}/fees`, `/collateral[/value\|/remove]`, `/pik`, `/status-transitions`, `/restructures`, `/writeoffs` | `loan-servicing-adjustments.tsx` | Not ported. A restructure sends the recorded terms back whole with only the agreed term changed. |
 
 ## Strategy intervention preview and research comparison delta — 2026-12-06
 

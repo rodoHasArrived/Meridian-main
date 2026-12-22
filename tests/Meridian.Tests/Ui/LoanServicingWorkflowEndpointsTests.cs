@@ -103,6 +103,66 @@ public sealed class LoanServicingWorkflowEndpointsTests
     }
 
     [Fact]
+    public async Task Adjustments_ApplyServerRules_AndKeepEachRefusalReadable()
+    {
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var draft = BuildLoan();
+        (await PostAsync(client, "/api/loans", draft)).EnsureSuccessStatusCode();
+        (await PostAsync(client, $"/api/loans/{draft.LoanId}/status-transitions", new TransitionLoanStatusRequest(LoanStatus.Active, "skip activation", Start)))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "only activation sets the activation date");
+
+        var route = $"/api/loans/{await CreateActiveLoanAsync(client)}";
+        (await PostAsync(client, $"{route}/drawdowns", new BookDrawdownRequest(1_000m, Start, Start, null))).EnsureSuccessStatusCode();
+        (await ReadAsync<LoanServicingStateDto>(await PostAsync(client, $"{route}/fees", new AssessFeeRequest("Late fee", 25m, Start, null)))).Balances.FeesAccruedUnpaid.Should().Be(25m);
+        (await PostAsync(client, $"{route}/collateral", new AddCollateralRequest(CollateralType.Equipment, " ", 10m, CurrencyCode.USD, Start))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var secured = await ReadAsync<LoanServicingStateDto>(await PostAsync(client, $"{route}/collateral", new AddCollateralRequest(CollateralType.Equipment, "Press", 500m, CurrencyCode.USD, Start)));
+        var revaluation = await client.PutAsJsonAsync($"{route}/collateral/value", new UpdateCollateralValueRequest(secured.Collateral!.Single().CollateralId, -1m, Start));
+        revaluation.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        async Task<HttpStatusCode> TransitionAsync(LoanStatus status, string reason = "review")
+            => (await PostAsync(client, $"{route}/status-transitions", new TransitionLoanStatusRequest(status, reason, Start))).StatusCode;
+        (await TransitionAsync(LoanStatus.Closed)).Should().Be(HttpStatusCode.Conflict, "principal is outstanding");
+        (await TransitionAsync(LoanStatus.Draft)).Should().Be(HttpStatusCode.Conflict);
+        (await TransitionAsync(LoanStatus.Active)).Should().Be(HttpStatusCode.Conflict, "the loan is already active");
+        (await TransitionAsync(LoanStatus.Workout, " ")).Should().Be(HttpStatusCode.BadRequest);
+        (await TransitionAsync(LoanStatus.Workout)).Should().Be(HttpStatusCode.OK);
+
+        (await PostAsync(client, $"{route}/payments", new ApplyMixedPaymentRequest(1_025m, Start, null, "payoff"))).EnsureSuccessStatusCode();
+        (await TransitionAsync(LoanStatus.Closed)).Should().Be(HttpStatusCode.OK, "nothing is owed");
+    }
+
+    [Fact]
+    public async Task Restructure_RefusesTermsReadBeforeSomeoneElseChangedThem()
+    {
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var route = $"/api/loans/{await CreateActiveLoanAsync(client)}";
+        var read = (await client.GetFromJsonAsync<LoanContractDetailDto>(route))!;
+        var mine = new RestructureLoanRequest(RestructuringType.MaturityExtension, "extend", Start, read.CurrentTerms with { MaturityDate = read.CurrentTerms.MaturityDate.AddYears(1) })
+        { ExpectedTermsVersion = read.CurrentTermsVersion };
+
+        (await PostAsync(client, $"{route}/restructures", mine with { Reason = "first" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PostAsync(client, $"{route}/restructures", mine)).StatusCode.Should().Be(HttpStatusCode.Conflict, "the terms it was based on have been replaced");
+        (await PostAsync(client, $"{route}/restructures", mine with { ExpectedTermsVersion = read.CurrentTermsVersion + 1 })).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData(5, 0, "PIK interest")]
+    [InlineData(0, 5, "prepaid interest")]
+    [InlineData(0, 0, null)]
+    public void Closing_CountsDeferredPikAndPrepaidInterest(int deferredPik, int prepaid, string? refusal)
+    {
+        var state = new LoanServicingStateDto(Guid.NewGuid(), LoanStatus.Active, 0m, 0m, 0m,
+            new OutstandingBalancesDto(0m, 0m, 0m, 0m, 0m) { PrepaidInterest = prepaid }, [], null, null, null, 1, [], [], PikInterestAccruedUnpaid: deferredPik);
+        var error = DirectLendingServiceSupport.ValidateStatusTransition(LoanStatus.Active, state, new TransitionLoanStatusRequest(LoanStatus.Closed, "paid off", Start));
+        if (refusal is null)
+            error.Should().BeNull();
+        else
+            error!.Message.Should().Contain(refusal);
+    }
+
+    [Fact]
     public async Task ViewPermission_AllowsThePreviewButNoCommand()
     {
         var service = new InMemoryDirectLendingService();
@@ -135,6 +195,10 @@ public sealed class LoanServicingWorkflowEndpointsTests
             nameof(UiApiRoutes.DirectLendingServicingState), nameof(UiApiRoutes.DirectLendingDrawdowns), nameof(UiApiRoutes.DirectLendingDailyAccruals),
             nameof(UiApiRoutes.DirectLendingPayments), nameof(UiApiRoutes.DirectLendingPaymentPreview), nameof(UiApiRoutes.DirectLendingCashTransactions),
             nameof(UiApiRoutes.DirectLendingPaymentAllocations), nameof(UiApiRoutes.DirectLendingJournals), nameof(UiApiRoutes.DirectLendingJournalPost),
+            nameof(UiApiRoutes.DirectLendingFees), nameof(UiApiRoutes.DirectLendingWriteOffs), nameof(UiApiRoutes.DirectLendingStatusTransitions),
+            nameof(UiApiRoutes.DirectLendingRestructures), nameof(UiApiRoutes.DirectLendingPik), nameof(UiApiRoutes.DirectLendingCollateral),
+            nameof(UiApiRoutes.DirectLendingCollateralValue), nameof(UiApiRoutes.DirectLendingCollateralRemove),
+            nameof(UiApiRoutes.DirectLendingUnappliedCashApply), nameof(UiApiRoutes.DirectLendingUnappliedCashRefund),
             nameof(UiApiRoutes.DirectLendingProjections), nameof(UiApiRoutes.DirectLendingReconcile), nameof(UiApiRoutes.DirectLendingReconciliationRuns), nameof(UiApiRoutes.DirectLendingReconciliationResults),
             nameof(UiApiRoutes.DirectLendingReconciliationExceptions), nameof(UiApiRoutes.DirectLendingReconciliationExceptionResolve)
         ];

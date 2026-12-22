@@ -571,7 +571,15 @@ public sealed record RestructureLoanRequest(
     string Reason,
     DateOnly EffectiveDate,
     DirectLendingTermsDto? NewTerms = null,
-    decimal? HaircutAmount = null);
+    decimal? HaircutAmount = null)
+{
+    /// <summary>
+    /// The terms version the caller read before editing. When supplied, a restructure is refused if the
+    /// terms have changed since, because <see cref="NewTerms"/> replaces them whole.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExpectedTermsVersion { get; init; }
+}
 
 public sealed record AmortizeDiscountPremiumRequest(
     DateOnly AccrualDate);

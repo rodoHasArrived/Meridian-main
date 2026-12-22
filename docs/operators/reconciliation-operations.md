@@ -693,12 +693,13 @@ bookkeeping. None of them sends money.
    allocation again first. If the loan changed, nothing is recorded and the new allocation is shown.
 5. **Cash and allocations** lists each retained movement and where it was applied.
 6. **Servicing journals.** On a host with a loan database, a background worker drafts a balanced
-   journal after each servicing event; use the header Refresh to see it. The worker is withheld
-   under strict tenant reads (the log says `DirectLendingOutboxDispatcher is withheld`), and
-   without a loan database nothing is drafted. **Mark posted** completes a draft's review and keeps
-   the first posting time. It adds no general-ledger entry: when a posting book is configured, the
-   ledger entry is written with the servicing event itself. Earlier releases requested no journal
-   after a loan's first event; the missing drafts are not created on upgrade.
+   journal after each servicing event; use the header Refresh to see it. The worker acts only for the
+   tenant whose command recorded the event. Under strict tenant reads it leaves events recorded
+   before tenants were retained; the log says how many are held. Without a loan database nothing is
+   drafted. **Mark posted** completes a draft's review and keeps the first posting time. It adds no
+   general-ledger entry: when a posting book is configured, the ledger entry is written with the
+   servicing event itself. Earlier releases requested no journal after a loan's first event; the
+   missing drafts are not created on upgrade.
 7. **Run reconciliation** compares projected cash due to date with recorded cash. If the loan has no
    projection, the run creates one. When the projection predates later servicing, the screen says so;
    choose **Update projected cash** before explaining differences. For each difference, record why it is accepted. The explanation
@@ -708,8 +709,19 @@ If a response is lost, the screen says the outcome is unknown. Submit the same v
 request keeps its identity, so one that was already recorded is not applied twice. This holds while
 the form stays open, including after a failed Refresh. After leaving it, check **Cash and allocations** before entering the payment again.
 
-Fees, collateral, PIK, write-offs, restructures, status transitions and servicer statements have no
-workstation screen. Applying or refunding unapplied cash is in the desktop **Direct Lending** page.
+**Other servicing actions** lists the less frequent commands that apply to the loan now:
+
+| Action | What it does |
+| --- | --- |
+| Charge a fee | Adds an amount owed; the next payment settles it in the loan's payment order. |
+| Apply or record a refund of unapplied cash | Settles amounts owed from held cash, or records a refund already sent. Only while the loan is Active. |
+| Add, revalue or remove collateral | Records the asset. It does not change what is owed. |
+| Change PIK interest | Adds interest to principal instead of cash, or back, from the next accrual posted. A PIK capitalization policy keeps its own share and dates. Past capitalization is not reversed. |
+| Change loan status | Needs a reason. Draft and approved loans start only by activation. A loan closes only when nothing is owed, including deferred PIK interest, and no cash or prepaid interest is held. No command refunds prepaid interest yet, so a loan repaid with some left cannot be closed; mark it Matured. |
+| Restructure | Extends maturity, reduces a fixed rate or forgives principal. Other terms are kept, and it is refused if they changed after the form opened. A floating rate changes through a rate reset. The loan moves to Workout; change it back to Active to accrue or draw. |
+| Write off principal | Reduces principal that will not be repaid, up to the amount outstanding. It also lowers the amount drawn, so that amount becomes available to draw again. |
+
+Servicer statements have no workstation screen; use the API procedure in this guide.
 
 The allocation review reads `POST /api/loans/{loanId}/payments/preview`, which records nothing and
 uses the payment command's own calculation.

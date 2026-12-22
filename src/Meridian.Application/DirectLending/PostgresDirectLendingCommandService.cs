@@ -1110,6 +1110,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingServiceSupport.ValidateCollateral(request.Description, request.EstimatedValue) is { } collateralError)
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, collateralError);
+
         var collateral = new CollateralDto(
             Guid.NewGuid(),
             request.CollateralType,
@@ -1212,6 +1215,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingServiceSupport.ValidateCollateralValue(request.NewEstimatedValue) is { } collateralError)
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, collateralError);
+
         var existing = stored.Servicing.Collateral ?? [];
         if (existing.Count == 0 || existing.All(c => c.CollateralId != request.CollateralId))
         {
@@ -1266,6 +1272,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
+
+        if (DirectLendingServiceSupport.ValidateStatusTransition(stored.Contract.Status, stored.Servicing, request) is { } transitionError)
+            return new DirectLendingCommandResult<LoanServicingStateDto>(null, transitionError);
 
         var contract = stored.Contract with { Status = request.NewStatus };
         var servicing = AddRevision(
@@ -1361,7 +1370,7 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         }
 
         var validationError = DirectLendingServiceSupport.ValidateRestructuringRequest(
-            request, stored.Servicing.Balances.PrincipalOutstanding);
+            request, stored.Servicing.Balances.PrincipalOutstanding, stored.Contract.CurrentTermsVersion);
         if (validationError is not null)
         {
             return new DirectLendingCommandResult<LoanContractDetailDto>(null, validationError);

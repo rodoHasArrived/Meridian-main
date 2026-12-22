@@ -3,35 +3,17 @@
  * a borrower payment. A payment is recorded only after its server-calculated allocation is shown, and
  * the allocation is checked again immediately before recording.
  */
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { useCommandIdentity } from "@/hooks/use-command-identity";
-import { isApiError } from "@/lib/api-errors";
 import { activateLoan, bookLoanDrawdown, postLoanAccrual, previewLoanPayment, recordLoanPayment } from "@/lib/api/loan-servicing.api";
+import { ActionForm, failureText, field, labelClass, PaymentNotSent, useServicingCommand } from "@/screens/loan-servicing-command";
 import { canActivate, changedBalances, isActive, loanMoney, resolutionLines, sameAllocation, todayIso } from "@/screens/loan-servicing.view-model";
 import type { LoanCurrency } from "@/types/direct-lending.types";
 import type { LoanPaymentPreview, LoanPaymentRequest, LoanServicingState } from "@/types/loan-servicing.types";
 
 type Action = "activate" | "drawdown" | "accrual" | "payment";
-
-const labelClass = "grid gap-1 text-xs font-medium text-muted-foreground";
-const field = (event: FormEvent<HTMLFormElement>, name: string) => String(new FormData(event.currentTarget).get(name) ?? "").trim();
-
-const isRefusal = (reason: unknown) => isApiError(reason) && reason.status < 500;
-
-/** The payment was not sent: its allocation could not be confirmed, or it changed. */
-class PaymentNotSent extends Error {}
-
-const failureText = (reason: unknown) => (reason instanceof Error ? reason.message : "Request failed.");
-
-/** Wording depends on whether the command may already be recorded, not only on the last response. */
-function commandFailure(reason: unknown, uncertain: boolean): string {
-  return uncertain
-    ? `${failureText(reason)} The outcome is unknown. Submit the same values again to finish it: a request that was already recorded is not applied twice.`
-    : `${failureText(reason)} Nothing was recorded.`;
-}
 
 export function LoanServicingActions({ loanId, currency, state, onRecorded }: {
   loanId: string;
@@ -40,25 +22,11 @@ export function LoanServicingActions({ loanId, currency, state, onRecorded }: {
   onRecorded: (message: string) => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { identify, isUncertain, settle, fail } = useCommandIdentity();
+  const { busy, error, setError, run, identify, isUncertain } = useServicingCommand((message) => {
+    setAction(null);
+    onRecorded(message);
+  });
   const active = isActive(state.status);
-
-  async function run(work: () => Promise<string>) {
-    setBusy(true);
-    setError(null);
-    try {
-      const message = await work();
-      settle();
-      setAction(null);
-      onRecorded(message);
-    } catch (reason) {
-      setError(reason instanceof PaymentNotSent ? reason.message : commandFailure(reason, fail(isRefusal(reason))));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   function activate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,18 +116,6 @@ export function LoanServicingActions({ loanId, currency, state, onRecorded }: {
       ) : null}
       {error ? <StatusBanner tone="danger" role="alert" title="The action did not complete" detail={error} /> : null}
     </div>
-  );
-}
-
-function ActionForm({ label, submit, note, busy, onSubmit, children }: { label: string; submit: string; note: string; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode }) {
-  return (
-    <form aria-label={label} className="grid gap-2 rounded-md border border-border/60 bg-secondary/25 p-3" onSubmit={onSubmit}>
-      <p className="text-xs text-muted-foreground">{note}</p>
-      <fieldset disabled={busy} className="grid items-end gap-2 sm:grid-cols-5">
-        {children}
-        <Button type="submit" size="sm" busy={busy} busyLabel="Recording…">{submit}</Button>
-      </fieldset>
-    </form>
   );
 }
 

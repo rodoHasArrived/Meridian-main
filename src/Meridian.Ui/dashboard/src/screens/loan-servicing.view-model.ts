@@ -203,3 +203,26 @@ export function canActivate(status: LoanServicingState["status"]): boolean {
 }
 
 export const isActive = (status: LoanServicingState["status"]) => loanStatusLabel(status).toLowerCase() === "active";
+
+export type LoanAdjustment = "fee" | "applyCash" | "refundCash" | "addCollateral" | "revalueCollateral" | "removeCollateral" | "pik" | "status" | "restructure" | "writeOff";
+
+/** Statuses an operator may choose for a loan in servicing: Active, Suspended, Matured, Closed, Defaulted, NonPerforming, Workout. */
+export const STATUS_TARGETS = [2, 3, 4, 5, 6, 7, 8];
+
+/** Only actions that can do something for this loan now. The server still decides each one. */
+export function adjustmentsFor(state: LoanServicingState): LoanAdjustment[] {
+  // Before activation only collateral can be recorded; a closed loan can only have its status changed.
+  const started = !canActivate(state.status);
+  const closed = loanStatusLabel(state.status).toLowerCase() === "closed";
+  if (closed) return ["status"];
+  const hasCollateral = (state.collateral?.length ?? 0) > 0;
+  const owesPrincipal = state.balances.principalOutstanding > 0;
+  return [
+    ...(started ? ["fee"] as const : []),
+    ...(isActive(state.status) && state.balances.unappliedCash > 0 ? ["applyCash", "refundCash"] as const : []),
+    "addCollateral",
+    ...(hasCollateral ? ["revalueCollateral", "removeCollateral"] as const : []),
+    ...(started ? ["pik", "status", "restructure"] as const : []),
+    ...(started && owesPrincipal ? ["writeOff"] as const : [])
+  ];
+}

@@ -29,6 +29,28 @@ export interface LoanServicingState {
   lastAccrualDate: string | null;
   lastPaymentDate: string | null;
   servicingRevision: number;
+  isPikToggled?: boolean;
+  collateral?: LoanCollateral[] | null;
+}
+
+export interface LoanCollateral {
+  collateralId: string;
+  collateralType: string | number;
+  description: string;
+  estimatedValue: number;
+  currency: LoanCurrency;
+  appraisalDate: string;
+}
+
+/** Terms are sent back whole, so fields this client does not show survive a restructure. */
+export interface RestructureLoanRequest {
+  restructuringType: number;
+  reason: string;
+  effectiveDate: string;
+  newTerms: LoanContractDetail["currentTerms"] | null;
+  haircutAmount: number | null;
+  /** The server refuses the restructure if the terms changed after this version was read. */
+  expectedTermsVersion: number;
 }
 
 export interface LoanTermsRequest {
@@ -71,6 +93,7 @@ export interface LoanContractDetail {
   effectiveDate: string;
   activationDate: string | null;
   borrower: { borrowerName: string };
+  currentTermsVersion: number;
   currentTerms: Omit<LoanTermsRequest, "baseCurrency"> & { baseCurrency: LoanCurrency };
 }
 

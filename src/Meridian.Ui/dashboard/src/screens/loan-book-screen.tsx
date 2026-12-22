@@ -2,10 +2,9 @@
  * Direct-lending loan book for Portfolio → Loan book.
  *
  * Portfolio totals, a status census and one row per facility, plus the servicing record of the
- * selected facility: set-up, activation, drawdowns, accruals, payments, servicing journals and
- * reconciliation (loan-facility-setup.tsx, loan-servicing-panel.tsx). Fees, collateral, PIK,
- * write-offs, restructures and servicer statements have no client here and are named as absent in
- * the operator guide rather than stubbed.
+ * selected facility: every servicing command, servicing journals and reconciliation
+ * (loan-facility-setup.tsx, loan-servicing-panel.tsx). Servicer statements have no client here and
+ * are named as absent in the operator guide rather than stubbed.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -13,7 +13,7 @@ const loan = { loanId: "l1", facilityName: "Senior Facility" } as LoanContractDe
 /** Reads back whatever was submitted, as the host would after a lost response. */
 const readBack = (changes: Partial<LoanContractDetail["currentTerms"]> = {}) => servicing.getLoan.mockImplementation(async () => {
   const request = servicing.createLoan.mock.calls[0]![0];
-  return { ...request, status: 0, activationDate: null, currentTerms: { ...request.terms, ...changes } } as LoanContractDetail;
+  return { ...request, status: 0, activationDate: null, currentTermsVersion: 1, currentTerms: { ...request.terms, ...changes } } as LoanContractDetail;
 });
 
 async function fill(user: ReturnType<typeof userEvent.setup>) {

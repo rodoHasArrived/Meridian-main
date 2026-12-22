@@ -6,7 +6,7 @@
  * command succeeds or its inputs change. No development fixture stands in for these routes.
  */
 import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
-import { postJson } from "@/lib/api/http-client";
+import { postJson, putJson } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type {
   BookDrawdownRequest,
@@ -22,14 +22,19 @@ import type {
   LoanReconciliationException,
   LoanReconciliationResult,
   LoanReconciliationRun,
-  LoanServicingState
+  LoanServicingState,
+  RestructureLoanRequest
 } from "@/types/loan-servicing.types";
 
 const live = (options: ApiRequestOptions) => ({ ...options, allowDevelopmentFallback: false });
 const forLoan = (route: string, loanId: string) => route.replace("{loanId:guid}", encodeURIComponent(loanId));
 
 function command<T>(route: string, request: unknown, commandId: string): Promise<T> {
-  return postJson<T>(route, { command: request, metadata: { commandId, sourceSystem: "meridian.workstation", replayFlag: false } }, live({}));
+  return postJson<T>(route, envelope(request, commandId), live({}));
+}
+
+function envelope(request: unknown, commandId: string) {
+  return { command: request, metadata: { commandId, sourceSystem: "meridian.workstation", replayFlag: false } };
 }
 
 export const createLoan = (request: CreateLoanRequest, commandId: string) =>
@@ -93,3 +98,33 @@ export const resolveLoanReconciliationException = (exceptionId: string, resoluti
   postJson<LoanReconciliationException>(
     UI_API_ROUTES.DirectLendingReconciliationExceptionResolve.replace("{exceptionId:guid}", encodeURIComponent(exceptionId)),
     { resolutionNote, assignedTo: "" }, live({}));
+
+export const assessLoanFee = (loanId: string, request: { feeType: string; amount: number; effectiveDate: string; note: string | null }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingFees, loanId), request, commandId);
+
+export const writeOffLoan = (loanId: string, request: { amount: number; effectiveDate: string; reason: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingWriteOffs, loanId), request, commandId);
+
+export const changeLoanStatus = (loanId: string, request: { newStatus: number; reason: string; effectiveDate: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingStatusTransitions, loanId), request, commandId);
+
+export const restructureLoan = (loanId: string, request: RestructureLoanRequest, commandId: string) =>
+  command<LoanContractDetail>(forLoan(UI_API_ROUTES.DirectLendingRestructures, loanId), request, commandId);
+
+export const setLoanPik = (loanId: string, request: { enablePik: boolean; effectiveDate: string; reason: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingPik, loanId), request, commandId);
+
+export const addLoanCollateral = (loanId: string, request: { collateralType: number; description: string; estimatedValue: number; currency: number; appraisalDate: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingCollateral, loanId), request, commandId);
+
+export const revalueLoanCollateral = (loanId: string, request: { collateralId: string; newEstimatedValue: number; newAppraisalDate: string }, commandId: string) =>
+  putJson<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingCollateralValue, loanId), envelope(request, commandId), live({}));
+
+export const removeLoanCollateral = (loanId: string, request: { collateralId: string; reason: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingCollateralRemove, loanId), request, commandId);
+
+export const applyLoanUnappliedCash = (loanId: string, request: { amount: number; effectiveDate: string; breakdown: null; externalRef: string | null }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingUnappliedCashApply, loanId), request, commandId);
+
+export const refundLoanUnappliedCash = (loanId: string, request: { amount: number; effectiveDate: string; externalRef: string }, commandId: string) =>
+  command<LoanServicingState>(forLoan(UI_API_ROUTES.DirectLendingUnappliedCashRefund, loanId), request, commandId);

@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/loan-servicing.api";
 import { loanStatusLabel } from "@/screens/loan-book-screen.view-model";
 import { LoanReconciliationPanel } from "@/screens/loan-reconciliation-panel";
+import { LoanServicingAdjustments } from "@/screens/loan-servicing-adjustments";
 import { LoanServicingActions } from "@/screens/loan-servicing-actions";
 import { balanceFigures, buildReceiptRows, journalStatus, loanMoney, sortJournals, type LoanReceiptRow } from "@/screens/loan-servicing.view-model";
 import type { LoanCurrency } from "@/types/direct-lending.types";
@@ -133,7 +134,20 @@ export function LoanServicingPanel({ loanId, facilityName, currency, onChanged }
           </dl>
           {canManage === false
             ? <p className="text-xs text-muted-foreground">You can view this record. Recording servicing needs the Manage direct lending permission.</p>
-            : <LoanServicingActions loanId={loanId} currency={currency} state={record.state} onRecorded={recorded} />}
+            : (
+              <>
+                <LoanServicingActions loanId={loanId} currency={currency} state={record.state} onRecorded={recorded} />
+                <LoanServicingAdjustments loanId={loanId} currency={currency} state={record.state} onRecorded={recorded} />
+              </>
+            )}
+          {record.state.collateral?.length ? (
+            <div className="grid gap-1 text-xs">
+              <h4 className="text-sm font-semibold text-foreground">Collateral</h4>
+              <ul aria-label="Collateral" className="grid gap-1">
+                {record.state.collateral.map((item) => <li key={item.collateralId} className="text-muted-foreground"><span className="text-foreground">{item.description}</span> · <span className="font-mono">{loanMoney(item.estimatedValue, item.currency)}</span> · appraised {item.appraisalDate}</li>)}
+              </ul>
+            </div>
+          ) : null}
           <div className="grid gap-2">
             <h4 className="text-sm font-semibold text-foreground">Cash and allocations</h4>
             {record.receipts ? (

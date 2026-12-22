@@ -1153,6 +1153,16 @@ public static class UiApiRoutes
     public const string DirectLendingPayments = "/api/loans/{loanId:guid}/payments";
     /// <summary>Shows how a payment would be allocated, through the payment command's own decision. Records nothing.</summary>
     public const string DirectLendingPaymentPreview = "/api/loans/{loanId:guid}/payments/preview";
+    public const string DirectLendingFees = "/api/loans/{loanId:guid}/fees";
+    public const string DirectLendingWriteOffs = "/api/loans/{loanId:guid}/writeoffs";
+    public const string DirectLendingStatusTransitions = "/api/loans/{loanId:guid}/status-transitions";
+    public const string DirectLendingRestructures = "/api/loans/{loanId:guid}/restructures";
+    public const string DirectLendingPik = "/api/loans/{loanId:guid}/pik";
+    public const string DirectLendingCollateral = "/api/loans/{loanId:guid}/collateral";
+    public const string DirectLendingCollateralValue = "/api/loans/{loanId:guid}/collateral/value";
+    public const string DirectLendingCollateralRemove = "/api/loans/{loanId:guid}/collateral/remove";
+    public const string DirectLendingUnappliedCashApply = "/api/loans/{loanId:guid}/unapplied-cash/apply";
+    public const string DirectLendingUnappliedCashRefund = "/api/loans/{loanId:guid}/unapplied-cash/refund";
     public const string DirectLendingCashTransactions = "/api/loans/{loanId:guid}/cash-transactions";
     public const string DirectLendingPaymentAllocations = "/api/loans/{loanId:guid}/payment-allocations";
     public const string DirectLendingJournals = "/api/loans/{loanId:guid}/journals";

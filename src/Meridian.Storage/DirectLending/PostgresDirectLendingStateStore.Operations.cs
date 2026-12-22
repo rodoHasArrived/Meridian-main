@@ -1203,7 +1203,13 @@ public sealed partial class PostgresDirectLendingStateStore
         return results;
     }
 
-    public async Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: false, ct);
+
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingTenantOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: true, ct);
+
+    private async Task<IReadOnlyList<DirectLendingOutboxMessage>> ClaimOutboxMessagesAsync(int take, bool requireTenant, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -1214,6 +1220,7 @@ public sealed partial class PostgresDirectLendingStateStore
                 from {Qualified("outbox_message")}
                 where processed_at is null
                   and visible_after <= now()
+                  and (not @require_tenant or headers ->> 'tenantId' is not null)
                 order by occurred_at
                 limit @take
                 for update skip locked
@@ -1234,6 +1241,7 @@ public sealed partial class PostgresDirectLendingStateStore
                       message.last_error;
             """;
         command.Parameters.AddWithValue("take", take);
+        command.Parameters.AddWithValue("require_tenant", requireTenant);
 
         var results = new List<DirectLendingOutboxMessage>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
