@@ -82,7 +82,7 @@ public sealed class PageReadinessViewModel : BindableBase
     public async Task RefreshAsync(string? pageTag, CancellationToken ct = default)
     {
         var revision = Interlocked.Increment(ref _revision);
-        Apply(revision, null);
+        await ApplyAsync(revision, null).ConfigureAwait(false);
 
         if (_client is null || ResolvePagePath(pageTag) is not { } page)
         {
@@ -100,19 +100,20 @@ public sealed class PageReadinessViewModel : BindableBase
         }
 
         ct.ThrowIfCancellationRequested();
-        Apply(revision, readiness);
+        await ApplyAsync(revision, readiness).ConfigureAwait(false);
     }
 
-    private void Apply(int revision, SetupPageReadinessDto? readiness)
+    private async Task ApplyAsync(int revision, SetupPageReadinessDto? readiness)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
+        if (dispatcher is null || dispatcher.CheckAccess())
         {
-            _ = dispatcher.InvokeAsync(() => ApplyCurrent(revision, readiness));
+            ApplyCurrent(revision, readiness);
             return;
         }
 
-        ApplyCurrent(revision, readiness);
+        // Awaited so a finished refresh means the notice is up to date.
+        await dispatcher.InvokeAsync(() => ApplyCurrent(revision, readiness));
     }
 
     private void ApplyCurrent(int revision, SetupPageReadinessDto? readiness)
