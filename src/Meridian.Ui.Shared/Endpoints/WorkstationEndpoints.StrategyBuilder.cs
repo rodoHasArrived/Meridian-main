@@ -415,6 +415,7 @@ public static partial class WorkstationEndpoints
 
         MapStrategyBuilderDiscoveryEndpoints(group, jsonOptions);
         MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
+        MapStrategyBuilderTrialEndpoints(group, jsonOptions);
     }
 
     /// <summary>Maps one research study: a posted request answered from repeated in-memory backtests.</summary>
