@@ -57,15 +57,9 @@
     "src/features/first-run/first-run-screen.tsx": 1,
     "src/features/private-capital-lifecycle/private-capital-lifecycle-panel.tsx": 2,
     "src/screens/accounting-screen.consolidation-results.tsx": 2,
-    "src/screens/accounting-screen.factor-paydown-panel.tsx": 1,
     "src/screens/accounting-screen.manual-journal-panel.tsx": 2,
-    "src/screens/accounting-screen.onboarding-panel.tsx": 1,
     "src/screens/accounting-screen.prepare-next-period-calendar.tsx": 1,
-    "src/screens/data-screen.corporate-action-inbox.tsx": 2,
-    "src/screens/reporting-income-comparison.tsx": 1,
-    "src/screens/reporting-retained-amounts.tsx": 1,
-    "src/screens/reporting-screen.report-writer.tsx": 1,
-    "src/screens/statement-import-preview.tsx": 1
+    "src/screens/reporting-screen.report-writer.tsx": 1
   },
   "handRolledNumberFormatting": {
     "src/components/charts/CorrelationHeatmap.tsx": 1,
@@ -134,7 +128,7 @@
     "src/screens/asset-detail-screen.tsx": 1,
     "src/screens/settings-screen.brokerage-sections.tsx": 1,
     "src/screens/statement-import-panel.tsx": 9,
-    "src/screens/statement-import-preview.tsx": 3
+    "src/screens/statement-import-preview.tsx": 2
   },
   "rawSelects": {
     "src/components/ui/select.tsx": 2
@@ -217,15 +211,9 @@
   },
   "rawScreenTables": {
     "src/screens/accounting-screen.consolidation-results.tsx": 2,
-    "src/screens/accounting-screen.factor-paydown-panel.tsx": 1,
     "src/screens/accounting-screen.manual-journal-panel.tsx": 2,
-    "src/screens/accounting-screen.onboarding-panel.tsx": 1,
     "src/screens/accounting-screen.prepare-next-period-calendar.tsx": 1,
-    "src/screens/data-screen.corporate-action-inbox.tsx": 2,
-    "src/screens/reporting-income-comparison.tsx": 1,
-    "src/screens/reporting-retained-amounts.tsx": 1,
-    "src/screens/reporting-screen.report-writer.tsx": 1,
-    "src/screens/statement-import-preview.tsx": 1
+    "src/screens/reporting-screen.report-writer.tsx": 1
   },
   "hardCodedColorLiterals": {
     "src/screens/cash-ladder-screen.tsx": 12,
