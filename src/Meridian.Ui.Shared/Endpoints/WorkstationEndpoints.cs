@@ -1326,6 +1326,7 @@ public static partial class WorkstationEndpoints
 
         MapCrossStrategyPortfolioRoutes(portfolioGroup, jsonOptions);
         MapHoldingsLossStudyRoute(portfolioGroup, jsonOptions);
+        MapHoldingsScenarioRoute(portfolioGroup, jsonOptions);
         app.MapGet("/workstation", (IWebHostEnvironment environment) => ServeWorkstationIndex(environment))
             .DeclareOpenRead("Browser workstation shell HTML; it carries no operator data, and the session middleware redirects an unauthenticated caller to /login before it is served. Every governed read the loaded shell then makes is declared on its own route.").ExcludeFromDescription();
 

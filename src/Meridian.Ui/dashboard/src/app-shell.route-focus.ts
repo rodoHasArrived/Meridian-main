@@ -4,6 +4,7 @@ import { resolveWorkstationRoutePresentation, type WorkstationRoutePresentation 
 import { VIEW_STATE_QUERY_KEY } from "@/lib/view-state-envelope";
 import { REPORTING_WORK_SELECTION_PARAM } from "@/components/meridian/reporting-hub.selection";
 import { LOSS_STUDY_QUERY_KEYS } from "@/screens/portfolio-loss-study.form";
+import { SCENARIO_QUERY_KEYS } from "@/screens/portfolio-scenario.form";
 import { RECONCILIATION_VIEW_QUERY_KEYS } from "@/screens/reconciliation-view-state";
 
 export interface AppShellRouteFocusState {
@@ -88,7 +89,7 @@ function routeFocusSearch(pathname: string, search: string): string {
   } else {
     params.delete(isReporting ? REPORTING_WORK_SELECTION_PARAM : VIEW_STATE_QUERY_KEY);
     if (isPortfolio) {
-      for (const key of LOSS_STUDY_QUERY_KEYS) params.delete(key);
+      for (const key of [...LOSS_STUDY_QUERY_KEYS, ...SCENARIO_QUERY_KEYS]) params.delete(key);
     }
   }
   const focusSearch = params.toString();
