@@ -324,6 +324,22 @@ Risk uses actual face/factors with security, issuer, currency and maturity cover
 dated curve pillars and spread widening are analytical scenarios. Rate DV01 reprojects future
 floating income; CS01 changes discount spread. Retain run IDs for risk/comparison retrieval.
 
+### Check bond analytics with a second engine
+
+Select **Independent check** in the browser **Bond analytics** panel, or add `independentCheck=true` to
+`GET /api/reference-data/bonds/{securityId}/analytics`. The QLNet schedule check rebuilds fixed, zero-coupon
+and floating (`bond-analytics-v3`) bonds from their declared terms. It never changes the Meridian figures.
+
+For a floating bond, **Independent floating resets** lists each remaining reset: observed or projected,
+index rate, spread and coupon rate on both sides. Start there when the check diverges. A wrong index can
+hide behind a cap or floor while every payment still matches.
+
+- **Agreed** means both engines reached the same figures from the same retained fixings and curve. It does
+  not show that those inputs are right or that future resets will match the curve.
+- **Not comparable** states what is missing or unsupported: for example a missing observed fixing, a curve
+  rate above 1 (ambiguous unit), a long stub, or a simple-yield coupon bond. Correct the retained evidence or use another check.
+- Caps and floors are compared at intrinsic value. Neither side values their volatility.
+
 ### Compare simultaneous rate and spread stress
 
 In **Portfolio cash ladder → Account bond income planning → Portfolio rate and credit risk**,

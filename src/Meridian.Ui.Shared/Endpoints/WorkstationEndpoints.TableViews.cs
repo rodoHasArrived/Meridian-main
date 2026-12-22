@@ -198,7 +198,9 @@ public static partial class WorkstationEndpoints
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
             "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
-            "broker-financing-currency-totals", "broker-financing-accounts");
+            "broker-financing-currency-totals", "broker-financing-accounts",
+            // Mirrors /api/portfolio/broker-account-changes.
+            "broker-account-changes");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
@@ -211,7 +213,8 @@ public static partial class WorkstationEndpoints
             "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
-            "capital-posting-by-currency", "capital-posting-sources");
+            "capital-posting-by-currency", "capital-posting-sources",
+            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
             "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");

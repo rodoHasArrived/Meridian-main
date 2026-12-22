@@ -31,6 +31,7 @@ and evidence available to each author; they do not establish current delivery or
 
 | Review | Scope at the time of review |
 |---|---|
+| [External financial connectivity review: what changed at the broker between syncs (2026-12-22)](reviews/financial-connectivity/financial-connectivity-review-2026-12-22-broker-account-changes.md) | A retained history of each linked broker account's reported condition, and stale marking on the entitlement report; continues the 21 December review |
 | [External financial connectivity review: what is borrowed, and how much room is left (2026-12-21)](reviews/financial-connectivity/financial-connectivity-review-2026-12-21-broker-financing-capacity.md) | Broker financing figures the adapters read but account sync dropped; continues the 14 December review |
 | [External financial connectivity review: what a connection can do, by whose word (2026-12-14)](reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md) | Account capabilities declared by adapters instead of assumed from the connection type; continues the 13 December review |
 | [Which broker observations can support a performance figure? (2026-12-14)](reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md) | Missing versus zero broker cash observations and the read workflow built on them; follows the transfer evidence review |
@@ -53,6 +54,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.
 - [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
 - [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.

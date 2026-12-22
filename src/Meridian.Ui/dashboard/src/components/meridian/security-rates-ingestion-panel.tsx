@@ -11,6 +11,7 @@ import {
   getRateObservations, getRateCurveDefinitions, ingestRates,
   type RateConstructionMethod, type RateCurveDefinition, type RateCurveVersion, type SecurityRateObservation
 } from "@/lib/api/security-rates.api";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface SecurityRatesIngestionPanelProps {
   securityId: string;
@@ -107,7 +108,7 @@ export function SecurityRatesIngestionPanel({ securityId, loadObservations = get
           <div><dt className="text-muted-foreground">Source / role / currency</dt><dd>{observation.provider} / {observation.kind} / {observation.currency ?? "Unspecified"}</dd></div>
           <div><dt className="text-muted-foreground">Original value / units</dt><dd>{observation.originalValue} / {observation.sourceUnits} ({observation.unit})</dd></div>
           <div><dt className="text-muted-foreground">Observed / published</dt><dd>{observation.observationDate} / {observation.publishedAt ?? "Publication time unavailable"}</dd></div>
-          <div><dt className="text-muted-foreground">Vintage / retrieved</dt><dd>{observation.vintageDate ?? "Vintage unavailable"} – {observation.vintageEndDate ?? "unknown"} / {observation.retrievedAt}</dd></div>
+          <div><dt className="text-muted-foreground">Vintage / retrieved</dt><dd>{observation.vintageDate ?? "Vintage unavailable"} – {observation.vintageEndDate ?? "unknown"} / <TimeText value={observation.retrievedAt} precision="second" /></dd></div>
           <div><dt className="text-muted-foreground">Transformation</dt><dd>{observation.transformation}</dd></div>
         </dl>
         {observation.kind === "TreasuryConstantMaturityYield" ? <StatusBanner tone="warning" title="Treasury par yield needs construction" detail="A constant-maturity yield is not a zero rate or discount factor. Supply factors from a reviewed construction, such as a par-curve bootstrap, and describe its conventions." /> : null}

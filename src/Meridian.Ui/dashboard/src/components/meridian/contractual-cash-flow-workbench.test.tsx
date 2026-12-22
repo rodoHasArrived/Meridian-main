@@ -87,7 +87,7 @@ describe("ContractualCashFlowWorkbench", () => {
     expect(subjectId).toBe("loan-1");
     expect(request.runId).toBeTruthy();
     expect(request.projection).toEqual(api.previewContractualCashFlows.mock.calls[0][2]);
-    expect(screen.getByLabelText("Retained run")).toHaveTextContent(`Run ${request.runId} retained 2026-10-31T10:00:00Z by operator-a`);
+    expect(screen.getByLabelText("Retained run")).toHaveTextContent(`Run ${request.runId} retained Oct 31, 2026, 10:00:00 UTC by operator-a`);
     expect(screen.queryByTestId("retained-draft-check-target")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retain run" })).toBeDisabled();
   });

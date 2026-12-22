@@ -4,6 +4,7 @@ using Meridian.Execution;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Tests.Shared.Execution;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -100,16 +101,8 @@ public sealed class PromotionDecisionChainScenarioTests
 
         // ---- STEP 4: record the fill in the paper session ----
 
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "AAPL",
-            Quantity = 10,
-            FillPrice = 175m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("AAPL", 10m, 175m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         // ---- STEP 5: verify the audit trail has the order evidence ----
 

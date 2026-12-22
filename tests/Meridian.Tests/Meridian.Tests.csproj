@@ -103,6 +103,7 @@
     <Compile Remove="@(StorageCoreTestSource)" />
     <Compile Remove="@(ExecutionTestSource)" />
     <Compile Include="../Shared/Ledger/CanonicalCashFlowTestData.cs" Link="Shared/Ledger/CanonicalCashFlowTestData.cs" />
+    <Compile Include="../Shared/Execution/PaperFillReports.cs" Link="Shared/Execution/PaperFillReports.cs" />
   </ItemGroup>
 
   <Import Project="..\..\src\Meridian.QuantScript.Worker\QuantScriptWorker.Sidecar.targets" />

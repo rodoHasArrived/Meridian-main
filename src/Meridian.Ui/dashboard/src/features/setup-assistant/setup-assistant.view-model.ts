@@ -1,4 +1,5 @@
 import type { DesignSystemSeverity } from "@/design-system/status";
+import { formatDecimal } from "@/lib/format";
 import type {
   SetupAssistantPlanDto,
   SetupCapabilityDto,
@@ -121,5 +122,5 @@ export function selectProfileRequest(profileId: string): UpdateSetupAssistantPro
 export function formatFreeSpace(bytes: number | null): string {
   if (bytes === null || bytes < 0) return "unknown";
   const gib = bytes / 1024 ** 3;
-  return gib >= 1 ? `${gib.toFixed(1)} GiB free` : `${Math.round(bytes / 1024 ** 2)} MiB free`;
+  return gib >= 1 ? `${formatDecimal(gib, 1)} GiB free` : `${Math.round(bytes / 1024 ** 2)} MiB free`;
 }
