@@ -6,6 +6,7 @@ import { Drawer, DrawerBody, DrawerFooter } from "@/components/ui/drawer";
 import { ProofDrawer } from "@/components/meridian/proof-drawer";
 import { getFinancialRecordExplorerRecord } from "@/lib/api";
 import type { FinancialRecordExplorerDto, FinancialRecordExplorerId, FinancialRecordExplorerSelectedRecordDto } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 export type EntityKind = "record" | "symbol" | "security" | "account" | "run" | "journal" | "entity";
 
@@ -76,7 +77,7 @@ export function EntityInspectorProvider({ children, scopeKey, sessionIdentity, r
             <h3 className="font-semibold">Recent activity</h3>
             {record.activity === undefined ? <p className="text-muted-foreground">This source has not supplied activity history.</p>
               : record.activity.length === 0 ? <p>No activity was returned by this source.</p>
-                : <ol className="space-y-2">{record.activity.map((item) => <li key={item.id}>{item.label} <time className="block text-xs text-muted-foreground" dateTime={item.occurredAt}>{item.occurredAt}</time></li>)}</ol>}
+                : <ol className="space-y-2">{record.activity.map((item) => <li key={item.id}>{item.label} <TimeText className="block text-xs text-muted-foreground" value={item.occurredAt} precision="second" /></li>)}</ol>}
           </section>
           <section aria-label="Entity linked evidence" className="space-y-2">
             <h3 className="font-semibold">Linked evidence</h3>

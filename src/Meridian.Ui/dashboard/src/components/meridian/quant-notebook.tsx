@@ -26,6 +26,7 @@ import type { ChartEvidenceProof } from "@/components/charts/chart-evidence";
 import type { CellKind, CellOutput, QuantTrade } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 /** Map a `Badge` variant onto a Concrete operator-severity status string so notebook cell
  * execution states resolve to the right severity color through the shared `SeverityBadge`
@@ -598,7 +599,7 @@ function CellOutputLine({ line, proof }: { line: CellOutput; proof?: ChartEviden
       {prefix && <span className="opacity-60">{prefix}</span>}
       {line.text}
       {line.timestamp && (
-        <span className="ml-2 text-muted-foreground opacity-50">{line.timestamp}</span>
+        <span className="ml-2 text-muted-foreground opacity-50"><TimeText value={line.timestamp} fallback={line.timestamp} precision="second" /></span>
       )}
     </div>
   );

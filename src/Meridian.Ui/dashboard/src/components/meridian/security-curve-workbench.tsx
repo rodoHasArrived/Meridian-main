@@ -12,6 +12,8 @@ import { DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-fo
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { defineSecurityCurve, listSecurityCurves, listCurveVersionHeaders, getCurveVersion, type CurveVersionHeader, publishSecurityCurve } from "@/lib/api/security-curves.api";
 import type { DefineSecurityCurveRequest, SecurityCurveDefinition, SecurityCurvePoint, SecurityCurveVersion } from "@/types/security-curves.types";
+import { TimeText } from "@/components/ui/time-text";
+import { formatTimestamp } from "@/lib/format";
 
 const emptyDefinition: DefineSecurityCurveRequest = {
   curveKey: "", kind: "Discount", currency: "", indexName: null, tenor: null,
@@ -256,13 +258,13 @@ export function SecurityCurveWorkbench() {
       </details>
       {chosen ? <>
         <p className="break-all text-xs">{chosen.curveKey} · {chosen.kind} · {chosen.currency} · {chosen.indexName ?? "No index"} · {chosen.dayCount} · {chosen.interpolation} · source {chosen.source} · ID {chosen.curveId}</p>
-        <FormGrid columns={2}>{(["Inspect version", "Compare version"] as const).map((label, index) => <FormRow key={label} label={label} labelFor={`${id}-history-${index}`}><Select id={`${id}-history-${index}`} value={index === 0 ? left : right} onChange={(e) => index === 0 ? setLeft(e.target.value) : setRight(e.target.value)}><option value="">Select retained version</option>{history.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · as of {row.asOf} · recorded {row.recordedAt}</option>)}</Select></FormRow>)}</FormGrid>
+        <FormGrid columns={2}>{(["Inspect version", "Compare version"] as const).map((label, index) => <FormRow key={label} label={label} labelFor={`${id}-history-${index}`}><Select id={`${id}-history-${index}`} value={index === 0 ? left : right} onChange={(e) => index === 0 ? setLeft(e.target.value) : setRight(e.target.value)}><option value="">Select retained version</option>{history.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · as of {row.asOf} · recorded {formatTimestamp(row.recordedAt, { precision: "second" })}</option>)}</Select></FormRow>)}</FormGrid>
         {!loading && !historyLoading && !loadFailed && history.length === 0 ? <p>No retained versions. Publish pillars to make this curve selectable for calculations.</p> : null}
         {detailError ? <StatusBanner tone="danger" title="Curve version unavailable" detail={detailError} role="alert" />
           : pending ? <p role="status">Loading retained pillars…</p> : null}
         {leftVersion || rightVersion ? <DenseDataTable columns={pillarColumns} rows={comparedPillars} getRowId={(row) => row.date}
           ariaLabel="Retained curve pillars" caption="Retained curve pillars" emptyText="No retained pillars are available for these versions." /> : null}
-        {[leftVersion, rightVersion].filter((row): row is SecurityCurveVersion => row !== undefined).map((row, index) => <p key={`${row.curveVersionId}-${index}`} className="break-all text-xs">v{row.version} · {row.curveVersionId} · as of {row.asOf} · recorded {row.recordedAt} · sourced {row.sourcedAt ?? "Unspecified"} · {row.source} · publisher {row.publishedBy}<br /><span className="font-mono">SHA-256 {row.contentSha256}</span></p>)}
+        {[leftVersion, rightVersion].filter((row): row is SecurityCurveVersion => row !== undefined).map((row, index) => <p key={`${row.curveVersionId}-${index}`} className="break-all text-xs">v{row.version} · {row.curveVersionId} · as of {row.asOf} · recorded <TimeText value={row.recordedAt} precision="second" /> · sourced {row.sourcedAt ?? "Unspecified"} · {row.source} · publisher {row.publishedBy}<br /><span className="font-mono">SHA-256 {row.contentSha256}</span></p>)}
         <details><summary className="cursor-pointer text-sm font-semibold">Publish curve version</summary>
           <form aria-label="Curve version publication" onSubmit={publish}><fieldset className="mt-3 space-y-3" disabled={busy || readDenied || writeDenied}>
             <p className="text-xs">Append-only publication. {chosen.kind === "Forward" ? "Enter annual fractions (0.04 = 4%)." : chosen.kind === "Discount" ? "Enter positive discount factors no greater than 1, decreasing with maturity." : "Enter positive inflation index levels."}</p>

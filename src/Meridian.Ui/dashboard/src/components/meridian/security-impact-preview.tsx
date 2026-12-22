@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SecurityResearchLineage } from "@/components/meridian/security-research-lineage";
 import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
 import { getImpactReportReferences, type SecurityImpactReportReferences, getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
+import { TimeText } from "@/components/ui/time-text";
 
 export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion }: {
   receiptId: string;
@@ -33,7 +34,7 @@ export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurity
   if (error) return <p role="alert">{error}</p>;
   if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
   return <section aria-label="Retained edit impact" className="space-y-3 rounded border p-3 text-sm">
-    <p>Canonical version {receipt.canonicalVersion} · Economic date {receipt.asOf} · Captured {receipt.capturedAt}</p>
+    <p>Canonical version {receipt.canonicalVersion} · Economic date {receipt.asOf} · Captured <TimeText value={receipt.capturedAt} precision="second" /></p>
     <p>Retained fund profile: {receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
     <p className="font-medium">Accounting owns restatement decisions. This preview changes no reports or postings.</p>
     <p>Books: {receipt.books.completeness}. {receipt.books.basis}</p>
