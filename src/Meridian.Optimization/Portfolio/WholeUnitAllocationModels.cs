@@ -39,11 +39,12 @@ public sealed record WholeUnitAsset(string AssetId, string Currency, decimal Tar
     public decimal PurchaseTaxRate { get; init; }
 
     /// <summary>
-    /// Tax on realized gains as a fraction, with the average cost per unit it applies to. Losses earn no credit. Lot choice,
+    /// Tax on realized gains as a fraction, with the average cost it applies to. The cost is quoted like <see cref="Price"/>, before the
+    /// multiplier and without accrued interest, so gain is (sale price − cost) × multiplier. Losses earn no credit. Lot choice,
     /// holding periods and wash sales belong to <see cref="LotRelief.LotReliefOptimizer"/>.
     /// </summary>
     public decimal GainTaxRate { get; init; }
-    public decimal? CostPerUnit { get; init; }
+    public decimal? CostPrice { get; init; }
 
     /// <summary>The date a trade agreed now would settle. Give it for every asset or for none.</summary>
     public DateOnly? SettlesOn { get; init; }
@@ -68,14 +69,17 @@ public sealed record WholeUnitAllocationRequest(string Currency, decimal Availab
     /// <summary>
     /// Whether sale proceeds may pay for purchases. Off by default. With settlement dates, only proceeds that settle on or
     /// before a purchase settles can fund it; without them, every trade is assumed to settle together.
-    /// Proceeds of a new short sale never fund a purchase: its margin is set aside from the day it settles.
+    /// Proceeds of a short sale never fund a purchase, because they are held as margin.
     /// </summary>
     public bool SaleProceedsFundPurchases { get; init; }
 
     /// <summary>Whether short positions may be opened or kept. Requires both limits below and <see cref="AllowSales"/>.</summary>
     public bool AllowShortPositions { get; init; }
 
-    /// <summary>Cash to hold per unit of short market value, including the sale proceeds (1.5 is 150%). At least 1, so proceeds are never spent.</summary>
+    /// <summary>
+    /// Cash to hold per unit of short market value, including the sale proceeds (1.5 is 150%). At least 1, so proceeds are never spent.
+    /// It applies on every settlement date given. An account already below it may not fall further, and must meet it once everything settles.
+    /// </summary>
     public decimal? ShortMarginRate { get; init; }
 
     /// <summary>Largest sum of absolute position values as a fraction of portfolio value.</summary>

@@ -19,6 +19,7 @@ public sealed partial class WholeUnitAllocator
     // Above these the binary64 model can no longer resolve a cent, or integer steps, reliably.
     private const decimal MaxPortfolioValue = 1_000_000_000_000m;
     private const decimal MaxLots = 1_000_000_000m;
+    private const decimal MaxLotsWithOrderFee = 100_000_000m;
 
     private readonly OptimizationEngine _engine;
 
@@ -56,14 +57,17 @@ public sealed partial class WholeUnitAllocator
         var book = new Book(request, portfolioValue, [.. request.Assets.Select(asset => Terms.From(asset, request, portfolioValue))]);
         foreach (var term in book.Terms.Where(static t => t.MaxBuyLots > MaxLots || t.MaxSellLots > MaxLots))
             issues.Add($"'{term.Asset.AssetId}' could trade more than {MaxLots} increments; use a larger quantity increment or a maximum quantity.");
+        // The order switch is resolved to a billionth, so beyond this a single increment could slip past its fee.
+        foreach (var term in book.Terms.Where(static t => t.HasOrderSwitch && Math.Max(t.MaxBuyLots, t.MaxSellLots) is > MaxLotsWithOrderFee and <= MaxLots))
+            issues.Add($"'{term.Asset.AssetId}' has a minimum or per-order fee and could trade more than {MaxLotsWithOrderFee} increments; use a larger quantity increment.");
         if (issues.Count > 0)
             return Refused(request, tolerances, portfolioValue, issues);
 
         var assumptions = Assumptions(request);
         WholeUnitPlan[] comparison =
         [
-            book.Evaluate(RoundDownMethod, book.Round(greedy: false)),
-            book.Evaluate(GreedyMethod, book.Round(greedy: true)),
+            book.Evaluate(RoundDownMethod, book.Round(greedy: false, cancellationToken)),
+            book.Evaluate(GreedyMethod, book.Round(greedy: true, cancellationToken)),
         ];
         var unreachable = book.Terms.Where(static t => t.MinNetLots > t.MaxNetLots)
             .Select(static t => $"'{t.Asset.AssetId}' has no whole increment between its minimum and maximum quantity.").ToList();
@@ -71,7 +75,27 @@ public sealed partial class WholeUnitAllocator
             return Unusable(request, OptimizationStatus.Infeasible, WithoutSolver(OptimizationStatus.Infeasible, tolerances, unreachable),
                 portfolioValue, comparison, unreachable, assumptions);
 
-        var solved = _engine.Solve(BuildProblem(book), tolerances, cancellationToken);
+        // The solver accepts quantities within a billionth of whole, so its answer can overspend by a fraction of a cent once rounded.
+        // Solve again with that much set aside rather than refuse a request that has a valid answer.
+        var n = book.Terms.Length;
+        var lots = new decimal[n];
+        var cushion = 0m;
+        OptimizationResult solved;
+        for (var attempt = 0; ; attempt++)
+        {
+            solved = _engine.Solve(BuildProblem(book, cushion), tolerances, cancellationToken);
+            if (!solved.IsUsable)
+                break;
+            // Publish whole increments only. Buying and selling the same asset nets to one trade, which never costs more.
+            for (var i = 0; i < n; i++)
+                lots[i] = Math.Round((decimal)solved.Solution![i]) - Math.Round((decimal)solved.Solution[n + i]);
+            var excess = book.Excess(lots);
+            if (excess == 0m || attempt == 2 || cushion + 2m * excess > request.MonetaryTolerance)
+                break;
+            cushion += 2m * excess;
+        }
+        if (cushion > 0m)
+            assumptions.Insert(assumptions.Count - 1, $"The search kept {cushion} {request.Currency} aside to absorb solver rounding.");
         if (!solved.IsUsable)
         {
             var diagnostics = solved.Diagnostics.ToList();
@@ -80,11 +104,6 @@ public sealed partial class WholeUnitAllocator
             return Unusable(request, solved.Status, solved, portfolioValue, comparison, diagnostics, assumptions);
         }
 
-        // Publish whole increments only. Buying and selling the same asset nets to one trade, which never costs more.
-        var n = book.Terms.Length;
-        var lots = new decimal[n];
-        for (var i = 0; i < n; i++)
-            lots[i] = Math.Round((decimal)solved.Solution![i]) - Math.Round((decimal)solved.Solution[n + i]);
         var plan = book.Evaluate(OptimizedMethod, lots);
         var rejected = plan.Breaches.ToList();
         // The solver stops within a relative gap, which exceeds a cent on very large tracking costs.
@@ -93,7 +112,7 @@ public sealed partial class WholeUnitAllocator
             if (plan.TrackingCost > method.TrackingCost + tie)
                 rejected.Add($"{method.Method} tracks at {method.TrackingCost} against the optimised {plan.TrackingCost}; the proposal is dominated.");
         // An almost-zero "order placed" switch could hide a fixed fee from the solver, so its objective must survive the decimal recount.
-        if (plan.TrackingCost > (decimal)solved.Objective!.Value + tie + portfolioValue * 0.000001m)
+        if (plan.TrackingCost > (decimal)solved.Objective!.Value + tie + portfolioValue * 0.00000001m)
             rejected.Add($"The whole quantities cost {plan.TrackingCost}, more than the {solved.Objective.Value:0.####} the solver optimised.");
         return rejected.Count > 0
             ? Unusable(request, OptimizationStatus.VerificationFailed, solved, portfolioValue, comparison,

@@ -19,7 +19,7 @@ public sealed partial class WholeUnitAllocator
             var askTrade = increment * (asset.Ask ?? asset.Price) * asset.Multiplier;
             var bidTrade = increment * (asset.Bid ?? asset.Price) * asset.Multiplier;
             var midTrade = increment * asset.Price * asset.Multiplier;
-            var gainTax = asset.CostPerUnit is { } cost ? Math.Max(0m, bidTrade - increment * cost) * asset.GainTaxRate : 0m;
+            var gainTax = asset.CostPrice is { } cost ? Math.Max(0m, bidTrade - increment * cost * asset.Multiplier) * asset.GainTaxRate : 0m;
 
             var current = asset.CurrentQuantity * UnitValue(asset);
             var target = (request.AllowShortPositions ? asset.TargetWeight : Math.Max(0m, asset.TargetWeight)) * portfolioValue;
@@ -33,7 +33,8 @@ public sealed partial class WholeUnitAllocator
             // Sales may also raise cash, so a long holding can go to zero. Only a short target or a negative maximum goes below it.
             var sellLots = request.AllowSales ? Math.Max(0m, decimal.Floor(asset.CurrentQuantity / increment)) : 0m;
             if (request.AllowShortPositions && asset.GainTaxRate == 0m)
-                sellLots = new[] { sellLots, decimal.Ceiling((current - target) / lotValue), -(maxNet ?? 0m) }.Max();
+                // Rounded up: the lot that crosses zero can still raise needed cash from an odd-lot holding.
+                sellLots = new[] { decimal.Ceiling(Math.Max(0m, asset.CurrentQuantity) / increment), decimal.Ceiling((current - target) / lotValue), -(maxNet ?? 0m) }.Max();
             return new(asset, lotValue, current, target,
                 increment * asset.FeePerUnit + askTrade * asset.FeeRate, increment * asset.FeePerUnit + bidTrade * asset.FeeRate,
                 askTrade - midTrade + askTrade * asset.PurchaseTaxRate, midTrade - bidTrade + gainTax,
@@ -71,14 +72,27 @@ public sealed partial class WholeUnitAllocator
 
         public decimal MarginRate => Request.ShortMarginRate ?? 0m;
 
-        /// <summary>Settlement dates on which purchases must already be funded. Empty when proceeds cannot fund them or no dates were given.</summary>
-        public DateOnly[] FundingDates { get; } = !Request.SaleProceedsFundPurchases ? []
-            : [.. Request.Assets.Where(static a => a.SettlesOn is not null).Select(static a => a.SettlesOn!.Value).Distinct().Order()];
+        /// <summary>Settlement dates, in order. Empty when none were given and everything settles together.</summary>
+        public DateOnly[] SettlementDates { get; } = [.. Request.Assets.Where(static a => a.SettlesOn is not null).Select(static a => a.SettlesOn!.Value).Distinct().Order()];
+
+        /// <summary>
+        /// Cash above the reserve and the margin on today's shorts: what trades settled so far may use, net of margin they release. Zero when
+        /// the account starts below that level, so that no settlement date leaves it further below.
+        /// </summary>
+        public decimal SettlementBudget { get; } = Math.Max(0m, Request.AvailableCash - Request.MinimumCash
+            - (Request.ShortMarginRate ?? 0m) * Terms.Sum(static t => t.CurrentShort));
 
         private decimal Score(decimal invested, decimal deviation, decimal costs)
             => deviation + Math.Abs(Request.AvailableCash - invested - TargetCash) + costs;
 
         private decimal EndingCash(Leg[] legs) => Request.AvailableCash - legs.Sum(static l => l.Paid) + legs.Sum(static l => l.Received);
+
+        /// <summary>How far whole quantities miss the cash and exposure limits, in currency.</summary>
+        public decimal Excess(decimal[] lots)
+        {
+            CashBreaches([.. lots.Select((count, i) => Terms[i].Trade(count))], out var excess);
+            return excess;
+        }
 
         public WholeUnitPlan Evaluate(string method, decimal[] lots)
         {
@@ -107,27 +121,42 @@ public sealed partial class WholeUnitAllocator
                 Score(legs.Sum(static l => l.Invested), legs.Sum(static l => l.Deviation), legs.Sum(static l => l.Costs)), breaches);
         }
 
-        private List<string> CashBreaches(Leg[] legs)
+        private List<string> CashBreaches(Leg[] legs) => CashBreaches(legs, out _);
+
+        /// <param name="excess">The largest amount any cash or exposure limit is missed by.</param>
+        private List<string> CashBreaches(Leg[] legs, out decimal excess)
         {
             var breaches = new List<string>();
+            var worst = 0m;
+            void Require(bool holds, decimal by, string breach)
+            {
+                if (holds)
+                    return;
+                breaches.Add(breach);
+                worst = Math.Max(worst, by);
+            }
+
             var ending = EndingCash(legs);
             var margin = MarginRate * legs.Sum(static l => l.Short);
-            if (ending < Request.MinimumCash + margin)
-                breaches.Add($"Ending cash {ending} is below the required {Request.MinimumCash}{(margin > 0m ? $" plus {margin} short margin" : string.Empty)}.");
+            Require(ending >= Request.MinimumCash + margin, Request.MinimumCash + margin - ending,
+                $"Ending cash {ending} is below the required {Request.MinimumCash}{(margin > 0m ? $" plus {margin} short margin" : string.Empty)}.");
             var paid = legs.Sum(static l => l.Paid);
-            if (!Request.SaleProceedsFundPurchases && paid > PurchaseBudget)
-                breaches.Add($"Purchases cost {paid}, more than the {PurchaseBudget} available without sale proceeds.");
-            foreach (var date in FundingDates)
+            Require(Request.SaleProceedsFundPurchases || paid <= PurchaseBudget, paid - PurchaseBudget, $"Purchases cost {paid}, more than the {PurchaseBudget} available without sale proceeds.");
+            var settled = new decimal[SettlementDates.Length];
+            for (var i = 0; i < legs.Length && settled.Length > 0; i++)
+                settled[Array.BinarySearch(SettlementDates, Terms[i].Asset.SettlesOn!.Value)] +=
+                    legs[i].Paid - legs[i].Received + MarginRate * (legs[i].Short - Terms[i].CurrentShort);
+            var used = 0m;
+            for (var d = 0; d < settled.Length; d++)
             {
-                // A new short is margined from the day it settles, so its proceeds cannot bridge a purchase.
-                var net = legs.Select((leg, i) => Terms[i].Asset.SettlesOn > date ? 0m
-                    : leg.Paid - leg.Received + MarginRate * Math.Max(0m, leg.Short - Terms[i].CurrentShort)).Sum();
-                if (net > PurchaseBudget)
-                    breaches.Add($"Trades settling by {date:yyyy-MM-dd} need {net}, more than the {PurchaseBudget} available by then.");
+                used += settled[d];
+                Require(used <= SettlementBudget, used - SettlementBudget,
+                    $"Trades settling by {SettlementDates[d]:yyyy-MM-dd} use {used} after margin, more than the {SettlementBudget} available by then.");
             }
             var gross = legs.Sum(static l => Math.Abs(l.Value));
-            if (gross > Request.MaximumGrossExposure * PortfolioValue)
-                breaches.Add($"Gross exposure {gross} is above {Request.MaximumGrossExposure} of portfolio value.");
+            if (Request.MaximumGrossExposure is { } limit)
+                Require(gross <= limit * PortfolioValue, gross - limit * PortfolioValue, $"Gross exposure {gross} is above {limit} of portfolio value.");
+            excess = worst;
             return breaches;
         }
 
@@ -135,7 +164,7 @@ public sealed partial class WholeUnitAllocator
         /// Conventional rounding: move each asset toward its target in whole increments without passing it, sales first and then the
         /// largest gap, as far as cash allows. Greedy then keeps buying the one affordable increment that most reduces tracking cost.
         /// </summary>
-        public decimal[] Round(bool greedy)
+        public decimal[] Round(bool greedy, CancellationToken ct)
         {
             var n = Terms.Length;
             var lots = new decimal[n];
@@ -158,6 +187,8 @@ public sealed partial class WholeUnitAllocator
 
             foreach (var i in Enumerable.Range(0, n).OrderByDescending(i => Terms[i].TargetValue - Terms[i].CurrentValue).ThenBy(static i => i))
             {
+                if (ct.IsCancellationRequested)
+                    return lots;
                 decimal low = 0m, high = Math.Min(Terms[i].MaxBuyLots, Math.Max(0m, Wanted(i)));
                 if (high == 0m)
                     continue;
@@ -176,7 +207,7 @@ public sealed partial class WholeUnitAllocator
             }
 
             // Every pass strictly improves and an asset gains at most one increment past its target, so 2n passes are ample.
-            for (var pass = 0; greedy && pass < 2 * n; pass++)
+            for (var pass = 0; greedy && pass < 2 * n && !ct.IsCancellationRequested; pass++)
             {
                 var (invested, deviation, costs) = (legs.Sum(static l => l.Invested), legs.Sum(static l => l.Deviation), legs.Sum(static l => l.Costs));
                 var (best, score) = (-1, Score(invested, deviation, costs));

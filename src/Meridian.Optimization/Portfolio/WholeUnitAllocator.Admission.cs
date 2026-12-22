@@ -73,10 +73,10 @@ public sealed partial class WholeUnitAllocator
         if (asset.FeePerUnit < 0m || asset.MinimumFee < 0m || asset.FeePerOrder < 0m || asset.FeeRate is < 0m or >= 1m
             || asset.PurchaseTaxRate is < 0m or >= 1m || asset.GainTaxRate is < 0m or > 1m)
             issues.Add($"'{id}' needs nonnegative fees, and fee and tax rates between 0 and 1.");
-        if (asset.GainTaxRate > 0m && asset.CurrentQuantity > 0m && request.AllowSales && asset.CostPerUnit is null)
-            issues.Add($"'{id}' has a gain tax rate but no cost per unit, so the tax on a sale is unknown.");
-        if (asset.CostPerUnit < 0m)
-            issues.Add($"'{id}' has a negative cost per unit.");
+        if (asset.GainTaxRate > 0m && asset.CurrentQuantity > 0m && request.AllowSales && asset.CostPrice is null)
+            issues.Add($"'{id}' has a gain tax rate but no cost, so the tax on a sale is unknown.");
+        if (asset.CostPrice < 0m)
+            issues.Add($"'{id}' has a negative cost.");
         if (asset.MinQuantity > asset.MaxQuantity)
             issues.Add($"'{id}' has contradictory quantity limits.");
 
@@ -137,7 +137,7 @@ public sealed partial class WholeUnitAllocator
                 : $"Prices older than {(request.MaximumPriceAge is { } age ? Hours(age) : "the stated")} hours at evaluation are refused. Source: {(string.IsNullOrWhiteSpace(request.PriceSource) ? "not supplied" : request.PriceSource)}.",
         ];
         if (request.AllowShortPositions)
-            list.Add($"Short positions keep {request.ShortMarginRate} times their value in cash. Borrow availability, borrow fees and dividends owed are not modelled.");
+            list.Add($"Short positions keep {request.ShortMarginRate} times their value in cash, on every settlement date given. Borrow availability, borrow fees and dividends owed are not modelled.");
         list.Add("This is a proposal. It places no order and changes no portfolio or accounting record.");
         return list;
     }

@@ -74,8 +74,9 @@ public sealed class WholeUnitAllocatorTests
                     AccruedInterestPerUnit = Chance(3) ? random.Next(0, 300) / 100m : 0m,
                     PurchaseTaxRate = Chance(3) ? 0.005m : 0m,
                     GainTaxRate = taxed ? 0.25m : 0m,
-                    CostPerUnit = taxed ? decimal.Round(price * random.Next(50, 130) / 100m, 2) : null,
+                    CostPrice = taxed ? decimal.Round(price * random.Next(50, 130) / 100m, 2) : null,
                     Multiplier = k == 2 ? 2m : 1m,
+                    QuantityIncrement = Chance(4) ? 2m : 1m,
                     CurrentQuantity = shorts && k == 2 ? random.Next(-2, 2) : random.Next(0, 4),
                     MinQuantity = Chance(6) ? 1m : null,
                     MaxQuantity = Chance(4) ? 5m : null,
@@ -129,13 +130,15 @@ public sealed class WholeUnitAllocatorTests
             var bottom = r.AllowShortPositions && x.GainTaxRate == 0m ? -(int)decimal.Ceiling(2m * value / Unit(k)) : 0;
             for (var q = bottom; q <= top; q++)
             {
+                if ((q - x.CurrentQuantity) % x.QuantityIncrement != 0m)
+                    continue;
                 if (q < x.MinQuantity || q > x.MaxQuantity || (q < x.CurrentQuantity && !r.AllowSales))
                     continue;
                 var (units, buying) = (Math.Abs(q - x.CurrentQuantity), q > x.CurrentQuantity);
                 var quote = (buying ? x.Ask : x.Bid) ?? x.Price;
                 var gross = units * quote * x.Multiplier;
                 var fee = units == 0m ? 0m : Math.Max(x.MinimumFee, units * x.FeePerUnit + gross * x.FeeRate) + x.FeePerOrder;
-                var tax = buying ? gross * x.PurchaseTaxRate : units * Math.Max(0m, quote * x.Multiplier - (x.CostPerUnit ?? 0m)) * x.GainTaxRate;
+                var tax = buying ? gross * x.PurchaseTaxRate : units * Math.Max(0m, (quote - (x.CostPrice ?? 0m)) * x.Multiplier) * x.GainTaxRate;
                 var interest = units * x.AccruedInterestPerUnit;
                 list.Add((Math.Abs(q * Unit(k) - x.TargetWeight * value), fee + tax + Math.Abs(gross - units * x.Price * x.Multiplier),
                     buying ? gross + interest + fee + tax : 0m, buying || units == 0m ? 0m : gross + interest - fee - tax,
@@ -158,18 +161,91 @@ public sealed class WholeUnitAllocatorTests
                         || (!r.SaleProceedsFundPurchases && paid > budget)
                         || Math.Abs(x.Value) + Math.Abs(y.Value) + Math.Abs(z.Value) > (r.MaximumGrossExposure ?? 1000m) * value)
                         continue;
-                    if (r.SaleProceedsFundPurchases && a[0].SettlesOn is not null)
-                    {
-                        // Cash locked by a short that was not there before is unavailable from its settlement date.
-                        decimal Locked(int k, decimal after) => (r.ShortMarginRate ?? 0m) * Math.Max(0m, Math.Max(0m, -after) - Math.Max(0m, -a[k].CurrentQuantity * Unit(k)));
-                        (DateOnly On, decimal Net)[] flows = [(a[0].SettlesOn!.Value, x.Out - x.In + Locked(0, x.Value)),
-                            (a[1].SettlesOn!.Value, y.Out - y.In + Locked(1, y.Value)), (a[2].SettlesOn!.Value, z.Out - z.In + Locked(2, z.Value))];
-                        if (flows.Any(f => flows.Where(g => g.On <= f.On).Sum(static g => g.Net) > budget))
-                            continue;
-                    }
+                    if (a[0].SettlesOn is not null && !EverySettlementDateHolds(r, [(x.Out - x.In, x.Value), (y.Out - y.In, y.Value), (z.Out - z.In, z.Value)], Unit))
+                        continue;
                     best = score;
                 }
         return best;
+    }
+
+    /// <summary>Walks the calendar: each day, cash less the reserve and margin on that day's shorts must be nonnegative, or no worse than at the start.</summary>
+    private static bool EverySettlementDateHolds(WholeUnitAllocationRequest r, (decimal Net, decimal After)[] trades, Func<int, decimal> unit)
+    {
+        var cash = r.AvailableCash;
+        var positions = r.Assets.Select((asset, k) => asset.CurrentQuantity * unit(k)).ToArray();
+        decimal Headroom() => cash - r.MinimumCash - (r.ShortMarginRate ?? 0m) * positions.Sum(static p => p < 0m ? -p : 0m);
+        var floor = Math.Min(0m, Headroom());
+        foreach (var day in r.Assets.Select(static asset => asset.SettlesOn!.Value).Distinct().Order())
+        {
+            for (var k = 0; k < trades.Length; k++)
+                if (r.Assets[k].SettlesOn == day)
+                {
+                    cash -= trades[k].Net;
+                    positions[k] = trades[k].After;
+                }
+            if (Headroom() < floor)
+                return false;
+        }
+        return true;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MarginOnAnExistingShort_CannotBeSpentUntilLaterProceedsArrive(bool proceeds)
+    {
+        // 1,000 cash with four short S needs 600 at 150%. B is sold for 1,000 on the 24th; ten A for the 23rd would leave no margin overnight.
+        var request = Request(1000m,
+            Asset("S", -0.25m, 100m) with { CurrentQuantity = -4m, SettlesOn = new DateOnly(2026, 12, 23) },
+            Asset("A", 0.625m, 100m) with { SettlesOn = new DateOnly(2026, 12, 23) },
+            Asset("B", 0m, 100m) with { CurrentQuantity = 10m, SettlesOn = new DateOnly(2026, 12, 24) }) with
+        { AllowSales = true, SaleProceedsFundPurchases = proceeds, AllowShortPositions = true, ShortMarginRate = 1.5m, MaximumGrossExposure = 1m };
+
+        var plan = Solved(Allocator.Allocate(request));
+        var overnight = 1000m - plan.PurchaseCash;
+        overnight.Should().BeGreaterThanOrEqualTo(1.5m * -plan.Lines[0].FinalValue);
+        plan.Lines[1].FinalQuantity.Should().BeLessThan(10m);
+    }
+
+    [Fact]
+    public void SubCentOverspend_IsSearchedAgain_NotRefused()
+    {
+        // Three units cost 100.00000002: a rounding error above the cash, and nearly whole to the solver. Two are affordable.
+        var result = Allocator.Allocate(Request(100m, Asset("A", 1m, 33.33333334m)));
+
+        Quantities(Solved(result)).Should().Equal(2m);
+        result.Plan!.EndingCash.Should().BeGreaterThanOrEqualTo(0m);
+    }
+
+    [Fact]
+    public void OrderFee_IsChargedOnASmallSaleFromAVeryLargeHolding()
+    {
+        // Selling 50 of 90 million units improves tracking by 2 x 50, less than the 500 charge, so nothing should trade.
+        var held = Asset("A", 0m, 1m) with { CurrentQuantity = 90_000_000m, FeePerOrder = 500m };
+        var request = Request(0m, held with { TargetWeight = 89_999_950m / 90_000_000m }) with { AllowSales = true };
+        Solved(Allocator.Allocate(request)).Lines[0].TradeQuantity.Should().Be(0m);
+
+        var tooMany = Allocator.Allocate(Request(0m, held with { TargetWeight = 0.5m, CurrentQuantity = 200_000_000m }) with { AllowSales = true });
+        tooMany.Diagnostics.Should().Contain(static d => d.Contains("per-order fee"));
+    }
+
+    [Fact]
+    public void OddLotSale_CanCrossZeroWhenShortsAreAllowed()
+    {
+        // 70 held in lots of 100, no cash and a 500 reserve. Selling one lot raises 1,000 and leaves 30 short, needing 450.
+        var plan = Solved(Allocator.Allocate(Request(0m, Asset("A", 1m, 10m) with { CurrentQuantity = 70m, QuantityIncrement = 100m }) with
+        { MinimumCash = 500m, AllowSales = true, AllowShortPositions = true, ShortMarginRate = 1.5m, MaximumGrossExposure = 1m }));
+
+        plan.Lines[0].FinalQuantity.Should().Be(-30m);
+        plan.EndingCash.Should().Be(1000m);
+    }
+
+    [Fact]
+    public void GainTax_ReadsCostInTheSameQuoteAsPrice()
+    {
+        // 1,000 face at 98 with cost 95: a gain of 30, taxed at 20%.
+        var bond = Asset("BOND", 0m, 98m) with { Multiplier = 0.01m, QuantityIncrement = 1000m, CurrentQuantity = 1000m, CostPrice = 95m, GainTaxRate = 0.2m };
+        Solved(Allocator.Allocate(Request(0m, bond) with { AllowSales = true })).Taxes.Should().Be(6m);
     }
 
     [Fact]
@@ -200,12 +276,12 @@ public sealed class WholeUnitAllocatorTests
         buy.Lines[0].FinalValue.Should().Be(1020m);
 
         // Selling ten at a bid of 99 with cost 60 and a 20% gains tax: 990 + 20 accrued - 78 tax.
-        var held = Asset("BOND", 0m, 100m) with { Bid = 99m, AccruedInterestPerUnit = 2m, CurrentQuantity = 10m, CostPerUnit = 60m, GainTaxRate = 0.2m };
+        var held = Asset("BOND", 0m, 100m) with { Bid = 99m, AccruedInterestPerUnit = 2m, CurrentQuantity = 10m, CostPrice = 60m, GainTaxRate = 0.2m };
         var sell = Solved(Allocator.Allocate(Request(0m, held) with { AllowSales = true }));
         sell.Lines[0].TradeQuantity.Should().Be(-10m);
         sell.SaleCash.Should().Be(932m);
         sell.Taxes.Should().Be(78m);
-        Solved(Allocator.Allocate(Request(0m, held with { CostPerUnit = 120m }) with { AllowSales = true })).Taxes.Should().Be(0m, "a loss earns no credit");
+        Solved(Allocator.Allocate(Request(0m, held with { CostPrice = 120m }) with { AllowSales = true })).Taxes.Should().Be(0m, "a loss earns no credit");
     }
 
     [Fact]
@@ -424,7 +500,7 @@ public sealed class WholeUnitAllocatorTests
         Refused(Request(100m, a, a), "more than once");
         Refused(Request(100m, a with { TargetWeight = -0.1m }), "without short positions");
         Refused(Request(100m, a) with { AllowSales = true, AllowShortPositions = true }, "margin rate of at least 1");
-        Refused(Request(100m, a with { GainTaxRate = 0.2m, CurrentQuantity = 1m }) with { AllowSales = true }, "no cost per unit");
+        Refused(Request(100m, a with { GainTaxRate = 0.2m, CurrentQuantity = 1m }) with { AllowSales = true }, "but no cost");
         Refused(Request(100m, a with { Bid = 11m }), "at or below its price");
         Refused(Request(100m, a with { SettlesOn = new DateOnly(2026, 12, 24) }, Asset("B", 0.1m, 10m)), "every asset or for none");
         Refused(Request(100m, a with { Price = 0m }), "positive price");

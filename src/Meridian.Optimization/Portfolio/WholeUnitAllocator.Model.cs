@@ -39,8 +39,9 @@ public sealed partial class WholeUnitAllocator
         }
     }
 
+    /// <param name="cushion">Amount every cash and exposure limit is tightened by, to absorb solver rounding.</param>
     /// <summary>Columns 0..n-1 are buys and n..2n-1 sells, in whole increments.</summary>
-    private static OptimizationProblem BuildProblem(Book book)
+    private static OptimizationProblem BuildProblem(Book book, decimal cushion)
     {
         var (request, terms) = (book.Request, book.Terms);
         var n = terms.Length;
@@ -90,6 +91,7 @@ public sealed partial class WholeUnitAllocator
         var invested = all.SelectMany(i => Change(i)).ToList();
         var cash = spend.SelectMany(static s => s).ToList();
         var exposure = invested.ToList();
+        var shorts = new (int, decimal)?[n];
         if (request.AllowShortPositions)
             foreach (var i in all)
             {
@@ -97,20 +99,20 @@ public sealed partial class WholeUnitAllocator
                 model.Row($"short-value:{terms[i].Asset.AssetId}", Change(i).Append((shorted, 1m)), -terms[i].CurrentValue, null);
                 cash.Add((shorted, book.MarginRate));
                 exposure.Add((shorted, 2m)); // |value| = value + 2 × short value.
-                if (book.FundingDates.Length == 0)
-                    continue;
-                // A new short is margined from the day it settles, so its proceeds cannot bridge a purchase.
-                var opened = model.Amount($"new-short:{terms[i].Asset.AssetId}", 0m);
-                model.Row($"new-short-value:{terms[i].Asset.AssetId}", [(shorted, 1m), (opened, -1m)], null, terms[i].CurrentShort);
-                spend[i].Add((opened, book.MarginRate));
+                shorts[i] = (shorted, book.MarginRate);
             }
         if (request.MaximumGrossExposure is { } gross)
-            model.Row("gross-exposure", exposure, null, gross * book.PortfolioValue - terms.Sum(static t => t.CurrentValue));
-        model.Row("cash-after-trading", cash, null, request.AvailableCash - request.MinimumCash);
+            model.Row("gross-exposure", exposure, null, gross * book.PortfolioValue - terms.Sum(static t => t.CurrentValue) - cushion);
+        model.Row("cash-after-trading", cash, null, request.AvailableCash - request.MinimumCash - cushion);
         if (!request.SaleProceedsFundPurchases)
-            model.Row("purchases-from-available-cash", paid.SelectMany(static p => p), null, book.PurchaseBudget);
-        foreach (var date in book.FundingDates)
-            model.Row($"settled-by:{date:yyyy-MM-dd}", all.Where(i => terms[i].Asset.SettlesOn <= date).SelectMany(i => spend[i]), null, book.PurchaseBudget);
+            model.Row("purchases-from-available-cash", paid.SelectMany(static p => p), null, Math.Max(0m, book.PurchaseBudget - cushion));
+        foreach (var date in book.SettlementDates)
+        {
+            var settled = all.Where(i => terms[i].Asset.SettlesOn <= date).ToArray();
+            // Margin moves with each short as it settles, so short proceeds are never free and covering one releases what it held.
+            model.Row($"settled-by:{date:yyyy-MM-dd}", settled.SelectMany(i => shorts[i] is { } margin ? spend[i].Append(margin) : spend[i]), null,
+                Math.Max(0m, book.SettlementBudget - cushion) + book.MarginRate * settled.Sum(i => terms[i].CurrentShort));
+        }
 
         // Cash before costs = available − net invested. Costs are separate: were they inside the deviation, a portfolio with
         // spare cash would score better by buying and selling the same asset just to pay them.
