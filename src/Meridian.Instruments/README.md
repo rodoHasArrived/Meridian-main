@@ -35,6 +35,10 @@ infeasibility is reported rather than relaxed. See
 obligations supplied by the host and reports likely or possible duplicates without changing either. See
 [import and duplicate check](../../docs/operators/bond-workflows.md#import-liabilities-from-csv-and-check-for-duplicates).
 
+`WholeUnitAllocationPreviewService` reads the asset table that the browser and desktop send, stamps the host's
+evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
+See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
+
 `AssetLiabilityAlternativeService` (`alm-alternatives-v1`) applies hypothetical trades, new money and
 assumed exercises to one retained asset-liability run and passes both populations through the same
 `AssetLiabilityEngine`. It refuses a base run that no longer reproduces. See
