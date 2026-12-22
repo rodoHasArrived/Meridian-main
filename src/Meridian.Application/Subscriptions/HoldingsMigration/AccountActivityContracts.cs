@@ -338,7 +338,14 @@ public sealed record AccountActivityRetentionReceipt(
     string HeadHash,
     int RegisterEntries,
     string RetainedBy,
-    DateTimeOffset RetainedAtUtc);
+    DateTimeOffset RetainedAtUtc)
+{
+    /// <summary>
+    /// Entries appended only to record a higher source revision of unchanged content. They are neither
+    /// new transactions nor corrections: no economic field changed.
+    /// </summary>
+    public int AcknowledgedRevisions { get; init; }
+}
 
 public enum RollForwardLineStatus { Matched, Break, NotComparable }
 

@@ -565,7 +565,16 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     double AnnualMarginRate,
     double AnnualShortRebateRate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    CostAndFillPresetReferenceDto? CostPreset = null);
+    CostAndFillPresetReferenceDto? CostPreset = null)
+{
+    /// <summary>Broker fee schedule id when <see cref="CommissionKind"/> is <c>BrokerSchedule</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleId { get; init; }
+
+    /// <summary>The schedule version the run was pinned to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleVersion { get; init; }
+}
 
 public sealed record StrategyRunReplayProvenanceDto(
     IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,

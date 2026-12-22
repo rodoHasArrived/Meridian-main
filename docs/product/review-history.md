@@ -31,6 +31,11 @@ and evidence available to each author; they do not establish current delivery or
 
 | Review | Scope at the time of review |
 |---|---|
+| [External financial connectivity review: what is borrowed, and how much room is left (2026-12-21)](reviews/financial-connectivity/financial-connectivity-review-2026-12-21-broker-financing-capacity.md) | Broker financing figures the adapters read but account sync dropped; continues the 14 December review |
+| [External financial connectivity review: what a connection can do, by whose word (2026-12-14)](reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md) | Account capabilities declared by adapters instead of assumed from the connection type; continues the 13 December review |
+| [Which broker observations can support a performance figure? (2026-12-14)](reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md) | Missing versus zero broker cash observations and the read workflow built on them; follows the transfer evidence review |
+| [External financial connectivity review: one institution, several connections (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-institution-relationships.md) | Grouping connections by institution and the same-institution rule left open by the 7 December review |
+| [Which bank evidence supports a transfer? (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) | Bank revision selection, disclosed conflicts and discovery limits in transfer tracing |
 | [Deposit balance evidence (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md) | Plaid deposit balance admission rules, four integration paths and treasury and reconciliation priorities |
 | [Servicer identity (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md) | Loan identification and conflicting Security Master references |
 | [External financial connectivity review: the order terms a broker connection accepts](reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
@@ -48,6 +53,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.
 - [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
 - [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
@@ -217,6 +223,10 @@ finding into implementation work.
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
+- [Strategy, Order Management & Governed Execution Review (2026-12-21)](reviews/strategy-oms-governance-review-2026-12-21.md) —
+  findings at `7572e5d5`, the batch implemented alongside it (variants tried on a saved definition
+  are counted into the sweep's selection evidence; an admitted order retains each risk rule's
+  outcome and figures), why a capital-claim preview was deferred, and the ranked remainder
 
 - [Retained strategy position evidence review (2026-12-11)](reviews/strategy-position-evidence-2026-12-11.md) — ten product journeys, six ranked proposals and the decision to explain financial field changes in run comparisons.
 

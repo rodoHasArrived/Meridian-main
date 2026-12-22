@@ -211,7 +211,8 @@ public static partial class WorkstationEndpoints
             "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
-            "capital-posting-by-currency", "capital-posting-sources");
+            "capital-posting-by-currency", "capital-posting-sources",
+            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
             "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");

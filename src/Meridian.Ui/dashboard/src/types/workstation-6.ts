@@ -1556,7 +1556,8 @@ export type StrategyRunExecutionAssumptionsOrigin = "Recorded" | "DerivedFromReq
 
 /**
  * Cost, fill, and corporate-action settings a backtest's numbers depend on. Commission rate is
- * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free.
+ * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free and
+ * BrokerSchedule (the named schedule supplies its own rates).
  */
 export interface StrategyRunExecutionAssumptions {
   origin: StrategyRunExecutionAssumptionsOrigin;
@@ -1568,6 +1569,9 @@ export interface StrategyRunExecutionAssumptions {
   commissionMinimum: number;
   /** Null when the commission is uncapped. */
   commissionMaximum: number | null;
+  /** Broker fee schedule id and pinned version when commissionKind is BrokerSchedule. */
+  commissionScheduleId?: string | null;
+  commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
   maxParticipationRate: number;
   marketImpactCoefficient: number;

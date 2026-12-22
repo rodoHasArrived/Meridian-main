@@ -10,12 +10,20 @@ on:
     paths:
       - "Meridian Design System/**"
       - "src/Meridian.Ui/dashboard/scripts/sync-design-system-assets*"
+      # Native consumers the package's parity and contrast checks hold to the tokens.
+      - "src/Meridian.Wpf/Styles/ThemeTokens.xaml"
+      - "src/Meridian.Ui.Services/Services/ColorPalette.cs"
+      - "src/Meridian.Ui/dashboard/src/styles/**"
       - ".github/workflows/design-system-package.yml"
   push:
     branches: [main]
     paths:
       - "Meridian Design System/**"
       - "src/Meridian.Ui/dashboard/scripts/sync-design-system-assets*"
+      # Native consumers the package's parity and contrast checks hold to the tokens.
+      - "src/Meridian.Wpf/Styles/ThemeTokens.xaml"
+      - "src/Meridian.Ui.Services/Services/ColorPalette.cs"
+      - "src/Meridian.Ui/dashboard/src/styles/**"
       - ".github/workflows/design-system-package.yml"
 
 permissions:
@@ -179,6 +187,22 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+      - name: Token parity (contract, workstation, WPF desktop)
+        id: parity
+        if: ${{ always() }}
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -uo pipefail
+          python3 scripts/check_token_parity.py 2>&1 | tee "$RUNNER_TEMP/token-parity.log"
+          status=${PIPESTATUS[0]}
+          {
+            echo "### Token parity"
+            echo '```text'
+            grep -E '^(NAME|ALIAS|VALUE|THEME|UPSTREAM|WPF) |^(PASS|FAIL)  ' "$RUNNER_TEMP/token-parity.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       - name: Retained Python suite
         id: suite
         if: ${{ always() }}
@@ -202,6 +226,7 @@ jobs:
           name: design-system-governance-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/validate-release.log
+            ${{ runner.temp }}/token-parity.log
             ${{ runner.temp }}/python-suite.log
           if-no-files-found: ignore
           retention-days: 14

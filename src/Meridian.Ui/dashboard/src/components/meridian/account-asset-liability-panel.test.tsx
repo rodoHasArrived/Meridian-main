@@ -234,7 +234,7 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(euro.textContent).toContain(firstShortfallDate ? "Base incomplete · known shortfall from 2027-01-12" : "Base incomplete");
     expect(euro.textContent).toContain("Base · Missing benefit amount");
     expect(euro.textContent).toContain("Stress · Later payments unknown");
-    expect(within(euro).getAllByText(firstShortfallDate ? "Stress 15,000 (known only)" : "Stress Unavailable")).toHaveLength(firstShortfallDate ? 1 : 2);
+    expect(within(euro).getAllByText(firstShortfallDate ? "Stress 15,000 (known only)" : "Stress Not available")).toHaveLength(firstShortfallDate ? 1 : 2);
     expect(euro.textContent).toContain(firstShortfallDate ? "Incomplete · known shortfall" : "Incomplete");
     expect(euro.textContent).not.toContain("None");
     expect(analyze).not.toHaveBeenCalled();

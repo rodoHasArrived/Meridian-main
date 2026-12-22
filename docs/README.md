@@ -20,7 +20,7 @@ Meridian distinguishes current source evidence from broader delivery status:
    implemented but not accepted, and an accepted capability may still be outside the supported
    release envelope.
 
-Use the [latest documentation review](engineering/documentation-review-2026-12-17.md) for the
+Use the [latest documentation review](engineering/documentation-review-2026-12-21.md) for the
 evidence-based assessment of this documentation batch. Provider claims use
 `synthetic-verified`, `live-untested`, `live-verified`, and `unsupported` as defined in
 [Provider evidence labels](ai/solo-developer-workflow.md#provider-evidence-labels).

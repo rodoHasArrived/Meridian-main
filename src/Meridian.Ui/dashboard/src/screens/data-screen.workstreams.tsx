@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { TextArea } from "@/components/ui/text-area";
 import { Select } from "@/components/ui/select";
+import { TimeText } from "@/components/ui/time-text";
 
 type DataOperationsVm = ReturnType<typeof useDataViewModel>;
 
@@ -78,7 +79,7 @@ const backfillQueueColumns: TableWorkbenchColumn<DataOperationsBackfillRow>[] = 
     id: "updated",
     exportValue: (row) => row.updatedAt,
     label: "Updated",
-    render: (backfill) => <span className="font-mono text-xs text-muted-foreground">{backfill.updatedAt}</span>
+    render: (backfill) => <span className="font-mono text-xs text-muted-foreground"><TimeText value={backfill.updatedAt} precision="second" /></span>
   }
 ];
 
@@ -183,7 +184,7 @@ const exportColumns: TableWorkbenchColumn<DataOperationsExportRow>[] = [
     id: "updated",
     exportValue: (row) => row.updatedAt,
     label: "Updated",
-    render: (item) => <span className="font-mono text-xs text-muted-foreground">{item.updatedAt}</span>
+    render: (item) => <span className="font-mono text-xs text-muted-foreground"><TimeText value={item.updatedAt} precision="second" /></span>
   }
 ];
 
@@ -251,7 +252,7 @@ export function DataBackfillWorkstream({ vm, onBackfillCompleted, children }: {
             {vm.remediationQueueState ? (
               <div className="text-right text-xs text-muted-foreground">
                 <div>Default provider: <span className="font-mono text-foreground">{vm.remediationQueueState.defaultProvider}</span></div>
-                <div>Observed {vm.remediationQueueState.observedAt}</div>
+                <div>Observed <TimeText value={vm.remediationQueueState.observedAt} precision="second" /></div>
               </div>
             ) : null}
           </div>
