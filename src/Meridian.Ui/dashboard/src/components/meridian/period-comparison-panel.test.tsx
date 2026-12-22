@@ -249,7 +249,8 @@ describe("NAV review", () => {
     await user.click(screen.getByText("Account snapshot sources"));
     expect(screen.getByText(/Custodian · Account cash · Snapshot snapshot-45/)).toBeVisible();
     const select = await screen.findByRole("combobox", { name: "Baseline date from NAV history" });
-    expect(within(select).queryByRole("option", { name: /2026-11-17/ })).toBeNull();
+    expect(within(select).queryByRole("option", { name: /Nov 17, 2026/ })).toBeNull();
+    expect(within(select).getByRole("option", { name: /Sep 30, 2026/ })).toHaveValue("2026-09-30");
     await user.selectOptions(select, "2026-09-30");
     expect(service).toHaveBeenLastCalledWith({ fundProfileId: "fund-alpha", baselineAsOf: "2026-09-30T23:59:59.9999999Z" }, expect.anything());
     const reveal = screen.getByRole("button", { name: "Show ledger NAV data" });

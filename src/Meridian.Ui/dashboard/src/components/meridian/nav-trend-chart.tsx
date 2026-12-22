@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getNavTrend, type FundNavTrend } from "@/lib/api/period-comparison.api";
 import type { ApiRequestOptions } from "@/lib/api";
-import { formatCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCurrency, formatUtcDate, VALUE_STATE_LABELS } from "@/lib/format";
 import { accountingAmount } from "@/components/meridian/period-comparison-panel";
 
 type NavTrendService = (query: { fundProfileId: string; months?: number }, options?: ApiRequestOptions) => Promise<FundNavTrend>;
@@ -63,7 +63,7 @@ export function NavTrendChart({ fundProfileId, months = 12, service = getNavTren
           Compare from
           <Select aria-label="Baseline date from NAV history" value={priorPoints.some(p => p.asOf === baselineDate) ? baselineDate : ""}
             placeholder="Choose a prior date" onChange={event => onBaselineChange(event.target.value)}>
-            {priorPoints.map(point => <option key={point.asOf} value={point.asOf}>{point.asOf} · {accountingAmount(point.totalNav)} {active?.trend?.currency}</option>)}
+            {priorPoints.map(point => <option key={point.asOf} value={point.asOf}>{formatUtcDate(new Date(`${point.asOf}T00:00:00Z`))} · {accountingAmount(point.totalNav)} {active?.trend?.currency}</option>)}
           </Select>
         </label>}
       </div>
