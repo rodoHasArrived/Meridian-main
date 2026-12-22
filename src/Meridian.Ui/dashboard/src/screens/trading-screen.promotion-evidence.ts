@@ -57,7 +57,10 @@ export const livePromotionApprovalChecklist: string[] = [
   "EXCEPTION_HANDLING_REVIEWED",
   "ROLLBACK_KILL_SWITCH_REVIEWED",
   "AUDIT_RETENTION_REVIEWED",
-  "LIVE_OVERRIDE_REVIEWED"
+  "LIVE_OVERRIDE_REVIEWED",
+  // The server has required this item since paper execution models were versioned; without it
+  // every browser Paper -> Live approval was refused as an incomplete checklist.
+  "PAPER_EXECUTION_MODEL_REVIEWED"
 ];
 
 export function validatePromotionApproval(
@@ -254,6 +257,11 @@ function getInvalidPromotionEvidenceReferences(
       return [`${token} must reference active manual override ${manualOverrideId}`];
     }
 
+    const lowered = retainedReference.toLowerCase();
+    if (token === "PAPER_EXECUTION_MODEL_REVIEWED" && (!lowered.includes("paper-match/") || !lowered.includes("paper-cost/"))) {
+      return [`${token} must record the paper matching and cost model versions (paper-match/<n>+paper-cost/<n>)`];
+    }
+
     return [];
   });
 }
@@ -395,6 +403,12 @@ export function buildPromotionApprovalChecklist(
         label: "Live override",
         status: evidenceStatus("LIVE_OVERRIDE_REVIEWED"),
         description: "Active AllowLivePromotion override evidence is attached"
+      },
+      {
+        id: "paper-execution-model",
+        label: "Paper execution model",
+        status: evidenceStatus("PAPER_EXECUTION_MODEL_REVIEWED"),
+        description: "Names the paper matching and cost model versions behind the cited session (paper-match/<n>+paper-cost/<n>)"
       }
     );
   }

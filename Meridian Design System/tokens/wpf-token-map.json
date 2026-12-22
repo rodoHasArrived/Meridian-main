@@ -1,0 +1,201 @@
+{
+  "$comment": "Accounts for every <Color> in src/Meridian.Wpf/Styles/ThemeTokens.xaml. scripts/check_token_parity.py (pass 6, WPF) holds it: a key under map must equal its package token's resolved light value (an entry with alpha applies the desktop's own opacity to that token's colour); a key under divergences names the token it should follow and must still differ from it; a key under wpfOnly has no package counterpart. The desktop is light-only, so only light values are compared.",
+  "map": {
+    "ConsoleBackgroundDark": "--bg",
+    "ConsoleBackgroundMedium": "--bg-medium",
+    "ConsoleBackgroundLight": "--bg-light",
+    "ConsoleBackgroundHover": "--bg-hover",
+    "ConsoleBackgroundActive": "--bg-active",
+    "ConsoleCardSurface": "--card-surface",
+    "ConsoleCardSurfaceRaised": "--card-surface-raised",
+    "ConsoleBorderColor": "--border",
+    "ConsoleBorderHover": "--border-hover",
+    "ConsoleBorderFocus": "--border-focus",
+    "ConsoleBorderStrong": "--border-strong",
+    "ConsoleTextPrimary": "--text-primary",
+    "ConsoleTextSecondary": "--text-secondary",
+    "ConsoleTextMuted": "--text-muted",
+    "ConsoleTextDisabled": "--text-disabled",
+    "ConsoleAccentGreen": "--green",
+    "ConsoleAccentGreenLight": "--chrome-ok",
+    "ConsoleAccentBlue": "--focus",
+    "ConsoleAccentPurple": "--purple",
+    "ConsoleAccentRed": "--red",
+    "ConsoleAccentOrange": "--orange",
+    "ConsoleAccentCyan": "--accent",
+    "ConsoleAccentYellow": "--chrome-warn",
+    "ConsoleAccentGreenAlpha10": "--green-a10",
+    "ConsoleAccentGreenAlpha20": "--green-a20",
+    "ConsoleAccentRedAlpha10": "--red-a10",
+    "ConsoleAccentRedAlpha20": "--red-a20",
+    "ConsoleAccentOrangeAlpha10": "--orange-a10",
+    "ConsoleAccentOrangeAlpha20": "--orange-a20",
+    "ConsoleAccentPurpleAlpha10": "--purple-a10",
+    "ChartSurfaceColor": "--card-surface",
+    "ChartGridLineColor": "--chart-grid",
+    "ChartAxisLabelColor": "--chart-axis",
+    "ChartCrosshairColor": "--chart-crosshair",
+    "ChartPrimaryLineColor": "--chart-primary",
+    "ChartSecondaryLineColor": "--chart-bench",
+    "ChartEquityColor": "--chart-equity",
+    "ChartDrawdownColor": "--chart-drawdown",
+    "ChartWarningLineColor": "--chart-warning",
+    "ModeLiveColor": "--mode-live",
+    "ModePaperColor": "--mode-paper",
+    "ModeFixtureColor": "--mode-fixture",
+    "ModeHealthyColor": "--green",
+    "ModeCriticalColor": "--red",
+    "ConsoleActionPrimary": "--brand-axis",
+    "ConsoleActionPrimaryText": "--ink-inverse",
+    "TopBarBackground": "--topbar-bg",
+    "TopBarText": "--topbar-text",
+    "TopBarIconAccent": "--topbar-text",
+    "SidebarBackground": "--sidebar-bg",
+    "SidebarBorderColor": "--sidebar-border",
+    "SidebarHoverColor": "--sidebar-hover",
+    "SidebarActiveColor": "--sidebar-active",
+    "SidebarTileColor": "--card-surface",
+    "SidebarTileHoverColor": "--sidebar-hover",
+    "NavItemText": "--nav-item",
+    "NavItemTextHover": "--nav-item-hover",
+    "NavItemTextActive": "--nav-item-active",
+    "NavSectionLabel": "--nav-section-label",
+    "StatusBarBackground": "--statusbar-bg",
+    "StatusBarTextColor": "--statusbar-text",
+    "OnAccentTextColor": "--text-on-accent",
+    "TopBarAccentBlueColor": "--theme-dark-accent",
+    "TopBarAlertAmberColor": "--chrome-warn",
+    "StartupSubtitleTextColor": "--statusbar-text",
+    "ShadowColor": "--dim-mix",
+    "ConsoleAccentBlueAlpha10": {
+      "token": "--focus",
+      "alpha": 0.1
+    },
+    "ConsoleAccentBlueAlpha20": {
+      "token": "--focus",
+      "alpha": 0.2
+    },
+    "ChartEquityAlpha20Color": {
+      "token": "--chart-equity",
+      "alpha": 0.2
+    },
+    "ChartDrawdownAlpha20Color": {
+      "token": "--chart-drawdown",
+      "alpha": 0.2
+    }
+  },
+  "divergences": {
+    "ConsoleAccentGreenDim": {
+      "token": "--green-dim",
+      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ConsoleAccentRedDim": {
+      "token": "--red-dim",
+      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ConsoleAccentOrangeDim": {
+      "token": "--orange-dim",
+      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ConsoleAccentPurpleDim": {
+      "token": "--purple-dim",
+      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ConsoleAccentCyanDim": {
+      "token": "--accent-dim",
+      "reason": "The desktop darkens the signal (#A9512F); the package's controlled variant is lighter (#CB6E4E). Not reconciled: changing it needs a desktop visual check."
+    },
+    "TopBarBorder": {
+      "token": "--topbar-border",
+      "reason": "The desktop masthead divider is #474E54; the package's is #3A444D. Not reconciled: changing it needs a desktop visual check."
+    },
+    "StatusBarBorderColor": {
+      "token": "--statusbar-border",
+      "reason": "The desktop status-bar divider is #474E54; the package's is #3A444D. Not reconciled: changing it needs a desktop visual check."
+    },
+    "TopBarTextSecondaryColor": {
+      "token": "--topbar-text-muted",
+      "reason": "The desktop's secondary masthead text is #BEC4CA; the package's muted masthead text is #A9B1B8. Not reconciled: changing it needs a desktop visual check."
+    },
+    "TopBarTextMutedColor": {
+      "token": "--topbar-text-faint",
+      "reason": "The desktop's muted masthead text is #929CA6; the package's faint masthead text is #969EA6. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ModalScrimColor": {
+      "token": "--scrim",
+      "reason": "The desktop scrim is black at 50%; the package's is graphite (17, 23, 29) at 52%. Not reconciled: changing it needs a desktop visual check."
+    },
+    "ChartPlotAreaColor": {
+      "token": "--chart-plot",
+      "reason": "The desktop plots on the raised card surface (#FCFBF8, the value of --card-surface-raised); the package plots on #F8F7F3."
+    },
+    "ChartBorderColor": {
+      "token": "--chart-border",
+      "reason": "The desktop frames charts with the default border (#D2CDC3, the value of --border); the package uses the strong border (#AAA49A)."
+    },
+    "SidebarActiveIndicatorColor": {
+      "token": "--sidebar-active-ind",
+      "reason": "The desktop marks the active item with the selection blue (#496C8F, the value of --selected); the package token resolves to the signal colour."
+    }
+  },
+  "wpfOnly": {
+    "ConsoleAccentBlueDim": "An 80% shade of the interaction blue; the package has no dimmed interaction blue.",
+    "ConsoleAccentBlueVibrant": "Desktop-only accent; the package has no token with this role.",
+    "ConsoleAccentPink": "Desktop-only accent; the package has no token with this role.",
+    "ConsoleActionPrimaryHover": "Desktop primary-action state; the package has no token with this role.",
+    "ConsoleActionPrimaryPressed": "Desktop primary-action state; the package has no token with this role.",
+    "ConsoleActionPrimaryMutedText": "Desktop primary-action state; the package has no token with this role.",
+    "ConsoleActionPrimaryWarningText": "Desktop primary-action state; the package has no token with this role.",
+    "SignalPositiveColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SignalPositiveVividColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SignalWarningColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SignalNegativeColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SignalNegativeVividColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SeverityCriticalColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SeverityErrorColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "SeverityWarningColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "NotificationDangerSurfaceColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "BadgeDarkTextColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "DarkSurfaceMutedTextColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "RecoveryBannerBorderColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "InfoBannerTintColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "WarningTintSubtleColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "FlashHighlightColor": "Bright status and severity palette kept from the earlier desktop identity; no package token.",
+    "StartupBodyTextColor": "Startup window text on its own dark surface; no package token.",
+    "StartupFootnoteTextColor": "Startup window text on its own dark surface; no package token.",
+    "FloatWindowBackgroundColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "FloatWindowChromeColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "QuoteBidColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "QuoteAskColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerStripBackgroundColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerStripBorderColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerItemBackgroundColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerFlashOverlayColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerUpColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerDownColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerMutedGlyphColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "TickerHairlineColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "MetricTileSurfaceColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "CoLocationBadgeSurfaceColor": "Detached dark quote, ticker, and floating-window surfaces; no package token.",
+    "DropOverlayFillColor": "Desktop drag-and-drop overlay; no package token.",
+    "DropOverlayBorderColor": "Desktop drag-and-drop overlay; no package token.",
+    "DropOverlaySubtitleColor": "Desktop drag-and-drop overlay; no package token.",
+    "DropTargetFillColor": "Desktop drag-and-drop overlay; no package token.",
+    "DropTargetBorderColor": "Desktop drag-and-drop overlay; no package token.",
+    "StrategyHeroSurfaceColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "StrategyHeroBorderColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "StrategyHeroLabelColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "StrategyHeroMetaColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "AccountingHeroSurfaceColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "AccountingHeroBorderColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "AccountingHeroLabelColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "AccountingHeroSummaryColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "AccountingHeroDetailColor": "Workspace hero card with its own tinted dark palette; no package token.",
+    "TagIbBorderColor": "Provider tag border in the provider's own colour; no package token.",
+    "TagAlpacaBorderColor": "Provider tag border in the provider's own colour; no package token.",
+    "TagPolygonBorderColor": "Provider tag border in the provider's own colour; no package token.",
+    "DarkTooltipSurfaceColor": "Dark tooltip palette; no package token.",
+    "DarkTooltipTextColor": "Dark tooltip palette; no package token.",
+    "DarkTooltipBorderColor": "Dark tooltip palette; no package token."
+  }
+}

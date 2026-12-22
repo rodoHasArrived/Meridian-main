@@ -109,7 +109,12 @@ public sealed partial class AccountingSystemIntegrationService
                 parsed.CurrencyTotals,
                 preview.Issues.Where(static issue => issue.Severity == TrialBalanceFileIssueSeverityDto.Warning).ToArray(),
                 tenantId,
-                companyId);
+                companyId)
+            {
+                FiscalYearStart = request.File.FiscalYearStart,
+                RetainedEarningsAccountCode = NormalizeOptional(request.File.RetainedEarningsAccountCode),
+                ColumnMap = request.File.ColumnMap ?? new Dictionary<string, string>()
+            };
 
             // Evidence first: if the process stops before the import is published, the receipt is
             // retained, and previewing and accepting the same file again republishes it instead of losing it.

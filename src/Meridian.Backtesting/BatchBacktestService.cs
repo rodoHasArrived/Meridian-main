@@ -314,7 +314,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 nameof(BacktestRequest.RiskFreeRate) => request with { RiskFreeRate = ToDouble(value) },
                 nameof(BacktestRequest.MaxParticipationRate) => request with { MaxParticipationRate = ToDecimal(value) },
                 nameof(BacktestRequest.DefaultExecutionModel) => request with { DefaultExecutionModel = ToEnum<ExecutionModel>(value) },
-                nameof(BacktestRequest.CommissionKind) => request with { CommissionKind = ToEnum<BacktestCommissionKind>(value) },
+                nameof(BacktestRequest.CommissionKind) => WithCommissionKind(request, ToEnum<BacktestCommissionKind>(value)),
                 nameof(BacktestRequest.AdjustForCorporateActions) => request with { AdjustForCorporateActions = ToBool(value) },
                 nameof(BacktestRequest.FailOnUnknownSymbols) => request with { FailOnUnknownSymbols = ToBool(value) },
                 nameof(BacktestRequest.FillTiming) => request with { FillTiming = ToEnum<FillTiming>(value) },
@@ -328,6 +328,16 @@ public sealed class BatchBacktestService : IBatchBacktestService
 
         return request;
     }
+
+    /// <summary>
+    /// Overrides the commission kind. A broker fee schedule only applies to the
+    /// <see cref="BacktestCommissionKind.BrokerSchedule"/> kind, so switching away from it drops the
+    /// base request's schedule id and version instead of leaving a selection that fails validation.
+    /// </summary>
+    private static BacktestRequest WithCommissionKind(BacktestRequest request, BacktestCommissionKind kind)
+        => kind == BacktestCommissionKind.BrokerSchedule
+            ? request with { CommissionKind = kind }
+            : request with { CommissionKind = kind, CommissionScheduleId = null, CommissionScheduleVersion = null };
 
     private static decimal ToDecimal(object value)
         => value switch

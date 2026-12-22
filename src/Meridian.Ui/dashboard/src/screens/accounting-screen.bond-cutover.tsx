@@ -9,6 +9,7 @@ import { enableBondCalculationCutover, getBondCutoverReadiness } from "@/lib/api
 import { previewBondMigrationBatch } from "@/lib/api/bond-migration.api";
 import { Select } from "@/components/ui/select";
 import { BUSINESS_DAY_CONVENTIONS, type BondMigrationPreview, type BondMigrationPreviewRequest, type BusinessDayConvention } from "@/types/bond-migration.types";
+import { TimeText } from "@/components/ui/time-text";
 import type {
   BondMigrationBlock,
   BondMigrationCutoverReceipt,
@@ -301,7 +302,7 @@ export function BondCutoverConsolePanel({ api = {} }: BondCutoverConsolePanelPro
 
       {receipt ? (
         <p className="mt-3 break-all font-mono text-xs" aria-label="Bond cutover receipt">
-          Receipt recorded {receipt.recordedAt} by {receipt.reviewer} · inventory {receipt.inventorySha256} · {receipt.explicitBlocks.length} explicit block{receipt.explicitBlocks.length === 1 ? "" : "s"} · {receipt.modelVersion}
+          Receipt recorded <TimeText value={receipt.recordedAt} precision="second" /> by {receipt.reviewer} · inventory {receipt.inventorySha256} · {receipt.explicitBlocks.length} explicit block{receipt.explicitBlocks.length === 1 ? "" : "s"} · {receipt.modelVersion}
           {receipt.previousReceiptSha256 ? ` · amends ${receipt.previousReceiptSha256}` : " · first cutover"}
         </p>
       ) : null}

@@ -357,7 +357,8 @@ public static partial class PortfolioCashLadderEngine
             IsDecisionReady: true,
             BlockingReasons: [])
         {
-            Liquidity = summary
+            Liquidity = summary,
+            LiquidityEpisodes = liquidity?.Episodes()
         };
     }
 

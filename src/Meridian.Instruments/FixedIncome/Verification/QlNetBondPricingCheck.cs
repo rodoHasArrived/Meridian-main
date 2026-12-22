@@ -100,6 +100,16 @@ public sealed class QlNetBondPricingCheck : IBondPricingIndependentCheck
         }
     }
 
+    /// <summary>QLNet's dirty price of dated cash per 100 face at one yield; false when it cannot be discounted.</summary>
+    internal static bool TryDirtyPrice(IReadOnlyList<BondPricingCashFlow> flows, BondYieldConvention convention, int paymentsPerYear,
+        decimal yield, out double price)
+    {
+        price = 0d;
+        return TryMapConvention(convention, paymentsPerYear, out var compounding, out var frequency, out _)
+            && TryPrice(flows.Select(static f => ((double)f.Amount, (double)f.TimeInYears)).ToArray(), (double)yield,
+                compounding, frequency, out price);
+    }
+
     private static BondPricingIndependentCheckResult NotComparable(string reason)
         => new(BondPricingIndependentCheckStatus.NotComparable, EngineName, EngineVersion, BondPricingMath.ModelVersion,
             MethodDescription, [], reason);

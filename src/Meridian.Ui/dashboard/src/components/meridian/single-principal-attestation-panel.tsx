@@ -11,6 +11,7 @@ import {
   type AttestationRequest, type AttestationSubject, type AttestationWorkspace,
   type DeclarationRequest, type RevocationRequest
 } from "@/lib/single-principal-attestation-api";
+import { TimeText } from "@/components/ui/time-text";
 
 type PendingCommand = { kind: "declaration"; request: DeclarationRequest }
   | { kind: "attestation"; request: AttestationRequest } | { kind: "revocation"; request: RevocationRequest };
@@ -170,7 +171,7 @@ function AttestationPanel({ vaultId, documentId }: { vaultId: string; documentId
                 principalId: workspace.actor, policyVersion: state.policyVersion, reason: declarationReason.trim()
               } })}>Reconfirm current policy</Button> : null}
           </form>
-          <ul className="mt-2 space-y-2 text-sm" aria-label="Declaration history">{state.declarationHistory.map((entry) => <li key={entry.revision} className="break-words">Revision {entry.revision}: {entry.enabled ? "Enabled" : "Withdrawn"} by {entry.changedBy} at {entry.recordedAt}. {entry.reason}</li>)}</ul>
+          <ul className="mt-2 space-y-2 text-sm" aria-label="Declaration history">{state.declarationHistory.map((entry) => <li key={entry.revision} className="break-words">Revision {entry.revision}: {entry.enabled ? "Enabled" : "Withdrawn"} by {entry.changedBy} at <TimeText value={entry.recordedAt} precision="second" />. {entry.reason}</li>)}</ul>
         </details>
         <div className="space-y-2">
           <h5 className="text-sm font-semibold">Retained preparer assertions ({receipts.length})</h5>
@@ -180,7 +181,7 @@ function AttestationPanel({ vaultId, documentId }: { vaultId: string; documentId
             const supported = isSupportedPreparerReceipt(receipt);
             return <div key={receipt.receiptId} className="space-y-2 rounded-md border border-border/70 p-2 text-sm">
               <p className="font-semibold">{supported ? PREPARER_ATTESTATION_DISCLOSURE : "Review classification unavailable — unsupported receipt"}</p>
-              <p className="break-words">{receipt.attestedBy} at {receipt.recordedAt}. {receipt.reason}</p>
+              <p className="break-words">{receipt.attestedBy} at <TimeText value={receipt.recordedAt} precision="second" />. {receipt.reason}</p>
               <p className="break-all text-xs">Receipt {receipt.receiptId}. Evidence revision {receipt.subjectRevision}.</p>
               <p className="break-words text-xs">Source provenance: {receipt.sourceProvenance}. Source actor: {receipt.sourceActor ?? "Unrecorded"}.</p>
               <p className="text-sm">{revocation ? `Revoked by ${revocation.actor} at ${revocation.recordedAt}: ${revocation.reason}` : "Historical assertion; current support is not assessed. No independent approval."}</p>

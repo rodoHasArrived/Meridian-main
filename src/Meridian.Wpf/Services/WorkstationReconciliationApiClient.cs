@@ -39,6 +39,9 @@ public interface IWorkstationReconciliationApiClient
     /// </summary>
     Task<IReadOnlyList<ReconciliationBreakQueueItem>?> GetBreakQueueAsync(CancellationToken ct = default);
 
+    Task<ReconciliationBreakQueueItem?> GetCaseAsync(string breakId, CancellationToken ct = default)
+        => Task.FromResult<ReconciliationBreakQueueItem?>(null);
+
     Task<IReadOnlyList<StatementRunSummaryDto>> GetStatementRunsAsync(CancellationToken ct = default);
 
     Task<StatementRunSummaryDto?> GetStatementRunAsync(string runId, CancellationToken ct = default);
@@ -107,6 +110,13 @@ public sealed class WorkstationReconciliationApiClient : IWorkstationReconciliat
                 UiApiRoutes.ReconciliationBreakQueue,
                 ct).ConfigureAwait(false),
             "Get reconciliation break queue");
+
+    public async Task<ReconciliationBreakQueueItem?> GetCaseAsync(string breakId, CancellationToken ct = default)
+    {
+        var route = UiApiRoutes.WithParam(UiApiRoutes.ReconciliationBreakQueueById, "breakId", breakId);
+        var response = await _apiClient.GetWithResponseAsync<ReconciliationBreakQueueItem>(route, ct).ConfigureAwait(false);
+        return DataOrNotFoundOrThrow(response, "Get reconciliation case");
+    }
 
     public async Task<IReadOnlyList<StatementRunSummaryDto>> GetStatementRunsAsync(CancellationToken ct = default)
         => (await _apiClient.GetWithResponseAsync<List<StatementRunSummaryDto>>(Meridian.Contracts.Api.UiApiRoutes.ReconciliationStatementRuns, ct).ConfigureAwait(false)).DataOrLoggedNull("Get statement runs") ?? [];

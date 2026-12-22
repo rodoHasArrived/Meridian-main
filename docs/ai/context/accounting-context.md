@@ -35,6 +35,8 @@
 
 - [Forecast correction investigations](../../operators/account-oversight.md#investigate-a-correction) are read-only. Trace exact input identities separately from possible same-security consumers. Never treat source review or a proposed replacement as accounting approval.
 
+- [Measured activity](../../reference/account-activity-exchange.md#measured-activity-preview) retains source parts and proposes one journal. Use source cash, preserve missing amounts, and route changed splits through adjustment review.
+
 ## AI Usage
 
 External GL provider work also follows [External GL Providers](../../operators/external-gl-providers.md).

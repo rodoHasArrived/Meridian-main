@@ -1,0 +1,665 @@
+[
+  {
+    "id": "DATA-OP-01",
+    "title": "Import ECB research yield curves with explicit curve type and source date",
+    "pass": "D",
+    "program": "Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "DATA-02"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs",
+      "src/Meridian.Contracts/SecurityMaster/SecurityCurves.cs"
+    ],
+    "gap": "ECB reference FX is implemented, while ECB term-curve research acquisition is absent in the inspected adapter tree.",
+    "implementation": "Invoke the pinned ECB fetcher in an optional worker; retain raw SDMX, requested and actual dates, maturity/key/type, percent units and transformation receipt. Admit into research curve views only.",
+    "simpler_alternative": "Implement a single bounded ECB CSV endpoint natively; preferable if only one fixed curve is required.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 74,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 6–12 engineer-days",
+    "acceptance_tests": [
+      "3.8% -> 0.038 fractional yield with independent decimal check",
+      "Prior-business-day source remains dated correctly",
+      "Conflicting duplicate tenor rejected before upstream last-write-wins",
+      "Spot/par identity cannot alias",
+      "Missing worker explicit unavailable"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-02",
+    "title": "Acquire IMF macro panels with retained dimensions and revision metadata",
+    "pass": "D",
+    "program": "Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "DATA-03",
+      "DATA-13"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Contracts/ReferenceRates/FredEconomicDataset.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs",
+      "src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs"
+    ],
+    "gap": "Current FRED-specific datasets do not represent IMF multidimensional panels.",
+    "implementation": "Reuse IMF query/model functions plus SDMX semantics, retaining complete dimension keys, DSD revision, multiplier, frequency and observation status alongside raw responses.",
+    "simpler_alternative": "Start with one static IMF CSV dataset and manual metadata mapping; less initial infrastructure but poor broad reuse.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 79,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 8–15 engineer-days",
+    "acceptance_tests": [
+      "Invalid dimension combination refused",
+      "Unit multiplier survives normalization",
+      "Unknown observation not zero",
+      "Observation period cannot stand in for release time",
+      "Metadata revision changes receipt"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-03",
+    "title": "Add FRED release-table discovery without replacing native vintage snapshots",
+    "pass": "D",
+    "program": "Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "DATA-05"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/Fred/FredSymbolSearchProvider.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs",
+      "src/Meridian.Contracts/ReferenceRates/FredEconomicDataset.cs"
+    ],
+    "gap": "Native FRED search/series acquisition lacks the inspected upstream release hierarchy and table-navigation semantics.",
+    "implementation": "Expose release/table discovery using selected OpenBB FRED functions; selected series continue through Meridian's native bounded as-of acquisition.",
+    "simpler_alternative": "Add only release_id filtering to native search; simpler for a small known set of releases.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 3,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 4,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 71,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 4–8 engineer-days",
+    "acceptance_tests": [
+      "Hierarchy parent/child IDs retained",
+      "Empty versus failed metadata distinct",
+      "Series discovery does not certify availability",
+      "Native snapshot path unchanged"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-04",
+    "title": "Extend EDGAR fund look-through to structured derivative legs and securities lending",
+    "pass": "D",
+    "program": "Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "DATA-06"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs",
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityDocumentParser.cs",
+      "src/Meridian.Contracts/SecurityMaster/EdgarFundamentalResearch.cs"
+    ],
+    "gap": "Current native NPORT/13F mapper produces basic holdings but does not expose detailed receive/pay derivative legs and lending/collateral semantics.",
+    "implementation": "Parse retained synthetic NPORT XML with EdgarTools FundReport; map Decimal quantities/notionals, legs, currencies and counterparty LEIs to research-only evidence.",
+    "simpler_alternative": "Add a small number of native XML fields for the immediate report; lower footprint but higher schema maintenance as derivative coverage expands.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 81,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 8–15 engineer-days",
+    "acceptance_tests": [
+      "Swap payer/receiver signs independently checked",
+      "Fair value and notional separate",
+      "Missing lending flag remains unknown",
+      "Amended accession remains separate",
+      "Malformed XML yields diagnostic"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-05",
+    "title": "Certify XBRL fact context, unit and dimensional comparability",
+    "pass": "D",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-07"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs",
+      "src/Meridian.Contracts/SecurityMaster/EdgarFundamentalResearch.cs"
+    ],
+    "gap": "Native companyfacts normalization is not an XBRL taxonomy/context validation engine.",
+    "implementation": "Run Arelle offline over pinned instance/taxonomy fixtures; retain diagnostics and compare to native normalized facts before accepting research comparisons.",
+    "simpler_alternative": "Apply native checks only to the few currently consumed facts; cheaper but narrower standards coverage.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 3,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 80,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 8–15 engineer-days",
+    "acceptance_tests": [
+      "Deliberate context/period mismatch detected",
+      "Incorrect monetary unit detected",
+      "Calculation inconsistency detected",
+      "Missing taxonomy unavailable, never pass",
+      "Plugin/model version retained"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-06",
+    "title": "Export international exchange-session snapshots into existing provider calendar contracts",
+    "pass": "M",
+    "program": "Financial Data Provider Acquisition",
+    "candidate_ids": [
+      "DATA-08"
+    ],
+    "meridian_evidence": [
+      "build/scripts/verification/exchange-calendar-differential.py",
+      "tests/scripts/test_exchange_calendar_differential.py",
+      "src/Meridian.ProviderSdk/ITradingCalendarProvider.cs",
+      "src/Meridian.Platform/Scheduling/TradingCalendar.cs"
+    ],
+    "gap": "Existing optional calendar comparator is XNYS-only; provider-calendar contract can support more markets without changing settlement calendars.",
+    "implementation": "Use a pinned exchange_calendars exporter for two exchanges; retain timezone rules, source version, coverage and sessions in ProviderTradingCalendarResponse.",
+    "simpler_alternative": "Maintain reviewed static CSV session files for two years and one exchange.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 79,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 5–10 engineer-days",
+    "acceptance_tests": [
+      "DST transition and early close",
+      "Ad-hoc historic closure",
+      "Wrong exchange rejected",
+      "Output range bounded",
+      "Settlement calendar not overwritten"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-07",
+    "title": "Retain calendar-comparison receipts and expose version drift",
+    "pass": "M",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-08",
+      "DATA-09"
+    ],
+    "meridian_evidence": [
+      "build/scripts/verification/exchange-calendar-differential.py",
+      "tests/scripts/test_exchange_calendar_differential.py",
+      "src/Meridian.ProviderSdk/ITradingCalendarProvider.cs",
+      "src/Meridian.Platform/Scheduling/TradingCalendar.cs"
+    ],
+    "gap": "Current exchange-calendar-differential.py prints JSON results; no retained snapshot/receipt linkage is established by that script.",
+    "implementation": "Extend the existing verification workflow to retain exact inputs, source/calendar/tzdata versions and differences, with explicit correlated-reference disclosure if both libraries are used.",
+    "simpler_alternative": "Have the operator redirect the existing JSON output into a manually managed evidence file.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 5,
+      "performance": 4
+    },
+    "weighted_score": 78,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 3–6 engineer-days",
+    "acceptance_tests": [
+      "Version change visible despite equal outputs",
+      "Injected false early-close detected",
+      "Unavailable reference cannot yield pass",
+      "Same inputs reproduce differences",
+      "No calendar state mutation"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-08",
+    "title": "Compare indicator mathematics across Skender and TA-Lib on synthetic histories",
+    "pass": "O",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-10",
+      "DATA-11"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs",
+      "Directory.Packages.props"
+    ],
+    "gap": "One existing indicator library is not independent evidence of warmup, stability and scale semantics.",
+    "implementation": "Build a bounded optional TA-Lib reference runner and compare RSI/SMA/ATR against pinned Skender outputs and independently calculated constant/monotone paths.",
+    "simpler_alternative": "Add only handwritten synthetic expectations to existing tests; useful and lighter but narrower differential coverage.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 3
+    },
+    "weighted_score": 79,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 3–6 engineer-days",
+    "acceptance_tests": [
+      "Warmup absence distinct from zero",
+      "Constant prices and small price scales",
+      "Injected indicator value discrepancy detected",
+      "Output timestamp alignment",
+      "NaN/infinity refused"
+    ],
+    "recommendation": "Proposed subsequent batch"
+  },
+  {
+    "id": "DATA-OP-09",
+    "title": "Evaluate incremental indicator state before upgrading the existing library",
+    "pass": "O",
+    "program": "Local Financial Analytics Infrastructure",
+    "candidate_ids": [
+      "DATA-11"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs",
+      "Directory.Packages.props"
+    ],
+    "gap": "TechnicalIndicatorService repeatedly evaluates series over retained quotes; current upstream provides streaming/buffer APIs but differs from pinned 2.7.4.",
+    "implementation": "Prototype native stream-state reuse behind current service, retain package version and compare outputs; select only if measured update/memory cost improves.",
+    "simpler_alternative": "Keep pinned batch API and reduce configured history/indicator count.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 5,
+      "readiness": 3,
+      "performance": 5
+    },
+    "weighted_score": 77,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 5–10 engineer-days",
+    "acceptance_tests": [
+      "Identical bar stream yields justified numeric agreement",
+      "Reset/restart preserves warmup",
+      "Out-of-order input behavior explicit",
+      "Measured hot update and startup overhead",
+      "No unsupported package auto-upgrade"
+    ],
+    "recommendation": "Benchmark before adoption"
+  },
+  {
+    "id": "DATA-OP-10",
+    "title": "Use QuickFIX/n authenticated transport in the existing read-only drop-copy adapter",
+    "pass": "E",
+    "program": "Institutional Financial Connectivity",
+    "candidate_ids": [
+      "DATA-15"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Connectivity.Fix/FixDropCopySession.cs",
+      "src/Meridian.Connectivity.Fix/FixDropCopyOptions.cs",
+      "src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs",
+      "tests/Meridian.Connectivity.Fix.Tests/FixDropCopyLoopbackTests.cs"
+    ],
+    "gap": "Current Meridian FIX configuration offers no native TLS settings and documents an external tunnel.",
+    "implementation": "Configure existing QuickFIX/n TLS support with strict peer validation, actionable configuration errors and bounded reconnect; preserve the read-only ToApp guard.",
+    "simpler_alternative": "Continue documented operator-managed TLS tunnel with validation checklist and diagnostics.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 5,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 4,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 87,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 4–8 engineer-days",
+    "acceptance_tests": [
+      "Local trusted certificate succeeds",
+      "Wrong name/issuer/expiry refused",
+      "Absent credentials cannot leak to diagnostics",
+      "Reconnect replay remains idempotent",
+      "Outbound application messages still blocked"
+    ],
+    "recommendation": "Proposed security-sensitive batch; independent human review"
+  },
+  {
+    "id": "DATA-OP-11",
+    "title": "Add one crypto venue through a shared native client foundation",
+    "pass": "E",
+    "program": "Institutional Financial Connectivity",
+    "candidate_ids": [
+      "DATA-21"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.ProviderSdk/IProviderRateLimitDiagnosticsSource.cs"
+    ],
+    "gap": "No CryptoExchange.Net integration is present, while existing provider contracts can isolate venue observations.",
+    "implementation": "Select one supported venue client and expose only market/account read capabilities, sharing rate-limit and reconnect diagnostics through Meridian.",
+    "simpler_alternative": "Implement only one required REST endpoint using existing HttpClient/provider facilities.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 4
+    },
+    "weighted_score": 76,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 8–14 engineer-days",
+    "acceptance_tests": [
+      "Read-only command allowlist enforced",
+      "Incomplete account snapshot not success",
+      "Asset/network aliases preserve identity",
+      "Cancellation frees waiters",
+      "No .NET transitive downgrade/upgrade conflict"
+    ],
+    "recommendation": "Defer until named venue and dependency lock review"
+  },
+  {
+    "id": "DATA-OP-12",
+    "title": "Normalize exchange trade, fee and ledger history with CCXT's C# adapter",
+    "pass": "E",
+    "program": "Institutional Financial Connectivity",
+    "candidate_ids": [
+      "DATA-16"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs"
+    ],
+    "gap": "Native brokerage account-history contracts could cover additional venues; a unified upstream API alone does not supply financial completeness.",
+    "implementation": "Wrap one reviewed C# exchange adapter and retain raw payload, per-currency balances, fees, paging cursor and source window.",
+    "simpler_alternative": "Accept operator-exported venue CSV through existing statement mapping.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 4,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 4,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 75,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 10–18 engineer-days",
+    "acceptance_tests": [
+      "Unknown fee distinct from zero",
+      "Multiple currency totals never combined",
+      "Paging interrupted -> incomplete",
+      "Duplicate trade idempotency",
+      "Withdraw/order methods inaccessible"
+    ],
+    "recommendation": "Defer until venue demand"
+  },
+  {
+    "id": "DATA-OP-13",
+    "title": "Cross-check IBKR handshake and reconnect evidence with an independent client",
+    "pass": "E",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-20"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs",
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.Recovery.cs",
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBApiVersionValidator.cs"
+    ],
+    "gap": "Native IB gateway/recovery exists; additional independent evidence can challenge readiness and callback-generation assumptions.",
+    "implementation": "Drive existing synthetic IB wire fixtures through a pinned ib_async client and native adapter, comparing readiness, account and request-ID transitions.",
+    "simpler_alternative": "Extend native fake-client permutation tests without another runtime.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 3,
+      "maintainability": 3,
+      "licensing": 3,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 74,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 4–8 engineer-days",
+    "acceptance_tests": [
+      "Account list before/after nextValidId",
+      "Connected but not ready state",
+      "Stale callback generation ignored",
+      "Unsupported server version explicit",
+      "No live TWS or financial orders"
+    ],
+    "recommendation": "Proposed test-only batch after protocol-version review"
+  },
+  {
+    "id": "DATA-OP-14",
+    "title": "Acquire FinTS statements through a read-only optional worker",
+    "pass": "Q",
+    "program": "Financial Interoperability and Standardized Exchange",
+    "candidate_ids": [
+      "DATA-23"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementConnectorContracts.cs",
+      "src/Meridian.DataIntegration/AccountingSystem/IConnectionBoundAccountingProvider.cs"
+    ],
+    "gap": "Existing statement ingress does not include bank protocol dialogs or challenge/resume acquisition.",
+    "implementation": "Use FinTS3Client account/statement methods only and preserve institution/account IDs, posting/value dates, correction IDs and source evidence.",
+    "simpler_alternative": "Import bank-exported OFX or CAMT files through existing connectors.",
+    "scores": {
+      "acceleration": 5,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 5,
+      "compatibility": 3,
+      "maintainability": 2,
+      "licensing": 2,
+      "readiness": 2,
+      "performance": 3
+    },
+    "weighted_score": 75,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 12–20 engineer-days",
+    "acceptance_tests": [
+      "Challenge/resume bound to account/session",
+      "Wrong PIN explicit error",
+      "No payment methods exposed",
+      "Complete statement pagination",
+      "Duplicate import idempotent"
+    ],
+    "recommendation": "Defer pending institution demand and LGPL distribution review"
+  },
+  {
+    "id": "DATA-OP-15",
+    "title": "Differentially verify OFX correction identity, dates and monetary precision",
+    "pass": "Q",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-24"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxDocumentParser.cs",
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxStatementConnector.cs"
+    ],
+    "gap": "Current native OFX parser is implemented; external comparison can challenge silent loss of CORRECTFITID, original currency and value-date meaning.",
+    "implementation": "Compare retained synthetic OFX1/2 inputs through current native parser and an optional user-installed LibOFX verifier, with raw decimal expectations and discrepancy reports.",
+    "simpler_alternative": "Add a focused native synthetic OFX correction/currency suite without external process.",
+    "scores": {
+      "acceleration": 4,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 3,
+      "licensing": 2,
+      "readiness": 3,
+      "performance": 3
+    },
+    "weighted_score": 75,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 5–10 engineer-days",
+    "acceptance_tests": [
+      "Correction/delete linkage intentionally changed -> detected",
+      "USD/EUR entries stay separate",
+      "Date offsets and value/posting dates preserved",
+      "Fractional quantity/small amounts",
+      "Malformed external response unavailable"
+    ],
+    "recommendation": "Defer integration until GPL review; native fixtures can proceed"
+  },
+  {
+    "id": "DATA-OP-16",
+    "title": "Verify overlapping provider rate budgets using upstream throttling scenarios",
+    "pass": "P",
+    "program": "Financial Reliability and Synthetic Testing",
+    "candidate_ids": [
+      "DATA-17",
+      "DATA-21"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.ProviderSdk/IProviderRateLimitDiagnosticsSource.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/RateLimiter.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/RequestBudgetConfiguration.cs",
+      "tests/Meridian.Tests/Infrastructure/Providers/SharedProviderRequestBudgetTests.cs"
+    ],
+    "gap": "Weighted admission, shared budgets, cancellation and cooldown tests already exist. The incremental opportunity is attributed independent linked-pool scenarios, subject to checking they detect cases not already covered.",
+    "implementation": "Adapt only upstream synthetic scenarios that add independent coverage to Meridian existing limiter/diagnostics; use fake time and no credentials, and explicitly document unsupported arbitrary multi-pool composition rather than claiming it is implemented.",
+    "simpler_alternative": "Handwrite three fixed token-bucket tests around the current limiter.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 4,
+      "expansion": 3,
+      "compatibility": 5,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 5
+    },
+    "weighted_score": 78,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 2–5 engineer-days",
+    "acceptance_tests": [
+      "Identify a linked-pool scenario beyond current weighted short/daily tests; report unsupported composition explicitly",
+      "Concurrent waiters respect budget",
+      "Cancellation cannot strand capacity",
+      "429 retry is bounded",
+      "Result completeness not inferred from request success"
+    ],
+    "recommendation": "Proposed engineering-only batch"
+  },
+  {
+    "id": "DATA-OP-17",
+    "title": "Detect economic-source normalization drift without replacing native providers",
+    "pass": "D",
+    "program": "Independent Financial Verification",
+    "candidate_ids": [
+      "DATA-04",
+      "DATA-14"
+    ],
+    "meridian_evidence": [
+      "src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.Vintages.cs"
+    ],
+    "gap": "Native NYFed/FRED implementations are already stricter than simple upstream wrappers; differential fixtures can still detect unit/vintage mistakes.",
+    "implementation": "Run offline pinned upstream normalization over synthetic NYFed and ALFRED payloads, compare to native results under explicit unit and revision-selection rules.",
+    "simpler_alternative": "Only add independently calculated native fixture expectations.",
+    "scores": {
+      "acceleration": 3,
+      "user_value": 4,
+      "correctness": 5,
+      "expansion": 3,
+      "compatibility": 4,
+      "maintainability": 4,
+      "licensing": 5,
+      "readiness": 4,
+      "performance": 4
+    },
+    "weighted_score": 78,
+    "score_basis": "Subjective prioritization using user weights; no measured ROI or engineering-time experiment.",
+    "effort_estimate": "Judgment, not measured: 3–5 engineer-days",
+    "acceptance_tests": [
+      "5.25 percent versus fractional 0.0525",
+      "Native revision metadata remains intact",
+      "Initial release versus restated value cutoff",
+      "Upstream loss of revision flags is reported",
+      "Altered value produces mismatch"
+    ],
+    "recommendation": "Proposed test-only batch"
+  }
+]

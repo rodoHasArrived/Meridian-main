@@ -699,7 +699,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<IDirectLendingStateStore>(sp =>
                 new PostgresDirectLendingStateStore(
                     directLendingOptions,
-                    sp.GetService<ILedgerJournalStore>()));
+                    sp.GetService<ILedgerJournalStore>(),
+                    sp.GetService<IFundScopeTenantAccessor>()));
             services.AddSingleton<IDirectLendingOperationsStore>(sp => (PostgresDirectLendingStateStore)sp.GetRequiredService<IDirectLendingStateStore>());
             services.AddSingleton<DirectLendingMigrationRunner>();
             services.AddSingleton<IDirectLendingIndexFixingStore, PostgresDirectLendingIndexFixingStore>();
@@ -719,14 +720,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<IAccrualLedgerService, AccrualLedgerService>();
             services.AddSingleton<IDirectLendingCommandService, PostgresDirectLendingCommandService>();
             services.AddSingleton<IDirectLendingService, PostgresDirectLendingService>();
-            // These workers enumerate loans across the process and the retained direct-lending
-            // model does not yet carry a tenant authority per loan. Registering them under a
-            // fail-closed ledger posture would make every ledger read fail and leave accruals and
-            // outbox deliveries retrying forever. A deferred host gate reads the final DI posture
-            // and withholds their construction/start until that attribution exists.
+            // Outbox messages retain the tenant that committed them, so the dispatcher runs under every
+            // posture and acts for that tenant only. The accrual worker enumerates loans, which retain
+            // no tenant: under a fail-closed ledger posture every ledger read would fail and accruals
+            // would retry forever, so a deferred host gate reads the final DI posture and withholds it.
             if (options.EnableProcessWideHostedServices)
             {
-                services.AddHostedService<TenantPostureHostedService<DirectLendingOutboxDispatcher>>();
+                services.AddHostedService<DirectLendingOutboxDispatcher>();
                 services.AddHostedService<TenantPostureHostedService<DailyAccrualWorker>>();
             }
         }

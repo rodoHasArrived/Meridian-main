@@ -45,6 +45,7 @@ import {
   type UnhealthySymbolRowViewModel
 } from "./data-quality-watch.view-model";
 import { usesTrackedCaps } from "@/design-system/label-case";
+import { TimeText } from "@/components/ui/time-text";
 
 export function DataQualityWatch() {
   const gapTrigger = useRef<HTMLButtonElement | null>(null);
@@ -428,7 +429,7 @@ const anomalyColumns: DenseDataTableColumn<UnacknowledgedAnomalyRowViewModel>[] 
   {
     id: "detected",
     label: "Detected",
-    render: (row) => <span className="font-mono text-muted-foreground">{row.detectedAt}</span>
+    render: (row) => <span className="font-mono text-muted-foreground"><TimeText value={row.detectedAt} precision="second" /></span>
   }
 ];
 

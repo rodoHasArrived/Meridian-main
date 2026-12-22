@@ -2,6 +2,7 @@ using System.Net;
 using FluentAssertions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
 using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.Identity.Auth;
@@ -272,10 +273,138 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    // A general ledger numbers its accounts its own way: 1010/3000 here are Meridian's "100"/"300".
+    private static string VendorCsv(string asOf = "2026-01-31", bool withCapital = true) =>
+        $"{TrialBalanceHeader},external_account_id\n1010,Cash at bank,Asset,USD,100.25,,{asOf},gl-cash\n"
+        + (withCapital
+            ? $"3000,Partners' capital,Equity,USD,,100.25,{asOf},gl-capital\n"
+            : $"3999,Suspense,Equity,USD,,100.25,{asOf},gl-suspense\n");
+
+    private static AccountingSystemMappingProfileUpsertRequestDto VendorMapping(
+        IReadOnlyDictionary<string, string> accounts, params string[] evidence) => new(
+        new ExternalGlMappingProfileDto("tb-file-map", TrialBalanceFileSchema.ProviderId, "File accounts", DateTimeOffset.UtcNow,
+            [], accounts, AccountingCertificationStateDto.Certified),
+        "controller", TrialBalanceFileSchema.ProviderId, "default-fund", ExternalGlLedgerBookId, EvidenceLinks: evidence);
+
+    private static readonly IReadOnlyDictionary<string, string> VendorAccounts =
+        new Dictionary<string, string> { ["100"] = "gl-cash", ["300"] = "gl-capital" };
+
+    private static async Task<TrialBalanceFileAcceptResultDto> AcceptAsync(AccountingSystemIntegrationService service, TrialBalanceFileRequestDto file)
+    {
+        var preview = await service.PreviewTrialBalanceFileAsync(file);
+        preview.CanAccept.Should().BeTrue();
+        return await service.AcceptTrialBalanceFileAsync(new(file, preview.PreviewToken, "controller"));
+    }
+
+    private static Task<AccountingSystemReconciliationSummaryDto> ReconcileFileAsync(AccountingSystemIntegrationService service)
+        => service.ReconcileLatestAsync(TrialBalanceFileSchema.ProviderId, "default-fund", ExternalGlLedgerBookId);
+
+    [Fact]
+    public async Task TrialBalanceFile_CertifiedMappingPairsPeriodActivityAccounts()
+    {
+        var service = CreateTrialBalanceService();
+        await AcceptAsync(service, TrialBalanceFile(VendorCsv()));
+
+        var unmapped = await ReconcileFileAsync(service);
+        unmapped.MatchedCount.Should().Be(0);
+        unmapped.BreakCount.Should().Be(4);
+        unmapped.AppliedMappingProfileId.Should().BeNull();
+
+        await service.UpsertMappingProfileAsync(VendorMapping(VendorAccounts, "approval:external-gl-mapping:tb-file-map"));
+
+        var mapped = await ReconcileFileAsync(service);
+        mapped.MatchedCount.Should().Be(2);
+        mapped.BreakCount.Should().Be(0);
+        mapped.AppliedMappingProfileId.Should().Be("tb-file-map");
+        mapped.MappedAccountCount.Should().Be(2);
+        mapped.Rows.Select(static row => row.AccountCode).Should().Equal("100", "300");
+    }
+
+    [Fact]
+    public async Task TrialBalanceFile_UncertifiedMappingIsNotApplied()
+    {
+        var service = CreateTrialBalanceService();
+        await AcceptAsync(service, TrialBalanceFile(VendorCsv()));
+
+        // No evidence naming the profile: the service keeps the mapping as a draft.
+        var saved = await service.UpsertMappingProfileAsync(VendorMapping(VendorAccounts));
+
+        saved.CertificationState.Should().Be(AccountingCertificationStateDto.Draft);
+        var reconciliation = await ReconcileFileAsync(service);
+        reconciliation.MatchedCount.Should().Be(0);
+        reconciliation.AppliedMappingProfileId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(TrialBalanceFileBalanceScopeDto.PeriodActivity)]
+    [InlineData(TrialBalanceFileBalanceScopeDto.CumulativeBalances)]
+    public async Task TrialBalanceFile_MappedAccountMissingFromTheFileIsADifferenceNotAFailure(TrialBalanceFileBalanceScopeDto scope)
+    {
+        var service = CreateTrialBalanceService();
+        await service.UpsertMappingProfileAsync(VendorMapping(VendorAccounts, "approval:external-gl-mapping:tb-file-map"));
+        await AcceptAsync(service, TrialBalanceFile(VendorCsv(withCapital: false)) with
+        {
+            BalanceScope = scope,
+            FiscalYearStart = scope == TrialBalanceFileBalanceScopeDto.CumulativeBalances ? new DateOnly(2026, 1, 1) : null
+        });
+
+        var reconciliation = await ReconcileFileAsync(service);
+
+        reconciliation.MatchedCount.Should().Be(1);
+        reconciliation.MappedAccountCount.Should().Be(1);
+        reconciliation.Rows.Single(static row => row.AccountCode == "300").Status
+            .Should().Be(AccountingSystemReconciliationStatusDto.MissingExternal);
+        reconciliation.Rows.Single(static row => row.AccountCode == "3999").Status
+            .Should().Be(AccountingSystemReconciliationStatusDto.MissingMeridian);
+    }
+
+    [Fact]
+    public async Task TrialBalanceFile_ReceiptRetainsHowTheFileWasRead()
+    {
+        var service = CreateTrialBalanceService();
+        var content = VendorCsv().Replace("account_name", "Description", StringComparison.Ordinal);
+
+        var accepted = await AcceptAsync(service, TrialBalanceFile(content) with
+        {
+            BalanceScope = TrialBalanceFileBalanceScopeDto.CumulativeBalances,
+            FiscalYearStart = new DateOnly(2026, 1, 1),
+            RetainedEarningsAccountCode = " 3000 ",
+            ColumnMap = new Dictionary<string, string> { ["account_name"] = "Description" }
+        });
+
+        accepted.Receipt.FiscalYearStart.Should().Be(new DateOnly(2026, 1, 1));
+        accepted.Receipt.RetainedEarningsAccountCode.Should().Be("3000");
+        accepted.Receipt.ColumnMap.Should().ContainSingle().Which.Value.Should().Be("Description");
+    }
 }
 
 public sealed partial class AccountingSystemIntegrationServiceTests
 {
+    [Fact]
+    public async Task ReconciliationEndpoint_ExplainsAMappingItCannotUse()
+    {
+        await using var app = await CreateAppAsync(UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+        var file = TrialBalanceFile(VendorCsv());
+        var preview = await ReadAsync<TrialBalanceFilePreviewDto>(
+            await client.PostAsync(UiApiRoutes.AccountingSystemTrialBalanceFilePreview, JsonContent(file)));
+        (await client.PostAsync(UiApiRoutes.AccountingSystemTrialBalanceFileAccept,
+            JsonContent(new TrialBalanceFileAcceptRequestDto(file, preview.PreviewToken, "controller")))).StatusCode.Should().Be(HttpStatusCode.OK);
+        // Two Meridian accounts paired with one external account: the comparison would count it twice.
+        (await client.PostAsync(UiApiRoutes.AccountingSystemMappingProfiles, JsonContent(VendorMapping(
+            new Dictionary<string, string> { ["100"] = "gl-cash", ["300"] = "gl-cash" },
+            "approval:external-gl-mapping:tb-file-map")))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await client.GetAsync(
+            $"{UiApiRoutes.AccountingSystemReconciliationLatest}?providerId=trial-balance-file&fundProfileId=default-fund&ledgerBookId={ExternalGlLedgerBookId:D}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("one-to-one");
+        (await client.GetAsync($"{UiApiRoutes.AccountingSystemReconciliationLatest}?providerId=no-such-provider"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task TrialBalanceFileEndpoints_ExportPreviewAcceptAndListUnderTheSessionScope()
     {

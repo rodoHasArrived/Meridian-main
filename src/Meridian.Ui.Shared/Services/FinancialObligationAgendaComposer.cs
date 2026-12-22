@@ -19,8 +19,9 @@ public static class FinancialObligationAgendaComposer
     public const string Dividends = "Dividends";
     public const string Settlements = "Settlements";
     public const string Intercompany = "Intercompany";
+    public const string CapitalCalls = "CapitalCalls";
 
-    public static readonly IReadOnlyList<string> AllSources = [Loans, BondIncome, Dividends, Settlements, Intercompany];
+    public static readonly IReadOnlyList<string> AllSources = [Loans, BondIncome, CapitalCalls, Dividends, Settlements, Intercompany];
 
     /// <summary>Past days of dividend calendar dates kept on the agenda so a recently elapsed pay date stays visible.</summary>
     public const int DividendLookbackDays = 30;
@@ -35,6 +36,7 @@ public static class FinancialObligationAgendaComposer
         Dividends => "Cash dividends",
         Settlements => "Unsettled trades",
         Intercompany => "Intercompany deadlines",
+        CapitalCalls => "Investor capital-call funding",
         _ => source
     };
 
@@ -45,6 +47,7 @@ public static class FinancialObligationAgendaComposer
         Dividends => "Corporate-action calendar (GET /api/security-master/corporate-actions/calendar)",
         Settlements => "None: Meridian holds no per-trade settlement record",
         Intercompany => "Intercompany obligation monitor (GET /api/ledger/intercompany/obligations)",
+        CapitalCalls => "Private-capital calls and posting receipts (GET /api/ledger/private-capital/workbench)",
         _ => source
     };
 
@@ -130,6 +133,102 @@ public static class FinancialObligationAgendaComposer
         notes.AddRange(gaps);
         var status = run.AsOfDate < asOf || gaps.Length > 0 ? "Partial" : "Included";
         return (SourceStatus(BondIncome, status, string.Join(" ", notes), items.Length, run.AsOfDate), items);
+    }
+
+    // ---- Capital calls (private-capital call plans and posting receipts) ---------------------
+
+    /// <summary>Past days of fully funded capital calls kept on the agenda so a recent completion stays visible.</summary>
+    public const int CapitalCallFundedLookbackDays = 30;
+
+    /// <summary>
+    /// One row per investor line of each retained capital call. The investor owes nothing until the
+    /// issuance journal posts, so an unissued line carries its planned allocation in the detail and no
+    /// amount. Issued and funded figures are the posting receipts effective on or before
+    /// <paramref name="asOf"/>: each funding receipt was posted against a bank line and can never exceed
+    /// the open receivable, and a receipt is counted once because it is one retained posting.
+    /// </summary>
+    public static (FinancialObligationAgendaSourceDto Source, IReadOnlyList<FinancialObligationAgendaItemDto> Items) FromCapitalCalls(
+        PrivateCapitalWorkbenchDto workbench, DateOnly asOf, int horizonDays, int dueSoonDays)
+    {
+        ArgumentNullException.ThrowIfNull(workbench);
+        var bookId = workbench.Scope.LedgerBookId;
+        var currency = workbench.Scope.Currency;
+        var windowEnd = asOf.AddDays(horizonDays);
+        var lookbackStart = asOf.AddDays(-CapitalCallFundedLookbackDays);
+        var receipts = workbench.Receipts.Where(receipt => receipt.EffectiveDate <= asOf).ToArray();
+        var later = workbench.Receipts.Count - receipts.Length;
+        var items = new List<FinancialObligationAgendaItemDto>();
+        foreach (var call in workbench.Calls.Where(call => call.DueDate <= windowEnd))
+        {
+            foreach (var line in call.Lines)
+            {
+                var postings = receipts.Where(receipt => receipt.CallId == call.CallId && receipt.CommitmentId == line.CommitmentId)
+                    .GroupBy(static receipt => receipt.PostingId, StringComparer.Ordinal).Select(static group => group.First()).ToArray();
+                var issuance = postings.Where(static receipt => receipt.Kind == "Issuance").ToArray();
+                var funding = postings.Where(static receipt => receipt.Kind == "Funding").OrderBy(static receipt => receipt.EffectiveDate).ToArray();
+                var issued = issuance.Sum(static receipt => receipt.Amount);
+                var funded = funding.Sum(static receipt => receipt.Amount);
+                var item = CapitalCallItem(call, line, bookId, currency, issued, funded, issuance.Length, funding, asOf, dueSoonDays);
+                var open = item.Attention is not ("Covered" or "Elapsed");
+                if (open || call.DueDate >= lookbackStart)
+                    items.Add(item);
+            }
+        }
+
+        var notes = new List<string>
+        {
+            string.Create(CultureInfo.InvariantCulture, $"{workbench.Calls.Count} retained call(s) in {currency}. Funded amounts are posted funding receipts, each tied to a bank line."),
+            "A receipt larger than the open receivable is refused at posting, so excess cash stays with its bank observation and is not shown here."
+        };
+        if (later > 0)
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{later} posting(s) effective after the as-of date are not counted."));
+        return (SourceStatus(CapitalCalls, "Included", string.Join(" ", notes), items.Count), items);
+    }
+
+    private static FinancialObligationAgendaItemDto CapitalCallItem(PrivateCapitalCallDto call, PrivateCapitalCallLineDto line, Guid bookId,
+        string currency, decimal issued, decimal funded, int issuanceCount, IReadOnlyList<PrivateCapitalPostingReceiptDto> funding,
+        DateOnly asOf, int dueSoonDays)
+    {
+        var id = $"capital-call:{bookId:D}:{call.CallId}:{line.InstallmentId}";
+        var subject = $"Call {call.CallId} · investor {line.InvestorId}";
+        var route = $"/accounting/capital-calls?ledgerBookId={bookId:D}";
+        if (issued == 0m)
+        {
+            var planned = string.Create(CultureInfo.InvariantCulture,
+                $"Planned allocation {line.Amount:0.00} {currency} (notice {call.NoticeDate:yyyy-MM-dd}); the issuance journal has not posted, so the investor owes nothing yet.");
+            var attention = call.DueDate < asOf ? "NeedsReview" : DateAttention(call.DueDate, asOf, dueSoonDays, open: false);
+            return new(id, CapitalCalls, "CapitalCall", "CapitalCallFunding", subject, line.CommitmentId, call.DueDate, "DueDate",
+                "Receivable", currency, null, null, null,
+                "Not established: no investor receivable exists until the issuance journal posts.", "NotIssued", attention,
+                call.DueDate < asOf ? $"{planned} The due date has passed without an issued notice." : planned, route);
+        }
+
+        var outstanding = Math.Max(issued - funded, 0m);
+        var excess = Math.Max(funded - issued, 0m);
+        var status = funded == 0m ? "Issued" : funded < issued ? "PartiallyFunded" : excess > 0m ? "Overfunded" : "Funded";
+        var inconsistent = issuanceCount != 1 || issued != line.Amount || excess > 0m;
+        var lineAttention = inconsistent ? "NeedsReview"
+            : outstanding == 0m ? "Covered"
+            : DateAttention(call.DueDate, asOf, dueSoonDays, open: true);
+        var detail = new List<string>
+        {
+            string.Create(CultureInfo.InvariantCulture,
+                $"Issued {issued:0.00} {currency} on notice {call.NoticeDate:yyyy-MM-dd}; {funding.Count} funding receipt(s) posted totalling {funded:0.00}.")
+        };
+        if (funding.Count > 0)
+            detail.Add(string.Create(CultureInfo.InvariantCulture, $"Latest funding effective {funding[^1].EffectiveDate:yyyy-MM-dd}."));
+        if (lineAttention == "PastDue")
+            detail.Add(string.Create(CultureInfo.InvariantCulture, $"{asOf.DayNumber - call.DueDate.DayNumber} day(s) past due with {outstanding:0.00} unfunded."));
+        if (issued != line.Amount)
+            detail.Add(string.Create(CultureInfo.InvariantCulture, $"Posted issuance differs from the planned allocation of {line.Amount:0.00}."));
+        if (issuanceCount != 1)
+            detail.Add($"{issuanceCount} issuance postings exist for this line.");
+        if (excess > 0m)
+            detail.Add(string.Create(CultureInfo.InvariantCulture, $"Posted funding exceeds the issued receivable by {excess:0.00}."));
+        return new(id, CapitalCalls, "CapitalCall", "CapitalCallFunding", subject, line.CommitmentId, call.DueDate, "DueDate",
+            "Receivable", currency, issued, Math.Min(funded, issued), outstanding,
+            "Issued call receivable; received amounts are posted funding receipts tied to bank lines.", status, lineAttention,
+            string.Join(" ", detail), route);
     }
 
     // ---- Dividends (corporate-action calendar) ----------------------------------------------

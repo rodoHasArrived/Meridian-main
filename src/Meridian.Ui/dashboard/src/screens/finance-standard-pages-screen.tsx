@@ -638,6 +638,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
   }, [filteredRows, ledgerSort]);
 
   const ledgerRows = sortedRows.flatMap(group => group.rows);
+  const postingCount = ledgerRows.reduce((count, row) => count + (row.posting ? 1 : 0), 0);
   const ledgerTotals = useMemo(() => ledgerFooter(filteredRows, baseCurrency), [filteredRows, baseCurrency]);
   const exportNumberFormat = ledgerNumberFormat(ledgerRows, baseCurrency);
 
@@ -733,11 +734,10 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-xs text-muted-foreground">
               <h3 className="sr-only">Ledger search results</h3>
               <p role="status">
-                {pluralizeCount(filteredRows.length, "posted entry", { plural: "posted entries" })}
+                {pluralizeCount(filteredRows.length, "posted journal")} · {pluralizeCount(postingCount, "posting line")}
                 {postedLedger.selectedPeriodLabel ? ` for ${postedLedger.selectedPeriodLabel}` : ""}.
-                {filteredRows.length > 0 ? " Select a posting amount to open its proof." : ""}
+                {postingCount > 0 ? " Select a posting amount to open its proof." : ""}
               </p>
-              <Badge variant={filteredRows.length > 0 ? "success" : "outline"}>{filteredRows.length}</Badge>
               <PostedJournalCsvButton periodId={postedLedger.selectedPeriod?.periodId ?? null} bookId={postedLedger.selectedBook?.ledgerBookId ?? null} />
               <SectionDescription descriptionKey="accounting:ledger-explorer" label="About Ledger Explorer">
                 Search journal activity by account, amount, journal ID, source, security, or entity.
@@ -747,6 +747,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
               <div className="overflow-x-auto rounded-md border border-border/70">
                 <TableWorkbench<(typeof ledgerRows)[number]>
                   compactToolbar
+                  countUnit="row" exportLabel="Export filtered rows CSV"
                   workbenchId="accounting-ledger-search" sourceKey={`${selectedBookId}:${postedLedger.selectedPeriodId ?? "unavailable"}`}
                   exportContext={{ "Ledger book": selectedBookId, "Ledger period": postedLedger.selectedPeriodId ?? VALUE_STATE_LABELS.unavailable, Basis: postedLedger.selectedBook?.accountingBasis ?? VALUE_STATE_LABELS.unavailable, Currency: baseCurrency ?? VALUE_STATE_LABELS.unavailable }}
                   sourceDescription={`Posted journal · ${postedLedger.view.selectedBookLabel ?? "Book unavailable"} · ${postedLedger.selectedPeriodLabel ?? "Period unavailable"} · ${postedLedger.selectedBook?.accountingBasis ?? "Basis unavailable"} · ${baseCurrency ?? "Currency unavailable"}. Journal summaries and their posting lines are separate rows; do not sum both.`}

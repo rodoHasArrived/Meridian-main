@@ -26,13 +26,13 @@ public sealed class AnalysisExportService
     private void OnProgressChanged(ExportProgressEventArgs e)
         => ProgressChanged?.Invoke(this, e);
 
-    private async Task<(bool Success, string? ErrorMessage, T? Data)> PostApiAsync<T>(string endpoint, object body, CancellationToken ct) where T : class
+    private async Task<(bool Success, string? ErrorMessage, T? Data)> PostApiAsync<T>(string endpoint, object body, CancellationToken ct, HttpClient? client = null) where T : class
     {
         // Observe cancellation deterministically before dispatching: a pre-cancelled token
         // must always surface as OperationCanceledException rather than racing on whether the
         // underlying HTTP client happens to throw or return a failed response.
         ct.ThrowIfCancellationRequested();
-        var response = await ApiClientService.Instance.PostWithResponseAsync<T>(endpoint, body, ct);
+        var response = await ApiClientService.Instance.PostWithResponseAsync<T>(endpoint, body, ct, client);
         return (response.Success, response.ErrorMessage, response.Data);
     }
 
@@ -50,7 +50,9 @@ public sealed class AnalysisExportService
         var (success, errorMessage, data) = await PostApiAsync<ExportAnalysisApiResponse>(
             "/api/export/analysis",
             request,
-            ct);
+            ct,
+            // The host writes every file before it answers, which can outlast the ordinary request timeout.
+            ApiClientService.Instance.GetBackfillClient());
 
         if (success && data != null)
             return MapCanonicalExportResponse(data, request.Format);

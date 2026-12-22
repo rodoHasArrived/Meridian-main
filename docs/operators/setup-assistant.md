@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-21
+reviewed: 2026-12-22
 audience: operators
 ---
 
@@ -60,6 +60,37 @@ unavailable**.
 A database **connection** and its **schema** are separate prerequisites. A configured
 connection string is configuration; only the host's startup migration receipt proves the
 database was reachable and the schema migrated.
+
+Without a database connection, each store behaves differently. The prerequisite says which applies:
+
+| Missing connection | What the host does |
+| --- | --- |
+| Ledger | Has no ledger store. Ledger books and journal posting are unavailable. |
+| Security Master | Has no Security Master store. Instruments cannot be created or amended, and lookups return no records. |
+| Fund accounts, fund structure | Keeps them in local files under the data directory (`governance/`). This is for development only: a host starts this way only with `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`, which is refused in Production. |
+
+## On the page you are using
+
+You do not have to open Settings to find out why a page is empty or refuses an action. When a
+capability the page needs is blocked or degraded, the browser and desktop workstations show a
+notice above the page. It names the capability, what the host does without it, and the steps
+that remain. In the browser, **Hide** removes it for this visit; it returns if the capability's
+state changes.
+
+| Page | Capability it needs |
+| --- | --- |
+| `/trading` and its pages | Paper trading |
+| `/data` and its pages | Market data collection |
+| `/strategy` and its pages | Historical research and backtesting |
+| `/portfolio` (home page only) | Portfolio records |
+| `/accounting` and its pages, except Security Master and margin control | Investment accounting |
+| `/accounting/security-master` and `/records/instrument` pages | Security Master |
+| `/reporting` and its pages | Governed reporting |
+
+No notice does not mean the page is ready. Other pages, such as loans, obligations and margin
+control, read stores the Setup Assistant does not assess. An unverified capability or a failed
+readiness read shows no notice either, because neither is evidence of a problem. Deferring a step
+does not hide the notice.
 
 ## Provider and brokerage connections
 
@@ -195,6 +226,7 @@ Meridian --setup-readiness --setup-profile accounting-reconciliation --json
 | --- | --- |
 | `--setup-profile <id>` | Evaluate one goal (ids in the table above, for example `market-data`, `fund-operations`). Without it, only the local workstation is selected and every goal is listed. |
 | `--setup-capabilities <id,id>` | Add capabilities to the goal, for example `security-master,portfolio-records`. |
+| `--setup-page <path>` | Add the capabilities one page needs, for example `/accounting/close`. A page with no declared requirement is refused with exit `2`, because exit `0` would read as ready. |
 | `--json` | Print one JSON document: `outcome`, `blockedCapabilityIds`, `notVerifiedCapabilityIds`, `governedCapabilityIds`, and the full `plan` (the same shape as `GET /api/workstation/setup-assistant`). |
 
 What it can and cannot tell you:
@@ -224,6 +256,10 @@ The Meridian MCP server's `get_setup_readiness` tool reads `GET /api/workstation
 with the configured operator session, so an assistant sees exactly the host-evaluated plan that
 operator sees in Settings. It changes nothing. A refused or unavailable read is reported as such,
 never as readiness.
+
+`get_page_readiness` answers the same question for one page, such as `/reporting/run`, by reading
+`GET /api/workstation/setup-assistant/page-readiness?page=`. An empty `capabilities` list means the
+page was not assessed.
 
 The Setup Assistant answers whether a capability is configured and reachable. Whether a
 workstation feature is *switched on* is a separate question, answered by the feature switches in

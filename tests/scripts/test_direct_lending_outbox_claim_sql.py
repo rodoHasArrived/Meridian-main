@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -50,7 +51,16 @@ class DirectLendingOutboxClaimSqlTests(unittest.TestCase):
         self.assertNotIn("select outbox_message_id,\n                   topic,\n                   message_key", self.operations_source)
 
     def test_outbox_inserts_are_idempotent_by_topic_and_message_key(self) -> None:
-        self.assertIn("on conflict (topic, message_key) do nothing", self.store_source)
+        # One row per key. The only permitted change to an existing row is giving a pending message that
+        # has no tenant the tenant of the command that asked for the same work; its payload never changes.
+        inserts = re.findall(r"on conflict \(topic, message_key\) do (.*?);", self.store_source, re.DOTALL)
+        self.assertEqual(1, len(inserts))
+        clause = " ".join(inserts[0].split())
+        self.assertRegex(clause, r"^update set headers = \(case .*? end\) \|\| jsonb_build_object\('tenantId', excluded\.headers -> 'tenantId'\) where ")
+        self.assertEqual(
+            "existing.processed_at is null and existing.headers ->> 'tenantId' is null and excluded.headers ->> 'tenantId' is not null",
+            clause.split(" where ", 1)[1],
+        )
         self.assertIn("ux_outbox_message_topic_message_key", self.migration_source)
         self.assertIn("on __SCHEMA__.outbox_message(topic, message_key)", self.migration_source)
 

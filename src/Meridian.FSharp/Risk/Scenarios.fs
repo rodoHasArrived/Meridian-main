@@ -93,6 +93,16 @@ type ScenarioResult =
     member this.Pnl = this.StressedNet - this.Net
 
 [<RequireQualifiedAccess>]
+module internal OptionMove =
+    /// Option terms after a relative spot move, additive volatility and rate changes, and elapsed time.
+    let apply (terms: OptionSpec) (spotReturn: decimal) volatilityChange (rateBps: decimal) yearsLater =
+        { terms with
+            Spot = terms.Spot * double (1m + spotReturn)
+            Volatility = terms.Volatility + volatilityChange
+            Rate = terms.Rate + double (FixedIncome.RateChange rateBps)
+            Years = max 0.0 (terms.Years - yearsLater) }
+
+[<RequireQualifiedAccess>]
 module Scenarios =
     let private label (value: string) =
         ArgumentException.ThrowIfNullOrWhiteSpace value
@@ -122,12 +132,7 @@ module Scenarios =
             let quote inputs =
                 if steps = 0 then BlackScholes.european inputs else BinomialTree.american inputs steps
             let normal = quote terms
-            let bumped =
-                { terms with
-                    Spot = terms.Spot * double (1m + shock.EquityReturn)
-                    Volatility = terms.Volatility + shock.VolatilityChange
-                    Rate = terms.Rate + double (FixedIncome.RateChange shock.RateBps) }
-            let changed = quote bumped
+            let changed = quote (OptionMove.apply terms shock.EquityReturn shock.VolatilityChange shock.RateBps 0.0)
             let greeks =
                 { Underlying = label underlying; Currency = currency holding.Currency
                   Delta = units * decimal normal.Delta; Gamma = units * decimal normal.Gamma

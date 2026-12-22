@@ -41,9 +41,12 @@ public static class ReferenceRateEndpoints
                     : new ReferenceRateSourceDto(source.Name, source.Name, ReferenceRateSourceKind.InterestRateFixings,
                         true, null, [], "Series are addressed by the provider's own identifiers. Units come from the provider's series metadata."));
             var fxSources = context.RequestServices.GetServices<IReferenceFxFixingSource>()
-                .Select(static source => new ReferenceRateSourceDto(source.Name, source.DisplayName, ReferenceRateSourceKind.ExchangeRateFixings,
-                    false, source.BaseCurrency, [],
-                    $"Reference fixings quoted as units of currency per one {source.BaseCurrency}, once per publishing day. Not a tradable rate."));
+                .Select(static source => source is IReferenceRateSourceDescriptor descriptor
+                    ? new ReferenceRateSourceDto(source.Name, source.DisplayName, ReferenceRateSourceKind.ExchangeRateFixings,
+                        descriptor.RequiresCredential, source.BaseCurrency, descriptor.Series, descriptor.Notes)
+                    : new ReferenceRateSourceDto(source.Name, source.DisplayName, ReferenceRateSourceKind.ExchangeRateFixings,
+                        false, source.BaseCurrency, [],
+                        $"Reference fixings quoted as units of currency per one {source.BaseCurrency}, once per publishing day. Not a tradable rate."));
             return Results.Json(rateSources.Concat(fxSources).OrderBy(static source => source.Kind).ThenBy(static source => source.Name, StringComparer.Ordinal).ToArray(), jsonOptions);
         })
         .WithName("ListReferenceRateSources")
@@ -114,6 +117,9 @@ public static class ReferenceRateEndpoints
         var source = string.IsNullOrWhiteSpace(name) && sources.Length == 1
             ? sources[0]
             : sources.SingleOrDefault(candidate => string.Equals(candidate.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (source is null && string.IsNullOrWhiteSpace(name) && sources.Length > 1)
+            // Publishers fix different rates for the same date, so one is never chosen for the caller.
+            return Results.BadRequest(new { error = $"Several exchange-rate fixing sources are connected. Name one: {string.Join(", ", sources.Select(static s => s.Name).Order(StringComparer.Ordinal))}." });
         if (source is null)
             return Results.Conflict(new { error = "No exchange-rate fixing source by that name is connected." });
         return await GuardAsync(() => action(source), "exchange-rate publisher").ConfigureAwait(false);

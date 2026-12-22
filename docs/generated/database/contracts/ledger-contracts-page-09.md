@@ -2,11 +2,32 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-691 of 691. References crossing pages remain available in the dependency manifest.
+Objects 641-693 of 693. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto["PrivateCapitalLedgerLineImpactDto"] {
+        +string AccountPath
+        +decimal Amount
+        +string Currency
+        +string? EntityId
+        +string? EvidenceLink
+        +string LineId
+        +string? SecurityDisplayName
+        +Guid? SecurityId
+        +AccountingTemplateLineSideDto Side
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalNoticeSummaryDto["PrivateCapitalNoticeSummaryDto"] {
+        +string CallId
+        +string CommitmentId
+        +string DeliveryState
+        +string GovernanceState
+        +string InvestorId
+        +string? PackageId
+        +string Route
+        +string RunId
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto["PrivateCapitalPaymentIntentEvidenceDto"] {
         +decimal Amount
         +int CashEvidenceLinkCount
@@ -518,6 +539,7 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
+    Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalNoticeSummaryDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto

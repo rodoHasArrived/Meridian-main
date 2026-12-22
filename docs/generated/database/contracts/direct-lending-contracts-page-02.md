@@ -2,7 +2,7 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-154 of 154. References crossing pages remain available in the dependency manifest.
+Objects 81-158 of 158. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -17,6 +17,25 @@ classDiagram
         +Guid? PaymentAllocationId
         +string Reason
         +DateOnly SettlementDate
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewDto["LoanPaymentPreviewDto"] {
+        +decimal Amount
+        +decimal AvailableToDrawAfter
+        +OutstandingBalancesDto BalancesAfter
+        +OutstandingBalancesDto BalancesBefore
+        +CurrencyCode Currency
+        +DateOnly EffectiveDate
+        +string? ExternalRef
+        +Guid LoanId
+        +MixedPaymentResolutionDto Resolution
+        +long ServicingRevision
+        +IReadOnlyList~LoanPaymentPreviewWarningDto~ Warnings
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningCodes["LoanPaymentPreviewWarningCodes"] {
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningDto["LoanPaymentPreviewWarningDto"] {
+        +string Code
+        +string Message
     }
     class Meridian_Contracts_DirectLending_LoanPortfolioCurrencyTotalsDto["LoanPortfolioCurrencyTotalsDto"] {
         +CurrencyCode Currency
@@ -256,6 +275,8 @@ classDiagram
         +string Severity
         +string Status
     }
+    class Meridian_Contracts_DirectLending_ReconciliationExceptionResolution["ReconciliationExceptionResolution"] {
+    }
     class Meridian_Contracts_DirectLending_ReconciliationResultDto["ReconciliationResultDto"] {
         +decimal? ActualAmount
         +DateOnly? ActualDate
@@ -355,6 +376,7 @@ classDiagram
     }
     class Meridian_Contracts_DirectLending_RestructureLoanRequest["RestructureLoanRequest"] {
         +DateOnly EffectiveDate
+        +int? ExpectedTermsVersion
         +decimal? HaircutAmount
         +DirectLendingTermsDto? NewTerms
         +string Reason
@@ -581,6 +603,9 @@ classDiagram
         +DateOnly NewAppraisalDate
         +decimal NewEstimatedValue
     }
+    Meridian_Contracts_DirectLending_LoanPaymentPreviewDto --> Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningDto
+    Meridian_Contracts_DirectLending_LoanPaymentPreviewDto --> Meridian_Contracts_DirectLending_MixedPaymentResolutionDto
+    Meridian_Contracts_DirectLending_LoanPaymentPreviewDto --> Meridian_Contracts_DirectLending_OutstandingBalancesDto
     Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanPortfolioCurrencyTotalsDto
     Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanSummaryDto
     Meridian_Contracts_DirectLending_LoanServicingSchedulePreviewDto --> Meridian_Contracts_DirectLending_ScheduledRateResetPreviewDto

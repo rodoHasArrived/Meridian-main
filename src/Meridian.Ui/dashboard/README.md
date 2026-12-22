@@ -73,6 +73,14 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+The Margin Control stress workflow can restore all assumptions and optional proposals from a
+saved run, explicitly use its frozen baseline for a revision, and compare two saved scenarios.
+The source ID and account dates remain inspectable. The comparison component renders server
+compatibility reasons and candidate-minus-reference deltas; it calculates no financial results.
+Incompatible baselines suppress every delta, unavailable values stay unavailable and model
+coverage remains visible. Account/operating-context changes invalidate pending work. See
+[the operator procedure and model limits](../../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Shared Security Master schedule detail interfaces live in `src/types/security-master-schedule.ts`.
 The root type barrel exports that leaf module directly; `workstation-6.ts` retains its named
 compatibility re-export. Each interface still has one declaration and no runtime behavior changes.
@@ -172,8 +180,9 @@ deterministic synthetic fixtures at desktop and smaller-laptop sizes.
 The existing Accounting Security Master route opens governed rate-unit repair on demand
 (`?rateRepair=queue`): paged live discovery exposes source gaps, compatible evidence cohorts preserve
 exact scalar strings, and freeze/stage/submit/review/publish are separate real server commands with
-no development fallback. History navigation cannot apply a late acknowledgement to another selected
-batch. Each approval requires inspection of the matching retained impact receipt; server
+no development fallback. The picker requests summaries alongside discovery. Selecting a batch or
+opening its retained link loads evidence and current actions. History navigation cannot apply a late
+acknowledgement to another selected batch. Each approval requires inspection of the matching retained impact receipt; server
 assignment/version/action refusals remain visible. No AI suggestion or automatic publication is
 added. See the [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md).
 
@@ -228,7 +237,7 @@ and lists each StructuredCredit factor date where the terms schedule disagrees w
 factor or a recorded observation, with the largest gap and a link to the record's passport. It says when the
 scan stopped at its limit, and a load failure implies no drift-free result.
 
-## Bond correction cash-flow comparison
+## Coupon and factor correction impact preview
 
 `SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
 receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff`
@@ -243,6 +252,28 @@ The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.
+
+The table pairs interest and principal before and after each correction by payment date.
+Accounting decides whether to restate. The preview neither posts nor changes a report.
+Retained released-run IDs and current visible report lines have separate sources. The latter
+come from `GET /api/security-master/impact-previews/{receiptId}/report-references` under
+Reporting and Security Master permissions. They identify a security dependency only.
+**Unknown impact** includes missing or conflicting evidence. Never extrapolate this list to
+all reports, positions, funds, or lots.
+
+Choose **Start investigation** before reviewing the evidence. Paste independently calculated
+changes in the instrument currency, one line per changed date in YYYY-MM-DD, interest, principal
+order. **Finish investigation and compare** measures elapsed seconds, including idle time.
+Agreement counts dates with both decimal changes equal over the union of supplied and changed
+dates, regardless of display filters. Include zero changes for dates with only accrual changes.
+Record the receipt ID, elapsed time and agreement before leaving. This session-only check does
+not affect approval. A missing comparison has no score.
+
+The synthetic quarterly coupon case pays 625 more per quarter on 1,000,000 face at 5.25%
+versus 5%. In the monthly pool case, the October factor changes from 0.874 to 0.861. This
+moves 13,000 of principal from January to October and reduces each of the next three
+monthly coupons by 65 at 6% on a 30/360 basis. See `SecurityCashFlowReceiptDiffTests` and
+`SecurityFactorObservationKnownAtTests` for the independent checks.
 
 ## Governed security creation
 
@@ -454,7 +485,8 @@ See `data-quality-watch.cross-provider-policy.test.tsx` for focused coverage.
 
 ## Posted journals and retained input quality
 
-Ledger Explorer offers **Download journal CSV** for the selected book period through the shared
+Ledger Explorer counts the posted journals matching the search and all posting lines in those journals.
+It offers **Download journal CSV (complete period)** for the selected book period through the shared
 `POST /api/ledger/periods/{periodId}/journal-export` route. The download preserves the server artifact;
 its complete-period scope is independent of the table's filters. A changed book or period aborts a
 pending download, and authorization or storage failures remain visible for retry.
@@ -598,7 +630,8 @@ Trading order inspector, Market Data desk, Family Office, corporate-action inbox
 details. React owns SVG/HTML rendering and table/inspector selection; monetary aggregation and
 financial decisions remain shared-service responsibilities. The Options tab supports contract
 screening and arbitrary listed-option/equity baskets with dated imported broker assessments.
-Private-capital observations use the separate `private-capital-records.api.ts` consumer; the
+Private-capital observations use the separate `private-capital-records.api.ts` consumer owned by
+`src/features/private-capital-lifecycle/` with its panel, view-model and tests; the
 issuer-side `private-capital.api.ts` workflow retains its existing call/funding authority.
 Authoritative imports have explicit permissions, source evidence, preview/acceptance, correction
 history and replay identities. See `docs/operators/financial-visualizations.md` from the repo root
@@ -846,8 +879,9 @@ The supported USD-equity order flow also requires a current shared-server previe
 acknowledgement before submission. Material changes and expiry invalidate the review.
 The browser repeats the client order ID and sends the reviewed revision in
 `X-Meridian-Preview-Revision`. The server rechecks the evidence and admission.
-An unconfirmed outcome holds the submitted account/client identity until Refresh checks finds a
-terminal retained journal outcome. Orders exposes that journal, notifications link to its evidence,
+An unconfirmed outcome holds the submitted account/client identity. **Check journal** shows
+progress, lookup failures and nonterminal status. Only a matching terminal outcome releases the
+hold and resets the draft. Orders exposes that journal, notifications link to its evidence,
 Settings Preferences holds account-scoped execution alerts, and Strategy shows retained run
 comparison. These surfaces consume shared services: unknown costs and incomplete comparison remain
 explicit, and agreement grants no promotion authority. See
@@ -916,6 +950,10 @@ explicit source editing. Raw mode's restrictions
 are enforced by the engine. The run-ledger link opens the existing Strategy simulation explorer;
 it does not claim that a script execution has been retained as a fund journal. Focused integration
 coverage is in `accounting-integrations.test.tsx` and `quant-lab-screen.test.tsx`.
+
+In Accounting → Security Master, a failed identifier conflict check shows **Not available**
+and keeps the selected record under review. Use **Retry conflicts** in the identifier
+conflicts panel. Only a successful check can establish that there are zero open conflicts.
 
 Bond records in Security Master expose calculated analytics and a convention-migration preview
 under the existing Evidence detail tab. Operators supply dates and a clean price or annual yield;
@@ -1002,6 +1040,20 @@ applied financial filter. Trading metrics remain owned by the Trading read model
 Portfolio defaults to Live holdings. The source selector reveals retained run records
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
+
+Portfolio → **Losses on past market days** (`portfolio-loss-study.tsx`) posts to
+`POST /api/portfolio/loss-study` and shows the host's loss figures, their drivers, the worst days and
+the provider comparison. Inputs live in the `loss*` query keys, so an address reopens a study; the
+shell ignores those keys when deciding whether the page changed. The order ticket links to it in a
+new tab with the draft as a trade to try. See the
+[operator guide](../../../docs/operators/holdings-loss-study.md).
+
+Portfolio → **What if the market moves** (`portfolio-scenario.tsx`) posts to
+`POST /api/portfolio/scenario` and shows the host's change in value, its causes, the price and
+volatility grid and the move that reaches a chosen loss. Inputs live in the `scenario*` query keys. It
+and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and reopens a study from the
+address. The browser parses text and does no pricing. See the
+[operator guide](../../../docs/operators/holdings-scenario.md).
 
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
@@ -4784,6 +4836,26 @@ Earlier layouts leave the current arrangement intact.
 
 Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
 with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
+
+### Investigate a projected cash shortfall
+
+On Portfolio Cash Ladder, apply a scenario and minimum balance. Daily liquidity identifies the
+applied projection even while the next threshold is being edited. Projected shortfalls lists
+every interval below that threshold, in base currency. Opening comes before the first day's
+settlements. Each later observation nets all flows due that day, so the projection cannot
+establish intraday order. Equality ends a shortfall. Recovery can occur on the opening date
+and a later shortfall can follow. The earliest equal low wins. Peak gaps describe separate
+points in the same forecast and must never be summed as a funding instruction.
+
+Choose a start, low or recovery settlement date to inspect all that day's flows, including
+offsets. Inspect a retained projection where available. Return to daily liquidity moves focus
+back to the date. An opening observation has no settlement link. Changing the account,
+scenario or applied threshold clears the selection. No selection persists or initiates funding.
+
+The existing portfolio GET returns optional `liquidityEpisodes` in chronological order.
+Cash and gap values are decimal strings. An empty list means no breach, absent detail means
+unavailable (including older hosts), and absent recovery means below threshold at horizon end.
+Retained account snapshots keep their original shape. Existing projection blockers still apply.
 
 ### Receipt dependencies
 

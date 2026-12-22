@@ -1,7 +1,7 @@
 # Meridian Brand Guidelines
 
-This root guide is a compatibility entry point for the June 2026 design-system
-bundle. The active package guidance lives in `README.md`, `styles.css`,
+This guide is kept as one text at the package root and under `guidelines/`.
+The active package guidance lives in `README.md`, `styles.css`,
 `tokens/`, `guidelines/`, and `assets/brand/`.
 
 ## Brand Position
@@ -14,6 +14,12 @@ color, and hairline rules with flat panels.
 
 The visual system is grounded in `src/Meridian.Wpf/Styles/*.xaml` and exported
 for web consumers through the design-system token files.
+
+The signature mark is the **Meridian Field** — one vertical axis, repeated
+dots, radial geometry, a single terracotta dot. It represents observation,
+navigation, measurement, and convergence. Use it on reports, login,
+onboarding, empty states, and splash — never behind tables. Identity source:
+`assets/brand/identity-sheet.png`. Motto: **Measure · Understand · Converge**.
 
 ## Assets
 
@@ -47,6 +53,7 @@ in `tokens/colors-dark.css`.
   selection are blue for every brand.
 - Status colors: success `#2E7655`, danger `#B54B42`, warning `#986717`,
   information `#2F648A`, pending `#7A6B52`
+- Field motif: slate `#5D7286` (`--brand-field`), for the repeated marks of the Meridian Field only
 
 The previous steel-blue identity is no longer a selectable brand: 4.3.0 removed the
 `data-brand="steel"` preset. The white-label presets are indigo, emerald, rose, slate, cyan and
@@ -59,6 +66,7 @@ Use `tokens/colors.css`, `tokens/typography.css`, `tokens/elevation.css`, and
 Interface text is IBM Plex Sans and all data and numerics are IBM Plex Mono, tabular. Both are
 self-hosted from `assets/fonts/` under the OFL, and the desktop client embeds the same two
 families. Fallbacks are the system UI and monospace stacks.
+The identity wordmark is letterspaced and stored as vector outlines in `assets/brand/`.
 
 ## Usage Rules
 

@@ -7,6 +7,7 @@ import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { niceTicks } from "./ticks";
 import { useChartSize } from "./use-chart-size";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface Candle {
   /** X-axis time label, e.g. "10:48". */
@@ -118,7 +119,7 @@ export function CandleChart({
     let started = false;
     ma(win).forEach((v, i) => {
       if (v == null) return;
-      d += `${started ? "L" : "M"}${x(i).toFixed(1)},${yP(v).toFixed(1)} `;
+      d += `${started ? "L" : "M"}${formatFixed(x(i), 1)},${formatFixed(yP(v), 1)} `;
       started = true;
     });
     return d.trim();
@@ -160,7 +161,7 @@ export function CandleChart({
         <g key={k}>
           <line x1={plotL} x2={plotR} y1={yP(v)} y2={yP(v)} stroke={GRID} strokeWidth="1" />
           <text x={plotR + 7} y={yP(v) + 4} fill={AXIS} style={axFont}>
-            {v.toFixed(2)}
+            {formatDecimal(v, 2)}
           </text>
         </g>
       ))}
@@ -240,7 +241,7 @@ export function CandleChart({
             textAnchor="middle"
             style={{ ...axFont, fontWeight: 600, fontSize: 13 }}
           >
-            {ch.c.toFixed(2)}
+            {formatDecimal(ch.c, 2)}
           </text>
         </g>
       )}
