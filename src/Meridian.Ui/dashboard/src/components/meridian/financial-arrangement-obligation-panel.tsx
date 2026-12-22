@@ -12,6 +12,7 @@ import {
 import type { BondDecimal } from "@/types/bond-analytics.types";
 import type { ArrangementRateUnit, FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 import type {
+  ArrangementObligationCertainty,
   ArrangementLadderBucket,
   ArrangementPeriodComparisonRow,
   FinancialArrangementObligationLadder,
@@ -25,6 +26,11 @@ export interface FinancialArrangementObligationPanelProps {
   rateUnit?: ArrangementRateUnit | null;
 }
 
+const certaintyLabel: Record<ArrangementObligationCertainty, string> = {
+  Contractual: "Contractual",
+  ProjectedFromCurve: "Projected (forward curve)",
+  ProjectedFromAssumedDraws: "Projected (assumed draws)"
+};
 const BUCKETS: ArrangementLadderBucket[] = ["Month", "Quarter", "Year"];
 /** The unsigned magnitude of an exact decimal, for sentences that already say "more" or "less". */
 const magnitude = (value: BondDecimal) => typeof value === "number" ? Math.abs(value) : value.trim().replace(/^-/, "");
@@ -159,7 +165,7 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
             columns={[
               { id: "currency", label: "Currency", render: (row) => row.currency },
               { id: "bucket", label: "Bucket", render: (row) => `${row.bucketStart} – ${row.bucketEnd}` },
-              { id: "certainty", label: "Basis", render: (row) => row.certainty === "ProjectedFromCurve" ? "Projected (forward curve)" : "Contractual" },
+              { id: "certainty", label: "Basis", render: (row) => certaintyLabel[row.certainty] },
               { id: "receipts", label: "Receipts", align: "right", render: (row) => bondDecimalText(row.receipts) },
               { id: "payments", label: "Payments", align: "right", render: (row) => bondDecimalText(row.payments) },
               { id: "net", label: "Net", align: "right", render: (row) => bondDecimalText(row.net) }
