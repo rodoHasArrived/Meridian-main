@@ -85,7 +85,7 @@ internal sealed class LiveRunMetricsTracker
     /// quoted as a percentage of par, otherwise the contract multiplier (1 when absent).
     /// </summary>
     internal static decimal ValueFactor(bool usesFaceValuePercentageOfPar, decimal contractMultiplier)
-        => usesFaceValuePercentageOfPar ? 0.01m : contractMultiplier > 0m ? contractMultiplier : 1m;
+        => usesFaceValuePercentageOfPar ? 0.01m : ContractSizing.MultiplierOrOne(contractMultiplier);
 
     /// <summary>
     /// Records a financing charge paid from the run's cash (positive amount = cost), as a margin

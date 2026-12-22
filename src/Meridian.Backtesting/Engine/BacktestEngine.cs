@@ -731,28 +731,6 @@ public sealed partial class BacktestEngine(
     }
 
     /// <summary>
-    /// Applies a prepared immutable corporate-action plan to HistoricalBar events while preserving
-    /// streaming for the execution pass.
-    /// </summary>
-    internal static async IAsyncEnumerable<MarketEvent> ApplyCorporateActionPlanAsync(
-        IAsyncEnumerable<MarketEvent> source,
-        string symbol,
-        CorporateActionAdjustmentPlan adjustmentPlan,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(adjustmentPlan);
-
-        await foreach (var evt in source.WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (evt.Payload is HistoricalBar bar)
-                yield return evt with { Symbol = symbol, Payload = adjustmentPlan.Apply(bar) };
-            else
-                yield return evt;
-        }
-    }
-
-    /// <summary>
     /// Compatibility wrapper for callers that explicitly exercise the legacy per-bar seam.
     /// </summary>
     internal static async IAsyncEnumerable<MarketEvent> ApplyCorporateActionAdjustmentsAsync(

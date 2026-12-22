@@ -8,6 +8,7 @@ import { buildDepthQuantityIllustration } from "@/screens/depth-quantity.view-mo
 import type { OrderBookResponse } from "@/types/market-data";
 import { formatNumber, formatQuantity, VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { TimeText } from "@/components/ui/time-text";
 
 export { illustrateDepth } from "@/screens/depth-quantity.view-model";
 const size = (value: number) => value !== 0 && Math.abs(value) < 1e-8
@@ -75,7 +76,7 @@ export function DepthQuantityIllustration({ book: latestBook }: { book: OrderBoo
         )}
       </ChartEvidenceView>
     ) : <p className="text-sm">Depth chart unavailable: the source contains unsupported price or size values.</p>}
-    <p className="break-words font-mono text-xs text-muted-foreground">Snapshot {book.timestamp} · {book.venue ?? "Venue unreported"} · stream {book.streamId ?? "unreported"} · sequence {book.sequenceNumber} · {book.isStale ? "STALE" : book.marketState}</p>
+    <p className="break-words font-mono text-xs text-muted-foreground">Snapshot <TimeText value={book.timestamp} precision="second" /> · {book.venue ?? "Venue unreported"} · stream {book.streamId ?? "unreported"} · sequence {book.sequenceNumber} · {book.isStale ? "STALE" : book.marketState}</p>
     {book.timestamp !== latestBook.timestamp || book.sequenceNumber !== latestBook.sequenceNumber || book.streamId !== latestBook.streamId ? <p className="text-xs text-muted-foreground">Newer depth is available. Capture it explicitly to update this illustration.</p> : null}
     {chartAvailable ? (
       <details ref={snapshotDetails}>

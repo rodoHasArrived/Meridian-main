@@ -973,7 +973,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     public IReadOnlyList<OrderState> GetOpenOrders()
     {
         return _orders.Values
-            .Where(o => o.Status is OrderStatus.PendingNew or OrderStatus.Accepted or OrderStatus.PartiallyFilled or OrderStatus.PendingCancel)
+            .Where(static o => OrderStatusFacts.IsWorking(o.Status))
             .ToList()
             .AsReadOnly();
     }

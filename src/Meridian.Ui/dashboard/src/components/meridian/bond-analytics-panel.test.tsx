@@ -215,6 +215,43 @@ describe("bond analytics panel", () => {
     expect(within(payments).getAllByText("Missing")).toHaveLength(2);
     expect(within(section).getByText("1 of 2 payment dates differ")).toBeInTheDocument();
   });
+  it("lists the floating reset that differs even when every payment matches", async () => {
+    const reset = {
+      resetDate: "2026-01-15", meridianObserved: true, independentObserved: true, meridianIndexRate: "0.09", independentIndexRate: "0.03",
+      meridianCouponRate: "0.035", independentCouponRate: "0.035", meridianSpreadBps: "100", independentSpreadBps: "100", tolerance: "0.00000000001", matches: false
+    };
+    const checked: BondAnalyticsResult = {
+      ...result(),
+      independentScheduleCheck: {
+        status: "Diverged",
+        engine: "QLNet",
+        engineVersion: "1.13.2",
+        method: "QLNet FloatingRateCoupon",
+        comparisons: [],
+        cashFlows: [],
+        floatingCoupons: [
+          reset,
+          { ...reset, resetDate: "2026-07-15", meridianObserved: false, independentObserved: null, independentIndexRate: null, independentCouponRate: null },
+          { ...reset, resetDate: "2027-01-15", meridianObserved: false, independentObserved: false, matches: true }
+        ],
+        reason: "2 floating reset(s) differ.",
+        scope: "Independent re-derivation from the declared floating terms."
+      }
+    };
+    render(<BondAnalyticsPanel securityId={SECURITY_ID} calculate={vi.fn().mockResolvedValue(checked)} />);
+    submitPrice();
+    await screen.findByText("Calculation ready.");
+    const section = screen.getByRole("region", { name: "Independent schedule check" });
+    const resets = within(section).getByRole("table", { name: "Independent floating resets" });
+    expect(within(resets).getAllByText("0.09")).toHaveLength(2);
+    expect(within(resets).getByText("0.03")).toBeInTheDocument();
+    expect(within(resets).getByText("Observed / Observed")).toBeInTheDocument();
+    expect(within(resets).getAllByText("100 / 100")).toHaveLength(2);
+    expect(within(resets).getByText("Projected / Missing")).toBeInTheDocument();
+    expect(within(resets).getAllByText("Missing")).toHaveLength(2);
+    expect(within(resets).queryByText("2027-01-15")).not.toBeInTheDocument();
+    expect(within(section).getByText(/2 of 3 floating resets differ/)).toBeInTheDocument();
+  });
   it("shows unsupported reasons without substituting calculated metrics", async () => {
     const blocked = {
       ...result(),
