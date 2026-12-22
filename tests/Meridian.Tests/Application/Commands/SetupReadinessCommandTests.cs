@@ -233,10 +233,10 @@ public sealed class SetupReadinessCommandTests
             .Should().Equal("investment-accounting");
 
         // A zero exit code would read as "this page is ready" when nothing was assessed.
-        var (unassessed, unassessedOutput, unassessedError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/portfolio/loan-book"]);
+        var (unassessed, unassessedOutput, unassessedError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/portfolio/nav"]);
         unassessed.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());
         unassessedOutput.Should().BeEmpty();
-        unassessedError.Should().Contain("No setup requirement is declared for /portfolio/loan-book").And.Contain("/accounting");
+        unassessedError.Should().Contain("No setup requirement is declared for /portfolio/nav").And.Contain("/accounting");
 
         var (missing, _, missingError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "--json"]);
         missing.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());

@@ -68,6 +68,9 @@ Without a database connection, each store behaves differently. The prerequisite 
 | Ledger | Has no ledger store. Ledger books and journal posting are unavailable. |
 | Security Master | Has no Security Master store. Instruments cannot be created or amended, and lookups return no records. |
 | Fund accounts, fund structure | Keeps them in local files under the data directory (`governance/`). This is for development only: a host starts this way only with `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`, which is refused in Production. |
+| Direct lending, banking, money market, asset operations | Holds loans, payments and bank transactions, money-market fund records, and instrument positions in memory. **They are lost when the host restarts.** This is for development only. |
+
+Direct lending uses the Security Master connection when it has none of its own.
 
 ## On the page you are using
 
@@ -83,12 +86,18 @@ state changes.
 | `/data` and its pages | Market data collection |
 | `/strategy` and its pages | Historical research and backtesting |
 | `/portfolio` (home page only) | Portfolio records |
+| `/portfolio/loan-book`, `/portfolio/obligations` | Loan servicing |
 | `/accounting` and its pages, except Security Master and margin control | Investment accounting |
+| `/accounting/approvals` | Investment accounting and payment approvals |
+| `/accounting/factor-paydown` | Investment accounting and asset operations |
 | `/accounting/security-master` and `/records/instrument` pages | Security Master |
 | `/reporting` and its pages | Governed reporting |
 
-No notice does not mean the page is ready. Other pages, such as loans, obligations and margin
-control, read stores the Setup Assistant does not assess. An unverified capability or a failed
+Money-market fund records have a setup check, but no workstation page shows them yet, so check
+them in the Setup Assistant or with `--setup-capabilities money-market-funds`.
+
+No notice does not mean the page is ready. Other pages, such as NAV and margin control, are not
+assessed. An unverified capability or a failed
 readiness read shows no notice either, because neither is evidence of a problem. Deferring a step
 does not hide the notice.
 
