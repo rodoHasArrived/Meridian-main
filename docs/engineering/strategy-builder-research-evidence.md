@@ -48,6 +48,65 @@ in the caller's tenant and company:
 | `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
 | `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
 
+## Counted variants
+
+A sweep's selection evidence discounts the best run's Sharpe ratio for the number of runs it was
+chosen from. That number used to be the sweep's own combinations plus whatever the researcher
+typed in. Meridian now keeps the count for a saved definition.
+
+**What is counted.** Each distinct variant that was backtested, or run as a sweep combination,
+against a saved definition and produced a result, whether run from the study buttons or recorded as
+evidence. A variant is the definition's rules and
+parameter values together with the window, capital, costs and data selection it was run with. The
+name, description and version label do not matter, and neither does the order parameters are
+written in. Running a variant again adds nothing. Settings that differ only in form (a cost of
+`5` against `5.0`, cash events listed in another order) count as different variants, which errs
+toward counting too many. A run that failed is not counted, in the count or
+in the selection evidence.
+
+**What a sweep does with it.** A sweep run against a saved definition adds the variants on record
+that are not among its own combinations to the runs the request declares. The selection evidence
+reports the total as `priorTrials` and the counted part as `countedPriorTrials`. Recording a sweep
+that was just run on screen recognizes its own combinations and does not count them twice.
+
+**What is not counted.** Runs of an unsaved definition, walk-forward training runs, cost and
+source comparisons, and anything tried outside Meridian. Declare those in `priorTrials`. Edits to
+the definition are counted as further variants of the same idea, and the count is kept when the
+definition is deleted, so an identifier used again starts from the earlier count. Both choices err
+toward counting too many.
+
+**When the count cannot be read.** The count is unknown. The sweep still runs and its figures
+allow only for its own runs and the declared ones. The response carries a warning, the selection
+evidence is marked `earlierCountUnreadable`, the browser shows the result as a warning, and a sweep
+recorded in that state reads as needing review in the readiness review whatever its figures. The
+unreadable file is left as it is.
+
+Counting and running are separate steps, so two sweeps running at the same moment do not allow
+for each other, and two hosts writing one data root keep the last writer's file.
+
+The count is a tally of what was tried. It holds hashes and times, no results, and grants no
+authority to trade. The uncounted study routes (`…/builder/sweep`, `…/builder/run-backtest`) are
+unchanged and still write nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/trials` | Distinct variants counted, whether the record is readable, and what is and is not counted. 404 when the definition is not saved. |
+| `POST …/definitions/{definitionId}/research/trials/backtest` | The ordinary backtest, counted when it produces a result. Same body and response as `…/builder/run-backtest`. |
+| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`. |
+
+The two write routes need `ManageStrategies`; the read needs `ViewStrategies` or
+`ManageStrategies`. All three answer only in the caller's tenant and company. In the browser the
+Strategy Builder uses the counted routes whenever the definition on screen is saved, shows the
+count beside the sweep's earlier-runs input, and shows counted and declared runs apart in the
+selection evidence. If the saved definition was deleted elsewhere, the browser runs the research
+uncounted instead of refusing it.
+
+Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
+`StrategyBuilderResearchService.AssessSelection`; stored under
+`strategies/builder-trials/{scope}/{definitionId}.json`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
 ## Reading walk-forward evidence
 
 In **Strategy → Strategy Builder**, set the training and test lengths, parameter choices
@@ -103,6 +162,24 @@ count can still establish net coverage. The store excludes structurally inconsis
 receipts as unreadable. These checks do not authenticate file contents. Back up the research
 directory before downgrading. Earlier strict JSON readers can reject the new field.
 No database migration, new route or execution permission is needed.
+
+### Carrying walk-forward figures to the live promotion gate
+
+The paper-to-live promotion policy refuses a paper run that carries no walk-forward
+evidence. In **Trading → Promotion gate**, evaluate the paper run. When the target is live,
+the **Walk-forward evidence** section shows whether evidence is recorded and, if so, the
+out-of-sample Sharpe, out-of-sample max drawdown, degradation ratio, window count, retained
+report and recording time that the policy judged. To record or replace it, copy those
+figures from the retained walk-forward report and name the report. Drawdown is entered in
+percent and sent as a fraction. The gate re-evaluates after the server accepts the figures.
+
+`POST /api/promotion/runs/{runId}/walk-forward-evidence` requires `ManageStrategies`, the
+run's tenant and company scope, finite metrics, a non-negative drawdown, at least one window
+and a non-blank `sourceReference`; a blank reference returns `400`. Figures that fail the
+thresholds are still recorded so the policy can explain the refusal. The evaluation response
+carries `requiresWalkForwardEvidence` and `walkForwardEvidence`. The figures are operator
+transcriptions: the server does not recompute them from the named report, and recording
+replaces earlier evidence on the run.
 
 ### Test one training choice as a fixed candidate
 
@@ -353,8 +430,10 @@ Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
 ## Limits
 
 - Evidence is kept only when a researcher records it. Studies run from the existing buttons
-  still keep nothing, so the number of variants tried is on record only as far as sweeps were
-  recorded or `priorTrials` was declared.
+  still keep no result. Backtests and sweeps of a saved definition are counted (see
+  [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
+  `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
+  Meridian are still known only when declared.
 - Only backtests can be re-run for comparison. Walk-forward, cost, sweep and source-comparison
   records are kept as run.
 - A retained source comparison holds counts and signs: per source the status, net result, total
@@ -460,7 +539,7 @@ touches execution authority needs its own governance review.
 | 3 | Reproducible re-runs that detect corrected input data | **This change** for backtests. |
 | 4 | Builder definition joins the shared `StrategyArtifact` identity and the promotion checklist reads builder evidence | Next. Governance decision: what the promotion service may accept from this lane. |
 | 5 | Data-trust check before a run: provider disagreement and gaps as a per-run fingerprint | Partly done: a source comparison can be retained for a revision and the review reads it. The per-run fingerprint is next; it would let a re-run say whether bars changed, instead of only that something did. |
-| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | Next. Removes the reliance on a declared `priorTrials`. |
+| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | **Done** for single backtests and sweeps of a saved definition (see [Counted variants](#counted-variants)). Walk-forward training runs are not counted. |
 | 7 | Deployment draft: saved, immutable combination of revision, account, capital and risk limits, validated without dispatch | Later. Needs item 4. |
 | 8 | Expected-versus-realized comparison of a paper run against the retained evidence for its revision | Later. Needs items 4 and 7. |
 | 9 | Shared capital budget preview across strategies | Later. Needs reservation ownership, settlement and currency decisions. |

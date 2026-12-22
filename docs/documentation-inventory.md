@@ -13,7 +13,9 @@ The 2026-12-17 repository-wide review confirmed that the primary audience lanes 
 canonical. The largest remaining risk is lifecycle drift across hundreds of specialist, dated and
 historical documents; lifecycle warnings do not by themselves indicate inaccurate behavior. The
 [dated review](engineering/documentation-review-2026-12-17.md) records the selected corrections and
-next high-priority work.
+next high-priority work. The [2026-12-21 review](engineering/documentation-review-2026-12-21.md)
+found drift in hand-maintained maps and guides after new source projects and workflows were added. It
+added a module-map coverage check so that a new `src/` project cannot go unmapped.
 
 ## Classification Key
 

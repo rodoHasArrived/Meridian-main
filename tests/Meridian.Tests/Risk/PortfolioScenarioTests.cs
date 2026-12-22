@@ -95,6 +95,27 @@ public sealed class PortfolioScenarioTests
     }
 
     [Fact]
+    public void Tail_contributions_add_up_and_share_a_tied_cutoff_without_depending_on_row_order()
+    {
+        // Mass is 6 * 0.25 = 1.5: all of the -10% row, then half a row shared by three tied -8% rows.
+        // Tail mean = (0.10 + 0.5 * 0.08) / 1.5. Only the first tied row draws its loss from B.
+        double[,] rows = { { -0.10, 0 }, { 0, -0.08 }, { -0.08, 0 }, { -0.08, 0 }, { 0, 0 }, { 0.1, 0 } };
+        double[,] shuffled = { { -0.08, 0 }, { 0.1, 0 }, { -0.08, 0 }, { 0, 0 }, { 0, -0.08 }, { -0.10, 0 } };
+        foreach (var returns in new[] { rows, shuffled })
+        {
+            var tail = PortfolioRisk.TailContributions([1m, 1m], returns, 0.75m);
+            tail.TailWeights.Sum().Should().BeApproximately(1, 1e-14);
+            tail.Contributions[1].Should().BeApproximately(0.5 / 3 * 0.08 / 1.5, 1e-14);
+            tail.Contributions[0].Should().BeApproximately((0.10 + 2 * (0.5 / 3) * 0.08) / 1.5, 1e-14);
+            tail.Contributions.Sum().Should().BeApproximately(tail.Loss.ExpectedShortfall, 1e-14);
+        }
+
+        var hedge = PortfolioRisk.TailContributions([1m, -0.5m], new double[,] { { -0.1, -0.1 }, { 0, 0 } }, 0.5m);
+        hedge.Contributions.Should().Equal(0.1, -0.05);
+        hedge.Loss.ExpectedShortfall.Should().BeApproximately(0.05, 1e-15);
+    }
+
+    [Fact]
     public void Sample_covariance_and_signed_volatility_contributions_reconcile_even_with_a_hedge()
     {
         double[,] observations = { { -0.1, -0.2, 0 }, { 0, 0, 0 }, { 0.1, 0.2, 0 } };

@@ -14,7 +14,7 @@ internal static class MarginPricing
     /// and report false margin calls.
     /// </summary>
     public static decimal EconomicQuantity(ExecutionPosition position)
-        => position.ExactQuantity * (position.ContractMultiplier > 0m ? position.ContractMultiplier : 1m);
+        => position.ExactQuantity * Meridian.Execution.Sdk.ContractSizing.MultiplierOrOne(position.ContractMultiplier);
 
     /// <summary>
     /// Fails closed when an open position has no current price. Skipping the position would

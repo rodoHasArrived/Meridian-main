@@ -76,6 +76,17 @@ Reducing an OCO sibling after the other leg fills keeps the sibling's own filled
 total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
 of losing the already-filled amount a second time.
 
+## Holdings loss study
+
+`HoldingsRisk/HoldingsLossStudyService.cs` replays stored daily moves on current holdings for
+`POST /api/portfolio/loss-study`. The host passes in the authorized book at the marks the portfolio
+page shows; the service reads bars through `StrategyBuilderDiscoveryService` and uses
+`PortfolioRisk.TailContributions` and `Diversification` for the arithmetic. One calendar serves every
+holding: dates more than half of them have a close for. A holding needs closes on 90% of the window,
+and a move counts only when every included holding has both closes. Tried trades never shape the window. A holding that fails is left out
+by name. It retains nothing, and no risk control reads it. See the
+[operator guide](../../docs/operators/holdings-loss-study.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
@@ -402,7 +413,9 @@ definition model) to the workstation:
       weekends unchanged and those days are not observations; they therefore differ from the
       headline Sharpe ratio. The runs are treated as independent, which overstates the level
       for related parameter values. A request may declare `priorTrials`, runs already made on
-      the same data, since the service keeps no record of earlier studies. When a requirement
+      the same data. A sweep run through `StrategyBuilderTrialService` against a saved
+      definition also adds the distinct variants counted for it (`countedPriorTrials`); the
+      plain sweep keeps no record of earlier studies. When a requirement
       is not met (fewer than 30 returns, one run, no spread across runs) the status says why
       and no figure is returned. A sweep whose probability is below 95% adds a warning.
     - `stability` lists the runs one grid step from the best along each parameter and the

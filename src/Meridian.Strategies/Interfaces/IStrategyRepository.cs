@@ -1,6 +1,7 @@
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 
 namespace Meridian.Strategies.Interfaces;
@@ -224,6 +225,15 @@ internal static class StrategyRunRepositoryVisibility
             !declaresCompany &&
             !IsCoveredCall(run.StrategyId);
     }
+
+    /// <summary>
+    /// The workstation scope a run retained, as a read scope. A run that retained none yields the
+    /// empty scope, which matches only legacy unscoped records.
+    /// </summary>
+    internal static StrategyRunReadScope RetainedScopeOf(StrategyRunEntry run) =>
+        TryGetRetainedScope(run, out var retained)
+            ? new StrategyRunReadScope(retained.TenantId, retained.CompanyId)
+            : new StrategyRunReadScope(null, null);
 
     internal static bool TryGetRetainedScope(
         StrategyRunEntry run,

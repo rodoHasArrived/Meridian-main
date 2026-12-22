@@ -4,6 +4,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Ledger;
+using Meridian.Tests.Shared.Execution;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -58,16 +59,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         });
 
         // Apply fill to portfolio
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "AAPL",
-            Quantity = 10,
-            FillPrice = 150.00m,
-            FillType = FillType.Trade,
-            FilledAt = DateTimeOffset.UtcNow
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("AAPL", 10m, 150.00m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         // Act: Verify replay with explicit evidence
         var verification = await sessionService.VerifyReplayAsync(
@@ -102,16 +95,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
             new CreatePaperSessionDto("strat-mismatch-test", "Mismatch Test", 100_000m));
 
         // Apply fill to portfolio
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "TSLA",
-            Quantity = 5,
-            FillPrice = 250.00m,
-            FillType = FillType.Trade,
-            FilledAt = DateTimeOffset.UtcNow
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("TSLA", 5m, 250.00m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         // Act: Verify with mismatched expected counts
         var verification = await sessionService.VerifyReplayAsync(
@@ -181,16 +166,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         await sessionService.RecordOrderUpdateAsync(originalSession.SessionId, orderRecord);
 
         // Add fill to history
-        var fill = new ExecutionFill
-        {
-            SessionId = originalSession.SessionId,
-            Symbol = "AAPL",
-            Quantity = 100,
-            FillPrice = 150.50m,
-            FillType = FillType.Trade,
-            FilledAt = DateTimeOffset.UtcNow
-        };
-        await sessionService.RecordPaperFillAsync(originalSession.SessionId, fill);
+        var fill = PaperFillReports.Trade("AAPL", 100m, 150.50m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(originalSession.SessionId, fill);
 
         // Act: Simulate restart by getting all sessions
         var allSessions = sessionService.GetSessions();
@@ -221,14 +198,14 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         // Apply fills
         var fills = new[]
         {
-            new ExecutionFill { SessionId = session.SessionId, Symbol = "AAPL", Quantity = 10, FillPrice = 150m, FilledAt = DateTimeOffset.UtcNow, FillType = FillType.Trade },
-            new ExecutionFill { SessionId = session.SessionId, Symbol = "AAPL", Quantity = -5, FillPrice = 155m, FilledAt = DateTimeOffset.UtcNow, FillType = FillType.Trade },
-            new ExecutionFill { SessionId = session.SessionId, Symbol = "MSFT", Quantity = 20, FillPrice = 300m, FilledAt = DateTimeOffset.UtcNow, FillType = FillType.Trade }
+            PaperFillReports.Trade("AAPL", 10m, 150m, DateTimeOffset.UtcNow),
+            PaperFillReports.Trade("AAPL", -5m, 155m, DateTimeOffset.UtcNow),
+            PaperFillReports.Trade("MSFT", 20m, 300m, DateTimeOffset.UtcNow)
         };
 
         foreach (var fill in fills)
         {
-            await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+            await sessionService.RecordFillAsync(session.SessionId, fill);
         }
 
         // Act: Get portfolio snapshot before restart
@@ -260,16 +237,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
             new CreatePaperSessionDto("strat-ledger", "Ledger Test", 100_000m));
 
         // Simulate ledger entries
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "AAPL",
-            Quantity = 10,
-            FillPrice = 150m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("AAPL", 10m, 150m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         // Act: Verify ledger entries exist and can be reconstructed
         var ledger = sessionService.GetLedger(session.SessionId);
@@ -507,16 +476,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         var session = await sessionService.CreateSessionAsync(sessionDto);
 
         // Act: Step 3 - Execute trades
-        var fill1 = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "AAPL",
-            Quantity = 10,
-            FillPrice = 150m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill1);
+        var fill1 = PaperFillReports.Trade("AAPL", 10m, 150m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill1);
 
         await auditTrail.RecordAsync(
             category: "Trade",
@@ -559,16 +520,8 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
             new CreatePaperSessionDto("diag-strat", "Diagnostics Test", 100_000m));
 
         // Apply fill
-        var fill = new ExecutionFill
-        {
-            SessionId = session.SessionId,
-            Symbol = "GOOG",
-            Quantity = 5,
-            FillPrice = 2800m,
-            FilledAt = DateTimeOffset.UtcNow,
-            FillType = FillType.Trade
-        };
-        await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+        var fill = PaperFillReports.Trade("GOOG", 5m, 2800m, DateTimeOffset.UtcNow);
+        await sessionService.RecordFillAsync(session.SessionId, fill);
 
         // Act: Verify with wrong counts
         var replay = await sessionService.VerifyReplayAsync(

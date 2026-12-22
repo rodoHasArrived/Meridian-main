@@ -50,6 +50,18 @@ describe("RunExecutionAssumptionsPanel", () => {
     expect(designerRows.find((row) => row.id === "commission")?.value).toBe("None");
   });
 
+  it("names the broker fee schedule and pinned version a run was charged with", () => {
+    const rows = buildExecutionAssumptionRows({
+      ...quantLabDefaults,
+      commissionKind: "BrokerSchedule",
+      commissionScheduleId: "lean.interactive-brokers.fixed",
+      commissionScheduleVersion: "lean-0ab297a8e6fe"
+    });
+
+    expect(rows.find((row) => row.id === "commission")?.value)
+      .toBe("Broker fee schedule lean.interactive-brokers.fixed (version lean-0ab297a8e6fe)");
+  });
+
   it("names the preset and version a run used", () => {
     render(<RunExecutionAssumptionsPanel
       assumptions={{ ...quantLabDefaults, costPreset: { presetId: "default-us-equities", name: "Default US equities", version: 2 } }} />);

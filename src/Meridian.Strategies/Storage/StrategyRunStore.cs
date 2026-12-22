@@ -214,6 +214,17 @@ public sealed class StrategyRunStore : IStrategyRepository
         }
     }
 
+    /// <summary>
+    /// The verified outcome of a lifecycle event that must end the operation. Throws when the
+    /// event is not one that produces a terminal operation receipt.
+    /// </summary>
+    internal static VerifiedOperationOutcome RequireTerminalOutcome(
+        StrategyRunEntry entry,
+        StrategyRunLifecycleEventType eventType) =>
+        CreateLifecycleOutcome(entry, eventType)
+        ?? throw new InvalidOperationException(
+            $"Lifecycle event '{eventType}' did not produce a terminal operation receipt.");
+
     internal static VerifiedOperationOutcome? CreateLifecycleOutcome(
         StrategyRunEntry entry,
         StrategyRunLifecycleEventType eventType)
@@ -556,7 +567,7 @@ public sealed class StrategyRunStore : IStrategyRepository
         var evidenceBoundInputHash = ComputeEvidenceBoundInputHash(entry);
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
-        var realismBoundInputHash = ComputeRealismBoundInputHash(entry);
+        var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
         if (entry.FundAccountId == Guid.Empty || ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
             !string.Equals(entry.InputHashSha256, canonicalInputHash, StringComparison.OrdinalIgnoreCase)))
         {
@@ -920,7 +931,7 @@ public sealed class StrategyRunStore : IStrategyRepository
         var evidenceBoundInputHash = ComputeEvidenceBoundInputHash(entry);
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
-        var realismBoundInputHash = ComputeRealismBoundInputHash(entry);
+        var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
         if (entry.FundAccountId == Guid.Empty)
         {
             throw new ArgumentException("Strategy run fund account must not be empty.", nameof(entry));
@@ -1393,20 +1404,6 @@ public sealed class StrategyRunStore : IStrategyRepository
             entry.ApprovalReferences,
             entry.PaperValidationReferences,
             entry.GovernedReportReferences);
-
-    /// <summary>
-    /// Recomputes the v4 realism-bound hash from the entry's retained inputs. Returns
-    /// <see langword="null"/> when the entry carries no realism descriptor, so entries written
-    /// before realism was captured keep validating against the earlier schemes.
-    /// </summary>
-    /// <summary>
-    /// Recomputes the v4 realism-bound hash from the entry's retained inputs. Computed for every
-    /// entry, not only those carrying a realism descriptor: a caller may legitimately record a v4
-    /// digest with no realism captured, and refusing to recompute that case would reject the very
-    /// hash the recorder produced.
-    /// </summary>
-    private static string ComputeRealismBoundInputHash(StrategyRunEntry entry) =>
-        StrategyRunEntry.ComputeRealismBoundInputHash(entry);
 
     private static string ComputeV2InputHash(StrategyRunEntry entry) =>
         StrategyRunEntry.ComputeInputHash(

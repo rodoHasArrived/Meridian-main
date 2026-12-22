@@ -5,6 +5,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { niceTicks } from "./ticks";
 import { useChartSize } from "./use-chart-size";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface DrawdownChartProps extends ChartA11yProps {
   /** Drawdown series in percent — 0 or negative values (e.g. -12.4). */
@@ -34,7 +35,7 @@ export function DrawdownChart({
   series,
   labels = [],
   threshold = null,
-  valueFmt = (v) => `${v.toFixed(0)}%`,
+  valueFmt = (v) => `${formatDecimal(v, 0)}%`,
   markMax = true,
   valueTicks = 5,
   timeTicks = 7,
@@ -61,8 +62,8 @@ export function DrawdownChart({
 
   const x = (i: number) => plotL + i * ((plotR - plotL) / denom);
   const y = (v: number) => plotT + (max - v) * ((plotB - plotT) / (max - min || 1));
-  const path = dd.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const areaPath = n ? `M${x(0).toFixed(1)},${y(0).toFixed(1)} ${path.slice(1)} L${x(n - 1).toFixed(1)},${y(0).toFixed(1)} Z` : "";
+  const path = dd.map((v, i) => `${i === 0 ? "M" : "L"}${formatFixed(x(i), 1)},${formatFixed(y(v), 1)}`).join(" ");
+  const areaPath = n ? `M${formatFixed(x(0), 1)},${formatFixed(y(0), 1)} ${path.slice(1)} L${formatFixed(x(n - 1), 1)},${formatFixed(y(0), 1)} Z` : "";
 
   const vTicks = niceTicks(min, max, valueTicks).filter((v) => v <= 0);
   const tStep = Math.max(1, Math.round((n || 1) / timeTicks));

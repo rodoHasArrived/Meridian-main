@@ -6,7 +6,7 @@ module_id: SRC-OPTIMIZATION
 path: src/Meridian.Optimization
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-20
 ---
 
 # src/Meridian.Optimization
@@ -48,6 +48,12 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   Independent checks always use the original financial coefficients.
 - `Portfolio/MinimumVariancePortfolio` — fully-invested minimum-variance QP with per-asset bounds,
   optional target return, and group limits.
+- `Portfolio/ExpectedShortfallPortfolio` — probability-weighted scenario loss minimization (LP),
+  with a return floor, expected-shortfall ceiling and per-asset/group limits. It independently
+  sorts the original decimal losses, consumes fractional probability at the tail cutoff, and
+  checks both fractional and currency budgets. Inputs include explicit horizon, return basis,
+  availability, source/version and synthetic/historical/hypothetical origin. Missing returns,
+  mixed currency and unsupported precision cannot become a usable allocation.
 - `CashFlowMatching/CashFlowMatchingOptimizer` — minimum-cost dedicated portfolio (LP, or MIP with
   whole lots) that funds dated liabilities from supplied per-unit instrument cash flows, then
   re-verifies the published holdings as a decimal cash ledger in the request currency.
@@ -79,7 +85,7 @@ win-x86). When it cannot be loaded, `OptimizationEngine.Probe()` and every solve
 
 ### Entry points
 
-- QuantScript: `MinimumVariance(...)`, `MatchCashFlows(...)`, `OptimizeLotRelief(...)`, `OptimizerAvailability()` globals
+- QuantScript: `MinimumVariance(...)`, `MinimizeExpectedShortfall(...)`, `MatchCashFlows(...)`, `OptimizeLotRelief(...)`, `OptimizerAvailability()` globals
   and `PortfolioBuilder.MinimumVariance(...)`.
 - Account ALM: `Meridian.Instruments` `AssetLiabilityDedicationService` (dedicated funding proposals).
   `Meridian.Instruments` references this project; this project still references no Meridian project.
@@ -102,6 +108,39 @@ form before adding the offset. The gap excludes the constant offset and uses `Ob
 Missing, malformed or inconsistent evidence returns `VerificationFailed` and withholds the solution.
 These numerical checks rely on the admitted convexity and configured tolerances. Integer solves
 retain their primal, integrality and objective checks and carry no continuous certificate.
+
+At an exactly zero original gradient, stationarity permits inherited native roundoff up to
+`8 × binary64 epsilon × nonzero dual-term count × min(connected nonfixed linear cost scale, local dual-term L1 magnitude)`.
+The cost scale is the largest original linear cost in that variable's connected decision block;
+exactly fixed columns neither contribute a cost nor connect blocks. Neither an unrelated cost
+block nor cancelling large duals can enlarge the budget alone. It never normalizes the residual;
+fixed reduced-cost checks can receive scale from adjacent blocks without connecting them. A zero
+objective receives no allowance. This approximate
+acceptance budget handles zero-cost LP carry/allocation variables and leaves primal constraints,
+complementarity, objective gap and original financial checks in force. Focused corrupt-certificate
+regressions cover large cancelling multipliers, mixed cost scales, and zero objectives.
+
+### Scenario expected shortfall
+
+Use the [worked QuantScript example](../../docs/examples/quant-script/README.md) to run the synthetic
+two-regime allocation and inspect assumptions, attribution, tail contributions and financial checks.
+Confidence is in `[0,1)`; the tail probability is `1-confidence`, not the confidence itself.
+The lower loss quantile is calculated separately from the LP threshold. Negative tail losses
+remain negative. Probabilities must sum to exactly one in decimal and are not normalized.
+
+The model is bounded to 256 assets, 2,000 scenarios and 256 groups. It scales returns before
+translation into binary64. Verification recomputes each scenario and the weighted mean/tail in
+decimal and independently in currency units. A tiny fraction that loses material currency value,
+or a fractional constraint breach exceeding the monetary budget, returns `VerificationFailed`.
+Default budgets are `1e-8` for weights and `0.01` in the request currency; return tolerance is
+the weight budget times `min(1, largest absolute input return)`. Both relevant budgets must pass.
+Decimal is finite precision, and extreme coefficients can be explicitly refused.
+
+Results retain a read-only input snapshot, model version and native/package identity in memory;
+this is not durable evidence-vault retention. Scenario source, dates, income/fee/price basis and
+probabilities are caller assertions. There is no automatic Security Master, FX, price-basis or
+point-in-time certification. `Infeasible` is a numerical solver outcome, not an independently
+certified exact infeasibility proof. Plans do not create trades, holdings, approvals or ledger entries.
 
 The analyzer divides the supplied matrix by its largest absolute coefficient before testing
 symmetry and positive semidefiniteness. Its binary64 eigenvalue allowance is
@@ -156,6 +195,7 @@ the review steps in `THIRD-PARTY-NOTICES.md` because it can change recommended w
 ## Related docs
 
 - Provenance and upgrade procedure: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
-- [Current acquisition assessment and validation](../../docs/engineering/open-source-acquisition-2026-12-10/README.md)
+- [Current acquisition assessment and validation](../../docs/engineering/open-source-acquisition-2026-12-20/README.md)
+- [Numerical admission acquisition](../../docs/engineering/open-source-acquisition-2026-12-10/README.md)
 - [Earlier acquisition assessment](../../docs/engineering/open-source-fintech-acquisition-assessment-2026-12-07.md)
 - [QuantScript](../Meridian.QuantScript/README.md)

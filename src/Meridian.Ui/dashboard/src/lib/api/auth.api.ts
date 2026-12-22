@@ -22,6 +22,7 @@ export interface SignedInOperator {
   identity: string;
   canManageCredentials?: boolean;
   canManageProviders?: boolean;
+  canManageDirectLending?: boolean;
 }
 
 export async function getSignedInOperator(options: ApiRequestOptions = {}): Promise<SignedInOperator | null> {
@@ -35,6 +36,7 @@ export async function getSignedInOperator(options: ApiRequestOptions = {}): Prom
       companyId: caller.companyId,
       canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"),
       canManageProviders: Array.isArray(permissions) && permissions.includes("ManageProviders"),
+      canManageDirectLending: Array.isArray(permissions) && permissions.includes("ManageDirectLending"),
       identity: JSON.stringify([username, caller.companyId, caller.role, permissions])
     };
   } catch (error: unknown) {

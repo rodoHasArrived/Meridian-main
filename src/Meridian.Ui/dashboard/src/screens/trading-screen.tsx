@@ -11,6 +11,7 @@ import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
 import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
+import { WalkForwardEvidencePanel } from "./trading-screen.walk-forward-evidence-panel";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -33,6 +34,7 @@ import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
 import { TradingOrderTicketForm } from "@/screens/trading-screen.order-ticket-form";
 import { HeldExposurePanel } from "@/screens/trading-screen.held-exposure";
+import { LossStudyStat, OrderLossStudyLink } from "@/screens/trading-screen.loss-study-link";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TradingRiskControls } from "@/components/ui/trading-risk-controls";
@@ -114,6 +116,7 @@ import { resolveFigureScope, useWorkspaceFigureContext } from "@/lib/workspace-f
 import { withTradingHeadlineEvidence } from "@/screens/trading-screen.headline-evidence";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 interface TradingScreenProps {
   readStatus?: WorkspaceReadStatus;
@@ -324,7 +327,7 @@ function buildOrderColumns(confirmVm: TradingConfirmViewModel): DenseDataTableCo
       id: "submitted",
       label: "Submitted",
       className: "font-mono text-muted-foreground",
-      render: (order) => order.submittedAt
+      render: (order) => <TimeText value={order.submittedAt} fallback={order.submittedAt} precision="second" />
     },
     {
       id: "actions",
@@ -395,7 +398,7 @@ const fillColumns: DenseDataTableColumn<TradingFillRow>[] = [
     id: "timestamp",
     label: "Timestamp",
     className: "font-mono text-muted-foreground",
-    render: (fill) => fill.timestamp
+    render: (fill) => <TimeText value={fill.timestamp} fallback={fill.timestamp} precision="second" />
   }
 ];
 
@@ -826,6 +829,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
                 <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
+                <OrderLossStudyLink symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value}
+                  quantity={orderTicket.controls.quantity.value} fundAccountId={fundAccountId} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   journal={orderTicket.journalFeedback}
@@ -979,7 +984,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 Portfolio header's gross exposure over live holdings. */}
             <Stat label="Net exposure · paper session" value={data.risk.netExposure} />
             <Stat label="Gross exposure · paper session" value={data.risk.grossExposure} />
-            <Stat label="VaR (95%)" value={data.risk.var95} />
+            <LossStudyStat fundAccountId={fundAccountId} />
             <Stat label="Max Drawdown" value={data.risk.maxDrawdown} />
             <Stat label="Buying Power Used" value={data.risk.buyingPowerUsed} />
           </CardContent>
@@ -1749,6 +1754,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                     </div>
                   )}
                 </div>
+                <WalkForwardEvidencePanel
+                  evaluation={promotionGate.evaluation}
+                  reevaluate={promotionGate.evaluateGateChecks}
+                  disabled={promotionGate.busy}
+                />
                 <div className="rounded-lg border border-border/60 p-3 text-xs">
                   <p className="font-semibold">Approval checklist</p>
                   <ul className="mt-2 space-y-2">

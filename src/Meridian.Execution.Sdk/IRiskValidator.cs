@@ -44,6 +44,7 @@ public sealed record RiskValidationResult
     private readonly IReadOnlyList<string> _warnings = [];
     private readonly IReadOnlyList<RiskViolation> _violations = [];
     private readonly IReadOnlyList<IRiskReservation> _reservations = [];
+    private readonly IReadOnlyList<RiskRuleEvaluation> _evaluations = [];
 
     private readonly bool _isApproved;
 
@@ -137,6 +138,31 @@ public sealed record RiskValidationResult
     }
 
     /// <summary>
+    /// Every rule the evaluation ran, in evaluation order, with what each concluded and the
+    /// figures it reported. Filled by the validator on the aggregate result, for admitted and
+    /// refused orders alike. Empty on a rule-level result and on results from a validator that
+    /// does not report its rules. Evidence only: nothing routes on it.
+    /// </summary>
+    public IReadOnlyList<RiskRuleEvaluation> Evaluations
+    {
+        get => _evaluations;
+        init => _evaluations = Snapshot(value);
+    }
+
+    /// <summary>
+    /// What <see cref="ObservedValue"/> and <see cref="LimitValue"/> measure, in words. Set by a
+    /// rule that reports figures on a pass as well as on a breach.
+    /// </summary>
+    public string? Measure { get; init; }
+
+    /// <summary>
+    /// True when the rule admitted the order because it had nothing to check: no limit is
+    /// configured, or it does not govern this order. Kept apart from a measured pass so retained
+    /// evidence cannot present an unconfigured rule as headroom.
+    /// </summary>
+    public bool IsNotApplicable { get; init; }
+
+    /// <summary>
     /// When the approval consumed a one-shot governed release token, its escalation id.
     /// The OMS re-arms this approval only when submission provably fails before dispatch or the
     /// gateway definitively rejects without routing. Once gateway invocation begins, a fault is
@@ -173,7 +199,7 @@ public sealed record RiskValidationResult
         : Violations.FirstOrDefault(static violation => violation.IsBlocking);
 
     /// <summary>Compact form for transport back to the submitter.</summary>
-    public RiskDecisionSummary ToSummary() => new(Decision, Violations);
+    public RiskDecisionSummary ToSummary() => new(Decision, Violations, Evaluations.Count == 0 ? null : Evaluations);
 
     /// <summary>
     /// Keeps every reserved slot — the order routed. Idempotent, so overlapping settlement paths
@@ -234,6 +260,13 @@ public sealed record RiskValidationResult
         value is null || value.Count == 0 ? [] : value.ToList().AsReadOnly();
 
     public static RiskValidationResult Approved() => new() { IsApproved = true };
+
+    /// <summary>Approves the order and reports what was measured against which limit.</summary>
+    public static RiskValidationResult ApprovedMeasured(decimal? observed, decimal? limit, string measure) =>
+        new() { IsApproved = true, ObservedValue = observed, LimitValue = limit, Measure = measure };
+
+    /// <summary>Approves the order because the rule has nothing to check for it.</summary>
+    public static RiskValidationResult NotApplicable() => new() { IsApproved = true, IsNotApplicable = true };
 
     public static RiskValidationResult Rejected(string reason) =>
         new() { IsApproved = false, RejectReason = reason };

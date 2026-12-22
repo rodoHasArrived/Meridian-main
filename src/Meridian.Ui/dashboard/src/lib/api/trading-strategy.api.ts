@@ -2,7 +2,7 @@
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
-import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
+import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RecordWalkForwardEvidenceRequest, StrategyRunWalkForwardEvidence, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
@@ -10,7 +10,7 @@ import { orderRequestBody } from "@/lib/order-request";
 import { getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { sendForOperationReceipt } from "@/lib/api/verified-operation-receipt";
 import { strategyInterventionPreviewEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
-import { promotionLiveAuthorizationRevokeEndpoint } from "@/lib/workstation-endpoints";
+import { promotionLiveAuthorizationRevokeEndpoint, promotionWalkForwardEvidenceEndpoint } from "@/lib/workstation-endpoints";
 
 // --- Promotion workflow ---
 
@@ -36,6 +36,11 @@ export function rejectPromotion(request: RejectPromotionRequest) {
 
 export function getPromotionHistory() {
   return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history);
+}
+
+/** Records out-of-sample evidence from a retained walk-forward report on a run; the server validates and scopes it. */
+export function recordWalkForwardEvidence(runId: string, request: RecordWalkForwardEvidenceRequest) {
+  return postJson<StrategyRunWalkForwardEvidence>(promotionWalkForwardEvidenceEndpoint(runId), request);
 }
 
 export function revokeLiveAuthorization(authorizationId: string, reason: string) {

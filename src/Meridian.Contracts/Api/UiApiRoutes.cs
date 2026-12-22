@@ -158,6 +158,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
+    public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -854,6 +855,7 @@ public static class UiApiRoutes
     public const string PortfolioAggregate = "/api/portfolio/aggregate";
     public const string PortfolioExposure = "/api/portfolio/exposure";
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
+    public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
@@ -881,6 +883,21 @@ public static class UiApiRoutes
     public const string PortfolioHoldingsMigrationRunHoldingsCsv = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv";
     public const string PortfolioHoldingsMigrationRunHoldingsXlsx = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx";
     public const string PortfolioImportRunById = "/api/portfolio/import-runs/{runId}";
+
+    // File-based account-activity exchange: stages and the activity register are evidence; nothing here posts to a ledger
+    public const string PortfolioActivityExchangeProfiles = "/api/portfolio/activity-exchange/profiles";
+    public const string PortfolioActivityExchangeProfile = "/api/portfolio/activity-exchange/profiles/{profileId}";
+    public const string PortfolioActivityExchangeStages = "/api/portfolio/activity-exchange/stages";
+    public const string PortfolioActivityExchangeStage = "/api/portfolio/activity-exchange/stages/{stageId}";
+    public const string PortfolioActivityExchangeStageRetention = "/api/portfolio/activity-exchange/stages/{stageId}/retention";
+    public const string PortfolioActivityExchangeStageRetain = "/api/portfolio/activity-exchange/stages/{stageId}/retain";
+    public const string PortfolioActivityExchangeStageRejectionsCsv = "/api/portfolio/activity-exchange/stages/{stageId}/rejections.csv";
+    public const string PortfolioActivityExchangeStageActivityCsv = "/api/portfolio/activity-exchange/stages/{stageId}/activity.csv";
+    public const string PortfolioActivityExchangeStageActivityXlsx = "/api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx";
+    public const string PortfolioActivityExchangeStageRowJournalPreview = "/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber}/journal-preview";
+    public const string PortfolioActivityExchangeRegisterCsv = "/api/portfolio/activity-exchange/registers/activity.csv";
+    public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
+    public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
 
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
@@ -1129,6 +1146,36 @@ public static class UiApiRoutes
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingFacilityPreview = "/api/loans/{loanId:guid}/facility/preview";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
+    /// <summary>Loan servicing lifecycle. Commands need <c>ManageDirectLending</c>; reads need the view permission.</summary>
+    public const string DirectLendingLoans = "/api/loans";
+    public const string DirectLendingLoanById = "/api/loans/{loanId:guid}";
+    public const string DirectLendingActivate = "/api/loans/{loanId:guid}/activate";
+    public const string DirectLendingServicingState = "/api/loans/{loanId:guid}/servicing-state";
+    public const string DirectLendingDrawdowns = "/api/loans/{loanId:guid}/drawdowns";
+    public const string DirectLendingDailyAccruals = "/api/loans/{loanId:guid}/accruals/daily";
+    public const string DirectLendingPayments = "/api/loans/{loanId:guid}/payments";
+    /// <summary>Shows how a payment would be allocated, through the payment command's own decision. Records nothing.</summary>
+    public const string DirectLendingPaymentPreview = "/api/loans/{loanId:guid}/payments/preview";
+    public const string DirectLendingFees = "/api/loans/{loanId:guid}/fees";
+    public const string DirectLendingWriteOffs = "/api/loans/{loanId:guid}/writeoffs";
+    public const string DirectLendingStatusTransitions = "/api/loans/{loanId:guid}/status-transitions";
+    public const string DirectLendingRestructures = "/api/loans/{loanId:guid}/restructures";
+    public const string DirectLendingPik = "/api/loans/{loanId:guid}/pik";
+    public const string DirectLendingCollateral = "/api/loans/{loanId:guid}/collateral";
+    public const string DirectLendingCollateralValue = "/api/loans/{loanId:guid}/collateral/value";
+    public const string DirectLendingCollateralRemove = "/api/loans/{loanId:guid}/collateral/remove";
+    public const string DirectLendingUnappliedCashApply = "/api/loans/{loanId:guid}/unapplied-cash/apply";
+    public const string DirectLendingUnappliedCashRefund = "/api/loans/{loanId:guid}/unapplied-cash/refund";
+    public const string DirectLendingCashTransactions = "/api/loans/{loanId:guid}/cash-transactions";
+    public const string DirectLendingPaymentAllocations = "/api/loans/{loanId:guid}/payment-allocations";
+    public const string DirectLendingJournals = "/api/loans/{loanId:guid}/journals";
+    public const string DirectLendingJournalPost = "/api/journals/{journalEntryId:guid}/post";
+    public const string DirectLendingProjections = "/api/loans/{loanId:guid}/projections";
+    public const string DirectLendingReconcile = "/api/loans/{loanId:guid}/reconcile";
+    public const string DirectLendingReconciliationRuns = "/api/loans/{loanId:guid}/reconciliation-runs";
+    public const string DirectLendingReconciliationResults = "/api/reconciliation/{runId:guid}/results";
+    public const string DirectLendingReconciliationExceptions = "/api/reconciliation/exceptions";
+    public const string DirectLendingReconciliationExceptionResolve = "/api/reconciliation/exceptions/{exceptionId:guid}/resolve";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>
@@ -1285,6 +1332,19 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalCapitalAccountWorkbench = "/api/ledger/private-capital/capital-account-workbench";
     public const string LedgerPrivateCapitalPostingWorkpaper = "/api/ledger/private-capital/posting-workpaper";
     public const string LedgerPrivateCapitalUnitRegisterPreview = "/api/ledger/private-capital/unit-register/preview";
+    // Retained unit registers; every route is scoped to one ledger book by its ledgerBookId query.
+    public const string LedgerPrivateCapitalUnitRegisters = "/api/ledger/private-capital/unit-registers";
+    public const string LedgerPrivateCapitalUnitRegister = "/api/ledger/private-capital/unit-registers/{shareClassId}";
+    public const string LedgerPrivateCapitalUnitRegisterDealingPreview = "/api/ledger/private-capital/unit-registers/{shareClassId}/dealings/preview";
+    public const string LedgerPrivateCapitalUnitRegisterDealings = "/api/ledger/private-capital/unit-registers/{shareClassId}/dealings";
+    public const string LedgerPrivateCapitalUnitRegisterDistributionPreview = "/api/ledger/private-capital/unit-registers/{shareClassId}/distributions/preview";
+    public const string LedgerPrivateCapitalUnitRegisterDistributions = "/api/ledger/private-capital/unit-registers/{shareClassId}/distributions";
+    public const string LedgerPrivateCapitalUnitRegisterDecision = "/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/decision";
+    public const string LedgerPrivateCapitalUnitRegisterWithdrawal = "/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/withdrawal";
+    public const string LedgerPrivateCapitalUnitRegisterStatementPreview = "/api/ledger/private-capital/unit-registers/{shareClassId}/statements/preview";
+    public const string LedgerPrivateCapitalUnitRegisterStatements = "/api/ledger/private-capital/unit-registers/{shareClassId}/statements";
+    public const string LedgerPrivateCapitalUnitRegisterStatement = "/api/ledger/private-capital/unit-registers/{shareClassId}/statements/{statementId}";
+    public const string LedgerPrivateCapitalUnitRegisterLedgerTieOut = "/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-tie-out";
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
@@ -1354,6 +1414,7 @@ public static class UiApiRoutes
     public const string StrategyCostAndFillPresets = "/api/strategies/cost-and-fill-presets";
     public const string StrategyCostAndFillPresetById = "/api/strategies/cost-and-fill-presets/{presetId}";
     public const string StrategyCostAndFillPresetDefault = "/api/strategies/cost-and-fill-presets/default";
+    public const string StrategyBrokerFeeSchedules = "/api/strategies/broker-fee-schedules";
     public const string WorkstationStrategyDesignerTemplates = "/api/workstation/strategy/designer/templates";
     public const string WorkstationStrategyDesignerFieldCatalog = "/api/workstation/strategy/designer/field-catalog";
     public const string WorkstationStrategyDesignerDrafts = "/api/workstation/strategy/designer/drafts";
@@ -1405,6 +1466,9 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderEvidence = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence";
     public const string WorkstationStrategyBuilderEvidenceById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}";
     public const string WorkstationStrategyBuilderEvidenceReproduce = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}/reproduce";
+    public const string WorkstationStrategyBuilderTrials = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials";
+    public const string WorkstationStrategyBuilderTrialBacktest = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/backtest";
+    public const string WorkstationStrategyBuilderTrialSweep = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/sweep";
 
     // Workstation strategy engine endpoints
     public const string WorkstationStrategyEngineDefinitions = "/api/workstation/strategy/engine/definitions";

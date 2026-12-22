@@ -9,7 +9,8 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
-  strategyBuilderThesisEndpoint
+  strategyBuilderThesisEndpoint,
+  strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
 import type { StrategyDefinition } from "@/types";
 import {
@@ -22,6 +23,7 @@ import {
   getStrategyBuilderResearch,
   getStrategyBuilderSavedScans,
   getStrategyBuilderScanSymbols,
+  getStrategyBuilderTrials,
   importStrategyBuilderDividends,
   runStrategyBuilderPairStatistics,
   runStrategyBuilderSavedScan,
@@ -521,5 +523,59 @@ describe("retained research", () => {
     expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 409, responseBody: JSON.stringify({ status: "Recorded" }) }))).toBeNull();
     expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 500, responseBody: JSON.stringify({ status: "Refused" }) }))).toBeNull();
     expect(readStrategyBuilderEvidenceRefusal(new Error("offline"))).toBeNull();
+  });
+
+  it("sends a saved definition's runs through the counted routes, and plain runs through the uncounted ones", async () => {
+    const fetchMock = respond(200, { validation: { isRunnable: true, diagnostics: [] } });
+    vi.stubGlobal("fetch", fetchMock);
+    const backtest = { definition, from: "2024-01-01", to: "2024-12-31" };
+
+    await runStrategyBuilderSweep({ backtest, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" });
+    await runStrategyBuilderBacktest(backtest, { countFor: "weekly-dip" });
+    await runStrategyBuilderSweep({ backtest, parameters: [], objective: "NetPnl" }, { countFor: null });
+    await runStrategyBuilderBacktest(backtest);
+    await getStrategyBuilderTrials("weekly-dip");
+
+    expect((fetchMock.mock.calls as unknown as [RequestInfo | URL][]).map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials/sweep",
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials/backtest",
+      STRATEGY_BUILDER_API_ENDPOINTS.sweep,
+      STRATEGY_BUILDER_API_ENDPOINTS.runBacktest,
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials"
+    ]);
+    expect(strategyBuilderTrialsEndpoint("a/b", "sweep")).toContain("a%2Fb");
+  });
+
+  it("runs the research uncounted when the saved definition is gone, instead of refusing it", async () => {
+    const answers = [
+      new Response(JSON.stringify({ error: "The strategy definition was not found." }), { status: 404, headers: { "Content-Type": "application/json" } }),
+      new Response(JSON.stringify({ validation: { isRunnable: true, diagnostics: [] }, runs: [] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    ];
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => answers.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "deleted-elsewhere" });
+
+    expect(response.runs).toEqual([]);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/deleted-elsewhere/research/trials/sweep",
+      STRATEGY_BUILDER_API_ENDPOINTS.sweep
+    ]);
+  });
+
+  it("reports a 404 that is not the definition-missing answer instead of dropping the count silently", async () => {
+    const fetchMock = respond(404, { error: "Not Found" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" }))
+      .rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a counted run that failed for any other reason", async () => {
+    const fetchMock = respond(500, { error: "boom" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" }))
+      .rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

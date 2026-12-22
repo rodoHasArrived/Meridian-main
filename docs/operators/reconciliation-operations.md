@@ -670,9 +670,65 @@ before resuming. Never delete the history to clear a hold.
    receipt evidence on new admissions. Reconcile open legacy attempts before cutover.
    After a v2 write, recover by restoring consistent evidence and rolling forward.
 
+## Loan Servicing From The Loan Book
+
+Open **Portfolio → Loan book**. Recording anything here needs `ManageDirectLending`;
+`ViewDirectLending` shows the same record without the actions. Every command is recorded
+bookkeeping. None of them sends money.
+
+1. **Set up a facility.** Enter the borrower, commitment, dates and rate terms. This creates a
+   draft. Rates are entered as percentages. Some hosts require a Security Master reference
+   (`MERIDIAN_DIRECT_LENDING_REQUIRE_SECURITY_MASTER_REFERENCE`); enter it under **Security Master
+   reference**.
+2. **Activate facility.** Starts servicing from the activation date. Only a draft or approved loan
+   can be activated. A later attempt is refused with `409` and the original date is kept. Use a
+   status transition to return a suspended or impaired loan to Active.
+3. **Book drawdown** and **Post accrual.** Drawdowns above the available commitment are refused. A host
+   with a loan database also refuses commands that affect the ledger until its ledger database is
+   configured.
+4. **Record payment.** Enter the cash received and choose **Review allocation**. The screen shows
+   where the loan's payment order sends the cash, any prepayment penalty and the balances
+   afterwards. It warns when the bank reference is already on a retained receipt, the date is in
+   the future or before the last accrual, or the loan is not active. **Record payment** checks the
+   allocation again first. If the loan changed, nothing is recorded and the new allocation is shown.
+5. **Cash and allocations** lists each retained movement and where it was applied.
+6. **Servicing journals.** On a host with a loan database, a background worker drafts a balanced
+   journal after each servicing event; use the header Refresh to see it. The worker acts only for the
+   tenant whose command recorded the event. Under strict tenant reads it leaves events recorded
+   before tenants were retained; the log says how many are held. Without a loan database nothing is
+   drafted. **Mark posted** completes a draft's review and keeps the first posting time. It adds no
+   general-ledger entry: when a posting book is configured, the ledger entry is written with the
+   servicing event itself. Earlier releases requested no journal after a loan's first event; the
+   missing drafts are not created on upgrade.
+7. **Run reconciliation** compares projected cash due to date with recorded cash. If the loan has no
+   projection, the run creates one. When the projection predates later servicing, the screen says so;
+   choose **Update projected cash** before explaining differences. For each difference, record why it is accepted. The explanation
+   names the signed-in operator, changes no balance or receipt, and cannot be overwritten.
+
+If a response is lost, the screen says the outcome is unknown. Submit the same values again: the
+request keeps its identity, so one that was already recorded is not applied twice. This holds while
+the form stays open, including after a failed Refresh. After leaving it, check **Cash and allocations** before entering the payment again.
+
+**Other servicing actions** lists the less frequent commands that apply to the loan now:
+
+| Action | What it does |
+| --- | --- |
+| Charge a fee | Adds an amount owed; the next payment settles it in the loan's payment order. |
+| Apply or record a refund of unapplied cash | Settles amounts owed from held cash, or records a refund already sent. Only while the loan is Active. |
+| Add, revalue or remove collateral | Records the asset. It does not change what is owed. |
+| Change PIK interest | Adds interest to principal instead of cash, or back, from the next accrual posted. A PIK capitalization policy keeps its own share and dates. Past capitalization is not reversed. |
+| Change loan status | Needs a reason. Draft and approved loans start only by activation. A loan closes only when nothing is owed, including deferred PIK interest, and no cash or prepaid interest is held. No command refunds prepaid interest yet, so a loan repaid with some left cannot be closed; mark it Matured. |
+| Restructure | Extends maturity, reduces a fixed rate or forgives principal. Other terms are kept, and it is refused if they changed after the form opened. A floating rate changes through a rate reset. The loan moves to Workout; change it back to Active to accrue or draw. |
+| Write off principal | Reduces principal that will not be repaid, up to the amount outstanding. It also lowers the amount drawn, so that amount becomes available to draw again. |
+
+Servicer statements have no workstation screen; use the API procedure in this guide.
+
+The allocation review reads `POST /api/loans/{loanId}/payments/preview`, which records nothing and
+uses the payment command's own calculation.
+
 ## Loan Due Obligations: Expected, Covered And Outstanding
 
-`Portfolio → Loan book → Facility for obligations and cash-flow scenarios` and the desktop
+`Portfolio → Loan book → Facility to service and review` and the desktop
 `Direct Lending → Obligations` tab read `GET /api/loans/{loanId}/obligations?asOf=YYYY-MM-DD&horizonDays=90`.
 For each obligation in the loan's latest **completed** projection run that is due on or before
 `asOf + horizonDays`, it shows the expected amount, the retained receipts that cover it, what is
@@ -768,6 +824,7 @@ keeps its own figures and status vocabulary, and the page shows every source's a
 | --- | --- | --- | --- |
 | Loan debt service | The debt-service agenda above (`/api/loans/obligations/agenda`) | Every projected obligation in the window | Expected, covered by retained receipts, outstanding |
 | Bond coupon and principal income | The latest **retained** book receipt run on or before `asOf` for the chosen ledger book | Coupon, interest and principal expectations | Expected, received (allocated receipts), remaining; the run's status is kept |
+| Investor capital-call funding | Retained private-capital call plans and their posting receipts for the chosen ledger book (`/api/ledger/private-capital/workbench`) | One row per investor line of each call due in the window; fully funded calls stay for 30 days after their due date | Issued receivable, funded (posted funding receipts, each tied to a bank line), outstanding. A line whose issuance journal has not posted carries no amount (`NotIssued`); its planned allocation is in the detail. Postings effective after `asOf` are not counted |
 | Cash dividends | The corporate-action calendar (retained proposals and cases) | Ex, record and payment dates and election deadlines for dividend actions | Not established: the calendar holds no holding-level amount or receipt status |
 | Intercompany deadlines | The intercompany obligation monitor for the chosen ledger book | Findings that carry a due date (agreement expiry, pending amendment effective dates, coverage gaps) | None: deadlines only; posted balances stay in the monitor |
 | Unsettled trades | None | None | Meridian keeps no per-trade record of expected settlement, confirmation or failure, so this source is always reported as having no source record. Account-level pending-settlement balances are not used to invent trade obligations. |
@@ -777,18 +834,24 @@ keeps its own figures and status vocabulary, and the page shows every source's a
   run is shown as `Partial` with the run's date; run the queue in Accounting → Reconciliation to refresh it.
 - **Each source keeps its own permission.** Loans need `ViewDirectLending`; bond income and intercompany
   deadlines need a ledger book the operator can read with `ViewLedgerReports` (scoped to the book's
-  entity); dividends need `ViewCorporateActions`. A source the operator cannot read is listed as
+  entity); capital calls need `ManageDirectLending` (or `AdminMaintenance`) and a legal-entity ledger book owned
+  by the operator's tenant and company, the same rule as the private-capital routes; dividends need
+  `ViewCorporateActions`. A source the operator cannot read is listed as
   `NotAuthorized`, not hidden.
 - **Attention.** `Past due` (an amount outstanding, or a deadline the source still reports as open, after its
   date), `Needs review` (the receipt queue reports a dispute, an unposted receipt or incomplete evidence),
   `Due today`, `Due soon`, `Covered`, `Scheduled`, and `Date passed, outcome not tracked` for a dividend date
-  the calendar does not follow to receipt. A passed date never makes a row covered.
+  the calendar does not follow to receipt. A passed date never makes a row covered. For capital calls,
+  `Needs review` also marks a call whose due date passed without a posted issuance, posted funding above the
+  issued receivable (shown as `Overfunded` with the excess in the detail), or an issuance that differs from
+  the planned allocation. Funding is counted per retained posting, so the same receipt read twice is counted
+  once, and partial funding keeps the remainder outstanding.
 - **Missing is not zero.** A missing amount reads `Not established`. Totals include only rows with an
   established amount and are per category and currency; currencies are never combined. A source that is
   not authorized, not configured, needs a ledger book, has no retained run or failed to read is listed with
   that status and contributes no rows. The agenda `status` is `Current`, `Partial` or `Unavailable`.
 - **Drill-through.** Each row opens its owning screen: the loan book facility, Accounting → Reconciliation
-  for the receipt queue, Data for corporate actions, or the monitor's own drill-through for intercompany.
+  for the receipt queue, Accounting → Capital calls for investor funding, Data for corporate actions, or the monitor's own drill-through for intercompany.
 
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/obligation-agenda?asOf=2026-10-15&horizonDays=90&ledgerBookId=$ledgerBookId" -WebSession $operatorSession

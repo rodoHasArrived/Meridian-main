@@ -1704,7 +1704,7 @@ internal sealed class LiveStrategyRunSession
                 retained.ExceptionMessage ?? retained.Reason);
         }
 
-        return RequireTerminalOutcome(retained, StrategyRunLifecycleEventType.Failed);
+        return StrategyRunStore.RequireTerminalOutcome(retained, StrategyRunLifecycleEventType.Failed);
     }
 
     private async Task<VerifiedOperationOutcome?> TryAdoptConcurrentRetainedFailureAsync(Exception sessionFailure)
@@ -1756,7 +1756,7 @@ internal sealed class LiveStrategyRunSession
                 retained.EndedAt == terminal.EndedAt &&
                 retained.ExceptionMessage == terminal.ExceptionMessage)
             {
-                return RequireTerminalOutcome(retained, eventType);
+                return StrategyRunStore.RequireTerminalOutcome(retained, eventType);
             }
         }
         catch (Exception verificationException)
@@ -1777,11 +1777,6 @@ internal sealed class LiveStrategyRunSession
         return VerifiedOperationOutcomeValidator.ValidateAndThrow(outcome
             ?? throw new InvalidOperationException($"Lifecycle event '{eventType}' did not produce a terminal operation receipt."));
     }
-
-    private static VerifiedOperationOutcome RequireTerminalOutcome(
-        StrategyRunEntry entry,
-        StrategyRunLifecycleEventType eventType) => StrategyRunStore.CreateLifecycleOutcome(entry, eventType)
-        ?? throw new InvalidOperationException($"Lifecycle event '{eventType}' did not produce a terminal operation receipt.");
 
     private async Task RecordSessionAuditAsync(Exception? faulted)
     {
