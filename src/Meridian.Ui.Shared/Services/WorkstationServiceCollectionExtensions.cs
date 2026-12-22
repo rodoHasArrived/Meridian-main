@@ -1620,6 +1620,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IRecurringJournalCalculationInputs>(),
                 sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
+        services.TryAddSingleton<FixedAssetDepreciationService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(

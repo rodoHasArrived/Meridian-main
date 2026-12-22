@@ -496,6 +496,21 @@
       ]
     },
     {
+      "id": "W03D5",
+      "name": "web-accounting-fixed-assets",
+      "path": "/accounting/fixed-assets?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting — Fixed Assets",
+      "waitForText": "Asset register",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/ledger/fixed-assets/depreciation"
+      ],
+      "waitForTexts": [
+        "Office server",
+        "Awaiting approval"
+      ]
+    },
+    {
       "id": "W03D1",
       "name": "web-accounting-trial-balance-detail",
       "path": "/accounting/ledger?view=trial-balance&runId=run-42",
