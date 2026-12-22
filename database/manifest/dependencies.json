@@ -22132,6 +22132,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeLogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountStateTransitionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerFeeScheduleSummaryDto"
     },
     {
@@ -44937,6 +44967,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
     },
@@ -64979,6 +65015,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeLogDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeCoverageDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeLogDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountStateTransitionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerAccountStateTransitionDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeDto"
     },
     {
       "kind": "contract-reference",
@@ -110308,6 +110368,36 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeCoverageDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerAccountChangeCoverageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerAccountChangeDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerAccountChangeKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerAccountChangeLogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerAccountChangeLogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerAccountStateTransitionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerAccountStateTransitionDto"
     },
     {
       "classification": "dto",

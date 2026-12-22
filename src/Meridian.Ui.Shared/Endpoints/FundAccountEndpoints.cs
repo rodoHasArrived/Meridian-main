@@ -365,6 +365,29 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.PortfolioBrokerAccountChanges, async (HttpContext context) =>
+        {
+            if (!HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var log = await sync.GetAccountChangeLogAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    clock.GetUtcNow(),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return Results.Json(log, jsonOptions);
+        })
+        .WithName("GetBrokerAccountChanges").RequirePermission(UserPermission.ViewTrades)
+        .WithDescription("Returns what changed in each linked broker account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained sync evidence only; no broker is contacted and nothing is authorized or blocked.")
+        .Produces<BrokerAccountChangeLogDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
         app.MapGet(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements, async (HttpContext context) =>
         {
             // The report joins connection configuration with broker-reported account state, so the
@@ -389,7 +412,7 @@ public static partial class FundAccountEndpoints
                 .ConfigureAwait(false);
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
-                reports, states, clock.GetUtcNow());
+                reports, states, clock.GetUtcNow(), sync.StaleAfter);
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
