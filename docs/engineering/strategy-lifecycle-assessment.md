@@ -15,7 +15,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
 | 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Retained runs can be read as one portfolio over the dates they share, with the cash they drew on the same dates set against a shared amount (see [Reading retained runs as one portfolio](#reading-retained-runs-as-one-portfolio)). Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). Both are stateless: neither reserves anything, and order admission reads neither. |
 | 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
-| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. Generic reusable deployment drafts and full broker capability portability were unverified. |
+| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. A proposed deployment of one retained run can be saved as a draft, read against that run and cited by the promotion approval (see [Drafting a deployment](#drafting-a-deployment)). The draft's capital, feed and schedule are a record for the approver and are not enforced. Full broker capability portability is unverified. |
 | 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. A live approval that cites a retained review of its paper run has that citation verified, and a latest review that concludes against the paper run holds the live promotion back. |
 | 10. Deploy | Approved target and operational prerequisites → registered run and verified start outcome | Lifecycle manager records requested and observed outcomes. Recovery can require a new attempt. Live-support claims require separate evidence. |
 | 11. Generate signal | Bound strategy and observed inputs → evaluation decision | Designer paper execution has a bounded support envelope. Universal replay of every indicator and schedule tick was unverified. |
@@ -443,6 +443,86 @@ Worked fixture (`StrategyRunReviewQueueTests.FromAnAdverseReviewToARevisedRun_Th
 - The desktop shows the items through the shared operator inbox and opens the Strategy workspace; it has no queue page of its own, and no desktop form records a review.
 - No schedule reads the queue and no notification is sent. An assistant can read it through MCP on request.
 
+## Drafting a deployment
+
+Reviewed source baseline `cc47f9dc`. Evidence is synthetic: fixture runs, a temporary draft store, a temporary promotion history, an in-memory run store, no brokerage connection and no order.
+
+Approving a promotion created the target run from the source run and nothing else. How much capital the operator meant to put behind the strategy, the loss they would accept, the feed and the schedule were in nobody's record, so an approver had nothing to read beside the run's metrics, and a later reader of a paper or live run could not say what configuration it had been approved under. An operator who wanted a different parameter had no place where the system would tell them that the promotion copies the source run's value.
+
+A deployment draft is a named, append-only record written for one retained run: a backtest (towards paper) or a paper run (towards live). `StrategyDeploymentDraftService` (`src/Meridian.Strategies/Services/StrategyDeploymentDraftService.cs`) retains it under `strategies/deployment-drafts` and reads it against the source run on every read. Nothing is copied from the reading into the record.
+
+| Route | Effect |
+|---|---|
+| `POST /api/workstation/deployment-drafts` | Save a draft for a run: name, planned capital, optional currency, loss tolerance, fund account, feed, schedule, parameter changes and notes. |
+| `GET /api/workstation/deployment-drafts`, `GET …/{draftId}` | List drafts; read one against its source run as retained now. |
+| `POST …/{draftId}/revisions` | Add a wording. Needs the revision the caller read and a reason. Earlier wordings are kept. The new wording is bound to the source run as it is retained at that moment. |
+| `POST …/{draftId}/withdrawals` | Withdraw the draft with a reason. Its wordings stay. |
+| `GET /api/workstation/runs/{runId}/deployment-drafts` | The wording a run's own promotion cited, and the drafts written from the run. |
+
+Reads need `ViewStrategies` or `ManageStrategies`; writes need `ManageStrategies` and a named caller. Drafts are read within the tenant and company that recorded them.
+
+### What the reading reports
+
+Each wording retains the source run's strategy version, input hash and a digest of its parameters as they were when the wording was written. The reading compares them with the run now and reports findings in three severities. Only `blocking` refuses a citation.
+
+| Finding | Severity | When |
+|---|---|---|
+| `source-unavailable` | blocking | The source run can no longer be read |
+| `source-changed` | blocking | The run's strategy version, input hash or parameters differ from what the wording was written against. A revision binds the draft again |
+| `parameter-not-researched`, `parameter-unknown` | blocking | A requested parameter differs from the source run's value, or is not one of its parameters. A promotion copies the source run's parameters, so the value would not reach the deployed strategy |
+| `account-differs` | blocking | The draft names a fund account other than the source run's. A promotion keeps the source run's account |
+| `drawdown-exceeds-tolerance` | blocking | The source run's largest drawdown fraction applied to the planned capital is above the stated loss tolerance. Equal is not above |
+| `store-damaged` | blocking | A stored draft record cannot be read. It might be a later wording or a withdrawal |
+| `capital-above-source`, `capital-source-unavailable` | review | Planned capital is larger than the run's starting capital, or the run retained none |
+| `drawdown-unavailable` | review | A tolerance is stated and the run retained no measured drawdown (an imported summary, or an account-bound paper session whose figures describe the whole account) |
+| `competing-drafts` | review | Other open drafts for the same fund account and target; their planned capital is summed as written |
+| `no-strategy-version` | review | The source run retained no strategy version |
+| `gate-refuses` | review | The promotion gate does not accept the source run now. The gate, not the draft, decides |
+| `account-carried`, `no-loss-tolerance`, `revised-after-approval`, `not-enforced` | information | Stated for the reader |
+
+Method. The capital ratio is planned capital divided by the source run's starting capital, to four decimals. The drawdown at planned capital is the run's largest fall from a peak, as a fraction of the peak, multiplied by the planned capital, to two decimals. It is arithmetic on one retained result: it assumes losses scale with capital, ignores market impact at a larger size, and is not a forecast or a risk limit. A figure the run did not retain is null and is never read as zero; a tolerance that was not stated is not read as zero either. Drafts reserve no capital and are not compared with an account's cash or buying power.
+
+Readiness is derived on each read and is separate from the record's status (`open`, `withdrawn`):
+
+| Readiness | Meaning |
+|---|---|
+| `citable` | No blocking finding, and the gate, where it could be read, accepts the source run. An approval may cite this revision |
+| `gate-blocked` | No blocking finding of the draft's own; the gate refuses the source run now |
+| `blocked` | A blocking finding stands. A promotion that cites the draft is refused |
+| `approved` | A retained promotion decision cites the draft |
+| `withdrawn` | The draft was withdrawn |
+
+None of these is execution authority. `citable` means only that a human approver may name the revision.
+
+### What the promotion does with a draft
+
+- Citing a draft is optional. An approval without one is accepted exactly as before.
+- An approval cites a revision by adding `DEPLOYMENT_DRAFT:deployment-draft/{draftId}@{revision}` to its evidence references. `PromotionService` refuses the approval unless the draft is retained in the caller's tenant and company, is open, was written for this source run and target, is cited at its latest revision and carries no blocking finding. A refusal is audited as `PromotionEvidenceInvalid`, reserves no decision and creates no run.
+- A reference that mentions `deployment-draft/` under any other key, or a `DEPLOYMENT_DRAFT` value in any other form, is refused, so text cannot read in the promotion record like a checked citation. A host without the draft service refuses a named draft; it never accepts one it cannot check.
+- The decision retains the reference. The target run is created as before: it keeps the source run's parameters, fund account and data references. The draft's capital, feed and schedule do not change it.
+- A draft can be revised after it was cited. The cited wording stays, the draft reads `revised-after-approval`, and `GET …/runs/{targetRunId}/deployment-drafts` still returns the wording the decision named.
+- Completing a retained approval after an interruption does not check the citation again; the decision was already durable.
+
+### Where drafts are read
+
+| Consumer | What it shows |
+|---|---|
+| Browser, Strategy → run library → a run's detail: **Deployment drafts** | For a backtest or paper run, each draft written from it with its capital beside the source run, its findings and the reference to cite, and forms to save, revise and withdraw. For a paper or live run, the wording its promotion cited. A read that fails is reported as unavailable, never as "no drafts" |
+| MCP | `get_strategy_run_deployment_drafts` and `get_strategy_deployment_draft`, GET-only through the operator's session. Neither can write a draft |
+
+Worked fixture (`StrategyDeploymentDraftTests`): the source backtest started with 1,000,000 and its largest drawdown was 0.08. A draft planning 250,000 reads a ratio of 0.25 and a drawdown of 20,000 at that capital. With a tolerance of 25,000 it is `citable`; with 15,000 it is `blocked` and an approval citing it is refused with no run and no decision retained; with 20,000 it is not blocked. An approval citing the standing draft creates the paper run with the source run's parameters, the draft reads `approved`, and after a later revision to 500,000 the paper run still reads the 250,000 wording it was approved under.
+
+### Limits
+
+- A draft is not a deployment configuration the engine runs. Capital, feed and schedule are read by people. Binding a sleeve budget to order admission needs settlement, currency and concurrency rules first (see the remaining priorities).
+- The loss tolerance is checked against one retained drawdown of one run. It is not monitored after deployment and stops nothing.
+- Planned capital of competing drafts is summed without currency conversion and is not compared with any account balance.
+- The gate reading is the gate's evaluation at read time, without the evidence an approval would supply. The approval evaluates everything again.
+- A source run that retained no strategy version is bound by parameters and input hash only.
+- The store is read whole on every request, under a lock file, like the review and thesis stores.
+- The desktop registers the draft store so its promotion gate can verify a citation; it has no page to write or read a draft.
+- The browser's promotion gate does not offer the citation as a field of its own. The operator copies the reference into the approval's evidence references.
+
 ## Remaining priorities
 
 1. **Decision for the owner: require a retained review for live promotion.** Today a free-text `PAPER_VALIDATION_REVIEWED` value is still accepted. Making `paper-review/{id}` mandatory, separating reviewer from approver, and setting a maximum review age are policy choices that change who can promote.
@@ -451,8 +531,8 @@ Worked fixture (`StrategyRunReviewQueueTests.FromAnAdverseReviewToARevisedRun_Th
 4. **Done: review reminders.** See [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer). Still open: a schedule that reads the queue, and a policy for how long an ended run may wait.
 5. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research and its thesis.
 6. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation. This needs a retained per-period series first.
-7. **Later: deployment draft.** Approval creates the target run and copies the source parameters; capital, schedule and data feed cannot be reviewed separately.
-8. **Later: WPF.** The review, the preview, the research comparison, the revision assessment and the portfolio study have no desktop page. The review queue reaches the desktop only as operator inbox items. The reviews and the queue have MCP read tools.
+7. **Done as a record: deployment draft.** See [Drafting a deployment](#drafting-a-deployment). Still open: a citation field on the browser promotion gate, a draft the engine reads (capital, feed and schedule applied to the target run rather than recorded), and the loss tolerance read against the deployed run in the review comparison.
+8. **Later: WPF.** The review, the preview, the research comparison, the revision assessment, the portfolio study and the deployment draft have no desktop page. The review queue reaches the desktop only as operator inbox items. The reviews and the queue have MCP read tools.
 9. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
 10. **Next: bind the shared-cash reading to a reservation.** The portfolio study describes retained runs. `SleeveCapitalReservationPlanner` already grants or refuses reservations against settled cash, and the sleeve rebalance plan proposes trades without one. A deployment draft that names a sleeve budget per strategy and is checked by order admission would turn the reading into a control; it needs settlement, currency and concurrency rules first.
 11. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays, so a backtest Sharpe and a paper Sharpe of the same strategy are not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.

@@ -242,6 +242,21 @@
       ]
     },
     {
+      "id": "W02V",
+      "name": "web-portfolio-account-activity",
+      "path": "/portfolio/account-activity",
+      "docLabel": "Portfolio — Account Activity",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/portfolio/activity-exchange/profiles",
+        "/api/portfolio/activity-exchange/stages"
+      ],
+      "waitForTexts": [
+        "2. Stage an activity file",
+        "june-activity.csv"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,
@@ -256,7 +271,7 @@
         "Total NAV",
         "Fixed income",
         "Material",
-        "NAV, last 12 month-ends"
+        "NAV, 11 prior month-ends and latest as of 2026-07-13"
       ]
     },
     {
@@ -461,7 +476,23 @@
       "waitForTexts": [
         "External GL",
         "Posting/export",
-        "Read-only import ready"
+        "These are sample figures, not your accounting records"
+      ]
+    },
+    {
+      "id": "W03D4",
+      "name": "web-accounting-trial-balance-file",
+      "path": "/accounting/reconciliation/trial-balance-file?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting — Trial Balance File",
+      "waitForText": "Add a trial-balance file",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/ledger/periods",
+        "/api/accounting-system/trial-balance-files/receipts"
+      ],
+      "waitForTexts": [
+        "No file has been accepted for this book",
+        "Export Meridian's trial balance"
       ]
     },
     {

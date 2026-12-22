@@ -1,5 +1,5 @@
 import { FundingBreachEvidence } from "./funding-breach-evidence";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountAssetLiabilityPanel } from "./account-asset-liability-panel";
 import type { AssetLiabilityAnalysisResult } from "@/types/asset-liability.types";
@@ -148,6 +148,19 @@ describe("AccountAssetLiabilityPanel", () => {
     const list = vi.fn(async () => [{ runId: "alm-1", generatedAt: "2027-01-01T00:00:00Z", analysisStart: "2027-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc", isComplete: true, currencies: [{ currency: "USD", surplus: "200000", fundingRatio: "1.2", netDv01: "-200", firstShortfallBucketEnd: null, largestShortfall: null }] }]);
     const load = vi.fn(async () => ({ request: { context: result.context } as never, result: {
       ...result, ladders: [{ ...result.ladders[0], firstShortfallDate: "2027-01-20" }],
+      fundingStresses: [{
+        methodologyVersion: "alm-funding-stress-v1", definition: { name: "late", assetReceiptDelayDays: 10 }, notes: [],
+        currencies: [{ currency: "USD", isComplete: true, closingLiquidity: "20000", closingLiquidityChange: "0",
+          firstShortfallDate: "2027-01-20", largestShortfall: "40000", newShortfall: false, receiptsRemoved: 0,
+          receiptsPushedBeyondHorizon: 0, liabilityFlowsStressed: 0, issues: [], movements: [
+            { scenario: "late", currency: "USD", flowId: "asset:0:0", securityId: "note", basis: "Contractual",
+              paymentDate: "2027-01-15", originalEffectiveDate: "2027-01-15", stressedEffectiveDate: "2027-01-25",
+              originalAmount: "20000", stressedAmount: "20000", reason: "Receipt delayed" },
+            { scenario: "late", currency: "USD", flowId: "jan", securityId: null, basis: "Contractual",
+              paymentDate: "2027-01-20", originalEffectiveDate: "2027-01-20", stressedEffectiveDate: "2027-01-20",
+              originalAmount: "-50000", stressedAmount: "-50000", reason: "Unchanged payment" }
+          ] }]
+      }],
       liabilities: [{ ...profile.flows[0], basis: "Contractual" as const, discountFactor: null, presentValue: null, issue: null }]
     } }));
     const compare = vi.fn(async () => ({ baseRunId: "alm-1", compareRunId: "alm-2", holdingsChanged: false, liabilityProfileChanged: true, discountBasisChanged: false, economicDateChanged: false, currencies: [{ currency: "USD", surplusBase: "200000", surplusCompare: "150000", surplusChange: "-50000", fundingRatioBase: "1.2", fundingRatioCompare: "1.14", netDv01Base: null, netDv01Compare: null, largestShortfallBase: null, largestShortfallCompare: null }], notes: ["Liability profile synthetic was revised (v1 → v2); the earlier run keeps its original projection."] }));
@@ -156,6 +169,13 @@ describe("AccountAssetLiabilityPanel", () => {
     await screen.findByRole("region", { name: "Retained asset-liability analyses" });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    fireEvent.click(screen.getByText("late · USD stress movements (2)"));
+    const table = await screen.findByRole("table", { name: "late · USD stress movements" });
+    expect(table.textContent).toContain("asset:0:0 note");
+    expect(table.textContent).toContain("2027-01-15 · 20,000");
+    expect(table.textContent).toContain("2027-01-25 · 20,000");
+    expect(table.textContent).toContain("Missing at first breach on 2027-01-20");
+    expect(table.textContent).toContain("-50,000");
     fireEvent.click(screen.getByText("Investigate USD shortfall on 2027-01-20"));
     expect(screen.getByText(/jan · Contractual · 50,000/)).toBeTruthy();
     expect(screen.getByText(/First reported close at or above reserve after breach: 2027-02-28/).textContent).toContain("20,000 USD");
@@ -169,7 +189,10 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(region.textContent).toContain("keeps its original projection");
   });
   it("sends declared funding stresses and shows a new shortfall beside the unchanged base ladder", async () => {
-    const stressed: AssetLiabilityAnalysisResult = { ...result, fundingStresses: [{
+    const stressed: AssetLiabilityAnalysisResult = { ...result,
+      ladders: [{ ...result.ladders[0], firstShortfallBucketEnd: null, largestShortfall: null,
+        openingLiquidity: "50", closingLiquidity: "50", buckets: [] }],
+      fundingStresses: [{
       methodologyVersion: "alm-funding-stress-v1",
       definition: { name: "withdrawal surge", projectedLiabilityIncreasePercent: "50", assetReceiptDelayDays: 10 },
       currencies: [{ currency: "USD", isComplete: true, closingLiquidity: "-50", firstShortfallDate: "2027-01-31", largestShortfall: "50", closingLiquidityChange: "-100", newShortfall: true, receiptsRemoved: 0, receiptsPushedBeyondHorizon: 1, liabilityFlowsStressed: 1, issues: [] }],
@@ -184,13 +207,58 @@ describe("AccountAssetLiabilityPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
 
     await screen.findByText("New shortfall from 2027-01-31");
+    expect(screen.getByText(/Movement evidence unavailable for this run/)).toBeTruthy();
     expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
       fundingStresses: [{ name: "withdrawal surge", projectedLiabilityIncreasePercent: "50", assetReceiptDelayDays: 10 }]
     }), expect.anything());
     expect(screen.getByText("projected liabilities +50% · receipts 10 days late")).toBeTruthy();
+    expect(screen.getByText("Base reserve met")).toBeTruthy();
     expect(screen.getByText("1 liability · 0 receipts removed · 1 past horizon")).toBeTruthy();
     expect(screen.getByText(/withdrawal surge: Security 5555 is not an accepted holding/)).toBeTruthy();
     expect(screen.getByRole("table", { name: "USD funding ladder" })).toBeTruthy();
+  });
+
+  it.each([
+    ["2027-01-20", "Earlier shortfall from 2027-01-10"],
+    [undefined, "Short from 2027-01-10"]
+  ])("reopens delayed receipts against the same currency with base date %s", async (firstShortfallDate, outcome) => {
+    // USD opens at 10k. A 20k receipt moves from Jan 5 to Jan 15.
+    // Payments of 15k and 35k on Jan 10 and 20 leave the same Jan and Feb closes.
+    const usd = { ...result.ladders[0], firstShortfallDate };
+    const eur = { ...usd, currency: "EUR", isComplete: false, closingLiquidity: null,
+      firstShortfallDate: firstShortfallDate ? "2027-01-12" : null,
+      firstShortfallBucketEnd: firstShortfallDate ? "2027-01-31" : null, largestShortfall: firstShortfallDate ? "5000" : null,
+      buckets: [], issues: ["Missing benefit amount"] };
+    const stress = { currency: "USD", isComplete: true, firstShortfallDate: "2027-01-10",
+      largestShortfall: "20000", closingLiquidity: "20000", closingLiquidityChange: "0",
+      newShortfall: false, receiptsRemoved: 0, receiptsPushedBeyondHorizon: 0, liabilityFlowsStressed: 0, issues: [] };
+    const saved = { ...result, ladders: [eur, usd], fundingStresses: [{
+      methodologyVersion: "delay-v1", definition: { name: "Delay", assetReceiptDelayDays: 10 },
+      currencies: [stress, { ...stress, currency: "EUR", isComplete: false, closingLiquidity: null,
+        closingLiquidityChange: null, newShortfall: null, largestShortfall: firstShortfallDate ? "15000" : null, firstShortfallDate: firstShortfallDate ? "2027-01-10" : null, issues: ["Later payments unknown"] }],
+      notes: []
+    }] };
+    const analyze = vi.fn();
+    const list = async () => [{ ...result, currencies: [] }];
+    const load = async () => ({ request: { context: result.context } as never, result: saved });
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" list={list} load={load} analyze={analyze} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained analyses" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const table = within(await screen.findByRole("table", { name: "Funding stresses" }));
+    const dollar = table.getByRole("row", { name: /USD/ });
+    expect(dollar.textContent).toContain(firstShortfallDate ? "Base short from 2027-01-20" : "Base short in bucket ending 2027-01-31");
+    expect(dollar.textContent).toContain(outcome);
+    expect(dollar.textContent).not.toContain(firstShortfallDate ? "New shortfall" : "Earlier shortfall");
+    expect(dollar.textContent).toContain("delay-v1");
+    expect(within(dollar).getByText("0")).toBeTruthy();
+    const euro = table.getByRole("row", { name: /EUR/ });
+    expect(euro.textContent).toContain(firstShortfallDate ? "Base incomplete · known shortfall from 2027-01-12" : "Base incomplete");
+    expect(euro.textContent).toContain("Base · Missing benefit amount");
+    expect(euro.textContent).toContain("Stress · Later payments unknown");
+    expect(within(euro).getAllByText(firstShortfallDate ? "Stress 15,000 (known only)" : "Stress Not available")).toHaveLength(firstShortfallDate ? 1 : 2);
+    expect(euro.textContent).toContain(firstShortfallDate ? "Incomplete · known shortfall" : "Incomplete");
+    expect(euro.textContent).not.toContain("None");
+    expect(analyze).not.toHaveBeenCalled();
   });
 
   it("refuses malformed funding stress JSON before calling the service", async () => {

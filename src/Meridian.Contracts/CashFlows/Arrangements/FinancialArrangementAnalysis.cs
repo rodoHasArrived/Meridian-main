@@ -13,6 +13,8 @@ public static class FinancialArrangementAnalysis
         + "user-supplied annual-compounded rate over Act/365F years from the as-of date. Effective annual cost solves the same discounting "
         + "for the rate that equates start-date net proceeds (principal less start-date fees) with later net payments. Reverse cash flows "
         + "reduce payments. Annual cost is unavailable if any later date has a net receipt or the solution falls outside –99% to 1000%. "
+        + "Delayed draws are proceeds, not payments: totals and present value exclude them, and annual cost equates every dated draw with "
+        + "every dated payment, or is unavailable when the borrower's cumulative cash does not change sign exactly once. "
         + "Analytical only: not fair value, no credit, "
         + "curve or optionality adjustment, and no currency conversion.";
 
@@ -95,6 +97,15 @@ public static class FinancialArrangementAnalysis
         if (rows.Any(r => !r.Calculated))
             diagnostics.Add(new("AlternativeNotCalculated", ArrangementDiagnosticSeverity.Warning, "alternatives",
                 "At least one arrangement could not be calculated; its row carries the reasons and no deltas."));
+        if (alternatives.Any(a => a.DelayedDraw is not null))
+        {
+            if (alternatives.Skip(1).Any(a => !FinancialArrangementDelayedDraw.Advances(a).SequenceEqual(FinancialArrangementDelayedDraw.Advances(alternatives[0]))))
+                diagnostics.Add(new("AdvanceScheduleDiffers", ArrangementDiagnosticSeverity.Warning, "alternatives",
+                    "These arrangements advance principal in different amounts or on different dates. Total payments and discounted payments exclude advances, so compare their effective annual cost, which counts them."));
+            if (previews.Zip(rows).Any(x => x.First.Definition.DelayedDraw is not null && x.Second.Calculated && x.Second.EffectiveAnnualCost is null && asOf == x.First.Definition.StartDate))
+                diagnostics.Add(new("EffectiveAnnualCostNotUnique", ArrangementDiagnosticSeverity.Info, "alternatives",
+                    "A delayed-draw arrangement has no single defensible annual cost, for example because fees are paid before the first draw. None is shown."));
+        }
         return (new(currencies[0], perspectives[0], asOf, discount, ComparisonMethodology, rows, diagnostics), previews);
     }
 
@@ -114,7 +125,7 @@ public static class FinancialArrangementAnalysis
             throw new ArgumentOutOfRangeException(nameof(annualRate), "Analytical discounting supports non-negative rates.");
         var baseFactor = 1m / (1m + annualRate);
         var total = 0m;
-        foreach (var line in lines.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest && l.Date >= asOf))
+        foreach (var line in lines.Where(l => l.Component is not (ArrangementCashFlowComponent.CapitalizedInterest or ArrangementCashFlowComponent.Drawdown) && l.Date >= asOf))
             total += normalize(line.Amount) * DecimalMath.Power(baseFactor, (line.Date.DayNumber - asOf.DayNumber) / 365m);
         return decimal.Round(total, 8, MidpointRounding.AwayFromZero);
     }
@@ -130,6 +141,8 @@ public static class FinancialArrangementAnalysis
         var start = preview.Definition.StartDate;
         if (!preview.IsCalculated || preview.AsOfDate != start)
             return null;
+        if (preview.Definition.DelayedDraw is not null)
+            return FinancialArrangementDelayedDraw.EffectiveAnnualCost(preview);
         var direction = preview.Definition.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
         var proceeds = (double)(preview.Definition.Principal - preview.CashFlows
             .Where(l => l.Date == start && l.Component == ArrangementCashFlowComponent.Fee).Sum(l => direction * l.Amount));

@@ -81,8 +81,7 @@ setup-config: ## Create appsettings.json from template
 check-deps: ## Check prerequisites
 	@./build/scripts/install/install.sh --check
 
-docker: ## Build and start Docker container
-	@./build/scripts/install/install.sh --docker
+docker: install-docker ## Build and start Docker container (same as install-docker)
 
 docker-build: ## Build Docker image
 	@echo "$(BLUE)Building Docker image...$(NC)"

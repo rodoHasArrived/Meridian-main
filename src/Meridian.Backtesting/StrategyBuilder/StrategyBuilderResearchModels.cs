@@ -148,7 +148,7 @@ public enum StrategyBuilderSelectionStatus
 /// </summary>
 /// <param name="Status">Whether the discount could be worked out.</param>
 /// <param name="Trials">Runs of this study that produced a result.</param>
-/// <param name="PriorTrials">Earlier runs on the same data the request declared.</param>
+/// <param name="PriorTrials">Earlier runs allowed for: those the request declared plus <paramref name="CountedPriorTrials"/>.</param>
 /// <param name="SelectedRun">Index into the sweep's runs of the run assessed: the highest objective.</param>
 /// <param name="Selected">That run's return statistics.</param>
 /// <param name="SharpeVarianceAcrossTrials">Sample variance of the per-period Sharpe ratio across this study's runs.</param>
@@ -157,6 +157,15 @@ public enum StrategyBuilderSelectionStatus
 /// <param name="DeflatedSharpe">Probability that the Sharpe ratio behind the selected run exceeds <paramref name="ExpectedMaximumSharpe"/>.</param>
 /// <param name="Reason">Why nothing was computed.</param>
 /// <param name="Method">The assumptions the figures rest on.</param>
+/// <param name="CountedPriorTrials">
+/// The part of <paramref name="PriorTrials"/> taken from the record of distinct variants tried on
+/// the saved definition; zero when the study was not run against one.
+/// </param>
+/// <param name="EarlierCountUnreadable">
+/// True when the study was run against a saved definition whose record of earlier variants could
+/// not be read. <paramref name="CountedPriorTrials"/> is then zero because the count is unknown,
+/// and every figure here allows for fewer runs than were made.
+/// </param>
 public sealed record StrategyBuilderSelectionEvidence(
     StrategyBuilderSelectionStatus Status,
     int Trials,
@@ -168,7 +177,9 @@ public sealed record StrategyBuilderSelectionEvidence(
     double? ExpectedMaximumAnnualizedSharpe = null,
     double? DeflatedSharpe = null,
     string? Reason = null,
-    IReadOnlyList<string>? Method = null);
+    IReadOnlyList<string>? Method = null,
+    int CountedPriorTrials = 0,
+    bool EarlierCountUnreadable = false);
 
 /// <summary>
 /// How often choosing the best run on one half of the window picks a run that does no better
@@ -236,7 +247,8 @@ public sealed record StrategyBuilderParameterStability(
 /// <param name="Objective">What to rank by.</param>
 /// <param name="PriorTrials">
 /// Runs already tried on the same data before this study, which the selection evidence adds to
-/// this study's own. The service keeps no record of earlier studies, so only the researcher knows.
+/// this study's own. A sweep run against a saved definition adds the variants counted for it, so
+/// declare here only what that count cannot know: work elsewhere or before the definition was saved.
 /// </param>
 public sealed record StrategyBuilderSweepRequest(
     StrategyBuilderBacktestRequest? Backtest,

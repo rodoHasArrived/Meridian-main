@@ -157,6 +157,8 @@ export interface ProviderConnectionCapabilityEntitlement {
   lastAnsweredAt: string | null;
   /** Configuration would route the capability here while the institution reports it blocked. */
   conflict: boolean;
+  /** The verdict rests on an account report past the sync's staleness limit. Absent from older hosts. */
+  staleEvidence?: boolean;
 }
 
 export interface ProviderConnectionAccountEntitlement {
@@ -175,6 +177,8 @@ export interface ProviderConnectionAccountEntitlement {
   restrictions: string[];
   /** False when the institution's read was not certified complete; its "not blocked" flags are then not relied on. */
   readComplete: boolean;
+  /** How recent the report is against the sync's staleness limit. Absent from older hosts. */
+  freshness?: "Current" | "Stale" | "NotReported";
 }
 
 export interface ProviderConnectionUnmatchedAccount {
@@ -201,6 +205,8 @@ export interface ProviderConnectionEntitlementReport {
   unmatchedAccounts: ProviderConnectionUnmatchedAccount[];
   capabilities: ProviderConnectionCapabilityEntitlement[];
   notes: string[];
+  /** Minutes beyond which an account report is marked stale. Absent from older hosts. */
+  staleAfterMinutes?: number;
 }
 
 export interface ProviderConnectionCertificationSummary {
@@ -425,5 +431,69 @@ export interface BrokerFinancingCapacity {
   currencies: BrokerFinancingCurrency[];
   accounts: BrokerFinancingAccount[];
   accountsNotReported: number;
+  notes: string[];
+}
+
+export type BrokerAccountChangeKind =
+  | "Changed"
+  | "Narrowed"
+  | "Widened"
+  | "StoppedReporting"
+  | "StartedReporting"
+  | "FellBelowMaintenance"
+  | "RecoveredAboveMaintenance"
+  | "BorrowingStarted"
+  | "BorrowingEnded";
+
+/** One difference between two consecutive broker account reports. A null value was not reported. */
+export interface BrokerAccountChange {
+  subject: string;
+  kind: BrokerAccountChangeKind;
+  previous: string | null;
+  current: string | null;
+  needsAttention: boolean;
+  summary: string;
+}
+
+/** What differed between two consecutive retained reports for one linked broker account. */
+export interface BrokerAccountStateTransition {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  connectionId: string | null;
+  environment: string;
+  currency: string | null;
+  previousReportedAt: string;
+  /** The last report that still showed the earlier condition. The change happened after it. */
+  previousConfirmedAt: string;
+  /** The first report that showed the later condition. The change happened no later than this. */
+  reportedAt: string;
+  currentReadComplete: boolean;
+  needsAttention: boolean;
+  changes: BrokerAccountChange[];
+}
+
+export interface BrokerAccountChangeCoverage {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  environment: string;
+  retainedConditionCount: number;
+  earliestReportedAt: string | null;
+  latestConfirmedAt: string | null;
+  /** False when a retained history exists and could not be read: its changes are unknown, not absent. */
+  historyReadable: boolean;
+  earlierHistoryDropped: boolean;
+}
+
+export interface BrokerAccountChangeLog {
+  generatedAt: string;
+  retainedConditionLimit: number;
+  attentionCount: number;
+  accountsWithUnreadableHistory: number;
+  /** Transitions retained; greater than `transitions.length` when only the newest are returned. */
+  totalTransitionCount: number;
+  transitions: BrokerAccountStateTransition[];
+  accounts: BrokerAccountChangeCoverage[];
   notes: string[];
 }

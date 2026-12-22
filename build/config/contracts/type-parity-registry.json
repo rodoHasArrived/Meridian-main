@@ -109,7 +109,11 @@
       "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
       "csharp_record": "StrategyRunExecutionAssumptionsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
-      "typescript_interface": "StrategyRunExecutionAssumptions"
+      "typescript_interface": "StrategyRunExecutionAssumptions",
+      "ignore_members": [
+        "commissionScheduleId",
+        "commissionScheduleVersion"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/UiDashboardModels.cs",
@@ -871,6 +875,18 @@
       "csharp_record": "SetupPlanStepDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
       "typescript_interface": "SetupPlanStepDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupPageReadinessDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupPageReadinessDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupPageCapabilityDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupPageCapabilityDto"
     },
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",

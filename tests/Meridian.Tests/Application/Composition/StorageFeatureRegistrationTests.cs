@@ -148,7 +148,7 @@ public sealed class StorageFeatureRegistrationTests : IDisposable
         services.Should().NotContain(sd => sd.ServiceType == typeof(IHostedService) &&
             sd.ImplementationType == typeof(SecurityMasterProjectionWarmupService));
         services.Should().NotContain(sd => sd.ServiceType == typeof(IHostedService) &&
-            sd.ImplementationType == typeof(TenantPostureHostedService<DirectLendingOutboxDispatcher>));
+            sd.ImplementationType == typeof(DirectLendingOutboxDispatcher));
         services.Should().NotContain(sd => sd.ServiceType == typeof(IHostedService) &&
             sd.ImplementationType == typeof(TenantPostureHostedService<DailyAccrualWorker>));
     }
@@ -545,7 +545,7 @@ public sealed class StorageFeatureRegistrationTests : IDisposable
         services.Should().ContainSingle(sd => sd.ServiceType == typeof(IHostedService) &&
             sd.ImplementationType == typeof(SecurityMasterProjectionWarmupService));
         services.Should().ContainSingle(sd => sd.ServiceType == typeof(IHostedService) &&
-            sd.ImplementationType == typeof(TenantPostureHostedService<DirectLendingOutboxDispatcher>));
+            sd.ImplementationType == typeof(DirectLendingOutboxDispatcher));
         services.Should().ContainSingle(sd => sd.ServiceType == typeof(IHostedService) &&
             sd.ImplementationType == typeof(TenantPostureHostedService<DailyAccrualWorker>));
     }

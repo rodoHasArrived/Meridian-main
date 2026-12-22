@@ -1,11 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormGrid } from "@/components/ui/form";
 import type { ConsolidationFxRate, ConsolidationFxRateSet, EntityOperationScope, FxRateKind } from "@/types/entity-operations";
 import { entityOperationEndpoints as endpoints } from "@/lib/api/entity-operations.api";
 import { MutationFeedback, newIdentity, OperationField, today, useEntityMutation } from "./accounting-screen.entity-operations.shared";
-import { resolveReferenceFxRate } from "@/lib/api/reference-rates.api";
+import { listReferenceRateSources, resolveReferenceFxRate } from "@/lib/api/reference-rates.api";
+import type { ReferenceRateSource } from "@/types/reference-rates.types";
+
+const DEFAULT_PUBLISHER = "ecb";
+const publisherLabel = (name: string, publishers: ReferenceRateSource[]) =>
+  name === DEFAULT_PUBLISHER ? "the ECB" : `the ${publishers.find((source) => source.name === name)?.displayName ?? name}`;
 
 export const fxRateKinds: FxRateKind[] = ["Closing", "TransactionDate", "Historical", "PeriodAverage"];
 function newQuote(currency: string): ConsolidationFxRate {
@@ -20,13 +25,25 @@ export function FxRateSetEditor({ scope, previous, onSaved, onCancel }: { scope:
   const [rates, setRates] = useState<ConsolidationFxRate[]>(() => previous?.rates.map((rate) => ({ ...rate })) ?? [newQuote(scope.book.baseCurrency)]);
   const mutation = useEntityMutation();
   const [lookups, setLookups] = useState<Record<string, { busy: boolean; message: string; tone: "info" | "warning" }>>({});
-  // Fills one quote from the ECB's published fixing of the quote's own date. The operator still
+  // Connected publishers, including ones added through configuration. The ECB is built in, so filling
+  // from it keeps working when the list cannot be read.
+  const [publishers, setPublishers] = useState<ReferenceRateSource[]>([]);
+  const [publisher, setPublisher] = useState(DEFAULT_PUBLISHER);
+  useEffect(() => {
+    const controller = new AbortController();
+    listReferenceRateSources({ signal: controller.signal })
+      .then((sources) => { if (!controller.signal.aborted) setPublishers(sources.filter((source) => source.kind === "ExchangeRateFixings")); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+  const selected = publishers.find((source) => source.name === publisher);
+  // Fills one quote from the chosen publisher's fixing of the quote's own date. The operator still
   // approves the set; the evidence names the fixing, its derivation and the response digest.
   async function fillFromReference(index: number) {
     const quote = rates[index];
     setLookups((current) => ({ ...current, [quote.rateId]: { busy: true, message: "", tone: "info" } }));
     try {
-      const result = await resolveReferenceFxRate({ source: "ecb", from: quote.fromCurrency, to: quote.toCurrency, date: quote.rateDate });
+      const result = await resolveReferenceFxRate({ source: publisher, from: quote.fromCurrency, to: quote.toCurrency, date: quote.rateDate });
       if (result.status === "Resolved" && result.rateText && result.evidence) {
         update(index, { rate: result.rateText, sourceEvidence: result.evidence });
         setLookups((current) => ({ ...current, [quote.rateId]: { busy: false, message: result.message, tone: "info" } }));
@@ -53,6 +70,12 @@ export function FxRateSetEditor({ scope, previous, onSaved, onCancel }: { scope:
     <p className="text-sm text-muted-foreground">Rates are direct multipliers: one unit of the source currency buys the quoted amount of the destination currency. Approval pins exact evidence; dates and periods are explicit.</p>
     <fieldset disabled={mutation.busy || !scope.capabilities.canManageLedger} className="space-y-4">
       <OperationField label="Rate-set source evidence" value={sourceEvidence} onChange={setSourceEvidence} required />
+      {publishers.length > 1 ? <div className="space-y-1">
+        <OperationField label="Reference rate publisher" value={publisher} onChange={setPublisher}>
+          {publishers.map((source) => <option key={source.name} value={source.name}>{source.displayName}</option>)}
+        </OperationField>
+        {selected ? <p className="text-xs text-muted-foreground">{selected.notes}</p> : null}
+      </div> : null}
       {rates.map((rate, index) => <fieldset className="rounded border border-border p-3" key={rate.rateId}><legend className="px-1 text-sm font-semibold">Quote {index + 1}</legend><FormGrid columns={3}>
         <OperationField label={`Quote ${index + 1} source currency`} value={rate.fromCurrency} onChange={(value) => update(index, { fromCurrency: value.toUpperCase() })} pattern="[A-Z]{3}" required />
         <OperationField label={`Quote ${index + 1} destination currency`} value={rate.toCurrency} onChange={(value) => update(index, { toCurrency: value.toUpperCase() })} pattern="[A-Z]{3}" required />
@@ -67,7 +90,7 @@ export function FxRateSetEditor({ scope, previous, onSaved, onCancel }: { scope:
           <Button type="button" size="sm" variant="outline"
             disabled={lookups[rate.rateId]?.busy === true || !/^[A-Z]{3}$/.test(rate.fromCurrency) || !/^[A-Z]{3}$/.test(rate.toCurrency) || !rate.rateDate}
             disabledReason="Enter both currencies and the quote date first."
-            onClick={() => void fillFromReference(index)}>Fill quote {index + 1} from the ECB reference rate</Button>
+            onClick={() => void fillFromReference(index)}>Fill quote {index + 1} from {publisherLabel(publisher, publishers)} reference rate</Button>
           {lookups[rate.rateId]?.message ? <span role="status" className={lookups[rate.rateId].tone === "warning" ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{lookups[rate.rateId].message}</span> : null}
         </div>
         <Checkbox className="mt-3" checked={rate.allowInverse} onCheckedChange={(checked) => update(index, { allowInverse: checked })} label={`Allow explicit inversion of quote ${index + 1}`} />

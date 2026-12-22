@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -14,7 +15,14 @@ public enum BacktestCommissionKind
     /// <summary>Percentage of notional value in basis points.</summary>
     Percentage,
     /// <summary>Zero commission — useful for strategy research without cost drag.</summary>
-    Free
+    Free,
+    /// <summary>
+    /// A named, versioned broker fee schedule from the backtesting fee-schedule catalog (for example
+    /// one ported from QuantConnect LEAN), selected by <see cref="BacktestRequest.CommissionScheduleId"/>
+    /// and pinned by <see cref="BacktestRequest.CommissionScheduleVersion"/>. The rate, minimum and
+    /// maximum fields are ignored; the schedule supplies them.
+    /// </summary>
+    BrokerSchedule
 }
 
 /// <summary>Parameters for a single backtest run.</summary>
@@ -116,8 +124,8 @@ public enum BacktestCommissionKind
 /// (default: 5).
 /// </param>
 /// <param name="PopulateAssetEventsFromSecurityMaster">
-/// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds dividend
-/// and split events for the universe from confirmed Security Master corporate actions. Only valid
+/// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds portfolio
+/// events using the same confirmed Security Master actions as automatic loading. Only valid
 /// for raw-price runs (<paramref name="AdjustForCorporateActions"/> = <c>false</c>): back-adjusted
 /// prices already contain those actions, so combining the two is rejected. Default <c>false</c>.
 /// </param>
@@ -154,6 +162,32 @@ public sealed record BacktestRequest(
     int DelistingGraceDays = 5,
     bool PopulateAssetEventsFromSecurityMaster = false)
 {
+    /// <summary>
+    /// Record-time boundary for corporate-action revisions. The default end-of-period restatement
+    /// is omitted from serialized request identity so v2 sweep and run hashes stay unchanged.
+    /// </summary>
+    [JsonIgnore]
+    public CorporateActionInformation CorporateActions
+    {
+        get => SerializedCorporateActions ?? CorporateActionInformation.EndOfPeriodRestated;
+        init => SerializedCorporateActions = value;
+    }
+
+    /// <summary>
+    /// Serialized form of <see cref="CorporateActions"/>: null for the end-of-period restated default.
+    /// Public only so source-generated serializers in other assemblies can read and write it.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [JsonPropertyName(nameof(CorporateActions))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CorporateActionInformation? SerializedCorporateActions
+    {
+        get => _serializedCorporateActions;
+        init => _serializedCorporateActions = value?.RecordedThroughUtc is null ? null : value;
+    }
+
+    private readonly CorporateActionInformation? _serializedCorporateActions;
+
     /// <summary>Opt-in receivable/pay-date accounting; Legacy retains the configured stored/manual action behavior.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public BacktestCorporateActionMode CorporateActionMode { get; init; } = BacktestCorporateActionMode.Legacy;
@@ -215,6 +249,30 @@ public sealed record BacktestRequest(
     public IReadOnlyDictionary<string, double>? ShortBorrowFeeRates { get; init; }
 
     /// <summary>
+    /// Broker fee schedule identifier (for example <c>lean.interactive-brokers.fixed</c>) used when
+    /// <see cref="CommissionKind"/> is <see cref="BacktestCommissionKind.BrokerSchedule"/>. Must be
+    /// <c>null</c> for every other commission kind, so an ignored schedule never looks like it applied.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleId { get; init; }
+
+    /// <summary>
+    /// The exact schedule version the run is pinned to. The engine refuses the run when the catalog
+    /// carries a different version, so a changed rate table can never be mistaken for a re-run of an
+    /// earlier result. Required with <see cref="CommissionScheduleId"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleVersion { get; init; }
+
+    /// <summary>
+    /// Problems with the commission-schedule selection that are visible without the schedule
+    /// catalog: a broker schedule without a pinned id and version, or a schedule named for another
+    /// commission kind. Empty when the selection is well formed.
+    /// </summary>
+    public IReadOnlyList<string> ValidateCommissionSchedule() =>
+        CommissionScheduleSelection.Validate(CommissionKind, CommissionScheduleId, CommissionScheduleVersion);
+
+    /// <summary>
     /// Captures every setting on this request that changes what numbers the run produces, so run
     /// identity can account for execution realism rather than strategy inputs alone.
     /// </summary>
@@ -243,9 +301,12 @@ public sealed record BacktestRequest(
         // Only counts when it takes effect: explicit request events win over the source.
         PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
     {
+        CorporateActionRecordedThroughUtc = CorporateActions.RecordedThroughUtc?.ToUniversalTime(),
         OrderBookReplay = OrderBookReplay,
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
-        CorporateActionMode = CorporateActionMode
+        CorporateActionMode = CorporateActionMode,
+        CommissionScheduleId = CommissionScheduleId,
+        CommissionScheduleVersion = CommissionScheduleVersion
     };
 
     /// <summary>

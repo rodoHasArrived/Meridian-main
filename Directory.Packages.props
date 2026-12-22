@@ -26,7 +26,7 @@
     <QuantConnectLeanVersion>2.5.17414</QuantConnectLeanVersion>
     <!-- WireMock.Net.Minimal 2.36.0 requires IdentityModel 8.23.0. Keep the upgrade
          confined to the test host; preserve production pins and transitive pinning. -->
-    <MeridianIdentityModelVersion>6.36.0</MeridianIdentityModelVersion>
+    <MeridianIdentityModelVersion>7.7.1</MeridianIdentityModelVersion>
     <MeridianIdentityModelVersion Condition="'$(MSBuildProjectName)' == 'Meridian.Tests' or '$(MSBuildProjectName)' == 'Meridian.Execution.Tests'">8.23.0</MeridianIdentityModelVersion>
   </PropertyGroup>
 
@@ -56,7 +56,10 @@
   </ItemGroup>
 
   <ItemGroup Label="ASP.NET Core">
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <!-- Transitive pin: Swashbuckle.AspNetCore only requires Microsoft.OpenApi 2.7.5. Keep the
+         2.13.0 that Microsoft.AspNetCore.OpenApi used to pull in before that unused reference
+         was removed (2026-12-21), so the Swagger document library does not move backwards. -->
+    <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>
 
@@ -124,7 +127,7 @@
   <ItemGroup Label="Technical Analysis">
     <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
     <!-- HiGHS LP/MIP/convex-QP solver (MIT). Official ERGO-Code wrapper + native runtimes; upstream commit
-         f3f113d230429a8c0014b12ab0dd1a3847e58c55. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
+         ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
     <PackageVersion Include="Highs.Native" Version="1.16.1" />
     <!-- Managed symmetric eigendecomposition for scale-aware covariance admission (MIT).
          Reviewed v5.0.0 / 4435308e1b0efcb40dc483140059a4e3a2204044; no native provider. -->
@@ -180,7 +183,7 @@
   </ItemGroup>
 
   <ItemGroup Label="FSharp Event Sourcing">
-    <PackageVersion Include="Sharpino" Version="4.9.4" />
+    <PackageVersion Include="Sharpino" Version="7.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="WinUI / Desktop">
@@ -223,8 +226,9 @@
     <PackageVersion Include="System.Formats.Asn1" Version="8.0.2" />
     
     <!-- System.Security.Cryptography.Pkcs: Fix GHSA-555c-2p6r-68mm (High) - CVE-2023-29331 DoS
-         Fixed in 6.0.3+ for .NET 6, 7.0.2+ for .NET 7 -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+         Fixed in 6.0.3+ for .NET 6, 7.0.2+ for .NET 7. Sharpino 7.x reaches Pkcs >= 9.0.21 through
+         Microsoft.Extensions.Caching.SqlServer, so keep this pin on the net10 servicing line. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     
     <!-- System.Text.RegularExpressions: Fix GHSA-cmhx-cq75-c4mj (High) - ReDoS (CVE-2019-0820)
          Transitive dependency from several packages resolving to 4.3.0.

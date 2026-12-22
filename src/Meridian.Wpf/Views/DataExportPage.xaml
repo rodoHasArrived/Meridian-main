@@ -5,13 +5,11 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:conv="clr-namespace:Meridian.Wpf.Converters"
-      xmlns:views="clr-namespace:Meridian.Wpf.Views"
       mc:Ignorable="d"
       Background="{DynamicResource ShellWindowBackgroundBrush}"
       AutomationProperties.Name="Data Export">
     <Page.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
-        <conv:InvertBoolConverter x:Key="InvertBoolConverter" />
     </Page.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="28,16,28,32">
         <StackPanel MaxWidth="1100">
@@ -89,9 +87,17 @@
                                         Command="{Binding AddSymbolCommand}" />
                             </StackPanel>
                             <ListBox x:Name="SelectedSymbolsList"
+                                     AutomationProperties.Name="Symbols to export"
                                      ItemsSource="{Binding SelectedSymbols}"
+                                     SelectedItem="{Binding SelectedSymbol, Mode=TwoWay}"
                                      Height="120"
                                      Margin="0,8,0,0" />
+                            <Button Content="Remove selected"
+                                    AutomationProperties.AutomationId="DataExportRemoveSymbolButton"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,8,0,0"
+                                    Command="{Binding RemoveSymbolCommand}" />
                             <TextBlock x:Name="SymbolsValidationError" Text="{Binding SymbolsValidationError}"
                                        Visibility="{Binding IsSymbolsValidationErrorVisible, Converter={StaticResource BoolToVisibilityConverter}}"
                                        Foreground="{StaticResource ErrorColorBrush}"
@@ -108,23 +114,17 @@
                                 <Button Content="Week" Command="{Binding SetWeekCommand}" Margin="0,0,8,0" />
                                 <Button Content="Month" Command="{Binding SetMonthCommand}" />
                             </StackPanel>
-                            <TextBlock x:Name="DateValidationError" Text="{Binding DateValidationError}"
-                                       Visibility="{Binding IsDateValidationErrorVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                                       Foreground="{StaticResource ErrorColorBrush}"
-                                       FontSize="11"
-                                       Margin="0,4,0,0" />
                         </StackPanel>
 
                         <StackPanel Grid.Row="0" Grid.Column="2">
-                            <TextBlock Text="Data Types" Style="{StaticResource FormLabelStyle}" />
-                            <CheckBox x:Name="ExportTradesCheck" Content="Trades" IsChecked="True"
-                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                            <CheckBox x:Name="ExportDepthCheck" Content="Order Book Depth" IsChecked="True"
-                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                            <CheckBox x:Name="ExportQuotesCheck" Content="BBO Quotes"
-                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                            <CheckBox x:Name="ExportBarsCheck" Content="Historical Bars"
-                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                            <TextBlock Text="Included data" Style="{StaticResource FormLabelStyle}" />
+                            <TextBlock Text="Recorded trades and best bid/offer quotes."
+                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding HostFilesText}"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0" />
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" Grid.Column="0">
@@ -137,17 +137,7 @@
                                       SelectedValue="{Binding SelectedExportFormat, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
 
-                        <StackPanel Grid.Row="1" Grid.Column="1">
-                            <TextBlock Text="Compression" Style="{StaticResource FormLabelStyle}" />
-                            <ComboBox x:Name="CompressionCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      ItemsSource="{Binding CompressionOptions}"
-                                      DisplayMemberPath="Label"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedCompression, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Bottom">
                             <Button x:Name="ExportButton"
                                     AutomationProperties.AutomationId="DataExportRunButton"
                                     Content="Export Data"
@@ -155,348 +145,53 @@
                                     Command="{Binding ExportDataCommand}"
                                     ToolTip="{Binding ExportReadinessDetail}"
                                     ToolTipService.ShowOnDisabled="True" />
+                            <Button Content="Cancel"
+                                    AutomationProperties.AutomationId="DataExportCancelButton"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Margin="8,0,0,0"
+                                    Command="{Binding CancelExportCommand}" />
                             <ProgressBar x:Name="ExportProgress"
+                                         AutomationProperties.Name="Export running"
                                          Width="120"
                                          Height="8"
                                          Margin="12,8,0,0"
-                                         Minimum="0"
-                                         Maximum="100"
-                                         Value="{Binding ExportProgressValue, Mode=OneWay}"
+                                         IsIndeterminate="{Binding IsExporting}"
                                          Visibility="{Binding IsExporting, Converter={StaticResource BoolToVisibilityConverter}}" />
                         </StackPanel>
                     </Grid>
-
-                    <StackPanel x:Name="ExportProgressPanel"
-                    Visibility="{Binding IsExportProgressVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                    Margin="0,16,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ExportProgressLabel" Grid.Column="0" Text="{Binding ExportProgressLabel}" />
-                            <TextBlock x:Name="ExportProgressPercent" Grid.Column="1" Text="{Binding ExportProgressPercent}" />
-                        </Grid>
-                        <ProgressBar x:Name="ExportProgressBar" Minimum="0" Maximum="100" Value="{Binding ExportProgressValue, Mode=OneWay}" />
-                    </StackPanel>
                 </StackPanel>
+            </Border>
+
+            <Border x:Name="ActionInfoPanel" Visibility="{Binding IsActionInfoVisible, Converter={StaticResource BoolToVisibilityConverter}}"
+                    Background="{StaticResource ConsoleBackgroundLightBrush}"
+                    CornerRadius="8"
+                    Padding="12"
+                    Margin="0,0,0,24">
+                <TextBlock x:Name="ActionInfoText" Text="{Binding ActionInfoText}"
+                           AutomationProperties.AutomationId="DataExportResultText"
+                           AutomationProperties.LiveSetting="Polite"
+                           Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                           TextWrapping="Wrap" />
             </Border>
 
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <TextBlock Text="{StaticResource IconDatabase}"
-                                   FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                   FontSize="18" Foreground="{StaticResource InfoColorBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Text="Database Export" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <Border Background="{StaticResource ConsoleAccentBlueAlpha10Brush}"
-                            BorderBrush="{StaticResource ConsoleBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="8"
-                            Margin="0,0,0,12">
-                        <TextBlock Text="Export market data directly to your database for analysis and backtesting."
-                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-                    </Border>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Grid.Column="0">
-                            <TextBlock Text="Database Type" Style="{StaticResource FormLabelStyle}" />
-                            <ComboBox x:Name="DatabaseTypeCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      ItemsSource="{Binding DatabaseTypeOptions}"
-                                      DisplayMemberPath="Label"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedDatabaseType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="0" Grid.Column="1">
-                            <TextBlock Text="Database server" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="DatabaseHostBox" Style="{StaticResource FormTextBoxStyle}" Text="{Binding DatabaseHost, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" Grid.Column="0">
-                            <TextBlock Text="Port" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="DatabasePortBox" Style="{StaticResource FormTextBoxStyle}" Text="{Binding DatabasePort, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" Grid.Column="1">
-                            <TextBlock Text="Database Name" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="DatabaseNameBox" Style="{StaticResource FormTextBoxStyle}" Text="{Binding DatabaseName, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="2" Grid.Column="0">
-                            <TextBlock Text="Username" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="DatabaseUserBox" Style="{StaticResource FormTextBoxStyle}" Text="{Binding DatabaseUser, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="2" Grid.Column="1">
-                            <TextBlock Text="Password" Style="{StaticResource FormLabelStyle}" />
-                            <views:SecretInputControl x:Name="DatabasePasswordInput"
-                                                      Width="220"
-                                                      Margin="0,0,0,8"
-                                                      InputAutomationId="DataExportDatabasePasswordInput"
-                                                      RevealAutomationId="DataExportDatabasePasswordRevealButton"
-                                                      InputAutomationName="Database password"
-                                                      RevealAutomationName="Show or hide database password"
-                                                      RevealToolTip="Show or hide database password" />
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="Set Credentials"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Click="SetDatabaseCredentials_Click" />
-                                <TextBlock x:Name="DbCredentialStatus" Text="{Binding DbCredentialStatus}"
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                           Margin="8,6,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Grid>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                        <Button Content="Test Connection" Click="TestDatabaseConnection_Click" />
-                        <Button Content="Configure Sync" Click="ConfigureDatabaseSync_Click"
-                                Style="{StaticResource AccentButtonStyle}"
-                                Margin="12,0,0,0" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <TextBlock Text="{StaticResource IconSchedule}"
-                                   FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                   FontSize="18" Foreground="{StaticResource InfoColorBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Text="Scheduled Exports" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <CheckBox x:Name="EnableScheduledExportsToggle"
-                              Content="Enable Scheduled Exports"
-                              Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                              IsChecked="{Binding IsScheduleEnabled, Mode=TwoWay}" />
-
-                    <Border AutomationProperties.AutomationId="DataExportScheduleReadinessCard"
-                            Background="{StaticResource ConsoleAccentBlueAlpha10Brush}"
-                            BorderBrush="{StaticResource ConsoleBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12"
-                            Margin="0,12,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0">
-                                <TextBlock AutomationProperties.AutomationId="DataExportScheduleReadinessTitle"
-                                           Text="{Binding ScheduleReadinessTitle}"
-                                           Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                                           FontWeight="SemiBold" />
-                                <TextBlock AutomationProperties.AutomationId="DataExportScheduleReadinessDetail"
-                                           Text="{Binding ScheduleReadinessDetail}"
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,4,0,0" />
-                            </StackPanel>
-
-                            <TextBlock Grid.Column="1"
-                                       AutomationProperties.AutomationId="DataExportScheduleScopeText"
-                                       Text="{Binding ScheduleScopeText}"
-                                       Foreground="{StaticResource InfoColorBrush}"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Top"
-                                       Margin="16,2,0,0" />
-                        </Grid>
-                    </Border>
-
-                    <Grid x:Name="ScheduledExportsPanel"
-                    IsEnabled="{Binding IsScheduleEnabled}"
-                    Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Frequency" Style="{StaticResource FormLabelStyle}" />
-                            <ComboBox x:Name="ScheduleFrequencyCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      ItemsSource="{Binding ScheduleFrequencyOptions}"
-                                      DisplayMemberPath="Label"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedScheduleFrequency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="Time (Local)" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="ScheduleTimeBox"
-                                     Style="{StaticResource FormTextBoxStyle}"
-                                     Text="{Binding ScheduleTimeText, UpdateSourceTrigger=LostFocus}" />
-                            <TextBlock x:Name="ScheduleTimeError" Text="{Binding ScheduleTimeError}"
-                                       Visibility="{Binding IsScheduleTimeErrorVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                                       Foreground="{StaticResource ErrorColorBrush}"
-                                       FontSize="11"
-                                       Margin="0,4,0,0" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Destination Path" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="ExportDestinationBox"
-                                     Style="{StaticResource FormTextBoxStyle}"
-                                     Text="{Binding ScheduleDestinationPath, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Expander Header="Email Delivery (Optional)" IsExpanded="False" Margin="0,12,0,0">
-                        <StackPanel Margin="0,8,0,0">
-                            <TextBlock Text="Recipients (comma-separated)" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox x:Name="EmailRecipientsBox" Style="{StaticResource FormTextBoxStyle}" />
-
-                            <TextBlock Text="Subject Template" Style="{StaticResource FormLabelStyle}" Margin="0,12,0,0" />
-                            <TextBox x:Name="EmailSubjectBox" Style="{StaticResource FormTextBoxStyle}" />
-
-                            <CheckBox x:Name="AttachExportCheck"
-                                      Content="Attach export file (if under 25MB)"
-                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                                      Margin="0,8,0,0" />
-                        </StackPanel>
-                    </Expander>
-
-                    <Button x:Name="ConfigureScheduledExportButton"
-                            AutomationProperties.AutomationId="DataExportConfigureScheduleButton"
-                            Content="Save Schedule"
-                            Style="{StaticResource AccentButtonStyle}"
-                            Command="{Binding ConfigureScheduledExportCommand}"
-                            ToolTip="{Binding ScheduleReadinessDetail}"
-                            ToolTipService.ShowOnDisabled="True"
+                    <TextBlock Text="Other destinations" Style="{StaticResource CardHeaderStyle}" />
+                    <TextBlock AutomationProperties.AutomationId="DataExportDeliveryUnavailable"
+                               Text="{Binding DeliveryUnavailableText}"
+                               Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,12,0,0" />
+                    <TextBlock Text="QuantConnect Lean data export is configured on its own page."
+                               Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,12,0,0" />
+                    <Button Content="Open Lean integration"
+                            AutomationProperties.AutomationId="DataExportOpenLeanButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
                             HorizontalAlignment="Left"
-                            Margin="0,12,0,0" />
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <TextBlock Text="{StaticResource IconLink}"
-                                   FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                   FontSize="18" Foreground="{StaticResource InfoColorBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Text="Webhook Integration" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <TextBlock Text="Send real-time events to external systems via webhooks."
-                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-
-                    <CheckBox x:Name="EnableWebhooksToggle"
-                              Content="Enable Webhooks"
-                              Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                              Margin="0,8,0,0" />
-
-                    <TextBlock Text="Webhook URL" Style="{StaticResource FormLabelStyle}" Margin="0,12,0,0" />
-                    <TextBox x:Name="WebhookUrlBox" Style="{StaticResource FormTextBoxStyle}" Text="{Binding WebhookUrl, UpdateSourceTrigger=PropertyChanged}" />
-
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Payload Format" Style="{StaticResource FormLabelStyle}" />
-                            <ComboBox x:Name="WebhookFormatCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      ItemsSource="{Binding WebhookFormatOptions}"
-                                      DisplayMemberPath="Label"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedWebhookFormat, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="Batching" Style="{StaticResource FormLabelStyle}" />
-                            <ComboBox x:Name="WebhookBatchCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      ItemsSource="{Binding WebhookBatchOptions}"
-                                      DisplayMemberPath="Label"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedWebhookBatch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <TextBlock Text="Event Types to Send" Style="{StaticResource FormLabelStyle}" Margin="0,12,0,0" />
-                    <StackPanel Orientation="Horizontal">
-                        <CheckBox Content="Trades" IsChecked="True" Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,12,0" />
-                        <CheckBox Content="Quotes" IsChecked="True" Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,12,0" />
-                        <CheckBox Content="Depth Updates" Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,12,0" />
-                        <CheckBox Content="Integrity Alerts" IsChecked="True" Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="Test Webhook" Command="{Binding TestWebhookCommand}" />
-                        <TextBlock x:Name="WebhookTestResult" Text="{Binding WebhookTestResult}"
-                           Visibility="{Binding IsWebhookTestResultVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                                   VerticalAlignment="Center"
-                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                   Margin="12,0,0,0" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <TextBlock Text="{StaticResource IconIntegration}"
-                                   FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                   FontSize="18" Foreground="{StaticResource InfoColorBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Text="QuantConnect Lean Export" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
-                    </StackPanel>
-
-                    <TextBlock Text="Export data in QuantConnect Lean format for algorithmic backtesting."
-                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <TextBox x:Name="LeanDataPathBox" Text="{Binding LeanDataPath, UpdateSourceTrigger=PropertyChanged}"
-                                 Grid.Column="0"
-                                 Style="{StaticResource FormTextBoxStyle}" />
-                        <Button Grid.Column="1" Content="Browse..." Command="{Binding BrowseLeanPathCommand}" Margin="8,0,0,0" />
-                    </Grid>
-
-                    <StackPanel Margin="0,12,0,0">
-                        <TextBlock Text="Resolution" Style="{StaticResource FormLabelStyle}" />
-                        <ComboBox x:Name="LeanResolutionCombo"
-                                  Style="{StaticResource FormComboBoxStyle}"
-                                  ItemsSource="{Binding LeanResolutionOptions}"
-                                  DisplayMemberPath="Label"
-                                  SelectedValuePath="Key"
-                                  SelectedValue="{Binding SelectedLeanResolution, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="Export to Lean Format"
-                                Style="{StaticResource AccentButtonStyle}"
-                                Command="{Binding ExportToLeanCommand}" />
-                        <Button Content="Verify Lean Data" Command="{Binding VerifyLeanDataCommand}" Margin="12,0,0,0" />
-                    </StackPanel>
+                            Margin="0,8,0,0"
+                            Command="{Binding OpenLeanIntegrationCommand}" />
                 </StackPanel>
             </Border>
 
@@ -507,7 +202,7 @@
                                    FontFamily="{StaticResource SymbolThemeFontFamily}"
                                    FontSize="18" Foreground="{StaticResource InfoColorBrush}"
                                    VerticalAlignment="Center" />
-                        <TextBlock Text="Export History" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
+                        <TextBlock Text="Exports from this page" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" />
                     </StackPanel>
 
                     <ListView x:Name="ExportHistoryList"
@@ -519,28 +214,19 @@
                             <GridView>
                                 <GridViewColumn Header="Timestamp" DisplayMemberBinding="{Binding Timestamp}" Width="160" />
                                 <GridViewColumn Header="Format" DisplayMemberBinding="{Binding Format}" Width="100" />
-                                <GridViewColumn Header="Symbols" DisplayMemberBinding="{Binding SymbolCount}" Width="80" />
+                                <GridViewColumn Header="Symbols" DisplayMemberBinding="{Binding Symbols}" Width="120" />
+                                <GridViewColumn Header="Status" DisplayMemberBinding="{Binding Status}" Width="90" />
                                 <GridViewColumn Header="Size" DisplayMemberBinding="{Binding Size}" Width="80" />
-                                <GridViewColumn Header="Destination" DisplayMemberBinding="{Binding Destination}" Width="280" />
+                                <GridViewColumn Header="Host folder or reason" DisplayMemberBinding="{Binding Destination}" Width="320" />
                             </GridView>
                         </ListView.View>
                     </ListView>
 
                     <TextBlock x:Name="NoExportHistoryText" Visibility="{Binding IsNoExportHistoryVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                               Text="No exports recorded yet."
+                               Text="No exports since this page was opened."
                                Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                Margin="0,8,0,0" />
                 </StackPanel>
-            </Border>
-
-            <Border x:Name="ActionInfoPanel" Visibility="{Binding IsActionInfoVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                    Background="{StaticResource ConsoleBackgroundLightBrush}"
-                    CornerRadius="8"
-                    Padding="12"
-                    Margin="0,24,0,0">
-                <TextBlock x:Name="ActionInfoText" Text="{Binding ActionInfoText}"
-                           Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                           TextWrapping="Wrap" />
             </Border>
         </StackPanel>
     </ScrollViewer>

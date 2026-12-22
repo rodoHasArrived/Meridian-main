@@ -159,6 +159,7 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | Orders, fills and cash activity (`404` until a projection exists) |
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
 | `GET` | `/api/portfolio/broker-financing-capacity` | Each linked account's reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained views only. |
+| `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
 
@@ -194,6 +195,56 @@ them. Views retained before this change show them as not reported until the next
 
 This read places no order, changes no limit and posts nothing. A margin deficit shown here is the
 broker's last report, not a margin call notice.
+
+### Read what changed at a broker between syncs
+
+`GET /api/portfolio/broker-account-changes` (trade-view permission and a company scope) compares each
+linked account's retained broker reports, one with the next, and lists what differed. The browser
+shows it on **Margin Control Center** as **What changed at your brokers between syncs**.
+
+Each sync that reads an account report adds it to a history kept for the account's current link. A
+new entry is kept only when something tracked differs from the entry before it; a balance that
+merely moves is not history here. Tracked items:
+
+| Item | Reported as |
+| --- | --- |
+| Trading, account and transfer blocks; short selling | More restrictive, less restrictive, now reported, or no longer reported |
+| Approved and trading options levels | More restrictive when the level falls, less restrictive when it rises |
+| Restrictions | More restrictive when one is added, less restrictive when one is gone |
+| Account status, margin type, reporting currency | Changed. The direction is the broker's vocabulary and is not judged |
+| Equity, cash, settled cash, buying power, initial margin, maintenance margin, excess liquidity | Now reported or no longer reported. Amounts are not compared |
+| Margin borrowing | Borrowing started, borrowing ended, or no longer reported |
+| Maintenance requirement | Below maintenance, or back above it, on the same headroom figure as the borrowing read. A shortfall is listed even when the earlier report gave no comparable figure; two figures on different bases are never compared |
+
+Read it with these rules:
+
+- **A change lies between two reports.** Each row gives the last report that still showed the earlier
+  value and the first report that showed the later one. The change happened at the broker between
+  those times. A value that changed and changed back between two syncs was never seen.
+- **No longer reported is not allowed, not blocked, repaid or zero.** A block flag the next report
+  omits, or a loan the broker's figures can no longer show, is listed as no longer reported and
+  flagged for reading.
+- **A failed sync is not a change.** A sync that retained no account report adds nothing. A report
+  that repeats or predates one already compared, or is dated more than five minutes ahead of its own
+  sync, adds nothing either.
+- **A read the broker did not certify complete cannot lift anything.** A "not blocked" or "enabled"
+  value in such a read may have been filled in by the adapter. A block or restriction that
+  disappears in one is listed as no longer reported and flagged, not as less restrictive. The first
+  certified read afterwards lists each such value as now reported. A new block in an uncertified
+  read is still listed as more restrictive.
+- **Amounts are those of the last report before the change.** A loan that grew from 5,000 to 50,000
+  and was then repaid reads "showed 50,000.00 borrowed".
+- **A long list is cut to the newest 250 changed reports**, and the panel and the response say how
+  many there are in all.
+- **History that cannot be read is unknown.** The account is listed with "History could not be
+  read", the response counts it, and the next sync leaves the file as it is so it can be recovered.
+- **History starts at the first sync after this read was added**, and again when a link is replaced.
+  The replaced link's history file stays on disk under
+  `account-condition-history/<fund account>/` and is not shown. Up to 200 conditions are kept per
+  link; when older ones are dropped the account says so.
+
+The flag marks a row for reading. It blocks nothing and authorizes nothing: order admission and the
+risk rules apply their own checks and do not read this history.
 
 ### Review the selected account
 

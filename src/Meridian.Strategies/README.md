@@ -145,6 +145,15 @@ an Application dependency through Execution.
 
 Portfolio position read models carry shared mark-freshness assessments. A position snapshot timestamp is not a mark observation date: when historical mark provenance is absent, the projection reports review required rather than treating the snapshot as current valuation evidence.
 
+## Security Master cash reconciliation
+
+Accounting periods include the first UTC calendar date and exclude the end date.
+The adapter passes the last included day to inclusive cash sources. A supplied
+security ID must match the expected security for the account and payment date.
+For cash without an ID, the account, date and trimmed ticker must identify one
+distinct security with expected interest or principal. Both scan and index paths
+use this resolution. Unmatched receipts retain their source evidence for review.
+
 ## Security Master accounting rate units and disposition
 
 `SecurityMasterAccountingEventService` reads a fixed coupon through the shared

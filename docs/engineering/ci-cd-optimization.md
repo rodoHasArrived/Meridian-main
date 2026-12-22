@@ -22,7 +22,7 @@ authority. Consolidation removes duplicate execution, never a validation purpose
 | Golden Path, schema control, providers and deterministic integrations/recovery | Existing specialist owners; production certification also callable by releases |
 | Workflow syntax, hygiene, manifest, skips and script tests | Meridian CI `verify-workflows` |
 | Design-system package freshness, export integrity, dashboard asset projection and Chromium regressions (previously run by hand) | Design System Package `package-integrity`, path-filtered; not a required check |
-| Design-system whole-release validator and retained Python suite | Design System Package `release-governance`, path-filtered; exits with the gates' real status; not a required check |
+| Design-system whole-release validator, token parity and retained Python suite | Design System Package `release-governance`, path-filtered; exits with the gates' real status; not a required check |
 
 Meridian CI retains the four verification lanes and both gate identities. `verify-docs` owns
 all automatic docs rules, memory validation, maintained generation, dashboard regression and
@@ -93,7 +93,10 @@ or replace the existing `quality-gate` requirement.
 ### Design System Package
 
 `design-system-package.yml` runs when a pull request or `main` push changes
-`Meridian Design System/**`, the dashboard asset synchronization script, or the workflow itself.
+`Meridian Design System/**`, the dashboard asset synchronization script, the native files its
+parity and contrast checks hold to the tokens (`src/Meridian.Wpf/Styles/ThemeTokens.xaml`,
+`src/Meridian.Ui.Services/Services/ColorPalette.cs`, `src/Meridian.Ui/dashboard/src/styles/**`),
+or the workflow itself.
 It adds hosted coverage that did not exist; it replaces no lane and leaves the four canonical
 `scripts/ci.sh` lanes, `quality-gate` and `integration-gate` unchanged. It uses `contents: read`,
 no secrets, and a checkout without persisted credentials.
@@ -104,7 +107,7 @@ dashboard asset projection check and its tests, then the Chromium regressions (`
 lockfile, installed with up to three attempts and cached by lockfile hash. It runs no apt
 step, so a package-mirror outage cannot fail the job before a test starts.
 
-`release-governance` runs the whole-release validator and the retained Python suite and exits
+`release-governance` runs the whole-release validator, the token-parity check and the retained Python suite and exits
 with their real status. It carries no `continue-on-error`, baseline or skip: a green result
 there has to mean the gates passed. Both passed with zero findings when this workflow was
 last revised.
@@ -447,6 +450,46 @@ pending request with a newer request in the same concurrency group. For benchmar
 that includes distinct subjects, refs and commits. This is not a durable FIFO queue. Operators
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
+
+### Failed browser tests named in annotations and job summaries — December 21, 2026 (cicd-optimization-010)
+
+**Measured problem.** cicd-optimization-008 named failed .NET and integration tests; the browser
+lane still did not. Of 76 failed Meridian CI runs sampled from 2026-12-17 to 2026-12-21, 36 had a
+failed `verify-browser` job, and every sampled one carried only "Process completed with exit code
+1" annotations. The job summary said "Browser report records a failure." per batch. On
+2026-12-21 `main` was red from 17:22Z to 19:34Z (runs 50856952747 to 50881944330) and the same
+test failed on every PR in that window. The failure was
+`design-system-ratchets.test.ts > … raw ISO timestamps`, regressed by
+`statement-import-preview.tsx` and `account-asset-liability-panel.tsx`. It was only visible on
+about line 4,790 of a 4,960-line log. The Vitest JSON report that names the test was already
+written for each batch, but the runner discarded everything after "the batch failed".
+
+**Change.** `vitest-evidence.mjs` gains `failedTests`, which reads failed assertions from a
+batch's Vitest JSON report: file, full test name and the error text before the stack (400
+characters, ANSI stripped). A test file that failed to load (for example an unresolved import)
+has no assertions and is named once as `(test file failed to load or run)`.
+`run-vitest-stable.mjs` records `failedTests` and `failedTestTotal` on the failed batch and in
+`summary.json`, and adds a `#### Failed tests` table (up to 50 rows) to `summary.md` and the job
+summary. When `GITHUB_ACTIONS=true` it also emits at most ten `::error` annotations, each with a
+repository-relative `file=`, so they attach to the test file on the pull request.
+`merge-vitest-shards.mjs` carries the list and the count into the lane verdict. Workflow-command
+data and properties are escaped as in `test_evidence.py`.
+
+Pass/fail decisions, counts, identity digests, the stop-at-first-failed-batch rule, artifact
+names, the workflow and check names are unchanged. The new fields appear only when a test
+failed.
+
+**Validated locally.** `node --test` on `vitest-evidence.test.mjs` and `merge-vitest-shards.test.mjs`
+(10 tests) covers assertion and load failures, stack and ANSI trimming, command-injection
+escaping, the ten-annotation cap with an overflow line, table escaping, and the merged verdict.
+An end-to-end runner run on two throwaway failing files exited 1 and named both. A passing run of
+`design-system-ratchets.test.ts` exited 0 with no annotations and no `failedTests` key.
+
+**Expected effect.** The failing browser test and its assertion appear on the PR checks page,
+on the test file in the diff, and in the run summary, not just in the raw log. No runner-minute
+change.
+
+**Rollback.** Revert the commit. No workflow, permission, secret or required check changed.
 
 ### Sparse change-detection checkouts — December 19, 2026 (cicd-optimization-009)
 

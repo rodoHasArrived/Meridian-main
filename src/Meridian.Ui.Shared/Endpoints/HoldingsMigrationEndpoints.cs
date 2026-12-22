@@ -67,6 +67,13 @@ public static class HoldingsMigrationEndpoints
             return Results.Json(stage, HoldingsMigrationJsonContext.Default.HoldingsMigrationStage);
         }).WithName("StageHoldingsMigrationFile").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        group.MapGet("/stages", async (int? limit, HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var stages = await Service(context).ListStagesAsync(scope.TenantId!, scope.CompanyId!, limit, context.RequestAborted);
+            return Results.Json(stages, HoldingsMigrationJsonContext.Default.HoldingsStageList);
+        }).WithName("ListHoldingsMigrationStages");
+
         group.MapGet("/stages/{stageId}", async (string stageId, HttpContext context) =>
         {
             var stage = await GetStageAsync(context, stageId);

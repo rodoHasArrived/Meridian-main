@@ -23,6 +23,7 @@ public interface ISecurityMasterAccountingEventSourceAdapter
         CancellationToken ct = default);
 }
 
+/// <summary>Accounting dates use the UTC calendar interval [PeriodStart, PeriodEnd).</summary>
 public sealed record SecurityMasterAccountingEventRequest(
     string RunId,
     DateOnly PeriodStart,
@@ -205,6 +206,7 @@ public sealed record SecurityActualCashEvidence(IReadOnlyList<SecurityActualCash
 
 public interface ICoveredSecurityActualCashActivitySource : ISecurityActualCashActivitySource
 {
+    /// <summary>Both calendar dates are inclusive, as for GetActualActivityAsync.</summary>
     Task<SecurityActualCashEvidence> GetEvidenceAsync(IReadOnlyList<SecurityMasterAccountingPosition> positions,
         DateOnly periodStart, DateOnly periodEnd, CancellationToken ct = default);
 }
@@ -253,7 +255,8 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         var securitiesBySymbol = request.Securities
             .Where(static security => !string.IsNullOrWhiteSpace(security.Symbol))
             .GroupBy(static security => security.Symbol.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
+            .Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
 
         var events = new List<ExpectedAccountingEventDto>();
         var accruals = new List<AccrualCalculationResultDto>();
@@ -317,7 +320,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                     "security-master",
                     position.Symbol,
                     position.AccountId,
-                    $"Position '{position.Symbol}' cannot generate expected accounting events because no Security Master accounting record was provided.",
+                    $"Position '{position.Symbol}' cannot generate expected accounting events because no unique Security Master accounting record was found.",
                     ReconciliationBreakSeverity.High));
                 continue;
             }
@@ -446,7 +449,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             return securities.TryGetValue(securityId, out var securityById) ? securityById : null;
         }
 
-        return securitiesBySymbol.TryGetValue(position.Symbol, out var securityBySymbol) ? securityBySymbol : null;
+        return securitiesBySymbol.TryGetValue(position.Symbol.Trim(), out var securityBySymbol) ? securityBySymbol : null;
     }
 
     /// <summary>
@@ -853,7 +856,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         // Count securities, not events. Repeated expectations for one security are unambiguous.
         // Leave unresolved occurrences in source order for the unmatched-activity review.
         static (DateOnly, string?, string?) Key(DateOnly date, string? account, string? symbol)
-            => (date, account?.ToUpperInvariant(), symbol?.ToUpperInvariant());
+            => (date, account?.ToUpperInvariant(), symbol?.Trim().ToUpperInvariant());
 
         var identities = new Dictionary<(DateOnly Date, string? Account, string? Symbol), Guid?>();
         foreach (var expected in expectedCashEvents)
@@ -868,7 +871,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         for (var i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            if (row.SecurityId is null && !string.IsNullOrWhiteSpace(row.Symbol) &&
+            if (row.SecurityId is null && !string.IsNullOrWhiteSpace(row.AccountId) && !string.IsNullOrWhiteSpace(row.Symbol) &&
                 identities.GetValueOrDefault(Key(row.PayDate, row.AccountId, row.Symbol)) is Guid id)
             {
                 rows[i] = row with { SecurityId = id };
@@ -909,7 +912,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 if (request.ActualActivity is null || unavailable is not null)
                 {
                     issues.Add(CreateIssue("SM_ACTUAL_CASH_UNAVAILABLE", "actual-activity", expected.Symbol, expected.AccountId,
-                        $"Cannot verify {expected.EventKind} on {expected.EventDate:yyyy-MM-dd}. {unavailable ?? "No cash activity source was available."}",
+                        $"Cannot verify {expected.EventKind} for {expected.SecurityId} on {expected.EventDate:yyyy-MM-dd}. {unavailable ?? "No cash activity source was available."}",
                         ReconciliationBreakSeverity.High, expected.ExpectedAmount, actualAmount: null));
                     continue;
                 }
@@ -918,7 +921,8 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                     "actual-activity",
                     expected.Symbol,
                     expected.AccountId,
-                    $"Expected {expected.EventKind} for '{expected.Symbol}' has no matching provider, custodian, bank, statement, or ledger activity.",
+                    $"Expected {expected.EventKind} for '{expected.Symbol}' ({expected.SecurityId}) on {expected.EventDate:yyyy-MM-dd} " +
+                    "has no matching provider, custodian, bank, statement, or ledger activity.",
                     ReconciliationBreakSeverity.High,
                     expected.ExpectedAmount,
                     actualAmount: null));
@@ -1009,15 +1013,18 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             var code = actual.PrincipalAmount > 0m
                 ? "FACTOR_REDUCTION_UNRECONCILED"
                 : "ACCRUAL_EXPECTED_EVENT_MISSING";
-            issues.Add(CreateIssue(
+            // Keep each occurrence distinct through issue deduplication, even without a transaction ID.
+            var identity = actual.SecurityId is Guid id ? $"security {id}" : "unresolved symbol";
+            issues.Add(new SecurityMasterAccountingIssueDto(
                 code,
                 actual.SourceName,
                 actual.Symbol ?? actual.SecurityId?.ToString("N") ?? "unknown",
                 actual.AccountId,
-                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' has no Security Master expected accounting event.",
+                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' on {actual.PayDate:yyyy-MM-dd} " +
+                $"({identity}, period row {i + 1}) has no Security Master expected accounting event.",
                 ReconciliationBreakSeverity.Medium,
-                expectedAmount: null,
-                actual.CashAmount));
+                actual.EvidenceLink ?? "/workstation/data/security-master",
+                ActualAmount: actual.CashAmount));
         }
     }
 

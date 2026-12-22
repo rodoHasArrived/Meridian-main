@@ -44,10 +44,13 @@ public static class ProviderConnectionEntitlementReportBuilder
     public static IReadOnlyList<ProviderConnectionEntitlementReportDto> Build(
         IReadOnlyList<ProviderConnectionCapabilityReportDto> capabilityReports,
         IReadOnlyList<BrokerReportedAccountStateDto> accountStates,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        TimeSpan staleAfter)
     {
         ArgumentNullException.ThrowIfNull(capabilityReports);
         ArgumentNullException.ThrowIfNull(accountStates);
+        if (staleAfter <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(staleAfter), "The staleness limit must be positive.");
 
         // Evidence is taken for a connection only when the sync named it. A link made before
         // connections were recorded names none; guessing one from the account number could attach
@@ -61,14 +64,16 @@ public static class ProviderConnectionEntitlementReportBuilder
             .Select(report => BuildOne(
                 report,
                 statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
-                generatedAt))
+                generatedAt,
+                staleAfter))
             .ToArray();
     }
 
     private static ProviderConnectionEntitlementReportDto BuildOne(
         ProviderConnectionCapabilityReportDto report,
         IReadOnlyList<BrokerReportedAccountStateDto> states,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        TimeSpan staleAfter)
     {
         var accounts = new List<ProviderConnectionAccountEntitlementDto>();
         var unmatched = new List<ProviderConnectionUnmatchedAccountDto>();
@@ -96,7 +101,10 @@ public static class ProviderConnectionEntitlementReportBuilder
                 state.OptionsApprovedLevel,
                 state.OptionsTradingLevel,
                 state.Restrictions ?? [],
-                ReadComplete: state.IsComplete));
+                ReadComplete: state.IsComplete)
+            {
+                Freshness = BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter)
+            });
         }
 
         var capabilities = report.Capabilities
@@ -106,6 +114,13 @@ public static class ProviderConnectionEntitlementReportBuilder
         var notes = new List<string> { ScopeNote, AuthorityNote };
         if (accounts.Count == 0)
             notes.Add(NoAccountNote);
+        var limitMinutes = Math.Max(1, (int)Math.Ceiling(staleAfter.TotalMinutes));
+        var stale = accounts.Count(static account => account.Freshness == BrokerObservationFreshnessDto.Stale);
+        if (stale > 0)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{stale} of {accounts.Count} account {(accounts.Count == 1 ? "report" : "reports")} {(stale == 1 ? "is" : "are")} older than {limitMinutes} minutes, or dated in the future. What the institution reports now may differ; sync the account to find out."));
+        }
 
         return new ProviderConnectionEntitlementReportDto(
             report.ConnectionId,
@@ -119,7 +134,10 @@ public static class ProviderConnectionEntitlementReportBuilder
             accounts,
             unmatched,
             capabilities,
-            notes);
+            notes)
+        {
+            StaleAfterMinutes = limitMinutes
+        };
     }
 
     /// <summary>
@@ -152,10 +170,21 @@ public static class ProviderConnectionEntitlementReportBuilder
         string entitlement;
         string reason;
         DateTimeOffset? lastAnswered = null;
+        var staleEvidence = false;
 
         if (row.Capability == nameof(ProviderCapabilityKind.OrderExecution))
         {
             (entitlement, reason) = DescribeTrading(accounts);
+            // Every linked account's flags enter the verdict, so one old report is enough to age it.
+            var stale = accounts
+                .Where(static account => account.Freshness == BrokerObservationFreshnessDto.Stale)
+                .Select(static account => $"'{account.ExternalAccountId}'")
+                .ToArray();
+            if (stale.Length > 0)
+            {
+                staleEvidence = true;
+                reason += $" The {(stale.Length == 1 ? "report for account" : "reports for accounts")} {string.Join(", ", stale)} {(stale.Length == 1 ? "is" : "are")} older than the sync's staleness limit or dated in the future, so this is what the institution last said and not what it says now.";
+            }
         }
         else if (IsAccountRead(row.Capability))
         {
@@ -183,7 +212,10 @@ public static class ProviderConnectionEntitlementReportBuilder
             entitlement,
             reason,
             lastAnswered,
-            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed);
+            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed)
+        {
+            StaleEvidence = staleEvidence
+        };
     }
 
     private static bool IsAccountRead(string capability)

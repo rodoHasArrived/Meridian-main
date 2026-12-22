@@ -765,7 +765,8 @@ function buildReconciliationRunDetailTabs(run: StatementRunSummaryWithMetadata |
     ? [
         bank.current ? "Current bank comparison." : "Bank evidence changed or is incomplete. Resume the statement report.",
         `${bank.matchedMovements} matched to the ledger, ${bank.corroboratedMovements} also confirmed by the bank.`,
-        `${bank.unallocatedFeedMovements} bank movements without a statement match. Receipt ${bank.receiptId}.`
+        `${bank.unallocatedFeedMovements} bank movements without a statement match. Receipt ${bank.receiptId}.`,
+        ...(bank.categories ?? []).map(row => `${row.category} · ${row.movements} total · ${row.reviewRequired} for classification review.`)
       ].join(" ")
     : "Statement source, account coverage, import timing, and reconciliation status.";
   const disabledReason = run ? null : "Select a statement run before opening this detail tab.";

@@ -6,6 +6,7 @@ import { FormGrid, FormRow } from "@/components/ui/form";
 import { describeApiError } from "@/lib/api-errors";
 import { listSecurityCurves, listCurveVersionHeaders, type CurveVersionHeader } from "@/lib/api/security-curves.api";
 import type { ExactCurvePin, SecurityCurveDefinition } from "@/types/security-curves.types";
+import { formatTimestamp } from "@/lib/format";
 
 export interface ExactCurveInputsProps {
   pins: ExactCurvePin[];
@@ -72,7 +73,7 @@ function CurvePinRow({ pin, index, roleLabel, onChange, onRemove }: {
       <FormRow label={`Curve version ${index + 1}`} labelFor={`${id}-version`}><Select id={`${id}-version`} required disabled={!pin.curveId || loading} value={pin.curveVersionId} onChange={(e) => onChange({ ...pin, curveVersionId: e.target.value })}>
         <option value="">{loading ? "Loading versions…" : "Select exact version"}</option>
         {pin.curveVersionId && !versions.some((row) => row.curveVersionId === pin.curveVersionId) ? <option value={pin.curveVersionId}>{pin.curveVersionId} (retained selection)</option> : null}
-        {versions.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · {row.asOf} · recorded {row.recordedAt}</option>)}
+        {versions.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · {row.asOf} · recorded {formatTimestamp(row.recordedAt, { precision: "second" })}</option>)}
       </Select></FormRow>
     </FormGrid>
     {error ? <p role="alert" className="text-xs text-danger">{error} <Button type="button" variant="outline" onClick={() => setReload((value) => value + 1)}>Retry curves</Button></p> : null}

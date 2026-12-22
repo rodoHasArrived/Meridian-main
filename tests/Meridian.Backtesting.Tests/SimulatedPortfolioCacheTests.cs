@@ -286,6 +286,78 @@ public sealed class SimulatedPortfolioCacheTests
         after.Keys.Should().Equal(before.Keys);
     }
 
+    // ── Fill-only re-marking of the positions view ───────────────────────────
+
+    [Fact]
+    public void FillThatKeepsASymbolOpen_RemarksOnlyThatSymbol_AndMatchesFullRebuild()
+    {
+        // Structural guard for the per-fill cost: adding to, partly closing or flipping a position
+        // that stays open rebuilds only that symbol's position. Opening or closing a symbol still
+        // rebuilds the view.
+        var portfolio = CreatePortfolio();
+        portfolio.ProcessFill(Fill("SPY", 10, 400m));
+        portfolio.ProcessFill(Fill("QQQ", 5, 300m));
+        portfolio.ProcessFill(Fill("IWM", 7, 200m));
+        var before = portfolio.GetCurrentPositions();
+
+        portfolio.ProcessFill(Fill("QQQ", 3, 301m));
+        var added = portfolio.GetCurrentPositions();
+        added.Should().NotBeSameAs(before);
+        added["SPY"].Should().BeSameAs(before["SPY"]);
+        added["IWM"].Should().BeSameAs(before["IWM"]);
+        added["QQQ"].Quantity.Should().Be(8);
+        added.Keys.Should().Equal(before.Keys);
+        before["QQQ"].Quantity.Should().Be(5, "a positions view already handed out must not move");
+        AssertPositionsMatchRebuild(portfolio);
+
+        portfolio.ProcessFill(Fill("QQQ", -12, 302m));
+        var flipped = portfolio.GetCurrentPositions();
+        flipped["SPY"].Should().BeSameAs(before["SPY"]);
+        flipped["QQQ"].Quantity.Should().Be(-4);
+        flipped["QQQ"].OpenLots.Should().ContainSingle().Which.IsShort.Should().BeTrue();
+        AssertPositionsMatchRebuild(portfolio);
+
+        portfolio.ProcessFill(Fill("QQQ", 4, 300m));
+        var closed = portfolio.GetCurrentPositions();
+        closed.Should().NotContainKey("QQQ");
+        closed["SPY"].Should().NotBeSameAs(before["SPY"], "closing a symbol rebuilds the view");
+        AssertPositionsMatchRebuild(portfolio);
+
+        portfolio.ProcessFill(Fill("QQQ", 2, 300m));
+        portfolio.GetCurrentPositions()["QQQ"].Quantity.Should().Be(2);
+        AssertPositionsMatchRebuild(portfolio);
+    }
+
+    [Fact]
+    public void FillAcrossAccounts_ThatNetsASymbolInOrOut_MatchesFullRebuild()
+    {
+        // Each account keeps its position open, but the aggregate across accounts can net to zero
+        // (absent from the view) or away from zero (present). Neither may be served from a re-mark.
+        var portfolio = new SimulatedPortfolio(
+            [
+                FinancialAccount.CreateDefaultBrokerage(1_000_000m, 0.05, 0.02),
+                FinancialAccount.CreateDefaultBrokerage(1_000_000m, 0.05, 0.02, accountId: "second", displayName: "Second")
+            ],
+            BacktestDefaults.DefaultBrokerageAccountId,
+            new FixedCommissionModel(0m));
+        var at = new DateTimeOffset(2026, 1, 2, 14, 30, 0, TimeSpan.Zero);
+        FillEvent AccountFill(string symbol, long qty, string? account) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), symbol, qty, 100m, 0m, at, account);
+
+        portfolio.ProcessFill(AccountFill("SPY", 10, null));
+        portfolio.ProcessFill(AccountFill("QQQ", 10, null));
+        portfolio.ProcessFill(AccountFill("QQQ", -5, "second"));
+        portfolio.GetCurrentPositions()["QQQ"].Quantity.Should().Be(5);
+
+        portfolio.ProcessFill(AccountFill("QQQ", -5, null));
+        portfolio.GetCurrentPositions().Should().NotContainKey("QQQ", "5 long and 5 short net to no aggregate position");
+        AssertPositionsMatchRebuild(portfolio);
+
+        portfolio.ProcessFill(AccountFill("QQQ", 3, null));
+        portfolio.GetCurrentPositions()["QQQ"].Quantity.Should().Be(3);
+        AssertPositionsMatchRebuild(portfolio);
+    }
+
     // ── Equity read without building account snapshots ───────────────────────
 
     [Fact]

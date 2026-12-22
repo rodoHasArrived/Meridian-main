@@ -38,7 +38,7 @@ describe("IntercompanyAgreementOverview", () => {
     renderInRouter(<IntercompanyAgreementOverview agreementId="agreement-a" asOf="2026-11-30" load={load} />);
 
     expect(await screen.findByRole("table", { name: "Agreement overview by ledger book" })).toBeVisible();
-    expect(screen.getByText("Active as of 2026-11-30 · ends in 12 days · Amend proposal Submitted")).toBeVisible();
+    expect(screen.getByText("2026-11-30").closest("p")).toHaveTextContent("Active as of 2026-11-30 · ends in 12 days · Amend proposal Submitted");
     expect(screen.getByLabelText("Profiles: No access. You do not have access to this section for this book.")).toBeVisible();
     expect(screen.getByLabelText("Accrual schedules: Not applicable. Requires access to this book's accounting profiles.")).toBeVisible();
     expect(screen.getByLabelText("Counterpart proposals: 30, more on the source screen")).toHaveTextContent("30+");

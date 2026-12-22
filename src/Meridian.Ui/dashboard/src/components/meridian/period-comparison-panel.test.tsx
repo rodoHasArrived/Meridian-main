@@ -144,6 +144,42 @@ describe("prior-period surfaces", () => {
     expect(screen.queryByRole("region", { name: "Exposure trend" })).not.toBeInTheDocument();
   });
 
+  it("labels the returned month-ends and latest date, even when the requested window was shortened", async () => {
+    const data = trend([["2026-09-30", 100], ["2026-10-31", 200], ["2026-11-17", 300]], [], [[0, 0], [5, 2], [7, 3]]);
+    renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" months={12} service={async () => data} />);
+    for (const subject of ["NAV", "Exposure"]) {
+      expect(await screen.findByRole("heading", { name: `${subject}, 2 prior month-ends and latest as of 2026-11-17` })).toBeVisible();
+    }
+    expect(screen.getAllByRole("table", { name: /through 2026-11-17, USD/ })).toHaveLength(2);
+  });
+
+  it("keeps missing exposure distinct from reported zero without drawing a continuous curve", async () => {
+    const data = trend([["2026-10-31", 100], ["2026-11-17", 200]], [], [[10, 0]]);
+    data.points[0]!.grossExposure = null;
+    renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" service={async () => data} />);
+    const section = within(await screen.findByRole("region", { name: "Exposure trend" }));
+    expect(section.getByText(/Exposure data is incomplete/)).toBeVisible();
+    expect(section.queryByRole("img")).not.toBeInTheDocument();
+    expect(section.getByRole("table", { name: /Securities exposure through 2026-11-17, USD/ })).toBeVisible();
+    expect(section.getAllByRole("cell").map(cell => cell.textContent)).toEqual([
+      "2026-10-31", "10.00", "0.00", "Not available", "10.00",
+      "2026-11-17", "Not available", "Not available", "Not available", "Not available"
+    ]);
+    expect(screen.getByRole("img", { name: /Ledger NAV from/ })).toBeInTheDocument();
+  });
+
+  it("shows a reported zero alongside unavailable dates, but hides exposure from older servers", async () => {
+    const data = trend([["2026-10-31", 100], ["2026-11-17", 200]]);
+    const { rerender } = renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" service={async () => data} />);
+    await screen.findByRole("img", { name: /Ledger NAV/ });
+    expect(screen.queryByRole("region", { name: "Exposure trend" })).not.toBeInTheDocument();
+    const partial = trend([["2026-10-31", 100], ["2026-11-17", 200]], [], [[0, 0]]);
+    rerender(<NavTrendChart fundProfileId="fund-alpha" months={2} service={async () => partial} />);
+    const section = within(await screen.findByRole("region", { name: "Exposure trend" }));
+    expect(section.getAllByText("0.00")).toHaveLength(4);
+    expect(section.getAllByText("Not available")).toHaveLength(4);
+  });
+
   it("the NAV trend offers a retry when it fails", async () => {
     const service = vi.fn().mockRejectedValueOnce(new Error("Ledger unavailable")).mockResolvedValue(trend([["2026-10-31", 1], ["2026-11-17", 2]]));
     renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" service={service} />);

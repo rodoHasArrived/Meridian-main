@@ -11,6 +11,8 @@ public static class FinancialArrangementTemplates
     public const string FixedRateAmortizingLoan = "fixed-rate-amortizing-loan";
     public const string InterestOnlyThenAmortizingLoan = "interest-only-then-amortizing-loan";
     public const string FloatingRateLoan = "floating-rate-loan";
+    public const string FixedRateDelayedDrawLoan = "fixed-rate-delayed-draw-loan";
+    public const string FloatingRateDelayedDrawLoan = "floating-rate-delayed-draw-loan";
 
     private static readonly string[] CommonLimitations =
     [
@@ -24,6 +26,24 @@ public static class FinancialArrangementTemplates
     private const string CapitalizedInterestLimitation =
         "Payment-in-kind interest capitalizes a fixed share of every period's interest and is repaid with principal at maturity (bullet only). "
         + "It cannot be combined with calls, holder puts or a prepayment right, a floating PIK needs a floor that keeps the all-in rate at or above zero, and a borrower PIK toggle is not modeled.";
+
+    private static readonly string[] FloatingLimitations =
+    [
+        "A floor and cap share one stated basis: the all-in rate (reference plus spread) or the reference rate alone. Separate bounds on both bases are not modeled.",
+        "Spread steps take effect only on an accrual period start; a mid-period spread change is refused.",
+        "A missing fixing or missing forward curve blocks the calculation; zero is never substituted."
+    ];
+
+    private static readonly string[] DelayedDrawLimitations =
+    [
+        "Principal is the total commitment. Only the stated draws are advanced; a draw is the borrower's election and is an assumption, not an obligation or a forecast.",
+        "Non-revolving: repaid principal cannot be drawn again, and the undrawn commitment expires on the commitment termination date. Commitment reductions, cancellations and incremental facilities are not modeled.",
+        "Repayment is a bullet or an explicit dated schedule. Formula amortization, prepayment rights, calls, puts and payment-in-kind interest are not combined with delayed draws.",
+        "Draw conditions, notice periods, minimum draw amounts and fees charged per draw are not modeled."
+    ];
+
+    private static readonly ArrangementFeeKind[] DelayedDrawFees =
+        [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit, ArrangementFeeKind.Commitment];
 
     public static IReadOnlyList<FinancialArrangementTemplateDescriptor> All { get; } =
     [
@@ -42,7 +62,7 @@ public static class FinancialArrangementTemplates
             [ArrangementRepaymentKind.EqualPrincipal, ArrangementRepaymentKind.LevelPayment, ArrangementRepaymentKind.ExplicitSchedule],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit, ArrangementFeeKind.AnnualOpeningBalance],
             AllowsCalls: false,
-            [.. CommonLimitations, "Revolving balances and drawdowns are not modeled; principal only decreases."]) { AllowsPrepayment = true },
+            [.. CommonLimitations, "Revolving balances and drawdowns are not modeled here; principal only decreases. Use a delayed-draw template for a commitment advanced over time."]) { AllowsPrepayment = true },
         new(InterestOnlyThenAmortizingLoan, "Interest-only then amortizing loan",
             "Fixed interest only for a stated number of leading periods, then equal principal repayments over the remaining periods.",
             FloatingRate: false,
@@ -56,11 +76,21 @@ public static class FinancialArrangementTemplates
             [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.EqualPrincipal, ArrangementRepaymentKind.ExplicitSchedule],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: false,
-            [.. CommonLimitations,
-                "A floor and cap share one stated basis: the all-in rate (reference plus spread) or the reference rate alone. Separate bounds on both bases are not modeled.",
-                "Spread steps take effect only on an accrual period start; a mid-period spread change is refused.",
-                "A missing fixing or missing forward curve blocks the calculation; zero is never substituted.",
-                CapitalizedInterestLimitation]) { AllowsPrepayment = true, AllowsCapitalizedInterest = true }
+            [.. CommonLimitations, .. FloatingLimitations, CapitalizedInterestLimitation]) { AllowsPrepayment = true, AllowsCapitalizedInterest = true },
+        new(FixedRateDelayedDrawLoan, "Fixed-rate delayed-draw loan",
+            "A commitment advanced on stated draw dates. Fixed interest accrues on each draw from its date, with an optional annual fee on the undrawn commitment and bullet or explicit repayment.",
+            FloatingRate: false,
+            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule],
+            DelayedDrawFees,
+            AllowsCalls: false,
+            [.. CommonLimitations.Take(CommonLimitations.Length - 1), .. DelayedDrawLimitations]) { UsesDelayedDraw = true },
+        new(FloatingRateDelayedDrawLoan, "Floating-rate delayed-draw loan",
+            "The delayed-draw commitment with reference-plus-spread interest: the same fixings, forward curves, spread steps, floor and cap as the floating-rate loan. A draw inside a period accrues at that period's rate.",
+            FloatingRate: true,
+            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule],
+            DelayedDrawFees,
+            AllowsCalls: false,
+            [.. CommonLimitations.Take(CommonLimitations.Length - 1), .. FloatingLimitations, .. DelayedDrawLimitations]) { UsesDelayedDraw = true }
     ];
 
     public static FinancialArrangementTemplateDescriptor? Find(string? templateId)

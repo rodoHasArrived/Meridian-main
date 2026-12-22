@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSecurityInstrumentTerms } from "@/lib/api/security-instrument-terms.api";
 import type { SecurityInstrumentTermField, SecurityInstrumentTerms as Terms } from "@/types/security-instrument-terms";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface SecurityInstrumentTermsProps {
   securityId: string;
@@ -373,7 +374,7 @@ export function SecurityInstrumentTerms({
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        {terms.assetClass} · {terms.currency} · Economic definition v{terms.version} · Retrieved {terms.retrievedAtUtc}
+        {terms.assetClass} · {terms.currency} · Economic definition v{terms.version} · Retrieved <TimeText value={terms.retrievedAtUtc} precision="second" />
       </p>
       {terms.source.status !== "Matched" || reviewCount || terms.diagnostics.length ? (
         <div className="space-y-1 border-l-2 border-warning pl-3 text-sm">

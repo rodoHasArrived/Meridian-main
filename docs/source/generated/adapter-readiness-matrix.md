@@ -193,7 +193,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Owner:** Data Confidence and Validation
 
-**Next action:** Persist acquisition evidence and definition revisions, then converge with ProviderIntegrationManifest templates before adding capabilities beyond daily bars.
+**Next action:** Add interest-rate fixings and fixing receipts, then converge with ProviderIntegrationManifest templates and connection activation.
 
 **Aliases:** None.
 
@@ -204,7 +204,8 @@ The six capability columns mean implementations of the shared streaming, histori
 **Risks and external dependencies:**
 
 - Each instance's financial meaning is only as accurate as its declared price basis, currency and timestamp semantics.
-- Schema version 1 covers daily historical bars over REST/JSON only; acquisition evidence is held in memory, not persisted.
+- Schema version 1 covers daily historical bars, cash dividends and splits, and reference exchange-rate fixings over REST.
+- Exchange-rate fixings retain the configuration revision but no acquisition receipt, so instance health does not cover them.
 - Vendor terms, entitlements and quotas must be checked by the operator for each configured instance.
 
 **Degradation / fail-closed behavior:** Rows with missing, non-numeric, inconsistent, foreign-instrument or foreign-currency values are rejected with reason codes rather than coerced; a non-empty response with no admissible row fails so composite routing tries another provider. Requests are host-confined, never follow redirects and are bounded by timeout, size, page, budget and concurrency limits.
@@ -223,6 +224,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [DeclarativeHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs`)
 - Test: [DeclarativeConnectorRegistrationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs`)
 - Test: [DeclarativeConnectorDocumentTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs`)
+- Test: [DeclarativeFxFixingsTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeFxFixingsTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeFxFixingsTests.cs`)
 
 ## Ecb
 

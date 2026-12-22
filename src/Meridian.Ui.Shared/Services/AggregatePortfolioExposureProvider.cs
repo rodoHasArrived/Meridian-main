@@ -283,7 +283,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             // the first is still executable. A combination reserves the sum of its legs'
             // ratios for the same reason the gate charged them that way — its top-level
             // price is the net package debit, not what any leg is worth.
-            var multiplier = order.ContractMultiplier > 0m ? order.ContractMultiplier : 1m;
+            var multiplier = ContractSizing.MultiplierOrOne(order.ContractMultiplier);
             var legRatioTotal = order.Legs is { Count: > 0 } legs
                 ? legs.Sum(leg => Math.Abs(leg.RatioQuantity))
                 : 1m;
@@ -487,7 +487,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
                 var unitPrice = liveMark is { } mark && mark > 0m
                     ? PositionPriceQuotations.ToUnitPrice(mark, quotation)
                     : Math.Abs(contribution.CostBasis);
-                var price = unitPrice * (contribution.ContractMultiplier > 0m ? contribution.ContractMultiplier : 1m);
+                var price = unitPrice * ContractSizing.MultiplierOrOne(contribution.ContractMultiplier);
                 symbolGross += Math.Abs(contribution.Quantity) * price;
                 symbolUnitGross += Math.Abs(contribution.Quantity) * unitPrice;
                 symbolNet += contribution.Quantity * price;

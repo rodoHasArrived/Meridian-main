@@ -1,5 +1,6 @@
 import { AmountCell } from "./AmountCell";
 import { sumAmounts, toNumber } from "./money";
+import { formatDecimal } from "@/lib/format";
 
 export interface AgingTableRow {
   id: string;
@@ -131,7 +132,7 @@ export function AgingTable({
               <td key={buckets[bucketIndex]}>
                 <AmountCell value={total} currency={currency} zeroDash strong />
                 {grandTotal > 0 ? (
-                  <span className="agt__share">{((total / grandTotal) * 100).toFixed(1)}%</span>
+                  <span className="agt__share">{formatDecimal((total / grandTotal) * 100, 1)}%</span>
                 ) : null}
               </td>
             ))}

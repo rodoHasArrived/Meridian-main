@@ -279,7 +279,7 @@ public sealed class EndpointStubDetectionTests
             ["ReferenceRates"] = routes.Count(r => r.Route.StartsWith("/api/reference-rates")),
             ["FundStructure"] = routes.Count(r => r.Route.StartsWith("/api/fund-structure")),
             ["FundAccounts"] = routes.Count(r => r.Route.StartsWith("/api/fund-accounts")),
-            ["DirectLending"] = routes.Count(r => r.Route.StartsWith("/api/loans")),
+            ["DirectLending"] = routes.Count(r => r.Route.StartsWith("/api/loans") || r.Route.StartsWith("/api/journals/", StringComparison.Ordinal)),
             ["FinancialArrangements"] = routes.Count(r => r.Route.StartsWith("/api/financial-arrangements")),
             ["FinancialSync"] = routes.Count(r => r.Route.StartsWith("/api/financial-sync/", StringComparison.Ordinal)),
             ["Ledger"] = routes.Count(r => r.Route.StartsWith("/api/ledger")),

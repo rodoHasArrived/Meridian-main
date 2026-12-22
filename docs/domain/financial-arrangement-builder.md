@@ -2,10 +2,10 @@
 
 **Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-22
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
-loan, an amortizing loan, an interest-only-then-amortizing loan, or a floating-rate loan — from a
+loan, an amortizing loan, an interest-only-then-amortizing loan, a floating-rate loan, or a fixed- or floating-rate delayed-draw loan — from a
 small set of explicit economic components, and calculate it with the same
 [`ContractualCashFlowEngine`](contractual-cash-flow-projection.md) that projects Security Master and
 direct-lending terms. It adds templates, explicit rate units, component-combination rules, fee
@@ -22,7 +22,7 @@ authority.
 | --- | --- |
 | Template | `FinancialArrangementTemplates`: a bounded list of accepted rate kinds, repayments, fees and call rights, with stated limitations. |
 | Contract definition | `FinancialArrangementDefinition` (schema version 1): portable, hashable JSON. |
-| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions. |
+| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions, a commitment with dated draws. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
@@ -41,9 +41,11 @@ authority.
 | `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve, or recast for equal principal and level payment |
 | `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve only |
 | `floating-rate-loan` | Reference + spread, dated spread steps on accrual starts, floor/cap on the all-in rate or the reference rate (one stated basis), observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
+| `fixed-rate-delayed-draw-loan` | Fixed, optional dated revisions | Bullet, explicit schedule | Upfront, periodic fixed, exit, commitment | — | — |
+| `floating-rate-delayed-draw-loan` | As `floating-rate-loan` | Bullet, explicit schedule | Upfront, periodic fixed, exit, commitment | — | — |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
-approximated: commitment fees (no drawdown model), separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
+approximated: commitment fees and draws outside the delayed-draw templates, separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
 and puts outside the bullet template, rate revisions on a floating arrangement, explicit repayments above the
 principal, and unknown templates.
 
@@ -589,6 +591,63 @@ Worked example: USD 100,000 at 10% for three annual 30/360 periods with 50% PIK 
 and 5,512.50 in cash, capitalizes the same amounts, and repays 115,762.50 at maturity: 131,525 of
 cash in total. At 100% PIK nothing is paid until 133,100 (100,000 × 1.1³) at maturity.
 
+## Delayed draws and commitment fees
+
+The two delayed-draw templates model a non-revolving commitment advanced over time. `principal` is the
+total commitment. The required `delayedDraw` term states the `commitmentTerminationDate` and the `draws`
+(`date`, `amount`). A draw schedule is never assumed: a template without one is refused
+(`DelayedDrawTermsRequired`), and so is a draw term on any other template. The term is omitted from JSON
+when absent, so other definitions, engine contracts, output hashes and evidence packets do not change.
+
+- **Draws are assumptions.** Drawing is the borrower's election. The preview shows each advance as a
+  `Drawdown` line (`AssumedDraw`), signed against payments. Draws are reported in `drawdowns` and are
+  never part of `totalPayments`.
+- **Interest** accrues on each draw from its date. It is paid on the next payment date. A draw inside a
+  floating period accrues at that period's rate. A period that ends before the first draw needs no
+  fixing, and the fixing inventory leaves it out.
+- **Commitment fee.** Kind `Commitment` with basis `AnnualRateOnUndrawnCommitment`. Each accrual period
+  is split at the draw and termination dates. The fee is the annual rate times the undrawn amount times
+  the year fraction, summed over the period and rounded once to eight decimals. It uses the loan's day
+  count and payment dates. It accrues up to but excluding the termination date. A draw reduces the
+  undrawn amount from its own date. The Lending facility preview is different: it reports one day's fee
+  for an actual loan and treats its last availability date as inclusive.
+- **Percentage fees** state `PercentOfCommitment`. `PercentOfOriginalPrincipal` is refused because it does
+  not say whether undrawn amounts count.
+- **Reconciliation.** `commitment` lists each accrual period: opening undrawn less drawn less expired
+  equals closing undrawn. Every unit of the commitment is either drawn on a stated date or expires. A
+  schedule that does not reconcile is not shown.
+- **Repayment** can start while draws continue, but never exceeds what is drawn and outstanding
+  (`PrincipalScheduleExceedsDrawn`). A draw and a repayment on one date are refused because their order
+  is not stated. Repaid principal does not restore the commitment.
+- **Day counts.** Under 30/360, splitting a period on the 31st can change its total by a day. The
+  `SplitAccrualNotAdditive` warning states both fractions; interest and fees use the split ones.
+
+Consumers treat draws as follows. **Comparison** excludes draws from totals and discounted value, and
+warns (`AdvanceScheduleDiffers`) when alternatives advance different amounts or dates. **Effective annual
+cost** counts every draw on its date. It is returned only when the borrower's cumulative net cash changes
+sign exactly once, from received to paid, which guarantees one positive rate (Norstrøm's condition).
+Fees paid before the first draw break that condition, so no rate is shown. **Break-even** requires
+identical draws. The **obligation ladder** shows draws as advances. While any commitment can still be drawn, it
+labels draws and the interest, principal and commitment fees that depend on them as
+`ProjectedFromAssumedDraws`. It lists commitment that no stated draw uses as an excluded contingency. **Asset-liability analysis**
+accepts a fixed-rate borrower loan once its stated draws are in the past, and refuses pending ones.
+**Evidence** replays draws and fees under source version `financial-arrangement-delayed-draw-v1`.
+
+Worked example: USD 1,000,000 committed for three years at 6%, annual 30/360, with a 1% commitment fee and a
+1% upfront fee. 400,000 is drawn on 2026-01-01 and 300,000 on 2026-07-01; the commitment ends on 2027-07-01.
+
+| Date | Interest | Commitment fee |
+| --- | --- | --- |
+| 2027-01-01 | 400,000 × 6% × ½ + 700,000 × 6% × ½ = 33,000 | 600,000 × 1% × ½ + 300,000 × 1% × ½ = 4,500 |
+| 2028-01-01 | 42,000 | 300,000 × 1% × ½ = 1,500 |
+| 2029-01-01 | 42,000 | — |
+
+With the 10,000 upfront fee and 700,000 of principal, the borrower pays 833,000. The other 300,000 expires undrawn.
+
+Not modeled: revolving re-borrowing, commitment reductions, draw conditions, notice and minimum amounts, fees
+charged per draw, draw probability, and accounting for the unfunded commitment. Prepayment, calls, puts,
+payment-in-kind interest and formula amortization are not combined with draws.
+
 ## Break-even terms
 
 `FinancialArrangementBreakEvenSolver.Solve` answers “what would this alternative have to charge to
@@ -624,12 +683,17 @@ to the comparison when the analyst chooses to.
 Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
 puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
-fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, revolving balances, commitment reductions,
+multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
 
 ## Validation
+
+`FinancialArrangementDelayedDrawTests` (`Meridian.Contracts.UnitTests`) carries the hand-worked delayed-draw
+fixtures for both templates, their refusals and every consumer listed above.
+`FinancialArrangementDelayedDrawEndpointTests` (`Meridian.Tests`) covers the routes and replay on a fresh host,
+and `financial-arrangement-delayed-draw.test.tsx` covers browser authoring.
 
 `FinancialArrangementBuilderTests` (`Meridian.Contracts.UnitTests`) carries hand-worked fixtures:
 bullet, amortizing, floating with fixing, missing fixing, all-in floor and cap, interest-only,

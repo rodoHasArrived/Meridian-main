@@ -173,7 +173,9 @@ public static class AccountActivityCsvWriter
         static string D(DateOnly? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
         var ordered = rows.OrderBy(r => r.TradeDate).ThenBy(r => r.SourceTransactionId, StringComparer.Ordinal).ToArray();
         var builder = new StringBuilder();
-        builder.Append(string.Join(',', AccountActivitySchema.CanonicalColumns)).Append('\n');
+        var present = ordered.SelectMany(r => r.JournalPreview?.Components ?? []).Select(c => c.ComponentId).ToHashSet();
+        var fields = AccountActivitySchema.ComponentFields.Where(pair => present.Contains(pair.Value)).ToArray();
+        builder.Append(string.Join(',', AccountActivitySchema.CanonicalColumns.Concat(fields.Select(pair => pair.Key)))).Append('\n');
         foreach (var r in ordered)
         {
             string[] cells =
@@ -181,7 +183,8 @@ public static class AccountActivityCsvWriter
                 AccountActivitySchema.SchemaVersion.ToString(CultureInfo.InvariantCulture), AccountActivitySchema.Code(r.ActivityType!.Value),
                 r.AccountId!, D(r.TradeDate), D(r.SettlementDate), r.InstrumentIdType ?? string.Empty, r.InstrumentId ?? string.Empty,
                 N(r.Quantity), N(r.Price), N(r.GrossAmount), N(r.Fees), N(r.NetCashAmount), r.Currency!, r.SourceTransactionId!,
-                r.SourceRevision.ToString(CultureInfo.InvariantCulture)
+                r.SourceRevision.ToString(CultureInfo.InvariantCulture),
+                .. fields.Select(pair => N(r.JournalPreview?.Components.FirstOrDefault(c => c.ComponentId == pair.Value)?.Amount))
             ];
             builder.Append(string.Join(',', cells.Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append('\n');
         }

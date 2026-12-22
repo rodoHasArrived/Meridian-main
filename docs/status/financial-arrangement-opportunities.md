@@ -443,3 +443,73 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 **Next batch:** decide how opening-balance fee arrangements can be exported. Either add a fee-complete engine contract, or allow fee-line replay without an override. Then add the accrued-interest settlement term that mid-period prepayment needs.
 
 **Merge note (2026-12-21).** Merged after the holder-put, revision-history, reference-rate floor and payment-in-kind runs landed. Evidence packets retain call and prepayment scenarios only; put scenarios and the floating-rate shift grid are not retained. The explicit-installment draft field is optional, like the other fields added since, so drafts built before it existed stay assignable.
+
+## Run at baseline `7572e5d5` (2026-12-22): delayed draws and commitment fees
+
+**Decision.** Add a delayed-draw component: a non-revolving commitment advanced on stated dates, with a fee on the undrawn amount. One component serves a fixed and a floating template. Earlier runs ranked this work but deferred it to #4377. That PR has merged. It previews an actual Lending facility on one date and does not project a schedule, so it does not cover this need.
+
+**Active work considered.** None of the open PRs at this baseline touches `src/Meridian.Contracts/CashFlows/` or the builder components. #4563 and #4545 change asset-liability analysis, so this run adds a separate test file there and leaves its source alone.
+
+**Scenario findings that shaped the batch.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A commitment fee is quoted | Representable, always refused: no undrawn balance existed | Compute the undrawn base from stated draws |
+| Nothing is drawn at closing | The engine treated a zero balance as final repayment | A stream with a later advance is unfunded, not finished |
+| A floating loan is unfunded in its first quarter | The fixing inventory listed every period | Leave out periods that end before the first draw |
+| Several draws and fees precede repayment | The annual-cost solver assumed one advance, so its single answer was not guaranteed | Return a rate only when cumulative cash changes sign once |
+| A delayed-draw loan is compared with a day-one loan | Lower total payments can hide a higher cost per amount borrowed | Warn, and point to effective annual cost |
+| A draw follows the as-of date | Every fixed-rate amount was labelled contractual | Label draw-dependent amounts as resting on an assumed schedule |
+| A repayment is dated on a draw date | No stated order | Refuse |
+| An older file is reopened | New members could have changed its bytes | Every new member is omitted when absent |
+
+### Component capability matrix (changes this run)
+
+| Component | Representation | Validation | Cash flows | Comparison | Ladder | Evidence replay | Fair value / accounting | Browser authoring |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dated draws, non-revolving | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Unsupported (stated) | Demonstrated |
+| Commitment fee on undrawn amount | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Unsupported (stated) | Demonstrated |
+| Draws with amortization formulas, prepayment, calls, puts or payment-in-kind | Refused | Demonstrated (refusal) | Unsupported | Unsupported | Unsupported | n/a | Unsupported | Hidden |
+| Revolving re-borrowing, commitment reductions | Not represented | n/a | Unsupported | Unsupported | Unsupported | n/a | Unsupported | Hidden |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Advance principal on dated draws (loan structurers) | Optional advances on the shared engine stream | Selected |
+| 2 | Charge a fee on undrawn commitment (lenders, borrowers) | Day-count-weighted undrawn base from the engine's periods | Selected |
+| 3 | Reconcile the commitment by period (reviewers) | Opening, drawn, expired and closing amounts | Selected with 2 |
+| 4 | Share the component across fixed and floating loans (developers) | Two descriptors over one component | Selected |
+| 5 | Solve annual cost with several advances (borrowers) | Uniqueness test before solving | Selected |
+| 6 | Label draw-dependent obligations (treasury analysts) | A third certainty in the obligation ladder | Selected |
+| 7 | Omit fixings for unfunded periods (operators) | Filter the inventory by first draw | Selected with 4 |
+| 8 | Replay draws and fees (auditors) | Methodology version in the existing packet | Selected |
+| 9 | Author draws in the browser (loan structurers) | Row editor and commitment table | Selected |
+| 10 | Reduce or cancel a commitment on a date (treasury) | Dated reductions beside draws | Next |
+| 11 | Compare draw schedules side by side (project finance) | Named schedules over one set of terms | Next: comparison already accepts them as separate definitions |
+| 12 | Amortize after the draw period (construction lenders) | Equal principal from the first payment after termination | Next |
+| 13 | Prepay a delayed-draw loan | Election on whether undrawn commitment also cancels | Deferred: contract term absent |
+| 14 | Re-borrow repaid principal (corporate borrowers) | Revolving availability | Deferred: Lending owns facility state |
+| 15 | Capitalize interest during construction | Interest funded from the commitment | Deferred: needs a funding-source term |
+| 16 | Charge a fee on each draw | Percentage of each advance | Deferred: small; needs demand |
+| 17 | Tier the commitment fee by utilization | Dated utilization bands | Deferred: test period undefined |
+| 18 | Stub-period authoring | Expose the first regular date | Next: ranked third in the payment-in-kind run |
+| 19 | Accreted-par calls on payment-in-kind notes | Call price basis term | Deferred: basis term absent |
+| 20 | Overlay hypothetical draws on treasury cash | Tagged lines in a treasury scenario | Deferred: treasury ownership |
+| 21 | Seed a hypothetical draw schedule from a serviced loan | Read-only copy of actual draws | Deferred: servicing history mapping |
+| 22 | Desktop parity | WPF view over the same routes | Deferred: W8-WPF-PARITY-001 |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Draws with commitment fees and reconciliation (1–4) | 5 / 5 / 5 / 5 / 5 / 3 / 4 / 5 |
+| 2 | Correct annual cost and ladder labels for draws (5–6) | 5 / 4 / 4 / 5 / 5 / 4 / 4 / 5 |
+| 3 | Amortize after the draw period (12) | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Commitment reductions (10) | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 5 | First-stub authoring (18) | 5 / 4 / 4 / 3 / 5 / 4 / 4 / 4 |
+| 6 | Revolving re-borrowing (14) | 4 / 5 / 4 / 4 / 3 / 2 / 2 / 3 |
+
+**Next batch:** amortization after the draw period and dated commitment reductions. Both extend this component without a new calculation path.
