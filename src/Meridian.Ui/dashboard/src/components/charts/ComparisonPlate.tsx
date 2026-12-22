@@ -18,6 +18,7 @@
 //  - the label gutters widen, identically for every plate of a grid, when a label is longer than
 //    the default gutter, so a long tick or end label is neither clipped nor drawn over the trace.
 import { cn } from "@/lib/utils";
+import { formatFixed } from "@/lib/format";
 
 /** Series roles from the visualization ledger. Colour and dash are assigned by role, never by instance. */
 export type PlateRole = "actual" | "prior" | "benchmark" | "scenario" | "target" | "estimated";
@@ -195,7 +196,7 @@ export function plateTicks(min: number, max: number, count = 4): number[] {
   const start = Math.ceil(min / step) * step;
   const ticks: number[] = [];
   for (let value = start; value <= max + step * 0.001; value += step) {
-    ticks.push(Number(value.toFixed(10)));
+    ticks.push(Number(formatFixed(value, 10)));
   }
   return ticks;
 }
@@ -203,7 +204,7 @@ export function plateTicks(min: number, max: number, count = 4): number[] {
 /** The shared scale for a domain: its ticks and the step between them. */
 export function plateScale(domain: readonly [number, number], tickCount = 4): PlateScale {
   const ticks = plateTicks(domain[0], domain[1], tickCount);
-  const step = ticks.length >= 2 ? Number((ticks[1] - ticks[0]).toFixed(10)) : null;
+  const step = ticks.length >= 2 ? Number(formatFixed(ticks[1] - ticks[0], 10)) : null;
   return { domain, ticks, step };
 }
 
@@ -220,7 +221,7 @@ export function platePath(
       penDown = false;
       return;
     }
-    path += `${penDown ? "L" : "M"}${x(index).toFixed(2)} ${y(value).toFixed(2)}`;
+    path += `${penDown ? "L" : "M"}${formatFixed(x(index), 2)} ${formatFixed(y(value), 2)}`;
     penDown = true;
   });
   return path;

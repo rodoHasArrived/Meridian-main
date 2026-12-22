@@ -8,7 +8,7 @@ import "@/styles/workspace-nav.css";
 import { useWorkspaceExpansion } from "@/components/meridian/use-workspace-expansion";
 import { buildWorkspaceNavViewModel } from "@/components/meridian/workspace-nav.view-model";
 import { meridianWorkspaceIconAssets } from "@/design-system/assets";
-import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/primitives";
+import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/nav-rail";
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/focus-classes";
 import { cn } from "@/lib/utils";
 import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";

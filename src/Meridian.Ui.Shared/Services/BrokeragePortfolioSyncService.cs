@@ -318,6 +318,13 @@ public sealed partial class BrokeragePortfolioSyncService
             projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals) };
 
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
+        if (portfolio is not null)
+        {
+            // Only an account report read in this attempt is a new observation; one carried
+            // forward from an earlier sync has already been compared.
+            await AppendAccountConditionAsync(projection.AccountState, ct).ConfigureAwait(false);
+        }
+
         if (retainedActivity is not null)
         {
             await AppendActivityHistoryAsync(projection with

@@ -6,6 +6,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { getPricingHierarchy, savePricingHierarchy, type PricingHierarchyWrite, type PricingSourceHierarchy } from "@/lib/api/pricing-hierarchy.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { PricingSelectionWorkbench } from "@/components/meridian/pricing-selection-workbench";
+import { TimeText } from "@/components/ui/time-text";
 
 interface Props {
   accountId: string;
@@ -132,7 +133,7 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
       {!validSecurity ? <p className="text-xs text-muted-foreground">Enter a complete Security Master UUID to load its account source hierarchy.</p> : null}
       {error ? <StatusBanner role="alert" tone="danger" title="Source hierarchy unavailable" detail={error} /> : null}
       {notice ? <p role="status" className="text-sm">{notice}</p> : null}
-      {retained ? <p className="text-xs">Loaded version effective {retained.asOf} · Maintained by {retained.updatedBy}</p> : null}
+      {retained ? <p className="text-xs">Loaded version effective <TimeText value={retained.asOf} fallback={retained.asOf} precision="second" /> · Maintained by {retained.updatedBy}</p> : null}
       {ready ? <form aria-label="Edit pricing source hierarchy" onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex min-w-0 flex-col gap-3">
         <fieldset disabled={!canModify || locked} className="flex min-w-0 flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold">Ordered pricing sources</legend>

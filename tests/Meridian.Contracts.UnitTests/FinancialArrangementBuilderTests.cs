@@ -743,7 +743,7 @@ public sealed class FinancialArrangementBuilderTests
     [Fact]
     public void Templates_are_listed_with_their_limitations()
     {
-        FinancialArrangementTemplates.All.Select(t => t.TemplateId).Should().OnlyHaveUniqueItems().And.HaveCount(4);
+        FinancialArrangementTemplates.All.Select(t => t.TemplateId).Should().OnlyHaveUniqueItems().And.HaveCount(6);
         FinancialArrangementTemplates.All.Should().OnlyContain(t => t.Limitations.Any(l => l.Contains("Hypothetical only")));
         FinancialArrangementTemplates.Find(FinancialArrangementTemplates.FloatingRateLoan)!.FloatingRate.Should().BeTrue();
     }

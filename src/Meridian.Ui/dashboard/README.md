@@ -477,7 +477,8 @@ See `data-quality-watch.cross-provider-policy.test.tsx` for focused coverage.
 
 ## Posted journals and retained input quality
 
-Ledger Explorer offers **Download journal CSV** for the selected book period through the shared
+Ledger Explorer counts the posted journals matching the search and all posting lines in those journals.
+It offers **Download journal CSV (complete period)** for the selected book period through the shared
 `POST /api/ledger/periods/{periodId}/journal-export` route. The download preserves the server artifact;
 its complete-period scope is independent of the table's filters. A changed book or period aborts a
 pending download, and authorization or storage failures remain visible for retry.
@@ -621,7 +622,8 @@ Trading order inspector, Market Data desk, Family Office, corporate-action inbox
 details. React owns SVG/HTML rendering and table/inspector selection; monetary aggregation and
 financial decisions remain shared-service responsibilities. The Options tab supports contract
 screening and arbitrary listed-option/equity baskets with dated imported broker assessments.
-Private-capital observations use the separate `private-capital-records.api.ts` consumer; the
+Private-capital observations use the separate `private-capital-records.api.ts` consumer owned by
+`src/features/private-capital-lifecycle/` with its panel, view-model and tests; the
 issuer-side `private-capital.api.ts` workflow retains its existing call/funding authority.
 Authoritative imports have explicit permissions, source evidence, preview/acceptance, correction
 history and replay identities. See `docs/operators/financial-visualizations.md` from the repo root
@@ -941,6 +943,10 @@ are enforced by the engine. The run-ledger link opens the existing Strategy simu
 it does not claim that a script execution has been retained as a fund journal. Focused integration
 coverage is in `accounting-integrations.test.tsx` and `quant-lab-screen.test.tsx`.
 
+In Accounting → Security Master, a failed identifier conflict check shows **Not available**
+and keeps the selected record under review. Use **Retry conflicts** in the identifier
+conflicts panel. Only a successful check can establish that there are zero open conflicts.
+
 Bond records in Security Master expose calculated analytics and a convention-migration preview
 under the existing Evidence detail tab. Operators supply dates and a clean price or annual yield;
 the browser displays server-calculated per-100 values, annual-fraction yields, projected payments,
@@ -1026,6 +1032,20 @@ applied financial filter. Trading metrics remain owned by the Trading read model
 Portfolio defaults to Live holdings. The source selector reveals retained run records
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
+
+Portfolio → **Losses on past market days** (`portfolio-loss-study.tsx`) posts to
+`POST /api/portfolio/loss-study` and shows the host's loss figures, their drivers, the worst days and
+the provider comparison. Inputs live in the `loss*` query keys, so an address reopens a study; the
+shell ignores those keys when deciding whether the page changed. The order ticket links to it in a
+new tab with the draft as a trade to try. See the
+[operator guide](../../../docs/operators/holdings-loss-study.md).
+
+Portfolio → **What if the market moves** (`portfolio-scenario.tsx`) posts to
+`POST /api/portfolio/scenario` and shows the host's change in value, its causes, the price and
+volatility grid and the move that reaches a chosen loss. Inputs live in the `scenario*` query keys. It
+and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and reopens a study from the
+address. The browser parses text and does no pricing. See the
+[operator guide](../../../docs/operators/holdings-scenario.md).
 
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
@@ -4808,6 +4828,26 @@ Earlier layouts leave the current arrangement intact.
 
 Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
 with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
+
+### Investigate a projected cash shortfall
+
+On Portfolio Cash Ladder, apply a scenario and minimum balance. Daily liquidity identifies the
+applied projection even while the next threshold is being edited. Projected shortfalls lists
+every interval below that threshold, in base currency. Opening comes before the first day's
+settlements. Each later observation nets all flows due that day, so the projection cannot
+establish intraday order. Equality ends a shortfall. Recovery can occur on the opening date
+and a later shortfall can follow. The earliest equal low wins. Peak gaps describe separate
+points in the same forecast and must never be summed as a funding instruction.
+
+Choose a start, low or recovery settlement date to inspect all that day's flows, including
+offsets. Inspect a retained projection where available. Return to daily liquidity moves focus
+back to the date. An opening observation has no settlement link. Changing the account,
+scenario or applied threshold clears the selection. No selection persists or initiates funding.
+
+The existing portfolio GET returns optional `liquidityEpisodes` in chronological order.
+Cash and gap values are decimal strings. An empty list means no breach, absent detail means
+unavailable (including older hosts), and absent recovery means below threshold at horizon end.
+Retained account snapshots keep their original shape. Existing projection blockers still apply.
 
 ### Receipt dependencies
 

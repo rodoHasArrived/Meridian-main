@@ -1,8 +1,8 @@
-# Declarative Connectors: Adding a Historical Provider Through Configuration
+# Declarative Connectors: Adding a Provider Through Configuration
 
-**Status:** active (schema version 1: daily historical bars, plus optional corporate actions; durable evidence and read-only operator API)
+**Status:** active (schema version 1: daily historical bars with optional corporate actions, and reference exchange-rate fixings; durable evidence and read-only operator API)
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-22
 
 ## What this is
 
@@ -12,6 +12,10 @@ writing or compiling C#. You write a definition file that
 describes the API and its financial meaning, add one or more provider instances to configuration,
 and restart. Each instance becomes an ordinary `IHistoricalDataProvider`, so backfill, composite
 failover, coverage resume and every downstream consumer use it unchanged.
+
+A definition declares only the capabilities its provider has. One that publishes exchange-rate
+fixings and no prices declares [`fxFixings`](#5c-exchange-rate-fixings-through-configuration) alone
+and is never offered as a price source.
 
 | Concept | Where it lives | Example |
 | --- | --- | --- |
@@ -647,6 +651,73 @@ application compares `MinimumSourcesToApply` with the lineage count. Compiled pr
 `ICorporateActionProvider.UpstreamLineage`; when they do not, each provider is its own lineage, so
 existing behavior is unchanged.
 
+## 5c. Exchange-rate fixings through configuration
+
+`fxFixings` describes a publisher that sets reference exchange rates once per publishing day, such as
+a central bank. Each configured instance is published as an ordinary `IReferenceFxFixingSource`, so
+`GET /api/reference-rates/*`, the pair resolver and the accounting FX rate-set editor use it with no
+provider-specific code. A complete example is `config/connectors/example-rest-fx-fixings.json`.
+
+```json
+{
+  "fxFixings": {
+    "path": "/v1/fixings",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}", "codes": "{{currencies}}" },
+    "rowsPath": "$.fixings",
+    "fields": { "date": "$.date", "currency": "$.code", "rate": "$.mid", "units": "$.per" },
+    "semantics": {
+      "baseCurrency": "PLN",
+      "quotation": "basePerCurrency",
+      "observation": "publishedFixing",
+      "description": "Daily average rate, set around noon local time"
+    }
+  }
+}
+```
+
+| Declaration | Rule |
+| --- | --- |
+| `semantics.quotation` | Required. `currencyPerBase`: the number is units of the listed currency for one base unit (the ECB's dollars per euro). `basePerCurrency`: the number is base currency for the listed currency (zloty per dollar). A rate's size never decides this. |
+| `semantics.observation` | Must be `publishedFixing`. Quotes, bid or ask prices and indicative rates are refused. |
+| `semantics.description` | Required. What the publisher fixes and when. Shown to the operator choosing a publisher and kept on each fixing. |
+| Request window | `{{startDate}}` and `{{endDate}}` are both required, so a date without a row is a date without a fixing. `semantics.maxWindowDays` (11-366, default 366) is the longest window sent. |
+| Currencies in the request | `{{currencies}}` sends comma-separated codes in one request; `{{currency}}` sends one request per currency; neither means the publisher returns its whole table. |
+| Row layout | Either `rate` with `currency` (one fixing per row; `currency` may be omitted with `{{currency}}`), or `rates` with a path per currency (one date per row), for example `"rates": { "USD": "$.FXEURUSD.v" }`. |
+| `fields.units` | For publishers that quote small currencies per 10, 100, ... units. Only with `basePerCurrency`. The rate is stated for one unit; the published number and its units stay in the evidence. |
+| `fields.baseCurrency` | Optional. When mapped, every row must name the declared base currency. |
+
+Admission is all-or-nothing. A response with an unreadable date, a rate that is missing or not a
+positive number, unknown units, two different rates for one date, another base currency, a currency
+that was not requested, or a mapped currency column that no row has is refused with nothing accepted.
+An explicit null is a date the publisher did not fix: it is counted in `excludedRowCount`, is never
+zero, and no other date's rate is used for it.
+
+**Entitlement.** Fixings are read to prepare accounting rates, so the instance must list `valuation`
+in `PermittedUses`. Without it nothing is sent and the source's notes say why.
+
+**Provenance.** Each fixing's series key is `<instance>@<instance revision> <base>/<quote>`, and the
+evidence text an operator approves carries it with the published number and the response digest. The
+instance revision is retained before a fixing is returned; if it cannot be retained, no fixing is
+returned. Removing the instance later leaves approved rates and the retained definition readable.
+With `{{currency}}`, the digest covers the per-currency response digests in request order.
+
+**Authority.** A fixing is an observation. It fills a quote; only the operator's approval of the rate
+set makes it an accounting rate.
+
+**Environment.** An instance whose `Environment` is not `production` shows that label beside its name
+wherever a publisher is chosen.
+
+**Several publishers.** `GET /api/reference-rates/fx/*` needs `source` once more than one publisher is
+connected, and answers 400 with the names when it is missing. Meridian never picks one, because
+publishers fix different rates for the same date.
+
+Preview a definition offline by sending `currencies`, `from` and `to` instead of `symbol` to
+`POST /api/providers/declarative-connectors/preview`; admitted fixings are returned in `fxFixings`.
+
+Not supported: pagination (the response must hold the whole window), CSV, intraday or forward rates,
+interest-rate fixings, and acquisition receipts. Because no receipt is written, instance health does
+not cover fixings.
+
 ## Conformance kit for daily-bar providers
 
 `tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
@@ -673,8 +744,8 @@ CSV instance and Stooq (compiled CSV).
   name is checked against local DNS and the proxy performs the final resolution.
 - `GET` only. Unknown properties are rejected, so a definition cannot declare order submission,
   transfers or any other capability schema version 1 does not define. Declaring a capability grants
-  nothing: the only runtime capabilities are read-only daily bars and read-only, review-only
-  corporate-action observations.
+  nothing: the only runtime capabilities are read-only daily bars, read-only and review-only
+  corporate-action observations, and read-only exchange-rate fixings.
 - Query-parameter secrets are redacted from request logs. Credentials are never in diagnostics,
   provenance or exports.
 - Response size, timeout, page count, request budget and concurrency are bounded by the definition
@@ -716,7 +787,7 @@ Existing definitions, stored bars and receipt digests require no migration.
 ## Limits of schema version 1
 
 - Daily historical bars over REST (JSON or CSV pages), plus cash dividends and splits (JSON) for definitions that also
-  declare bars. No corporate-action-only definitions, other corporate-action families (spin-offs,
+  declare bars, and exchange-rate fixings (JSON) with or without bars. No corporate-action-only definitions, other corporate-action families (spin-offs,
   mergers, rights), intraday, quotes, trades, reference data, accounts, positions or execution.
 - Upstream lineage is applied to corporate-action confirmation only; daily-bar source agreement
   does not read it yet.

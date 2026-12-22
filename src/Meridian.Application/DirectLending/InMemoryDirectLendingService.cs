@@ -175,6 +175,9 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.activated", request))
                 return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
 
+            if (DirectLendingServiceSupport.EnsureCanActivate(stored.Status) is { } activationError)
+                throw new DirectLendingCommandException(activationError);
+
             stored.Status = LoanStatus.Active;
             stored.ActivationDate = request.ActivationDate;
             stored.Servicing = stored.Servicing with
@@ -560,6 +563,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
             if (IsCommittedLifecycleReplay(stored, loanId, metadata, "CollateralAdded", request))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateCollateral(request.Description, request.EstimatedValue));
             var collateral = new CollateralDto(
                 Guid.NewGuid(),
                 request.CollateralType,
@@ -624,6 +628,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
             if (IsCommittedLifecycleReplay(stored, loanId, metadata, "CollateralValueUpdated", request))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateCollateralValue(request.NewEstimatedValue));
             var existing = stored.Servicing.Collateral;
             if (existing is null || existing.All(c => c.CollateralId != request.CollateralId))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
@@ -668,6 +673,8 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
             if (IsCommittedLifecycleReplay(stored, loanId, metadata, "LoanStatusTransitioned", request))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            if (DirectLendingServiceSupport.ValidateStatusTransition(stored.Status, ToServicingState(stored), request) is { } transitionError)
+                throw new DirectLendingCommandException(transitionError);
             stored.Status = request.NewStatus;
             stored.Servicing = stored.Servicing with { Status = request.NewStatus };
             AppendRevision(stored, "StatusTransition", request.EffectiveDate, request.Reason);
@@ -730,7 +737,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             }
 
             var error = DirectLendingServiceSupport.ValidateRestructuringRequest(
-                request, stored.Servicing.Balances.PrincipalOutstanding);
+                request, stored.Servicing.Balances.PrincipalOutstanding, stored.TermsVersions.Max(static version => version.VersionNumber));
             if (error is not null)
                 throw new DirectLendingCommandException(error);
 

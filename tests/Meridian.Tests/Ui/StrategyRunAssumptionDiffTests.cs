@@ -93,6 +93,25 @@ public sealed class StrategyRunAssumptionDiffTests
     }
 
     [Fact]
+    public void DifferentBrokerFeeSchedules_AreReportedAsAssumptionChanges()
+    {
+        var common = Assumptions(DefaultRequest.ToRealismDescriptor()) with
+        {
+            CommissionKind = nameof(BacktestCommissionKind.BrokerSchedule)
+        };
+        var baseline = common with { CommissionScheduleId = "lean-ibkr-us-equity", CommissionScheduleVersion = "1" };
+        var target = common with { CommissionScheduleId = "lean-alpaca-us-equity", CommissionScheduleVersion = "2" };
+
+        var changes = StrategyRunComparisonService.BuildAssumptionChanges(baseline, target);
+
+        changes.Should().NotBeNull();
+        changes!.Should().Equal(
+            new ExecutionAssumptionChange("commissionScheduleId", "Broker fee schedule", "lean-ibkr-us-equity", "lean-alpaca-us-equity"),
+            new ExecutionAssumptionChange("commissionScheduleVersion", "Broker fee schedule version", "1", "2"));
+        StrategyRunComparisonService.DescribeAssumptionDifference(baseline, target, changes).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task BuildDiffAsync_RunsWithDifferentSlippage_ReportChangesAndWarning()
     {
         var store = new StrategyRunStore();

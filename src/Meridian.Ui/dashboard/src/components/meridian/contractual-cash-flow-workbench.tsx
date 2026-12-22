@@ -35,6 +35,7 @@ import {
   type RecastPolicy,
   type SelectedCashFlowExercise
 } from "@/types/contractual-cash-flow.types";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface ContractualCashFlowWorkbenchProps {
   subjectKind: ContractualCashFlowSubjectKind;
@@ -511,7 +512,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
           </p>
           {run ? (
             <p className="break-all font-mono" aria-label="Retained run">
-              Run {run.runId} retained {run.recordedAt} by {run.actor}. Replay needs no live terms, calendars or curves.
+              Run {run.runId} retained <TimeText value={run.recordedAt} precision="second" /> by {run.actor}. Replay needs no live terms, calendars or curves.
             </p>
           ) : null}
         </div>
@@ -540,7 +541,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
         </div>
         {loadedRun ? (
           <p className="break-all font-mono" aria-label="Loaded retained run">
-            Run {loadedRun.runId} · {loadedRun.subjectKind} · recorded {loadedRun.recordedAt} by {loadedRun.actor} · valuation {loadedRun.request.valuationDate} · {loadedRun.request.rateScenario ?? "Base"}{loadedRun.request.calculationProfile ? ` · profile ${loadedRun.request.calculationProfile}` : ""} · {loadedRun.result.events.length} events · output {loadedRun.result.evidence.outputHash}
+            Run {loadedRun.runId} · {loadedRun.subjectKind} · recorded <TimeText value={loadedRun.recordedAt} precision="second" /> by {loadedRun.actor} · valuation {loadedRun.request.valuationDate} · {loadedRun.request.rateScenario ?? "Base"}{loadedRun.request.calculationProfile ? ` · profile ${loadedRun.request.calculationProfile}` : ""} · {loadedRun.result.events.length} events · output {loadedRun.result.evidence.outputHash}
           </p>
         ) : null}
         {loadedRun ? <details className="rounded border border-border/60 p-2"><summary>Retained calculation inputs</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(loadedRun.request, null, 2)}</pre></details> : null}

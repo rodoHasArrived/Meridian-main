@@ -192,26 +192,32 @@ public static partial class WorkstationEndpoints
             // Mirrors the portfolio/trading position reads used by the instrument dossier.
             "instrument-dossier-positions",
             "trading-positions", "trading-orders", "trading-fills", "trading-execution-audit", "trading-execution-blotter",
-            "trading-broker-order-discrepancies", "trading-broker-affected-runs",
+            "trading-broker-order-discrepancies", "trading-broker-affected-runs", "trading-broker-orders-awaiting-evidence",
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
             "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
-            "broker-financing-currency-totals", "broker-financing-accounts");
+            "broker-financing-currency-totals", "broker-financing-accounts",
+            // Mirrors /api/portfolio/broker-account-changes.
+            "broker-account-changes");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
+        // Mirrors /api/accounting-system/reconciliation/latest.
+        Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
+            "accounting-trial-balance-file-comparison");
         // Mirrors the family-office overview and ownership graph reads.
         Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
-            "capital-posting-by-currency", "capital-posting-sources");
+            "capital-posting-by-currency", "capital-posting-sources",
+            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
             "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");

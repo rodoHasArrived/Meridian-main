@@ -21,13 +21,13 @@ describe("Accounting navigation", () => {
     ))).toEqual([
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
-      ["Reconciliation", ["Import statement", "Reconciliation", "External GL"]],
+      ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
       ["Review", ["Exceptions", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
 
     const routes = ACCOUNTING_NAVIGATION_ITEMS.map((item) => item.route);
-    expect(routes).toHaveLength(17);
+    expect(routes).toHaveLength(18);
     expect(new Set(routes).size).toBe(routes.length);
     expect(routes).not.toContain("/accounting/reporting");
     expect(routes).not.toContain("/reporting/evidence");
@@ -42,6 +42,7 @@ describe("Accounting navigation", () => {
     expect(activeLabels("/accounting/journal-entries/detail")).toEqual(["Adjustments"]);
     expect(activeLabels("/accounting/reconciliation/match")).toEqual(["Reconciliation"]);
     expect(activeLabels("/accounting/reconciliation/external-gl")).toEqual(["External GL"]);
+    expect(activeLabels("/accounting/reconciliation/trial-balance-file")).toEqual(["Trial balance file"]);
     expect(activeLabels("/accounting/approvals/inbox")).toEqual(["Approvals"]);
     expect(activeLabels("/accounting/security-master/detail")).toEqual(["Security Master"]);
   });

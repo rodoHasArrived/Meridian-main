@@ -188,7 +188,12 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
         => _operationsStore.GetReconciliationExceptionsAsync(ct);
 
     public Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, ResolveReconciliationExceptionRequest request, CancellationToken ct = default)
-        => _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return DirectLendingServiceSupport.ValidateExceptionResolution(request) is { } invalid
+            ? throw new DirectLendingCommandException(invalid)
+            : _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    }
 
     public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default)
         => _operationsStore.GetServicerBatchAsync(batchId, ct);
