@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
-using Meridian.Ledger;
 
 namespace Meridian.Storage.Ledger;
 
@@ -32,14 +31,14 @@ namespace Meridian.Storage.Ledger;
 /// one book and failed in another stays visible.
 /// </para>
 /// <para>
-/// Only an effective posting counts as coverage: one that is not a reversal and has not been reversed
-/// by the cutoff. A reversal (a journal carrying the ledger's <c>reversal.of</c> or
-/// <c>reversalOfJournalEntryId</c> tag naming a journal in the same book's population) is grouped
-/// with the event of the journal it reverses, and both are listed with their link so the
-/// original -> reversal chain stays visible. A book whose postings for an event were all reversed is
-/// reported in <see cref="LedgerEconomicEventCoverageEventDto.ReversedBookIds"/> and is missing when
-/// required. A later rebook or adjustment for the event counts as coverage again. A reversal of a
-/// journal outside the population cannot be tied to an event and is counted as unattributed.
+/// Only an effective posting counts as coverage: one that is not a reversal and is not currently
+/// reversed by the cutoff. <see cref="LedgerCorrectionLineage"/> decides which journals reverse or
+/// correct which, from the evidence governed corrections retain, and groups each with the event of the
+/// journal it corrects; both are listed with their link so the original -> reversal chain stays
+/// visible. A book whose postings for an event were all reversed is reported in
+/// <see cref="LedgerEconomicEventCoverageEventDto.ReversedBookIds"/> and is missing when required. A
+/// later rebook or adjustment for the event, or a reversal of the reversal, counts as coverage again.
+/// A reversal of a journal outside the population cannot be tied to an event and is unattributed.
 /// </para>
 /// </remarks>
 public static class LedgerEconomicEventCoverage
@@ -120,12 +119,12 @@ public static class LedgerEconomicEventCoverage
         var events = new Dictionary<string, List<LedgerEconomicEventBookPostingDto>>(StringComparer.Ordinal);
         var eventTypes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var eventDates = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
+        var effectiveBooks = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
         foreach (var (book, records) in books.OrderBy(static pair => pair.Book.LedgerBookId))
         {
-            var journals = new HashSet<Guid>();
             var unattributed = 0;
             var closing = 0;
-            var candidates = new Dictionary<Guid, LedgerJournalEntryRecord>();
+            var population = new Dictionary<Guid, LedgerJournalEntryRecord>();
             foreach (var record in records)
             {
                 ArgumentNullException.ThrowIfNull(record);
@@ -138,49 +137,23 @@ public static class LedgerEconomicEventCoverage
                 }
                 if (string.IsNullOrWhiteSpace(record.AccountingPolicyId) || string.IsNullOrWhiteSpace(record.AccountingPolicyVersion))
                     throw new InvalidDataException($"Journal '{record.Entry.JournalEntryId}' has no retained accounting policy attribution.");
-                if (!journals.Add(record.Entry.JournalEntryId))
+                if (!population.TryAdd(record.Entry.JournalEntryId, record))
                     throw new InvalidDataException($"Journal '{record.Entry.JournalEntryId}' was read twice for ledger book '{book.LedgerBookId}'.");
+            }
 
+            var lineage = LedgerCorrectionLineage.Build(book.LedgerBookId, population);
+            foreach (var (id, record) in population)
+            {
                 // A closing entry finalizes this book's own period; it is never a consequence another
                 // book must also post, so treating it as an event would report a false gap.
-                if (record.PostingKind == LedgerPostingKindDto.ClosingEntry)
+                if (lineage.IsPeriodClose(id))
                 {
                     closing++;
                     continue;
                 }
 
-                candidates[record.Entry.JournalEntryId] = record;
-            }
-
-            // A reversal is linked to the original it names, within this book's population at the
-            // cutoff. A reversal of the same original twice is a source defect, not a second effect.
-            var reversalOf = new Dictionary<Guid, Guid>();
-            var reversedBy = new Dictionary<Guid, Guid>();
-            foreach (var record in candidates.Values.OrderBy(static record => record.Entry.JournalEntryId))
-            {
-                if (ReversedJournalId(record) is not { } original)
-                    continue;
-                if (!candidates.ContainsKey(original) || original == record.Entry.JournalEntryId)
-                    continue;
-                if (reversedBy.TryGetValue(original, out var earlier))
-                {
-                    throw new InvalidDataException(
-                        $"Journal '{original}' in ledger book '{book.LedgerBookId}' is reversed by both '{earlier}' and '{record.Entry.JournalEntryId}'.");
-                }
-
-                reversalOf[record.Entry.JournalEntryId] = original;
-                reversedBy[original] = record.Entry.JournalEntryId;
-            }
-
-            foreach (var record in candidates.Values)
-            {
-                var id = record.Entry.JournalEntryId;
-                var isReversal = reversalOf.TryGetValue(id, out var original);
-                // A reversal belongs to its original's event, whatever source event it was stamped with.
-                var economic = LedgerBasisReconciliation.ResolveEconomicEvent(isReversal ? candidates[original] : record);
-                if (ReversedJournalId(record) is not null && !isReversal)
-                    economic = null; // Reverses a journal outside this population: cannot be tied to an event.
-                if (economic is not { } resolved)
+                // A correction belongs to the event it corrects, whatever source event it was stamped with.
+                if (lineage.EconomicEvent(id) is not { } resolved)
                 {
                     unattributed++;
                     continue;
@@ -191,27 +164,34 @@ public static class LedgerEconomicEventCoverage
                 {
                     events[key] = postings = [];
                     eventTypes[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    effectiveBooks[key] = [];
                 }
-                if (record.Entry.Metadata.Tags?.TryGetValue(SourceEventTypeTag, out var type) == true && !string.IsNullOrWhiteSpace(type))
-                    eventTypes[key].Add(type.Trim());
-                if (!isReversal)
+
+                var reversalOf = lineage.ReversalOf(id);
+                if (reversalOf is null)
                 {
-                    // The event's accounting date is its earliest original posting in any book.
+                    // The event's type and accounting date come from what was posted for it, never from
+                    // a reversal, whose own type would otherwise make the event's type ambiguous. The
+                    // date is the earliest such posting in any book.
+                    if (LedgerCorrectionLineage.SourceEventType(record) is { } type)
+                        eventTypes[key].Add(type);
                     var date = DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
                     eventDates[key] = eventDates.TryGetValue(key, out var earlier) && earlier < date ? earlier : date;
                 }
+                if (lineage.IsEffectivePosting(id))
+                    effectiveBooks[key].Add(book.LedgerBookId);
                 postings.Add(new LedgerEconomicEventBookPostingDto(book.LedgerBookId, book.AccountingBasis,
                     id, record.SourceEventId, record.PostingKind,
                     record.AccountingPolicyId.Trim(), record.AccountingPolicyVersion.Trim())
                 {
-                    ReversalOfJournalEntryId = isReversal ? original : null,
-                    ReversedByJournalEntryId = reversedBy.TryGetValue(id, out var reversal) ? reversal : null
+                    ReversalOfJournalEntryId = reversalOf,
+                    ReversedByJournalEntryId = lineage.ReversedBy(id)
                 });
             }
 
             bookDtos.Add(new LedgerEconomicEventCoverageBookDto(book.LedgerBookId, book.DisplayName, book.AccountingBasis,
                 (book.BaseCurrency ?? string.Empty).Trim().ToUpperInvariant(), book.AccountingPolicyId, book.AccountingPolicyVersion,
-                required.Contains(book.LedgerBookId), journals.Count, unattributed)
+                required.Contains(book.LedgerBookId), population.Count, unattributed)
             { ClosingEntryJournalCount = closing });
         }
 
@@ -228,9 +208,7 @@ public static class LedgerEconomicEventCoverage
                     .ThenBy(static posting => posting.JournalEntryId)
                     .ToArray();
                 // Only a posting that is neither a reversal nor reversed leaves an effect in its book.
-                var posted = postings
-                    .Where(static posting => posting.ReversalOfJournalEntryId is null && posting.ReversedByJournalEntryId is null)
-                    .Select(static posting => posting.LedgerBookId).Distinct().Order().ToArray();
+                var posted = effectiveBooks[pair.Key].Order().ToArray();
                 var reversed = postings.Select(static posting => posting.LedgerBookId).Distinct()
                     .Where(id => !posted.Contains(id)).Order().ToArray();
                 var types = eventTypes[pair.Key].Order(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -308,25 +286,8 @@ public static class LedgerEconomicEventCoverage
         return result with { ContentHash = ComputeContentHash(result) };
     }
 
-    /// <summary>The journal a posting reverses, from the reversal tags the ledger writes, or null.</summary>
-    internal static Guid? ReversedJournalId(LedgerJournalEntryRecord record)
-    {
-        var tags = record.Entry.Metadata.Tags;
-        if (tags is null)
-            return null;
-        foreach (var tag in ReversalTags)
-        {
-            if (tags.TryGetValue(tag, out var value) && Guid.TryParse(value, out var id) && id != Guid.Empty)
-                return id;
-        }
-
-        return null;
-    }
-
     /// <summary>The tag governed postings retain with the source event type they were posted for.</summary>
     public const string SourceEventTypeTag = "sourceEventType";
-
-    private static readonly string[] ReversalTags = [LedgerJournalReversal.ReversalOfTag, "reversalOfJournalEntryId"];
 
     /// <summary>
     /// Deterministic hash of the result's content, built field by field so it does not depend on

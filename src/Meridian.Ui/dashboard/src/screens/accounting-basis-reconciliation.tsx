@@ -9,7 +9,9 @@ import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { formatTaxDecimal } from "@/lib/ledger-tax-results-format";
 import type { ApiRequestOptions } from "@/lib/api";
 import {
+  basisEventsAwaitingPosting,
   getLedgerBasisReconciliation,
+  type LedgerBasisDifferenceKind,
   type LedgerBasisBridgeSection,
   type LedgerBasisBridgeSectionKind,
   type LedgerBasisReconciliation,
@@ -24,6 +26,11 @@ type ReconciliationService = (query: LedgerBasisReconciliationQuery, options?: A
 
 const SECTION_LABELS: Record<LedgerBasisBridgeSectionKind, string> = {
   Assets: "Assets", Liabilities: "Liabilities", Equity: "Equity", Revenue: "Revenue", Expenses: "Expenses", NetAssets: "Net assets"
+};
+
+const KIND_LABELS: Record<LedgerBasisDifferenceKind, string> = {
+  Measurement: "Measurement", Classification: "Classification", RecognitionOrTiming: "Recognition/timing",
+  NotRecognized: "Not recognized", AwaitingPosting: "Awaiting posting", PeriodClose: "Period close", Unattributed: "Unexplained"
 };
 
 function basisLabel(basis: string): string {
@@ -92,6 +99,7 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
   const current = state.key === key ? state : null;
   const result = current?.result;
   const currency = result?.functionalCurrency ?? "";
+  const awaiting = useMemo(() => result ? basisEventsAwaitingPosting(result) : [], [result]);
 
   return (
     <section aria-label="Cross-basis reconciliation" className="min-w-0 max-w-full space-y-3 [contain:inline-size]">
@@ -127,7 +135,18 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
               </dl>
               {result.status === "UnexplainedResidual"
                 ? <StatusBanner tone="warning" title="Unexplained residual" detail={`${result.reason ?? "Some differences have no economic-event identity."} ${result.accountsWithUnexplainedResidual} account(s) carry a residual; it is shown, not forced to zero.`} />
-                : <StatusBanner tone="success" title="Every difference attributed" detail={`${result.accountsWithDifference} account(s) differ; each difference is attributed to a retained economic event.`} />}
+                : awaiting.length > 0 ? null
+                : <StatusBanner tone="success" title="Every difference attributed" detail={`${result.accountsWithDifference} account(s) differ; each difference is attributed to a retained economic event or to a period close.`} />}
+              {awaiting.length > 0 ? <StatusBanner tone="warning" title="Postings missing from a book"
+                detail={<>
+                  A book's own policy declaration requires these events, but the book does not carry them. Post them there, or correct the other book.
+                  <ul className="mt-1 list-disc pl-5">
+                    {awaiting.map((event) => <li key={event.key}>
+                      {event.eventType ?? "Event"}{event.accountingDate ? ` on ${event.accountingDate}` : ""}: missing from {result[event.missingFrom].displayName}.
+                      {" "}Posted in the other book by {event.journalEntryIds.join(", ")}.
+                    </li>)}
+                  </ul>
+                </>} /> : null}
               <DenseDataTable<LedgerBasisBridgeSection> rows={result.bridge} getRowId={(section) => section.section} maxVisibleRows={null}
                 ariaLabel="Cross-basis statement bridge"
                 caption={`${basisLabel(result.primary.accountingBasis)} to ${basisLabel(result.comparison.accountingBasis)} bridge · ${currency} · as of ${result.asOf}`}
@@ -138,12 +157,17 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                   { id: "measurement", label: "Measurement", numeric: true, render: (section) => amount(section.measurement) },
                   { id: "classification", label: "Classification", numeric: true, render: (section) => amount(section.classification) },
                   { id: "timing", label: "Recognition or timing", numeric: true, render: (section) => amount(section.recognitionOrTiming) },
+                  { id: "not-recognized", label: "Not recognized", numeric: true, render: (section) => amount(section.notRecognized) },
+                  { id: "awaiting", label: "Awaiting posting", numeric: true, render: (section) => amount(section.awaitingPosting) },
+                  { id: "period-close", label: "Period close", numeric: true, render: (section) => amount(section.periodClose) },
                   { id: "residual", label: "Unexplained", numeric: true, render: (section) => amount(section.unexplainedResidual) },
                   { id: "comparison", label: "Comparison book", numeric: true, render: (section) => amount(section.comparisonTotal) }
                 ]} />
               <p className="text-xs text-muted-foreground">
-                Recognition or timing means only one book had posted the event by the cutoff; the ledger cannot tell a timing
-                difference from an event the other basis never recognizes, so neither is assumed.
+                When only one book carries an event, the other book's declared policy decides the column: not recognized if
+                its policy leaves the event out, awaiting posting if its policy requires it. Recognition or timing means there is
+                no declaration that settles it, so neither is assumed. Period close is one book's closing entries moving income
+                into equity; it never changes net assets.
               </p>
               <TableWorkbench<LedgerBasisReconciliationLine> workbenchId="accounting-basis-reconciliation" sourceKey={key}
                 sourceDescription={`${result.primary.displayName} vs ${result.comparison.displayName} · ${currency} · as of ${result.asOf} · content ${result.contentHash ?? ""}`}
@@ -160,7 +184,7 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                   { id: "primary", label: `This book · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInPrimary ? amount(line.primaryBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.primaryBalance },
                   { id: "comparison", label: `Comparison · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInComparison ? amount(line.comparisonBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.comparisonBalance },
                   { id: "difference", label: "Difference", align: "right", className: "tabular-nums", render: (line) => amount(line.difference), exportType: "decimal", exportValue: (line) => line.difference },
-                  { id: "explained", label: "Attributed", render: (line) => line.attributions.filter((a) => a.kind !== "Unattributed").map((a) => `${a.kind === "RecognitionOrTiming" ? "Recognition/timing" : a.kind} ${amount(a.difference)}`).join("; ") || "No attributed difference",
+                  { id: "explained", label: "Attributed", render: (line) => line.attributions.filter((a) => a.kind !== "Unattributed").map((a) => `${KIND_LABELS[a.kind]} ${amount(a.difference)}`).join("; ") || "No attributed difference",
                     exportValue: (line) => line.explained },
                   { id: "residual", label: "Unexplained", align: "right", className: "tabular-nums", render: (line) => amount(line.unexplainedResidual), exportType: "decimal", exportValue: (line) => line.unexplainedResidual }
                 ]} />

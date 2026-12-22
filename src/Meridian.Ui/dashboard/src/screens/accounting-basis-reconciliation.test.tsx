@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AccountingBasisReconciliation, basisReconciliationCandidates } from "./accounting-basis-reconciliation";
-import { measurementFixture } from "@/test/ledger-basis-reconciliation-fixtures";
+import { measurementFixture, settledFixture } from "@/test/ledger-basis-reconciliation-fixtures";
 import type { LedgerBook } from "@/types";
 
 function book(id: string, basis: LedgerBook["accountingBasis"], overrides: Partial<LedgerBook> = {}): LedgerBook {
@@ -39,6 +39,27 @@ it("shows both books' basis and the server bridge without computing figures itse
   expect(screen.getByText(/Current policy synthetic-policy v2/)).toBeInTheDocument();
   expect(screen.getByText("Every difference attributed")).toBeInTheDocument();
   expect(screen.getByRole("table", { name: "Cross-basis account reconciliation" })).toHaveTextContent("Not posted");
+});
+
+async function compare(result: ReturnType<typeof measurementFixture>) {
+  render(<MemoryRouter><AccountingBasisReconciliation book={primary} books={[primary, gaap]} service={vi.fn().mockResolvedValue(result)} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: "Compare with another book" }));
+  fireEvent.change(screen.getByLabelText("Comparison book"), { target: { value: "book-b" } });
+  return screen.findByRole("table", { name: "Cross-basis statement bridge" });
+}
+
+it("names an event a book's own policy requires but it has not posted, instead of reporting success", async () => {
+  await compare(settledFixture("AwaitingPosting"));
+  expect(screen.getByText("Postings missing from a book")).toBeInTheDocument();
+  expect(screen.getByRole("listitem")).toHaveTextContent("synthetic.fair-value-mark on 2026-06-30: missing from Fund primary. Posted in the other book by journal-3.");
+  expect(screen.queryByText("Every difference attributed")).not.toBeInTheDocument();
+});
+
+it("reports a declared non-recognition as attributed, not as a missing posting", async () => {
+  await compare(settledFixture("NotRecognized"));
+  expect(screen.getByText("Every difference attributed")).toBeInTheDocument();
+  expect(screen.queryByText("Postings missing from a book")).not.toBeInTheDocument();
+  expect(screen.getByRole("table", { name: "Cross-basis account reconciliation" })).toHaveTextContent("Not recognized 10.00");
 });
 
 it("keeps an unexplained residual visible", async () => {

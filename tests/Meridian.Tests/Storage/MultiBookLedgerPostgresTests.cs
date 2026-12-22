@@ -463,6 +463,45 @@ public sealed class MultiBookLedgerPostgresTests
         (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
     }
 
+    // The governed workbench retains a reversal as an adjustment with a predecessor link and inverse
+    // lines, never a reversal tag. A book that reversed a required event that way must not close.
+    [LedgerDatabaseFact]
+    public async Task Close_IsRefusedWhenARequiredEventWasReversedByAGovernedCorrection_AndReconciliationNamesIt()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var purchase = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 100m, type: "synthetic.purchase"));
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 110m, type: "synthetic.purchase");
+        await fixture.Store.AppendAsync(original);
+        var tagged = LedgerJournalReversal.Reverse(original.Entry, Guid.NewGuid(), original.Entry.Timestamp.AddDays(1));
+        var governed = new JournalEntry(tagged.JournalEntryId, tagged.Timestamp, "Synthetic governed correction", tagged.Lines.Select(line =>
+                new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp, line.Account, line.Debit, line.Credit,
+                    "Synthetic governed correction", line.Dimensions)).ToArray(),
+            new JournalEntryMetadata { EffectiveDate = DateOnly.FromDateTime(tagged.Timestamp.UtcDateTime), IdempotencyKey = $"correction:{tagged.JournalEntryId:D}" });
+        await fixture.Store.AppendAsync(new LedgerJournalEntryWrite(governed, fixture.Gaap.LedgerBookId, fixture.GaapPeriod.PeriodId,
+            AccountingBasis: fixture.Gaap.AccountingBasis, AccountingPolicyId: fixture.Gaap.AccountingPolicyId,
+            AccountingPolicyVersion: "synthetic-v1", SourceEventId: governed.JournalEntryId,
+            SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment,
+            LedgerBookId: fixture.Gaap.LedgerBookId));
+
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        var reconciled = await new LedgerBasisReconciliationService(restarted, fixture.Tenancy).GetAsync("tenant-a", "company-a",
+            fixture.Primary.LedgerBookId, fixture.Gaap.LedgerBookId, new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero));
+        var investments = reconciled.Lines.Single(line => line.AccountName == Fixture.Investments.Name);
+        (investments.PrimaryBalance, investments.ComparisonBalance, investments.Difference).Should().Be((100m, 0m, -100m));
+        investments.Attributions.Should().ContainSingle().Which.Kind.Should().Be(LedgerBasisDifferenceKindDto.AwaitingPosting);
+        reconciled.EventsAwaitingPosting.Should().Be(1);
+
+        var service = new PostgresLedgerBookService(fixture.Store);
+        var close = new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller");
+        var gaapClose = () => service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close);
+        await gaapClose.Should().ThrowAsync<LedgerBookValidationException>()
+            .WithMessage($"{LedgerPeriodRequiredEventGate.MissingCode}*{purchase:D}*");
+        (await service.ClosePeriodAsync(fixture.PrimaryPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
     // While a close holds the entity's postings, an append to any of its books is refused (not queued),
     // so nothing the required-event check read can change before the period transition commits.
     [LedgerDatabaseFact]
