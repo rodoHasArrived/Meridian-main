@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEntityOperation, postEntityOperation } from "@/lib/api/entity-operations.api";
 import { parseOrdersCsv, parseValuationCsv, unitRegisterPath, type UnitRegisterView } from "@/lib/api/fund-unit-register.api";
-import { VALUE_STATE_LABELS } from "@/lib/format";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { FundUnitRegisterPanel } from "./accounting-screen.fund-unit-register";
 import { CAPITAL_BOOK_ID, capitalBook, capitalScope } from "./private-capital.test-fixtures";
