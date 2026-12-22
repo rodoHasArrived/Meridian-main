@@ -121,8 +121,8 @@ public sealed class OptimizationEngine
             { MatrixAnalysis = matrixAnalysis };
         }
 
-        // The native solve is not interruptible through the reviewed wrapper; it is bounded by
-        // TimeLimit instead, and a cancellation that arrives during the solve discards the result.
+        // This adapter does not forward cancellation to the reviewed wrapper's cooperative
+        // overload. TimeLimit bounds run(); cancellation during it discards the returned result.
         if (cancellationToken.IsCancellationRequested)
             return Result(problem, tolerances, OptimizationStatus.Cancelled, identity,
                 ["Cancelled while the solver was running; the result was discarded."], stopwatch, run) with

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import {
@@ -9,6 +9,7 @@ import {
   reconcileHoldingsMigration,
   stageHoldingsMigrationFile
 } from "@/lib/api/holdings-migration.api";
+import { listHoldingsMigrationStages } from "@/lib/api/account-activity.api";
 import { PortfolioHoldingsMigrationScreen } from "@/screens/portfolio-holdings-migration-screen";
 import { ACCOUNT_ID, BOOK_ID, PERIOD_ID, RUN_ID, profileRecord, reportFixture, runFixture, stageFixture } from "@/screens/portfolio-holdings-migration.fixtures";
 import { renderWithRouter } from "@/test/render";
@@ -28,6 +29,10 @@ vi.mock("@/lib/api/holdings-migration.api", async (importOriginal) => {
     downloadHoldingsMigrationRunHoldings: vi.fn()
   };
 });
+
+vi.mock("@/lib/api/account-activity.api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/account-activity.api")>()), listHoldingsMigrationStages: vi.fn()
+}));
 
 const route = "/portfolio/holdings-migration";
 
@@ -57,6 +62,7 @@ function fillAcceptForm() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [], truncated: false, unreadable: 0 });
 });
 
 describe("PortfolioHoldingsMigrationScreen", () => {
@@ -209,8 +215,31 @@ describe("PortfolioHoldingsMigrationScreen", () => {
     fireEvent.change(screen.getByLabelText("Destination stage id"), { target: { value: "stage-bbbb" } });
     fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
     const report = await screen.findByRole("region", { name: "Reconciliation report" });
-    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null });
+    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null }, expect.anything());
     expect(within(report).getByText("Breaks detected")).toBeInTheDocument();
     expect(within(report).getByRole("table", { name: "Monetary breaks" })).toHaveTextContent("-100.25 USD");
+  });
+
+  it("opens a listed stage without its id and offers it as an opening snapshot", async () => {
+    vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [stageFixture()], truncated: false, unreadable: 0 });
+    vi.mocked(getHoldingsMigrationStage).mockResolvedValue(stageFixture());
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: /Open stage legacy\.csv/ }));
+    expect(await screen.findByLabelText("Stage summary")).toBeInTheDocument();
+    expect(getHoldingsMigrationStage).toHaveBeenCalledWith("stage-aaaa", expect.anything());
+    expect(screen.getByRole("link", { name: "Check them in Account activity" })).toHaveAttribute("href", "/portfolio/account-activity?openingStageId=stage-aaaa");
+  });
+
+  it("keeps the opened stage when the one restored from the link answers late", async () => {
+    const other = stageFixture({ stageId: "stage-bbbb", sourceFileName: "newer.csv", accountId: "ACC-2" });
+    vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [other], truncated: false, unreadable: 0 });
+    let finish: (stage: ReturnType<typeof stageFixture>) => void = () => undefined;
+    vi.mocked(getHoldingsMigrationStage).mockImplementation((id) => id === "stage-bbbb" ? Promise.resolve(other) : new Promise((resolve) => { finish = resolve; }));
+    renderScreen("?stageId=stage-aaaa");
+    fireEvent.click(await screen.findByRole("button", { name: /Open stage newer/ }));
+    const summary = await screen.findByLabelText("Stage summary");
+    await act(async () => finish(stageFixture()));
+    expect(within(summary).getByText("ACC-2")).toBeInTheDocument();
+    expect(screen.queryByText("ACC-1")).not.toBeInTheDocument();
   });
 });

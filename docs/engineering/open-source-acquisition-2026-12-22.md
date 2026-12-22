@@ -4,7 +4,7 @@
 
 **Owner:** core-team. **Placement:** supporting, dated assessment. **Risk:** Level 2. **Evidence:** synthetic.
 
-**Baseline:** `origin/main` at `7c90d53f624c00023857db9645b233c74bbe3861`.
+**Baseline:** `origin/main` at `7c90d53f624c00023857db9645b233c74bbe3861`; later merged with `7edaf39cf1ca7fecda6a6eebbf29b22ba7064600`.
 
 ## Summary
 
@@ -13,20 +13,19 @@ returned `NotComparable` for every floating-rate bond. It now rebuilds floaters 
 and interpolation code already in the pinned QLNet 1.13.2 package. No dependency, licence, database or
 authority boundary changes.
 
-This is a delta, not a fresh survey. A full A–T investigation dated 2026-12-20 is in open
-[PR #4485](https://github.com/rodoHasArrived/Meridian-main/pull/4485) (73 component records, 57 ranked
-opportunities). On `main`, the [2026-12-14 register](open-source-acquisition-2026-12-14/acquisition-register.md)
-has 76 records and its [portfolio](open-source-acquisition-2026-12-14/opportunity-portfolio.md) 60
-opportunities. Repeating either two days later would add volume, not evidence. This run chose the
+This is a delta, not a fresh survey. The [2026-12-20 assessment](open-source-acquisition-2026-12-20/README.md)
+covers passes A–T with 73 component records and 57
+[ranked opportunities](open-source-acquisition-2026-12-20/roadmap.md). It merged in #4485 while this work was
+in progress. Repeating it two days later would add volume, not evidence. This run chose the
 highest-ranked item not yet taken, inspected its exact upstream source, and checked the rest for drift.
 
 ## Selection
 
-| Rank in #4485 | Opportunity | Decision |
+| Rank (2026-12-20) | Opportunity | Decision |
 | --- | --- | --- |
-| 1 | Expected-shortfall allocation with HiGHS (OP-ANA-01) | Already implemented in #4485 |
+| 1 | Expected-shortfall allocation with HiGHS (OP-ANA-01) | Already implemented (#4485) |
 | 2 | **QLNet floating-coupon cross-check (OP-ANA-02)** | **Selected**: existing dependency, API and panel; explicit gap in source |
-| 3 | Cash-aware discrete allocation (OP-ANA-05) | Next; shares `Meridian.Optimization` with #4485, so wait for it |
+| 3 | Cash-aware discrete allocation (OP-ANA-05) | Next; extends the optimizer that #4485 just changed |
 | 4 | Portfolio and accounting snapshots in DuckDB (VOP08) | Later; needs tenant and as-of scope decisions |
 | 5 | QuickFIX/n TLS for drop copy (DATA-OP-10) | Later; needs a certificate policy |
 
@@ -46,7 +45,7 @@ The [component record](../reference/third-party-components.md#qlnet) holds prove
 | `Schedule`, `Bond`, `BondFunctions`, day counters | Already used by the fixed-rate check |
 
 Meridian-authored code maps terms, guards evidence and compares results. Writing an independent floating
-coupon, bound and pricing engine might take 3–8 engineer-weeks. That is #4485's judgment, not a measurement.
+coupon, bound and pricing engine might take 3–8 engineer-weeks. That is the 2026-12-20 register's judgment, not a measurement.
 
 ## Upstream behaviour that shaped the design
 
@@ -108,7 +107,7 @@ reset-date rule, the 1e-11 rate tolerance, and the wording that limits what agre
 
 ## Recommended next batches
 
-1. Merge or close #4485 so one current register is on `main`; then take OP-ANA-05 (discrete allocation).
+1. OP-ANA-05: turn proposed weights into cash-aware whole quantities.
 2. Settle the forward-curve unit rule described above.
 3. Show both independent checks in WPF over the existing shared contract.
 4. VOP01: shrink mixed ledger histories with FsCheck.

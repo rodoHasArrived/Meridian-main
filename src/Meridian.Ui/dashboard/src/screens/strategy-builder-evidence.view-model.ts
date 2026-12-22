@@ -218,7 +218,9 @@ export function evidenceHeadline({ record }: Pick<StrategyBuilderEvidenceEntry, 
   }
   if (record.kind === "Sweep" && record.sweep) {
     const deflated = record.sweep.selection?.deflatedSharpe;
-    const tried = pluralizeCount(record.sweep.runs + record.sweep.priorTrials, "variant");
+    // The selection evidence holds declared and counted earlier variants; the record's own figure
+    // is the declared part. Use the larger so this line agrees with the readiness review.
+    const tried = pluralizeCount(record.sweep.runs + Math.max(record.sweep.priorTrials, record.sweep.selection?.priorTrials ?? 0), "variant");
     return known(deflated) ? `${tried} tried; deflated Sharpe ${formatDecimal(deflated, 2)}` : `${tried} tried; deflated Sharpe ${NOT_AVAILABLE}`;
   }
   if (record.kind === "SourceAgreement" && record.sourceAgreement) return sourceEvidenceHeadline(record.sourceAgreement);
