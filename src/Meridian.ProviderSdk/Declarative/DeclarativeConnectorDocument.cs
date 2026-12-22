@@ -91,6 +91,35 @@ public sealed record DeclarativeConnectorSpec
     public required int MaxResponseBytes { get; init; }
     /// <summary>Symbol case rule: upper, lower or preserve.</summary>
     public required string SymbolCase { get; init; }
+    /// <summary>Daily historical-bar capability, when the definition declares one.</summary>
+    public DeclarativeHistoricalBarsSpec? HistoricalBars { get; init; }
+    /// <summary>Reference exchange-rate fixing capability, when the definition declares one.</summary>
+    public DeclarativeFxFixingsSpec? FxFixings { get; init; }
+    /// <summary>Declared basis of historical bars; unknown when the definition declares no bars.</summary>
+    public HistoricalPriceBasis PriceBasis => HistoricalBars?.PriceBasis ?? HistoricalPriceBasis.Unknown;
+    /// <summary>Declared currency of historical bars, or the base currency of a definition that only publishes fixings.</summary>
+    public string Currency => HistoricalBars?.Currency ?? FxFixings?.BaseCurrency ?? string.Empty;
+    /// <summary>Markets the historical bars cover.</summary>
+    public IReadOnlyList<string> Markets => HistoricalBars?.Markets ?? [];
+    /// <summary>Read capabilities the definition declares, by their property names.</summary>
+    public IReadOnlyList<string> Capabilities =>
+    [
+        .. HistoricalBars is null ? Array.Empty<string>() : ["historicalBars"],
+        .. CorporateActions is null ? Array.Empty<string>() : ["corporateActions"],
+        .. FxFixings is null ? Array.Empty<string>() : ["fxFixings"]
+    ];
+    /// <summary>
+    /// Upstream source this provider redistributes; the connector ID unless the definition declares
+    /// one. Sources with the same lineage are one source when independent confirmations are counted.
+    /// </summary>
+    public required string UpstreamLineage { get; init; }
+    /// <summary>Corporate-action capability, when the definition declares one.</summary>
+    public DeclarativeCorporateActionsSpec? CorporateActions { get; init; }
+}
+
+/// <summary>Validated daily historical-bar capability with typed values.</summary>
+public sealed record DeclarativeHistoricalBarsSpec
+{
     /// <summary>Path template.</summary>
     public required string PathTemplate { get; init; }
     /// <summary>Query template in declaration order.</summary>
@@ -144,13 +173,6 @@ public sealed record DeclarativeConnectorSpec
     public required string Currency { get; init; }
     /// <summary>Markets covered.</summary>
     public required IReadOnlyList<string> Markets { get; init; }
-    /// <summary>
-    /// Upstream source this provider redistributes; the connector ID unless the definition declares
-    /// one. Sources with the same lineage are one source when independent confirmations are counted.
-    /// </summary>
-    public required string UpstreamLineage { get; init; }
-    /// <summary>Corporate-action capability, when the definition declares one.</summary>
-    public DeclarativeCorporateActionsSpec? CorporateActions { get; init; }
 }
 
 /// <summary>Outcome of parsing and validating a definition document.</summary>
@@ -178,12 +200,12 @@ public static partial class DeclarativeConnectorDocument
 
     /// <summary>
     /// Identifiers a definition or instance may not claim: built-in provider families, their
-    /// accepted aliases and Meridian's aggregate providers.
+    /// accepted aliases, the compiled reference-rate publishers and Meridian's aggregate providers.
     /// </summary>
     public static IReadOnlySet<string> ReservedIds { get; } = ProviderIdentity.CanonicalFamilyIds
         .Concat(ProviderIdentity.Aliases.Keys.Select(static k => k.ToLowerInvariant()))
         .Concat(ProviderIdentity.Aliases.Values)
-        .Concat(["composite", "ib-sim", "ib-flex", "stocksharp", "quickbooks", "declarative"])
+        .Concat(["composite", "ib-sim", "ib-flex", "stocksharp", "quickbooks", "declarative", "ecb", "nyfed"])
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Parses and validates a definition document.</summary>
@@ -285,63 +307,38 @@ public static partial class DeclarativeConnectorDocument
 
         // Capabilities
         var corporateActions = definition.CorporateActions is null ? null : ValidateCorporateActions(definition.CorporateActions, d);
-        var bars = definition.HistoricalBars;
-        DeclarativeConnectorSpec? spec = null;
-        if (bars is null)
-        {
-            Add("historicalBars", "required", "Schema version 1 requires the historicalBars capability.");
-        }
-        else
-        {
-            spec = ValidateBars(bars, d) is { } parts && d.Count == 0 && baseUri is not null
-                ? new DeclarativeConnectorSpec
-                {
-                    ConnectorId = definition.ConnectorId!.Trim(),
-                    DisplayName = definition.DisplayName!.Trim(),
-                    ConnectorVersion = definition.ConnectorVersion!.Trim(),
-                    Revision = ComputeRevision(definition),
-                    BaseUri = baseUri,
-                    AuthenticationType = authType,
-                    SecretReference = authType == DeclarativeAuthenticationType.None ? null : auth.SecretReference,
-                    AuthenticationName = auth.Name,
-                    RateLimitRequests = requests,
-                    RateLimitWindow = TimeSpan.FromSeconds(windowSeconds),
-                    RateLimitScope = scope,
-                    MaxConcurrentRequests = concurrency,
-                    Timeout = TimeSpan.FromSeconds(timeout),
-                    MaxResponseBytes = maxBytes,
-                    SymbolCase = symbolCase,
-                    PathTemplate = bars.Path!,
-                    QueryTemplate = (bars.Query ?? new()).ToList(),
-                    RequestDateFormat = bars.RequestDateFormat ?? "yyyy-MM-dd",
-                    ResponseFormat = parts.Format,
-                    CsvColumns = parts.CsvColumns,
-                    CsvDelimiter = parts.CsvDelimiter,
-                    RowsPath = parts.Rows,
-                    DateField = parts.Fields[0],
-                    OpenField = parts.Fields[1],
-                    HighField = parts.Fields[2],
-                    LowField = parts.Fields[3],
-                    CloseField = parts.Fields[4],
-                    VolumeField = parts.Fields[5],
-                    SymbolField = parts.Symbol,
-                    CurrencyField = parts.Currency,
-                    CursorPath = parts.Cursor,
-                    CursorParameter = bars.Pagination?.CursorParameter,
-                    MaxPages = bars.Pagination?.MaxPages ?? (parts.Cursor is null ? 1 : 20),
-                    PriceBasis = parts.Basis,
-                    TimestampMeaning = parts.Meaning,
-                    DateFormat = bars.Semantics!.DateFormat ?? "yyyy-MM-dd",
-                    ExchangeTimeZone = parts.Zone,
-                    Currency = bars.Semantics.Currency!.ToUpperInvariant(),
-                    Markets = (bars.Semantics.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray(),
-                    UpstreamLineage = definition.UpstreamLineage ?? definition.ConnectorId!.Trim(),
-                    CorporateActions = corporateActions
-                }
-                : null;
-        }
+        var bars = definition.HistoricalBars is null ? null : ValidateBars(definition.HistoricalBars, d);
+        var fixings = definition.FxFixings is null ? null : ValidateFxFixings(definition.FxFixings, d);
+        if (definition.HistoricalBars is null && definition.FxFixings is null)
+            Add("historicalBars", "required", "A definition must declare at least one of historicalBars or fxFixings.");
+        else if (definition.HistoricalBars is null && definition.CorporateActions is not null)
+            Add("historicalBars", "required", "corporateActions requires the historicalBars capability of the same connection.");
 
-        return new(definition, d.Count == 0 ? spec : null, d);
+        if (d.Count > 0 || baseUri is null)
+            return new(definition, null, d);
+
+        return new(definition, new DeclarativeConnectorSpec
+        {
+            ConnectorId = definition.ConnectorId!.Trim(),
+            DisplayName = definition.DisplayName!.Trim(),
+            ConnectorVersion = definition.ConnectorVersion!.Trim(),
+            Revision = ComputeRevision(definition),
+            BaseUri = baseUri,
+            AuthenticationType = authType,
+            SecretReference = authType == DeclarativeAuthenticationType.None ? null : auth.SecretReference,
+            AuthenticationName = auth.Name,
+            RateLimitRequests = requests,
+            RateLimitWindow = TimeSpan.FromSeconds(windowSeconds),
+            RateLimitScope = scope,
+            MaxConcurrentRequests = concurrency,
+            Timeout = TimeSpan.FromSeconds(timeout),
+            MaxResponseBytes = maxBytes,
+            SymbolCase = symbolCase,
+            UpstreamLineage = definition.UpstreamLineage ?? definition.ConnectorId!.Trim(),
+            HistoricalBars = bars,
+            CorporateActions = corporateActions,
+            FxFixings = fixings
+        }, d);
     }
 
     /// <summary>
@@ -399,20 +396,7 @@ public static partial class DeclarativeConnectorDocument
         return diagnostics.Count == before ? uri : null;
     }
 
-    private sealed record BarParts(
-        DeclarativeJsonPath Rows,
-        DeclarativeJsonPath[] Fields,
-        DeclarativeJsonPath? Symbol,
-        DeclarativeJsonPath? Currency,
-        DeclarativeJsonPath? Cursor,
-        HistoricalPriceBasis Basis,
-        DeclarativeTimestampMeaning Meaning,
-        TimeZoneInfo? Zone,
-        DeclarativeResponseFormat Format,
-        IReadOnlyList<KeyValuePair<string, string>> CsvColumns,
-        char CsvDelimiter);
-
-    private static BarParts? ValidateBars(DeclarativeHistoricalBarsCapability bars, List<DeclarativeConnectorDiagnostic> d)
+    private static DeclarativeHistoricalBarsSpec? ValidateBars(DeclarativeHistoricalBarsCapability bars, List<DeclarativeConnectorDiagnostic> d)
     {
         void Add(string path, string code, string message) => d.Add(new(path, code, message));
         const string p = "historicalBars";
@@ -557,9 +541,36 @@ public static partial class DeclarativeConnectorDocument
                 Add($"{p}.semantics.currency", "required", "currency must be a three-letter ISO 4217 code.");
         }
 
-        return rows is null || fields.Any(static x => x is null) || d.Count > 0
-            ? null
-            : new BarParts(rows, fields!, symbol, currency, cursor, basis, meaning, zone, responseFormat, csvColumns, delimiter);
+        if (rows is null || fields.Any(static x => x is null) || d.Count > 0)
+            return null;
+
+        return new DeclarativeHistoricalBarsSpec
+        {
+            PathTemplate = bars.Path!,
+            QueryTemplate = (bars.Query ?? new()).ToList(),
+            RequestDateFormat = bars.RequestDateFormat ?? "yyyy-MM-dd",
+            ResponseFormat = responseFormat,
+            CsvColumns = csvColumns,
+            CsvDelimiter = delimiter,
+            RowsPath = rows,
+            DateField = fields[0]!,
+            OpenField = fields[1]!,
+            HighField = fields[2]!,
+            LowField = fields[3]!,
+            CloseField = fields[4]!,
+            VolumeField = fields[5]!,
+            SymbolField = symbol,
+            CurrencyField = currency,
+            CursorPath = cursor,
+            CursorParameter = bars.Pagination?.CursorParameter,
+            MaxPages = bars.Pagination?.MaxPages ?? (cursor is null ? 1 : 20),
+            PriceBasis = basis,
+            TimestampMeaning = meaning,
+            DateFormat = s!.DateFormat ?? "yyyy-MM-dd",
+            ExchangeTimeZone = zone,
+            Currency = s.Currency!.ToUpperInvariant(),
+            Markets = (s.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray()
+        };
     }
 
     private static bool IsCsvColumnName(string header)
@@ -568,14 +579,14 @@ public static partial class DeclarativeConnectorDocument
         return trimmed.Length is > 0 and <= 64 && !trimmed.Any(static c => char.IsControl(c) || c is '"');
     }
 
-    private static void ValidateRequestPath(string? path, string location, List<DeclarativeConnectorDiagnostic> d)
+    private static void ValidateRequestPath(string? path, string location, List<DeclarativeConnectorDiagnostic> d, string[]? placeholders = null)
     {
         if (string.IsNullOrWhiteSpace(path) || path[0] != '/' || path.Contains("//", StringComparison.Ordinal) ||
             path.Contains("..", StringComparison.Ordinal) || path.IndexOfAny(['?', '#', '\\', '%', '@']) >= 0 ||
             path.Contains("://", StringComparison.Ordinal))
             d.Add(new(location, "invalid-path", "path must be a relative path starting with '/', without '..', '//', '?', '#', '%', '@' or a scheme."));
         else
-            ValidatePlaceholders(path, location, d);
+            ValidatePlaceholders(path, location, d, placeholders);
     }
 
     private static DeclarativeJsonPath? ParsePath(string? text, string location, List<DeclarativeConnectorDiagnostic> d)
@@ -586,13 +597,14 @@ public static partial class DeclarativeConnectorDocument
         return null;
     }
 
-    private static void ValidatePlaceholders(string template, string location, List<DeclarativeConnectorDiagnostic> d)
+    private static void ValidatePlaceholders(string template, string location, List<DeclarativeConnectorDiagnostic> d, string[]? placeholders = null)
     {
+        placeholders ??= KnownPlaceholders;
         foreach (Match match in Placeholder().Matches(template))
         {
-            if (!KnownPlaceholders.Contains(match.Groups[1].Value, StringComparer.Ordinal))
+            if (!placeholders.Contains(match.Groups[1].Value, StringComparer.Ordinal))
                 d.Add(new(location, "unknown-placeholder",
-                    $"Unknown placeholder '{match.Value}'. Allowed: {{{{symbol}}}}, {{{{startDate}}}}, {{{{endDate}}}}."));
+                    $"Unknown placeholder '{match.Value}'. Allowed: {string.Join(", ", placeholders.Select(static name => "{{" + name + "}}"))}."));
         }
 
         var stripped = Placeholder().Replace(template, string.Empty);
