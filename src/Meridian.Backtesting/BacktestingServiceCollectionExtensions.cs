@@ -163,6 +163,8 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderReportedFactSource>()));
         services.TryAddSingleton(sp => new HoldingsRisk.HoldingsLossStudyService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new HoldingsRisk.HoldingsScenarioService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryMonitorService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(),

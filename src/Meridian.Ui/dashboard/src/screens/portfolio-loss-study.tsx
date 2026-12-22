@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, type FormEvent } from "react";
 import { TrendingDown } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
 import { ChartCard, DivergingBars, TimeSeriesChart, divergingBarsHeight } from "@/components/charts";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +23,7 @@ import {
   writeLossStudyForm,
   type LossStudyForm
 } from "@/screens/portfolio-loss-study.form";
+import { useAddressedStudy } from "@/hooks/use-addressed-study";
 import type { HoldingsLossDay, HoldingsLossHolding, HoldingsLossMeasure, HoldingsLossPriceBasis, HoldingsLossStudy } from "@/types/holdings-loss-study";
 
 const CHART_ROWS = 12;
@@ -271,80 +271,21 @@ function Result({ study, chosen, busy, onChoose }: { study: HoldingsLossStudy; c
   );
 }
 
+const LOSS_STUDY = {
+  empty: EMPTY_LOSS_STUDY_FORM,
+  read: readLossStudyForm,
+  write: writeLossStudyForm,
+  parse: parseLossStudyForm,
+  send: studyHoldingsLosses
+};
+
 /**
  * Replays stored daily price moves on the current holdings: how bad the worst past days would have
  * been, what caused it, whether the data provider changes the answer, and what a trade would do to
  * it. It reads only; no order is created. The inputs live in the address, so a study reopens.
  */
 export function PortfolioLossStudyPanel() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const fundAccountId = searchParams.get("fundAccountId") ?? searchParams.get("accountId");
-  const [form, setForm] = useState<LossStudyForm>(() => readLossStudyForm(searchParams) ?? EMPTY_LOSS_STUDY_FORM);
-  const [problems, setProblems] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [result, setResult] = useState<{ study: HoldingsLossStudy; form: LossStudyForm } | null>(null);
-  const request = useRef<AbortController | null>(null);
-
-  const run = useCallback((next: LossStudyForm) => {
-    request.current?.abort();
-    setError(null);
-    const parsed = parseLossStudyForm(next);
-    if (parsed.ok === false) {
-      setProblems(parsed.problems);
-      setResult(null);
-      setBusy(false);
-      return false;
-    }
-    setProblems([]);
-    setBusy(true);
-    const controller = new AbortController();
-    request.current = controller;
-    studyHoldingsLosses(parsed.request, fundAccountId, { signal: controller.signal })
-      .then(study => {
-        if (controller.signal.aborted) return;
-        setResult({ study, form: next });
-        setBusy(false);
-      })
-      .catch(cause => {
-        if (controller.signal.aborted) return;
-        setResult(null);
-        setError(cause);
-        setBusy(false);
-      });
-    return true;
-  }, [fundAccountId]);
-
-  // Open the study an address names, again when navigation names another, and again when the account
-  // changes: figures for one account must not stay on screen under another. A study started here
-  // writes its own address, which must not start it twice.
-  const asked = readLossStudyForm(searchParams);
-  const askedKey = asked ? JSON.stringify(asked) : "";
-  const started = useRef<{ key: string; run: typeof run } | null>(null);
-  useEffect(() => {
-    if (started.current?.key === askedKey && started.current.run === run) return;
-    started.current = { key: askedKey, run };
-    request.current?.abort();
-    setResult(null);
-    setError(null);
-    setProblems([]);
-    setBusy(false);
-    const next = askedKey ? JSON.parse(askedKey) as LossStudyForm : null;
-    setForm(next ?? EMPTY_LOSS_STUDY_FORM);
-    if (next) run(next);
-  }, [askedKey, run]);
-  useEffect(() => () => {
-    request.current?.abort();
-    started.current = null;
-  }, []);
-
-  function start(next: LossStudyForm) {
-    setForm(next);
-    if (!run(next)) return;
-    const address = writeLossStudyForm(searchParams, next);
-    started.current = { key: JSON.stringify(readLossStudyForm(address)), run };
-    setSearchParams(address, { replace: true, preventScrollReset: true });
-  }
+  const { form, setForm, problems, busy, error, result, start, edited } = useAddressedStudy(LOSS_STUDY);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -353,8 +294,7 @@ export function PortfolioLossStudyPanel() {
 
   const set = (key: keyof LossStudyForm) => (event: { target: { value: string } }) =>
     setForm(current => ({ ...current, [key]: event.target.value }));
-  const sources = [...new Set([...(result?.study.holdings.filter(row => row.storedSources.length > 1).flatMap(row => row.storedSources) ?? []), ...(form.barSource ? [form.barSource] : [])])].sort();
-  const edited = result !== null && JSON.stringify(result.form) !== JSON.stringify(form);
+  const sources = [...new Set([...(result?.value.holdings.filter(row => row.storedSources.length > 1).flatMap(row => row.storedSources) ?? []), ...(form.barSource ? [form.barSource] : [])])].sort();
 
   return (
     <Card id={PORTFOLIO_LOSS_STUDY_SECTION_ID} className="panel-surface min-w-0 scroll-mt-6">
@@ -414,7 +354,7 @@ export function PortfolioLossStudyPanel() {
           </ul>
         ) : null}
         {error ? <ErrorNotice error={error} title="The loss study could not run." onRetry={() => start(form)} /> : null}
-        {result ? <Result study={result.study} chosen={result.form.barSource} busy={busy} onChoose={source => start({ ...form, barSource: source })} /> : null}
+        {result ? <Result study={result.value} chosen={result.form.barSource} busy={busy} onChoose={source => start({ ...form, barSource: source })} /> : null}
       </CardContent>
     </Card>
   );

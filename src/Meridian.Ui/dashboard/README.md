@@ -1040,6 +1040,13 @@ shell ignores those keys when deciding whether the page changed. The order ticke
 new tab with the draft as a trade to try. See the
 [operator guide](../../../docs/operators/holdings-loss-study.md).
 
+Portfolio → **What if the market moves** (`portfolio-scenario.tsx`) posts to
+`POST /api/portfolio/scenario` and shows the host's change in value, its causes, the price and
+volatility grid and the move that reaches a chosen loss. Inputs live in the `scenario*` query keys. It
+and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and reopens a study from the
+address. The browser parses text and does no pricing. See the
+[operator guide](../../../docs/operators/holdings-scenario.md).
+
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what

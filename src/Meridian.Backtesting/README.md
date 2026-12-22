@@ -87,6 +87,15 @@ and a move counts only when every included holding has both closes. Tried trades
 by name. It retains nothing, and no risk control reads it. See the
 [operator guide](../../docs/operators/holdings-loss-study.md).
 
+## Holdings scenario
+
+`HoldingsRisk/HoldingsScenarioService.cs` reprices the same authorized book under hypothetical prices,
+volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
+what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
+volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
+mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+[operator guide](../../docs/operators/holdings-scenario.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)

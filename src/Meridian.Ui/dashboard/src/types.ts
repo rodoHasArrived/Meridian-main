@@ -29,6 +29,7 @@ export type * from "./types/setup-assistant";
 export type * from "./types/analytical-classifications";
 export type * from "./types/portfolio-watch-conditions";
 export type * from "./types/holdings-loss-study";
+export type * from "./types/holdings-scenario";
 export type * from "./types/sleeve-rebalance";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
