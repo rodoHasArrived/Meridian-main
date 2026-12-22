@@ -77,7 +77,7 @@ export interface AssetLiabilityAnalysisResult {
   runId: string; methodologyVersion: string; scope: { tenantId: string; companyId: string; accountId: string; bookId: string; baseCurrency: string };
   context: BondCalculationContext; analysisStart: string; horizonEnd: string; holdingsBatchId: string | null; holdingsContentHash: string | null;
   liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; liabilityDiscount: AlmDiscountBasis | null;
-  assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; cashFlows?: AlmAssetCashFlow[]; isCurveDiscounted: boolean; issues: string[] }>;
+  assets: Array<{ securityId: string; currency: string; signedOriginalFace?: BondDecimal; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; cashFlows?: AlmAssetCashFlow[]; isCurveDiscounted: boolean; issues: string[] }>;
   liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
   arrangementLiability?: { definitionHash: string; profile: AlmLiabilityProfile };
   fundingStresses?: AlmFundingStressResult[] | null;
@@ -120,3 +120,35 @@ export interface AssetLiabilityDedicationResult {
   diagnostics: string[]; assumptions: string[]; limitations: string[]; issues: string[]; generatedAt: string;
 }
 export interface AssetLiabilityDedicationRunSummary { runId: string; generatedAt: string; analysisStart: string; currency: string; liabilityProfileId: string; liabilityProfileVersion: string; status: AlmDedicationStatus; newMoney: BondDecimal | null; totalPurchaseCost: BondDecimal | null; currentFirstShortfallDate: string | null }
+
+/** Hypothetical portfolio alternatives against one retained run. They carry no order authority and never change the base run. */
+export type AlmExerciseKind = "Call" | "Put";
+export interface AlmAlternativeTrade { securityId: string; faceChange: BondDecimal; cleanPricePer100: BondDecimal; transactionCost?: BondDecimal }
+export interface AlmExerciseAssumption { securityId: string; kind: AlmExerciseKind; exerciseDate: string }
+export interface AlmCashContribution { currency: string; amount: BondDecimal; source: string }
+export interface AlmPortfolioAlternative { name: string; trades: AlmAlternativeTrade[]; exercises?: AlmExerciseAssumption[] | null; contributions?: AlmCashContribution[] | null }
+export interface AssetLiabilityAlternativesRequest { baseRunId: string; alternatives: AlmPortfolioAlternative[]; runId?: string }
+export interface AlmAlternativeMeasures {
+  settledCash: BondDecimal | null; surplusIncludingCash: BondDecimal | null; fundingRatioIncludingCash: BondDecimal | null; netDv01: BondDecimal | null;
+  largestNetKeyRateDv01: BondDecimal | null; durationGap: BondDecimal | null; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
+}
+export type AlmAlternativeMeasure = "FundingShortfall" | "SurplusIncludingCash" | "ParallelRateExposure" | "KeyRateExposure";
+export type AlmEffectDirection = "Improved" | "Unchanged" | "Worsened" | "Unavailable";
+export interface AlmAlternativeCurrency {
+  currency: string; base: AlmAlternativeMeasures; alternative: AlmAlternativeMeasures;
+  effects: Array<{ measure: AlmAlternativeMeasure; direction: AlmEffectDirection; change: BondDecimal | null }>;
+}
+export interface AlmAlternativeResult {
+  definition: AlmPortfolioAlternative; status: "Evaluated" | "Unavailable"; isComplete: boolean;
+  trades: Array<{ securityId: string; currency: string; faceBefore: BondDecimal; faceAfter: BondDecimal; accruedInterest: BondDecimal; dirtyConsideration: BondDecimal; transactionCost: BondDecimal; cashChange: BondDecimal }>;
+  exercises: Array<{ securityId: string; kind: AlmExerciseKind; exerciseDate: string; redemptionPrice: BondDecimal; redemptionCash: BondDecimal; interestForgone: BondDecimal; latestNoticeDate: string | null }>;
+  currencies: AlmAlternativeCurrency[];
+  checkChanges: Array<{ currency: string; condition: string; base: AlmCheckStatus | null; alternative: AlmCheckStatus | null; detail: string }>;
+  economicPositions: AlmEconomicPosition[]; ladders: AlmCurrencyLadder[]; immunization: AlmImmunizationCheck[]; issues: string[]; notes: string[];
+}
+export interface AssetLiabilityAlternativesResult {
+  runId: string; methodologyVersion: string; analysisMethodologyVersion: string; scope: AssetLiabilityAnalysisResult["scope"]; baseRunId: string; baseGeneratedAt: string;
+  analysisStart: string; horizonEnd: string; holdingsBatchId: string | null; holdingsContentHash: string | null; liabilityProfileId: string; liabilityProfileVersion: string;
+  liabilityProfileContentSha256: string; alternatives: AlmAlternativeResult[]; limitations: string[]; generatedAt: string;
+}
+export interface AssetLiabilityAlternativesRunSummary { runId: string; generatedAt: string; baseRunId: string; analysisStart: string; alternatives: string[] }
