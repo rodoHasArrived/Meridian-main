@@ -11,6 +11,7 @@ import { BondSavedComparison } from "@/components/meridian/bond-saved-comparison
 import { BondScreeningPanel, type BondResearchShortlist } from "@/components/meridian/bond-screening-panel";
 import { calculateBondWorkflow } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { bondDecimalText, DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
 import type { BondMarketObservation, BondWorkflowRequest, BondWorkflowResult } from "@/types/bond-workflow.types";
 
@@ -222,21 +223,33 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
       </section>) : null}
       {shortlist ? null : <BondScreeningPanel key={`screen-${economicTime.slice(0, 10)}-${knownAt}`} asOf={economicTime.slice(0, 10)} knownAtUtc={knownAt ? utcInstantFromLocalInput(knownAt) : undefined} currentSecurityId={securityId} onCandidate={(candidate) => edit(() => { setComparisons((current) => current.split(/\r?\n/).some((line) => line.split(",")[0].trim() === candidate) ? current : `${current}${current.trim() ? "\n" : ""}${candidate}, `); setComparisonOpen(true); setComparisonFocusVersion((version) => version + 1); })} />}
       {error ? <StatusBanner tone="danger" role="alert" title="Calculation unavailable" detail={error} /> : null}
-      {rows.length > 1 ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <caption className="sr-only">Bond comparison at common original face and settlement; amounts remain in each currency</caption>
-        <thead><tr>{["Security", "Currency", "Total purchase cash", "Present value", "Projected-flow yield (annual fraction)", "Yield to worst (annual fraction)", "Duration (years)", "DV01 / bp", "Coverage / evidence"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={`${row.securityId}-${index}`} className="border-t border-border">
-          <th className="max-w-64 break-words p-2 font-normal">{shortlist?.labels[row.securityId] ?? row.securityId}</th><td className="p-2">{row.result?.currency ?? "Unavailable"}</td>
-          <td className="p-2">{bondDecimalText(row.result?.totalCash)}</td><td className="p-2">{bondDecimalText(row.result?.presentValue)}</td>
-          <td className="p-2">{bondDecimalText(row.result?.yield)}
-            {row.result?.yieldBasis === "NominalForecastCashFlowAnnualEffective"
-              ? <p className="text-xs text-muted-foreground">Forecast cash flows</p> : null}
-          </td><td className="p-2">{bondDecimalText(row.result?.yieldToWorst)}</td>
-          <td className="p-2">{bondDecimalText(row.result?.duration)}</td><td className="p-2">{bondDecimalText(row.result?.dv01)}</td>
-          <td className="p-2"><div className="flex flex-wrap items-center gap-2"><span>{row.error ?? (row.result?.isBlocked ? "Blocked" : row.result?.issues.length || row.result?.metrics.some((metric) => !metric.available) ? "Partial coverage" : "Calculated")}</span>
-            {row.result ? <Button type="button" size="sm" variant="outline" aria-label={`Inspect calculation for ${row.securityId}`} onClick={() => { setResult(row.result!); setError(null); }}>Inspect</Button> : null}
-          </div></td>
-        </tr>)}</tbody></table></div> : null}
+      {rows.length > 1 ? <DenseDataTable
+        ariaLabel="Bond comparison at common original face and settlement; amounts remain in each currency"
+        caption="Bond comparison at common original face and settlement; amounts remain in each currency"
+        emptyText="No bonds to compare"
+        maxVisibleRows={null}
+        rows={rows.map((row, index) => ({ row, index }))}
+        getRowId={({ row, index }) => `${row.securityId}-${index}`}
+        columns={[
+          { id: "security", label: "Security", rowHeader: true, className: "max-w-64 break-words", render: ({ row }) => shortlist?.labels[row.securityId] ?? row.securityId },
+          { id: "currency", label: "Currency", render: ({ row }) => row.result?.currency ?? "Unavailable" },
+          { id: "cash", label: "Total purchase cash", render: ({ row }) => bondDecimalText(row.result?.totalCash) },
+          { id: "pv", label: "Present value", render: ({ row }) => bondDecimalText(row.result?.presentValue) },
+          {
+            id: "yield", label: "Projected-flow yield (annual fraction)", render: ({ row }) => <>{bondDecimalText(row.result?.yield)}
+              {row.result?.yieldBasis === "NominalForecastCashFlowAnnualEffective"
+                ? <p className="text-xs text-muted-foreground">Forecast cash flows</p> : null}</>
+          },
+          { id: "ytw", label: "Yield to worst (annual fraction)", render: ({ row }) => bondDecimalText(row.result?.yieldToWorst) },
+          { id: "duration", label: "Duration (years)", render: ({ row }) => bondDecimalText(row.result?.duration) },
+          { id: "dv01", label: "DV01 / bp", render: ({ row }) => bondDecimalText(row.result?.dv01) },
+          {
+            id: "coverage", label: "Coverage / evidence", render: ({ row }) => <div className="flex flex-wrap items-center gap-2"><span>{row.error ?? (row.result?.isBlocked ? "Blocked" : row.result?.issues.length || row.result?.metrics.some((metric) => !metric.available) ? "Partial coverage" : "Calculated")}</span>
+              {row.result ? <Button type="button" size="sm" variant="outline" aria-label={`Inspect calculation for ${row.securityId}`} onClick={() => { setResult(row.result!); setError(null); }}>Inspect</Button> : null}
+            </div>
+          }
+        ]}
+      /> : null}
       {result ? <WorkflowResult result={result} /> : null}
       {shortlist && rows.some((row) => !row.result || row.result.isBlocked)
         ? <StatusBanner tone="warning" title="Comparison coverage is incomplete" detail="Resolve unavailable or blocked bonds before retaining this shortlist." />
@@ -263,7 +276,21 @@ function WorkflowResult({ result }: { result: BondWorkflowResult }) {
     {result.exerciseScenarios?.length ? <details><summary className="cursor-pointer text-sm">Discrete exercise yields and notice dates</summary><ul className="space-y-1 pt-2 text-xs">{result.exerciseScenarios.map((scenario, index) => <li key={index}>{scenario.kind} · {scenario.exerciseDate} · redemption {bondDecimalText(scenario.redemptionPrice)} · yield {bondDecimalText(scenario.yield)} · latest notice {scenario.latestNoticeDate ?? "Unavailable"}{scenario.issue ? ` · ${scenario.issue}` : ""}</li>)}</ul></details> : null}
     {result.issues.length ? <StatusBanner tone="warning" title="Input and metric coverage" detail={<ul className="space-y-1">{result.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.operation}: {issue.reason} <span className="break-all">({issue.code})</span></li>)}</ul>} /> : null}
     {result.metrics.some((metric) => !metric.available) ? <ul className="text-xs text-muted-foreground">{result.metrics.filter((metric) => !metric.available).map((metric) => <li key={metric.name}>{metric.name}: {metric.reason ?? "Unavailable"}</li>)}</ul> : null}
-    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="mb-2 text-left font-medium">Expected coupon and principal cash</caption><thead><tr>{["Payment date", "Coupon", "Principal", "Outstanding principal", "Index ratio", "Rate evidence"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.cashFlows.map((flow, index) => <tr key={`${flow.paymentDate}-${index}`} className="border-t border-border"><td className="p-2">{flow.paymentDate}</td><td className="p-2 font-mono">{bondDecimalText(flow.interest)}</td><td className="p-2 font-mono">{bondDecimalText(flow.principal)}</td><td className="p-2 font-mono">{bondDecimalText(flow.outstandingPrincipal)}</td><td className="p-2 font-mono">{bondDecimalText(flow.indexRatio)}</td><td className="p-2">{flow.isForecast ? "Includes forecasts" : "Contractual / observed"}{flow.observations.length ? <details><summary className="cursor-pointer">{flow.observations.length} observations</summary><ul className="max-h-48 overflow-auto text-xs">{flow.observations.map((observation, observationIndex) => <li key={observationIndex}>{observation.observationDate} · {observation.days} days · {bondDecimalText(observation.rate)} · {observation.isObserved ? "Observed" : "Forecast"} · {observation.source}</li>)}</ul></details> : null}</td></tr>)}</tbody></table>{!result.cashFlows.length ? <p className="text-sm text-muted-foreground">No projected payments available.</p> : null}</div>
+    <div><p className="mb-2 text-left text-sm font-medium">Expected coupon and principal cash</p><DenseDataTable
+      ariaLabel="Expected coupon and principal cash"
+      emptyText="No projected payments available."
+      maxVisibleRows={null}
+      rows={result.cashFlows.map((flow, index) => ({ flow, index }))}
+      getRowId={({ flow, index }) => `${flow.paymentDate}-${index}`}
+      columns={[
+        { id: "date", label: "Payment date", render: ({ flow }) => flow.paymentDate },
+        { id: "coupon", label: "Coupon", className: "font-mono", render: ({ flow }) => bondDecimalText(flow.interest) },
+        { id: "principal", label: "Principal", className: "font-mono", render: ({ flow }) => bondDecimalText(flow.principal) },
+        { id: "outstanding", label: "Outstanding principal", className: "font-mono", render: ({ flow }) => bondDecimalText(flow.outstandingPrincipal) },
+        { id: "indexRatio", label: "Index ratio", className: "font-mono", render: ({ flow }) => bondDecimalText(flow.indexRatio) },
+        { id: "evidence", label: "Rate evidence", render: ({ flow }) => <>{flow.isForecast ? "Includes forecasts" : "Contractual / observed"}{flow.observations.length ? <details><summary className="cursor-pointer">{flow.observations.length} observations</summary><ul className="max-h-48 overflow-auto text-xs">{flow.observations.map((observation, observationIndex) => <li key={observationIndex}>{observation.observationDate} · {observation.days} days · {bondDecimalText(observation.rate)} · {observation.isObserved ? "Observed" : "Forecast"} · {observation.source}</li>)}</ul></details> : null}</> }
+      ]}
+    /></div>
     <details><summary className="cursor-pointer text-sm font-medium">Retained calculation inputs ({result.inputs.length})</summary><ul className="space-y-2 pt-2 text-xs">{result.inputs.map((input, index) => <li key={index} className="break-all">{input.kind} · {input.key}{input.version != null ? ` · version ${input.version}` : ""}{input.contentSha256 ? ` · SHA-256 ${input.contentSha256}` : ""}</li>)}</ul></details>
   </section>;
 }

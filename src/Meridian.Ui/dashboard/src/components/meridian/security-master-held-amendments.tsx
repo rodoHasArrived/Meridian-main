@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PauseCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   describeReviewQueueFailure,
@@ -128,56 +129,42 @@ export function SecurityMasterHeldAmendmentsPanel({ load, discard, onOpenSecurit
         )}
         {state.status === "ready" && state.rows.length === 0 && <p className="text-sm text-muted-foreground">No {noun} amendments.</p>}
         {state.status === "ready" && state.rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm" aria-label="Held amendment rows">
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th scope="col" className="py-1 pr-3 font-medium">Source</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Dominated fields</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Conflicts</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Held at</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Version</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Status</th>
-                  <th scope="col" className="py-1 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.rows.map((row) => (
-                  <tr key={row.heldAmendmentId} className="border-t border-border/60">
-                    <td className="py-2 pr-3">{row.sourceSystem}</td>
-                    <td className="py-2 pr-3 font-mono text-xs">
-                      {row.dominatedFieldPaths.length === 0 ? "—" : row.dominatedFieldPaths.join(", ")}
-                    </td>
-                    <td className="py-2 pr-3">{row.conflictIds.length}</td>
-                    <td className="py-2 pr-3">{formatHeldAt(row.heldAt)}</td>
-                    <td className="py-2 pr-3">{row.heldAtVersion}</td>
-                    <td className="py-2 pr-3">{row.status}</td>
-                    <td className="py-2">
-                      <div className="flex gap-2">
-                        {onOpenSecurity && (
-                          <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId)}>
-                            Open security
-                          </Button>
-                        )}
-                        {row.status === "Held" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyId === row.heldAmendmentId}
-                            onClick={() => void onDiscard(row)}
-                          >
-                            Discard
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DenseDataTable
+            ariaLabel="Held amendment rows"
+            emptyText={`No ${noun} amendments.`}
+            maxVisibleRows={null}
+            rows={state.rows}
+            getRowId={row => row.heldAmendmentId}
+            columns={[
+              { id: "source", label: "Source", render: row => row.sourceSystem },
+              { id: "fields", label: "Dominated fields", className: "font-mono text-xs", render: row => row.dominatedFieldPaths.length === 0 ? "—" : row.dominatedFieldPaths.join(", ") },
+              { id: "conflicts", label: "Conflicts", render: row => row.conflictIds.length },
+              { id: "heldAt", label: "Held at", render: row => formatHeldAt(row.heldAt) },
+              { id: "version", label: "Version", render: row => row.heldAtVersion },
+              { id: "status", label: "Status", render: row => row.status },
+              {
+                id: "actions", label: "", srLabel: "Actions", render: row => (
+                  <div className="flex gap-2">
+                    {onOpenSecurity && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId)}>
+                        Open security
+                      </Button>
+                    )}
+                    {row.status === "Held" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === row.heldAmendmentId}
+                        onClick={() => void onDiscard(row)}
+                      >
+                        Discard
+                      </Button>
+                    )}
+                  </div>
+                )
+              }
+            ]}
+          />
         )}
       </CardContent>
     </Card>

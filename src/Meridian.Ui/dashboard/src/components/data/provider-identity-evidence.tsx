@@ -5,6 +5,7 @@ import { resolveProviderIntegrationIdentity } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type { ProviderIntegrationStagingIdentityResolutionPreview, ProviderIntegrationStagingIdentityResolutionRow } from "@/types";
 import { TimeText } from "@/components/ui/time-text";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 export function ProviderIdentityEvidence({ preview, onResolved }: {
   preview: ProviderIntegrationStagingIdentityResolutionPreview;
@@ -58,17 +59,21 @@ function IdentityEvidenceRow({ connectionId, row, onResolved }: {
   return <div className="rounded-sm border border-border/60 bg-background/35 p-2 text-xs">
     <p className="font-mono">{row.stagingRecordId} · {row.securityStatus}</p>
     {row.hasIdentifierConflict ? <p className="mt-1 text-warning">Supplied identifiers match different securities. Review the source conflict.</p> : null}
-    <div className="mt-2 overflow-x-auto">
-      <table className="w-full text-left text-xs">
-        <caption className="sr-only">Identifier matching evidence for {row.stagingRecordId}</caption>
-        <thead><tr><th scope="col" className="pr-3">Identifier</th><th scope="col" className="pr-3">Provider</th><th scope="col" className="pr-3">Match</th><th scope="col">Status</th></tr></thead>
-        <tbody>{row.securityCandidates.map((candidate) => <tr key={`${candidate.identifierKind}:${candidate.provider ?? ""}:${candidate.identifierValue}`}>
-          <td className="py-1 pr-3"><span>{candidate.identifierKind}</span><br /><span className="font-mono">{candidate.identifierValue}</span></td>
-          <td className="pr-3">{candidate.provider ?? "Canonical"}</td>
-          <td className="pr-3">{candidate.displayName ?? "No match"}<br /><span className="font-mono">{candidate.internalSecurityId}</span></td>
-          <td>{candidate.status}</td>
-        </tr>)}</tbody>
-      </table>
+    <div className="mt-2">
+      <DenseDataTable
+        ariaLabel={`Identifier matching evidence for ${row.stagingRecordId}`}
+        caption={`Identifier matching evidence for ${row.stagingRecordId}`}
+        emptyText="No identifier candidates"
+        maxVisibleRows={null}
+        rows={row.securityCandidates}
+        getRowId={candidate => `${candidate.identifierKind}:${candidate.provider ?? ""}:${candidate.identifierValue}`}
+        columns={[
+          { id: "identifier", label: "Identifier", render: candidate => <><span>{candidate.identifierKind}</span><br /><span className="font-mono">{candidate.identifierValue}</span></> },
+          { id: "provider", label: "Provider", render: candidate => candidate.provider ?? "Canonical" },
+          { id: "match", label: "Match", render: candidate => <>{candidate.displayName ?? "No match"}<br /><span className="font-mono">{candidate.internalSecurityId}</span></> },
+          { id: "status", label: "Status", render: candidate => candidate.status }
+        ]}
+      />
     </div>
     {row.operatorResolution ? <p className="mt-2 text-muted-foreground">Retained choice: {row.operatorResolution.selectedSecurityId} · {row.operatorResolution.reviewedBy} · <TimeText value={row.operatorResolution.reviewedAt} precision="second" /><br />{row.operatorResolution.reason}</p> : null}
     {reviewable && choices.length > 0 ? <div className="mt-2 grid gap-2">

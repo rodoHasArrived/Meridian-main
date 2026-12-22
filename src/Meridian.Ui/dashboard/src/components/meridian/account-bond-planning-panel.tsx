@@ -12,6 +12,7 @@ import { AccountBondPerformancePanel } from "@/components/meridian/account-bond-
 import { captureBondMonitoring, getBondMonitoring, planAccountBondIncome } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { AccountBondIncomePlan, BondMonitoringCaptureRequest, BondMonitoringSnapshot } from "@/types/bond-workflow.types";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -129,13 +130,41 @@ function PlanningInputs({ accountId, plan, history, capture }: {
       <p className="text-xs text-muted-foreground">Holdings snapshot <span className="break-all font-mono">{result.holdingsBatchId ?? "Unavailable"}</span> · {result.periodStart} to {result.periodEnd} · {result.calculations.length} bond calculations.</p>
       {result.blockers.length ? <StatusBanner tone="warning" title="Forecast coverage gaps" detail={<ul>{result.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>} /> : null}
       {result.currencyLadders.length ? <FormRow label="Cash view currency" labelFor={`${id}-currency`}><Select id={`${id}-currency`} value={currency} onChange={(e) => setCurrency(e.target.value)}>{result.currencyLadders.map((item) => <option key={item.baseCurrency} value={item.baseCurrency}>{item.baseCurrency} · native</option>)}<option value="__base__">{result.scope.baseCurrency} · declared FX base view</option></Select></FormRow> : <p className="text-sm text-muted-foreground">No native-currency ladder available.</p>}
-      {ladder ? <div className="space-y-2 overflow-x-auto"><table className="w-full text-left text-sm"><caption className="mb-2 text-left font-medium">{ladder.baseCurrency} expected cash · {currency === "__base__" ? "declared FX base view" : "native currency"}</caption><thead><tr>{["Period", "Inflows", "Outflows", "Net cash", "Closing cash"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{ladder.buckets.map((bucket) => <tr key={bucket.bucketStart} className="border-t border-border"><th className="p-2 font-normal">{bucket.label}</th><td className="p-2 font-mono">{bondDecimalText(bucket.inflows)}</td><td className="p-2 font-mono">{bondDecimalText(bucket.outflows)}</td><td className="p-2 font-mono">{bondDecimalText(bucket.netFlow)}</td><td className="p-2 font-mono">{ladder.isDecisionReady === true ? bondDecimalText(bucket.cumulativeCash) : "Unavailable · incomplete inputs"}</td></tr>)}</tbody></table>{ladder.blockingReasons?.length ? <ul className="text-xs text-warning">{ladder.blockingReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div> : null}
+      {ladder ? <div className="space-y-2"><p className="mb-2 text-left text-sm font-medium">{ladder.baseCurrency} expected cash · {currency === "__base__" ? "declared FX base view" : "native currency"}</p><DenseDataTable
+        ariaLabel={`${ladder.baseCurrency} expected cash · ${currency === "__base__" ? "declared FX base view" : "native currency"}`}
+        emptyText="No periods"
+        maxVisibleRows={null}
+        rows={ladder.buckets}
+        getRowId={bucket => bucket.bucketStart}
+        columns={[
+          { id: "period", label: "Period", rowHeader: true, render: bucket => bucket.label },
+          { id: "inflows", label: "Inflows", className: "font-mono", render: bucket => bondDecimalText(bucket.inflows) },
+          { id: "outflows", label: "Outflows", className: "font-mono", render: bucket => bondDecimalText(bucket.outflows) },
+          { id: "net", label: "Net cash", className: "font-mono", render: bucket => bondDecimalText(bucket.netFlow) },
+          { id: "closing", label: "Closing cash", className: "font-mono", render: bucket => ladder.isDecisionReady === true ? bondDecimalText(bucket.cumulativeCash) : "Unavailable · incomplete inputs" }
+        ]}
+      />{ladder.blockingReasons?.length ? <ul className="text-xs text-warning">{ladder.blockingReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div> : null}
       <details><summary className="cursor-pointer text-sm font-medium">Bond calculation coverage</summary><ul className="space-y-2 pt-2 text-xs">{result.calculations.map((item) => <li key={item.securityId}><span className="break-all font-mono">{item.securityId}</span> · {item.currency} · {item.isBlocked ? "Blocked" : item.issues.length ? "Partial" : "Calculated"}{item.issues.map((issue, index) => <p key={index}>{issue.code}: {issue.reason}</p>)}</li>)}</ul></details>
       <Button type="button" variant="outline" disabled={pending || !result.monitoringInputs.obligations.length} onClick={() => void run("capture")}>Retain expected obligations for monitoring</Button>
     </section> : null}
     {monitoring ? <section aria-label="Bond collection and watch" className="space-y-3"><p className="break-all text-xs text-muted-foreground">Monitoring snapshot {monitoring.snapshotId} · {monitoring.engineVersion}</p>
       {monitoring.issues.length ? <StatusBanner tone="warning" title="Monitoring issues" detail={<ul>{monitoring.issues.map((issue, index) => <li key={index}>{issue.code}: {issue.message}</li>)}</ul>} /> : null}
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="mb-2 text-left font-medium">Coupon and principal collections</caption><thead><tr>{["Due", "Type", "Currency", "Expected", "Gross collected", "Unpaid residual", "Status / age"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{monitoring.collections.map((row) => <tr key={row.obligationId} className="border-t border-border"><td className="p-2">{row.dueDate}</td><td className="p-2">{row.flowType}</td><td className="p-2">{row.currency}</td><td className="p-2">{bondDecimalText(row.expectedAmount)}</td><td className="p-2">{bondDecimalText(row.grossCollected)}</td><td className="p-2">{bondDecimalText(row.remainingAmount)}</td><td className="p-2">{row.status} · {row.ageDays} days</td></tr>)}</tbody></table>{!monitoring.collections.length ? <p className="text-sm text-muted-foreground">No retained collection obligations.</p> : null}</div>
+      <div><p className="mb-2 text-left text-sm font-medium">Coupon and principal collections</p><DenseDataTable
+        ariaLabel="Coupon and principal collections"
+        emptyText="No retained collection obligations."
+        maxVisibleRows={null}
+        rows={monitoring.collections}
+        getRowId={row => row.obligationId}
+        columns={[
+          { id: "due", label: "Due", render: row => row.dueDate },
+          { id: "type", label: "Type", render: row => row.flowType },
+          { id: "currency", label: "Currency", render: row => row.currency },
+          { id: "expected", label: "Expected", render: row => bondDecimalText(row.expectedAmount) },
+          { id: "collected", label: "Gross collected", render: row => bondDecimalText(row.grossCollected) },
+          { id: "residual", label: "Unpaid residual", render: row => bondDecimalText(row.remainingAmount) },
+          { id: "status", label: "Status / age", render: row => <>{row.status} · {row.ageDays} days</> }
+        ]}
+      /></div>
       <h4 className="text-sm font-medium">Lifecycle and credit watch</h4>{monitoring.watch.length ? <ul className="space-y-2 text-sm">{monitoring.watch.map((item) => <li key={item.watchId}>{item.date} · {item.kind}{item.agency ? ` · ${item.agency}` : ""} · {item.summary} <span className="text-xs text-muted-foreground">Source: {item.source}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No retained watch observations.</p>}
     </section> : null}
   </CardContent></Card>;
