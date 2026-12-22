@@ -13474,6 +13474,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -13583,6 +13613,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "kind": "contract-set-member",
@@ -36592,6 +36640,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -36701,6 +36779,24 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "kind": "contract-set-member",
@@ -57333,6 +57429,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCertificationStateDto"
     },
@@ -57533,6 +57641,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearClosePlanDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
     },
     {
       "kind": "contract-reference",
@@ -101917,6 +102049,36 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.DimensionMappingProfileDto"
@@ -102028,6 +102190,24 @@
       "id": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "classification": "request",

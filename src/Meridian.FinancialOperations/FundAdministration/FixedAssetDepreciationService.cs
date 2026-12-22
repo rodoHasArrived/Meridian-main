@@ -2,11 +2,10 @@ using System.Data.Common;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.FundAdministration;
 
 /// <summary>Operator inputs for one month-end depreciation schedule. The book supplies the currency.</summary>
 public sealed record DepreciationScheduleInput(string FundProfileId, Guid LedgerBookId, string EntityId,
@@ -18,7 +17,7 @@ public sealed class DepreciationPreviewStaleException(string message) : InvalidO
 
 /// <summary>
 /// Reads a ledger book's fixed assets with what runs have charged, and previews and retains the
-/// month-end schedules that depreciate them. Drafting stays with <see cref="RecurringJournalRunner"/>;
+/// month-end schedules that depreciate them. Drafting stays with the recurring journal runner;
 /// nothing here submits, approves or posts.
 /// </summary>
 public sealed class FixedAssetDepreciationService(
