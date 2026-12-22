@@ -1,6 +1,6 @@
 {
   "name": "@meridian/design-system",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "namespace": "MeridianDesignSystem_205d17",
   "sourceHashAlgorithm": "sha256",
   "counts": {
@@ -261,7 +261,7 @@
       "components/trading/OptionChainTable.jsx": "023dfad1bbfdb7e002b42b8ebc59a3f7aa3611698a320563cab95630041e0338",
       "components/trading/OrderTicket.jsx": "e7bd28d3356af90cda7c23aefbcb34f87e42dda380c4fabd43278503dc9b081e",
       "components/trading/TimeAndSalesTape.jsx": "8d60d74b894dfcfe909cd95525f8cccca5b1a37a724a327da2542b4a6074e072",
-      "tests/conformance-rules.js": "5825637a5a1c97d926eb1f20daf9378e6ed3487e981747c5a805518e6b0bd7b2",
+      "tests/conformance-rules.js": "3c7b1546fc61010436e761a72a196b316beb4ca98989079286e3be8da4fe4da5",
       "tests/mock-transport.js": "238c83d10a66d6b1b35d9edb2597cf6d7e7ace816a60ab0d8bbd0259e1588ec5"
     },
     "bundledSources": [
@@ -502,11 +502,11 @@
   },
   "assets": {
     "_ds_bundle.js": {
-      "sha256": "8b58f1db88bf1dd204afddfb23a5ee57ba2031726dd0a35454e4fb7b8e653b12",
-      "bytes": 1750425
+      "sha256": "b396f0e85e51092f2e07308a4fd6860d1c276a584d345e4060df5aa83b2c49b7",
+      "bytes": 1750788
     },
     "_preview_runtime.js": {
-      "sha256": "27807359b502e418026483c5e5857c68d666fefbbac236e0405a57062bf74df8",
+      "sha256": "fe32b77b7145e1d903fd90131f69d577dd6aaf7a53b3cb8822217d0369eb33a5",
       "bytes": 222579
     },
     "_ds_manifest.json": {
@@ -514,12 +514,12 @@
       "bytes": 158760
     },
     "_preview_jsx.js": {
-      "sha256": "bca7e2ea5a2fcd5b7acb07e55b07d898fb4ea7ed0934d859c62c37437de12ead",
+      "sha256": "f2c8a2310a290c00e8e55f3f123b1c41a71e8d0cffd73fbab8ca51f1d384fe2e",
       "bytes": 3137862
     },
     "release.json": {
-      "sha256": "1b7d36ec5fe817382c067dbb06c0eff5f2852cabc1194d613a67e3c7dd7da064",
-      "bytes": 2315
+      "sha256": "e71c7ab15869ce19ed347acd43ac86c35549979cf730b952494474b1ecc5482b",
+      "bytes": 2705
     }
   },
   "evidenceScope": "Design-system package export; synthetic examples; not application production certification",
