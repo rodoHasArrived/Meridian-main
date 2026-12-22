@@ -943,7 +943,7 @@ are enforced by the engine. The run-ledger link opens the existing Strategy simu
 it does not claim that a script execution has been retained as a fund journal. Focused integration
 coverage is in `accounting-integrations.test.tsx` and `quant-lab-screen.test.tsx`.
 
-In Accounting → Security Master, a failed identifier conflict check shows **Unavailable**
+In Accounting → Security Master, a failed identifier conflict check shows **Not available**
 and keeps the selected record under review. Use **Retry conflicts** in the identifier
 conflicts panel. Only a successful check can establish that there are zero open conflicts.
 

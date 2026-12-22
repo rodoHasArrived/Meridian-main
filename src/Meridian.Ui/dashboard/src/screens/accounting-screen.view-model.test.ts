@@ -2886,8 +2886,8 @@ describe("accounting-screen view model", () => {
     expect(state.coveragePosture).toMatchObject({
       label: "Review required", tone: "warning", detail: expect.stringMatching(/conflict.*unavailable/i)
     });
-    expect(metric).toMatchObject({ value: "Unavailable", tone: "warning", detail: expect.stringMatching(/retry/i) });
-    expect(state.detailSections.find(item => item.id === "audit")?.value).toMatch(/conflicts unavailable/i);
+    expect(metric).toMatchObject({ value: "Not available", tone: "warning", detail: expect.stringMatching(/retry/i) });
+    expect(state.detailSections.find(item => item.id === "audit")?.value).toMatch(/conflicts not available/i);
   });
 
   it("does not close Security Master coverage when a trusted passport returns no operations checks", () => {
@@ -3009,7 +3009,7 @@ describe("accounting-screen view model", () => {
     const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
 
     await waitFor(() => expect(result.current.conflictsErrorText).toBe("Conflict API offline"));
-    expect(result.current.conflictCountLabel).toBe("Unavailable");
+    expect(result.current.conflictCountLabel).toBe("Not available");
     expect(result.current.conflictsErrorDetails).toEqual([
       "Meridian service returned 503. Open diagnostics for technical details."
     ]);

@@ -1054,7 +1054,7 @@ export function buildSecurityMasterPageViewState({
     id: "conflicts",
     label: "Open conflicts",
     openCount: openConflictCount,
-    value: conflictsError ? "Unavailable" : openConflictCount === null ? "Loading" : formatCountValue(openConflictCount),
+    value: conflictsError ? VALUE_STATE_LABELS.unavailable : openConflictCount === null ? "Loading" : formatCountValue(openConflictCount),
     detail: conflictsError
       ? "Identifier conflicts are unavailable. Retry conflicts to verify coverage."
       : openConflictCount === null
