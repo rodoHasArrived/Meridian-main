@@ -1,6 +1,8 @@
+using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.PortfolioRecords.PrivateCapital;
 using Meridian.Storage;
 using Meridian.Storage.FundAccounts;
+using Meridian.Storage.Ledger;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -17,6 +19,9 @@ public static class PrivateCapitalRecordServiceCollectionExtensions
                 : new FilePrivateCapitalRecordStore(provider.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<IPrivateCapitalRecordAuthority, PrivateCapitalRecordAuthority>();
         services.TryAddSingleton<PrivateCapitalRecordService>();
+        // Unit registers share the append-only partition; the ledger is optional and only read to tie out.
+        services.TryAddSingleton(provider => new FundUnitRegisterService(provider.GetRequiredService<IPrivateCapitalRecordStore>(),
+            provider.GetService<ILedgerJournalStore>(), provider.GetService<TimeProvider>()));
         return services;
     }
 }

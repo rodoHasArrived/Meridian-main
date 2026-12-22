@@ -8,6 +8,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getRateObservations, type SecurityRateObservation } from "@/lib/api/security-rates.api";
 import { getBondObservedFixings, retainBondObservedFixing, type BondObservedFixingReceipt } from "@/lib/api/bond-observed-fixings.api";
+import { TimeText } from "@/components/ui/time-text";
 
 interface Props {
   securityId: string;
@@ -92,14 +93,14 @@ export function BondObservedFixingPanel({ securityId, securityVersion, selectedR
         <option value="">Select an exact-date observed fixing</option>
         {observations.map((row, index) => <option key={`${row.seriesId}-${row.vintageDate}-${index}`} value={index}>{row.provider} · {row.seriesId} · {row.observationDate} · {row.originalValue} {row.sourceUnits} · vintage {row.vintageDate ?? "unknown"}</option>)}
       </Select></FormRow>
-      {observation ? <p className="break-words text-xs">Observed {observation.observationDate}; original {observation.originalValue} {observation.sourceUnits}; currency {observation.currency}; publication {observation.publishedAt ?? "unavailable"}; retrieved {observation.retrievedAt}. Transformation {observation.transformation}.</p> : null}
+      {observation ? <p className="break-words text-xs">Observed {observation.observationDate}; original {observation.originalValue} {observation.sourceUnits}; currency {observation.currency}; publication {observation.publishedAt ?? "unavailable"}; retrieved <TimeText value={observation.retrievedAt} precision="second" />. Transformation {observation.transformation}.</p> : null}
       <FormRow label="Observed fixing review justification" labelFor={`${id}-reason`}><Input id={`${id}-reason`} value={justification} onChange={event => edit(() => setJustification(event.target.value))} /></FormRow>
       <label className="flex gap-2 text-xs"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />I reviewed the exact reset, source, units, vintage and current security version.</label>
       <Button type="button" disabled={busy || securityVersion === null || !observation || !reviewed || !justification.trim()} onClick={() => void save()}>Retain and select observed fixing</Button>
       <p className="text-xs text-muted-foreground">Selected immutable receipt IDs are sent explicitly with v3 calculations. Retention does not change a previous calculation; return and calculate again. A recorded cutoff earlier than the receipt remains blocked. Different sources for one reset require an explicit selection.</p>
       <ul className="space-y-2 text-xs" aria-label="Retained observed fixing receipts">{receipts.map(receipt => <li key={receipt.receiptId} className="break-words rounded border p-2">
         <p>{receipt.fixing.indexName} · reset {receipt.fixing.resetDate} · original {receipt.fixing.observation.originalValue} {receipt.fixing.observation.sourceUnits} · annual fraction {receipt.fixing.rateFraction} · {receipt.fixing.observation.provider}</p>
-        <p>Security version {receipt.fixing.securityVersion}; recorded {receipt.recordedAt} by {receipt.fixing.recordedBy}; receipt {receipt.receiptId}; SHA-256 {receipt.contentSha256}</p>
+        <p>Security version {receipt.fixing.securityVersion}; recorded <TimeText value={receipt.recordedAt} precision="second" /> by {receipt.fixing.recordedBy}; receipt {receipt.receiptId}; SHA-256 {receipt.contentSha256}</p>
         <Button type="button" size="sm" variant="outline" disabled={receipt.fixing.securityVersion !== securityVersion} onClick={() => selectedReceiptIds.includes(receipt.receiptId) ? onRemove(receipt.receiptId) : onSelect(receipt)}>{selectedReceiptIds.includes(receipt.receiptId) ? "Remove observed fixing selection" : "Use this observed fixing"}</Button>
       </li>)}</ul>
     </CardContent>

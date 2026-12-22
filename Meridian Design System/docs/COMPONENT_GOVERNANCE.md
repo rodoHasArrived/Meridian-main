@@ -39,7 +39,7 @@ Features receive data and commands from their application contracts and may comp
 | Deprecated | Keep existing callers working during migration. Start new work with the named successor or direct adapter import. | Record the replacement, migration instructions, and removal criterion. Verify the migration on the affected platforms. |
 | Retired | Use the recorded replacement and upgrade steps. | Verify public entry points and maintained consumers before removal. Keep the retired identity and release in the registry. Set `source` to `null` when the retained migration source is removed. The package gate prevents retired names from returning to the public namespace. |
 
-The native `primitives.tsx` compatibility barrel illustrates deprecation. The stable browser Button and Badge entry points forward directly to their owning modules, and the shell, navigation rail and topbar now import `masthead.tsx`, `nav-rail.tsx` and `trust-strip.tsx` directly, so the barrel has no production importer left; its removal waits on the open-PR check in rule 13. The browser `modal.tsx` and `gauge.tsx` adapters are deprecated the same way: they project the portable `Modal` and `Gauge` exports retired in 2.0 and 1.24, have no production importer, and point to `meridian.Dialog` and `meridian.ProgressBar`. The portable `DenseDataTable` retirement maps to `DataGrid`. The similarly named native React `DenseDataTable` is the browser projection and remains supported at its existing entry point.
+The browser `primitives.tsx` barrel and the `modal.tsx` and `gauge.tsx` adapters show the full path. Each was recorded as deprecated with a successor, lost its last production importer, and was deleted with its registry entry once no open PR added a new use. Import Button, Badge, `masthead.tsx`, `nav-rail.tsx` and `trust-strip.tsx` from their owning modules, and use `meridian.Dialog` and `meridian.ProgressBar` in place of the modal and gauge adapters. The dashboard contract test keeps the three retired paths absent. The portable `DenseDataTable` retirement maps to `DataGrid`. The similarly named native React `DenseDataTable` is the browser projection and remains supported at its existing entry point.
 
 An export's lifecycle is set in its authored contract (`lifecycle`), defaults to experimental for release-candidate portable exports and supported otherwise, and is validated by the family generator: a deprecated export must carry a successor, instructions and a removal condition, and its successor must be supported; a retired name must stay off the namespace.
 
@@ -67,7 +67,7 @@ The dependency gate classifies every browser source file into a layer before it 
 | `components/accounting/*`, `components/operations/*` | financial |
 | `components/charts/*` | analytics |
 | `design-system/masthead.tsx`, `nav-rail.tsx`, `trust-strip.tsx` | workstation |
-| `design-system/assets.ts`, `design-system/primitives.tsx` | adapters |
+| `design-system/assets.ts` | adapters |
 | `features/<name>/*` | that feature |
 | `screens/*` | screen |
 | everything else (`lib/*`, `components/meridian/*`, `types/*`, `hooks/*`) | application |

@@ -23,6 +23,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     private static readonly Guid FundAccountB = Guid.Parse("11111111-2222-4333-8444-555555555502");
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 9, 30, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Reported = new(2026, 12, 14, 9, 12, 0, TimeSpan.Zero);
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(30);
 
     private readonly string _directory;
 
@@ -49,7 +50,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)], Now)
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)], Now, StaleAfter)
             .Should().ContainSingle().Subject;
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
@@ -81,7 +82,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: true, accountBlocked: false)], Now).Single();
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: true, accountBlocked: false)], Now, StaleAfter).Single();
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
         orders.ConfigurationState.Should().Be("Configured", "the join never rewrites what configuration says");
@@ -96,7 +97,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: true)], Now).Single();
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: true)], Now, StaleAfter).Single();
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
         orders.Entitlement.Should().Be(Report.ReportedBlocked);
@@ -113,7 +114,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked, accountBlocked)], Now).Single();
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked, accountBlocked)], Now, StaleAfter).Single();
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
         orders.Entitlement.Should().Be(Report.NotReported);
@@ -128,7 +129,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
         var failed = State(FundAccountA, "PA-1", tradingBlocked: null, accountBlocked: null) with { ReportedAt = null, Status = null };
 
-        var report = Report.Build(capabilities, [failed], Now).Single();
+        var report = Report.Build(capabilities, [failed], Now, StaleAfter).Single();
 
         Row(report, ProviderCapabilityKind.OrderExecution).EntitlementReason.Should().Be(
             "The institution did not report whether trading is blocked on account 'PA-1' (no account evidence retained).");
@@ -144,7 +145,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [], Now).Single();
+        var report = Report.Build(capabilities, [], Now, StaleAfter).Single();
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
         orders.Entitlement.Should().Be(Report.NoAccountObserved);
@@ -165,7 +166,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
                 State(FundAccountB, "PA-2", tradingBlocked: true, accountBlocked: false) with { ReportedAt = later },
                 State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)
             ],
-            Now).Single();
+            Now, StaleAfter).Single();
 
         report.Accounts.Select(account => account.ExternalAccountId).Should().Equal("PA-1", "PA-2");
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
@@ -186,7 +187,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
 
         var report = Report.Build(
-            capabilities, [State(FundAccountA, "PA-1", false, false) with { ConnectionId = "alpaca-read" }], Now).Single();
+            capabilities, [State(FundAccountA, "PA-1", false, false) with { ConnectionId = "alpaca-read" }], Now, StaleAfter).Single();
 
         var orders = Row(report, ProviderCapabilityKind.OrderExecution);
         orders.Entitlement.Should().Be(Report.ReportedAllowed);
@@ -206,7 +207,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
                 State(FundAccountA, "PA-9", tradingBlocked: false, accountBlocked: false),
                 State(FundAccountB, "PA-1", tradingBlocked: false, accountBlocked: false) with { ProviderId = "ibkr" }
             ],
-            Now).Single();
+            Now, StaleAfter).Single();
 
         report.Accounts.Should().BeEmpty();
         report.UnmatchedAccounts.Should().BeEquivalentTo(
@@ -238,7 +239,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         };
         var flexState = gatewayState with { FundAccountId = FundAccountB, ConnectionId = "ib-statements" };
 
-        var reports = Report.Build(capabilities, [gatewayState, flexState], Now);
+        var reports = Report.Build(capabilities, [gatewayState, flexState], Now, StaleAfter);
 
         var gateway = reports.Single(report => report.ConnectionId == "ib-gateway");
         gateway.UnmatchedAccounts.Should().BeEmpty();
@@ -256,7 +257,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         var reports = Report.Build(
             capabilities,
             [State(FundAccountB, "PA-1", true, true) with { ConnectionId = "another-tenants-connection" }],
-            Now);
+            Now, StaleAfter);
 
         var report = reports.Should().ContainSingle().Subject;
         report.ConnectionId.Should().Be("alpaca-paper");
@@ -277,7 +278,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
                 State(FundAccountA, "PA-1", true, false) with { ConnectionId = null },
                 State(FundAccountB, "PA-1", true, false) with { ConnectionId = " " }
             ],
-            Now).Single();
+            Now, StaleAfter).Single();
 
         report.Accounts.Should().BeEmpty();
         report.UnmatchedAccounts.Should().BeEmpty();
@@ -296,8 +297,8 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
             CompletenessIssues = ["Account trading restrictions were not reported."]
         };
 
-        var unblocked = Report.Build(capabilities, [incomplete], Now).Single();
-        var blocked = Report.Build(capabilities, [incomplete with { TradingBlocked = true }], Now).Single();
+        var unblocked = Report.Build(capabilities, [incomplete], Now, StaleAfter).Single();
+        var blocked = Report.Build(capabilities, [incomplete with { TradingBlocked = true }], Now, StaleAfter).Single();
 
         var orders = Row(unblocked, ProviderCapabilityKind.OrderExecution);
         orders.Entitlement.Should().Be(Report.NotReported);
@@ -313,7 +314,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
 
-        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", false, false)], Now).Single();
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", false, false)], Now, StaleAfter).Single();
 
         foreach (var capability in new[]
                  {
@@ -337,7 +338,109 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     [Fact]
     public void NoConnections_YieldNoReports()
     {
-        Report.Build([], [State(FundAccountA, "PA-1", false, false)], Now).Should().BeEmpty();
+        Report.Build([], [State(FundAccountA, "PA-1", false, false)], Now, StaleAfter).Should().BeEmpty();
+    }
+
+    // An "allowed" verdict from an old report is what the broker last said, not what it says now.
+    [Fact]
+    public async Task AReportOlderThanTheSyncLimit_KeepsItsVerdict_AndIsMarkedStale()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var readAt = Reported.AddMinutes(49);
+
+        var report = Report.Build(
+            capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)], readAt, StaleAfter).Single();
+
+        report.StaleAfterMinutes.Should().Be(30);
+        report.Accounts.Should().ContainSingle().Which.Freshness.Should().Be(BrokerObservationFreshnessDto.Stale);
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.ReportedAllowed, "the institution did say so; its age is stated beside it");
+        orders.StaleEvidence.Should().BeTrue();
+        orders.EntitlementReason.Should().EndWith(
+            "The report for account 'PA-1' is older than the sync's staleness limit or dated in the future, so this is what the institution last said and not what it says now.");
+        report.Notes.Should().Contain(
+            "1 of 1 account report is older than 30 minutes, or dated in the future. What the institution reports now may differ; sync the account to find out.");
+        Row(report, ProviderCapabilityKind.AccountPositions).StaleEvidence.Should().BeFalse(
+            "a read capability has no permission verdict to age");
+    }
+
+    [Fact]
+    public async Task AReportWithinTheLimit_IsCurrent_AndCarriesNoStaleWarning()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(
+            capabilities, [State(FundAccountA, "PA-1", false, false)], Reported.AddMinutes(30), StaleAfter).Single();
+
+        report.Accounts.Should().ContainSingle().Which.Freshness.Should().Be(BrokerObservationFreshnessDto.Current,
+            "a report exactly at the limit is still within it");
+        Row(report, ProviderCapabilityKind.OrderExecution).StaleEvidence.Should().BeFalse();
+        report.Notes.Should().NotContain(note => note.Contains("older than"));
+    }
+
+    [Fact]
+    public async Task OneStaleAccountAmongTwo_AgesTheVerdict_AndNamesOnlyThatAccount()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+        var readAt = Reported.AddMinutes(40);
+
+        var report = Report.Build(
+            capabilities,
+            [
+                State(FundAccountA, "PA-1", false, false),
+                State(FundAccountB, "PA-2", false, false) with { ReportedAt = readAt.AddMinutes(-2) }
+            ],
+            readAt, StaleAfter).Single();
+
+        report.Accounts.Select(account => account.Freshness).Should().Equal(
+            BrokerObservationFreshnessDto.Stale, BrokerObservationFreshnessDto.Current);
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.StaleEvidence.Should().BeTrue();
+        orders.EntitlementReason.Should().Contain("The report for account 'PA-1' is older than").And.NotContain("'PA-2' is older than");
+        report.Notes.Should().Contain(note => note.StartsWith("1 of 2 account reports is older than 30 minutes"));
+    }
+
+    [Fact]
+    public async Task AReportDatedInTheFuture_IsNotCurrent_AndAFailedSyncIsNotReported()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+
+        var report = Report.Build(
+            capabilities,
+            [
+                State(FundAccountA, "PA-1", false, false) with { ReportedAt = Now.AddMinutes(6) },
+                State(FundAccountB, "PA-2", null, null) with { ReportedAt = null }
+            ],
+            Now, StaleAfter).Single();
+
+        report.Accounts.Select(account => account.Freshness).Should().Equal(
+            BrokerObservationFreshnessDto.Stale, BrokerObservationFreshnessDto.NotReported);
+        Row(report, ProviderCapabilityKind.OrderExecution).EntitlementReason.Should()
+            .Contain("'PA-1' is older than").And.NotContain("'PA-2' is older than", "an account with no report has nothing to age");
+    }
+
+    [Fact]
+    public async Task AStaleBlockedReport_KeepsItsBlockedVerdictAndItsConflict()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var blocked = State(FundAccountA, "PA-1", tradingBlocked: true, accountBlocked: false);
+
+        var fresh = Row(Report.Build(capabilities, [blocked], Now, StaleAfter).Single(), ProviderCapabilityKind.OrderExecution);
+        var stale = Row(Report.Build(capabilities, [blocked], Reported.AddHours(3), StaleAfter).Single(), ProviderCapabilityKind.OrderExecution);
+
+        stale.Entitlement.Should().Be(Report.ReportedBlocked);
+        stale.Conflict.Should().BeTrue("an old block is still the last thing the institution said");
+        stale.StaleEvidence.Should().BeTrue();
+        fresh.StaleEvidence.Should().BeFalse();
+        stale.EntitlementReason.Should().StartWith(fresh.EntitlementReason);
+    }
+
+    [Fact]
+    public void ANonPositiveStalenessLimit_IsRefused()
+    {
+        var build = () => Report.Build([], [], Now, TimeSpan.Zero);
+
+        build.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     // ---- Fixtures ----

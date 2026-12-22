@@ -2,6 +2,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
 import type { BondPortfolioRiskRequest, BondPortfolioRiskResult, BondPortfolioScenarioSummary, BondRateSpreadAttribution } from "@/types/bond-workflow.types";
 import { DenseDataTable, type DenseDataTableColumn } from "./ui-kit-primitives";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 const scenarioNames: Record<string, string> = {
   "parallel-up": "Parallel rates up",
@@ -45,7 +46,7 @@ export function AccountBondRiskResult({ result, request }: { result: BondPortfol
         <div><dt className="text-muted-foreground">Parallel rate shock</dt><dd>{bondDecimalText(request.parallelShiftBps)} bp</dd></div>
         <div><dt className="text-muted-foreground">Credit spread widening</dt><dd>{bondDecimalText(request.spreadWideningBps)} bp</dd></div>
         <div><dt className="text-muted-foreground">Combined rate and spread scenario</dt><dd>{request.includeCombinedRateSpread ? "Included with the same two shocks" : "Not requested"}</dd></div>
-        <div><dt className="text-muted-foreground">Economic date</dt><dd>{request.context.asOf}</dd></div>
+        <div><dt className="text-muted-foreground">Economic date</dt><dd><AsOfText value={request.context.asOf} /></dd></div>
         <div><dt className="text-muted-foreground">Settlement date</dt><dd>{request.context.settlementDate ?? "Unavailable"}</dd></div>
         <div><dt className="text-muted-foreground">Information cutoff</dt><dd>{request.context.knownAt ?? "Unavailable"}</dd></div>
       </dl>

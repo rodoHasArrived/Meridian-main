@@ -6,6 +6,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
+import { formatDecimal } from "@/lib/format";
 
 export interface HistogramBin {
   x0: number;
@@ -71,7 +72,7 @@ export function Histogram({
   signed = true,
   showMean = true,
   mean: meanProp = null,
-  valueFmt = (v) => v.toFixed(1),
+  valueFmt = (v) => formatDecimal(v, 1),
   countFmt = (c) => String(c),
   xTicks = 7,
   ariaLabel = "Distribution histogram",
