@@ -8,6 +8,7 @@ import { AXIS_LABEL_STYLE, fitValueTicks, selectTimeTickIndices, timeTickFormatt
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface TimeSeriesPoint {
   /** Position on the time axis: an index into `labels`. */
@@ -97,7 +98,7 @@ export function TimeSeriesChart({
   series,
   thresholds = [],
   markers = [],
-  valueFmt = (value) => value.toFixed(2),
+  valueFmt = (value) => formatDecimal(value, 2),
   crosshairIndex = null,
   onCrosshairChange,
   showTimeAxis = true,
@@ -150,7 +151,7 @@ export function TimeSeriesChart({
   const x = (index: number) => plotL + index * ((plotR - plotL) / denom);
   const y = (value: number) => plotT + (top - value) * ((plotB - plotT) / (top - bottom || 1));
   const path = (segment: Array<{ index: number; value: number }>) =>
-    segment.map((point, position) => `${position === 0 ? "M" : "L"}${x(point.index).toFixed(1)},${y(point.value).toFixed(1)}`).join(" ");
+    segment.map((point, position) => `${position === 0 ? "M" : "L"}${formatFixed(x(point.index), 1)},${formatFixed(y(point.value), 1)}`).join(" ");
 
   const vTicks = fitValueTicks(bottom, top, valueTicks, plotB - plotT);
   const timeTickIndices = selectTimeTickIndices(count, plotR - plotL, timeTicks);
@@ -232,7 +233,7 @@ export function TimeSeriesChart({
           <g key={k} data-series={line.label}>
             {line.fillToZero ? segments.map((segment, s) => (
               <path key={`a${s}`} fill={line.color} opacity="0.14"
-                d={`M${x(segment[0]!.index).toFixed(1)},${y(0).toFixed(1)} ${path(segment).replace(/^M/, "L")} L${x(segment[segment.length - 1]!.index).toFixed(1)},${y(0).toFixed(1)} Z`} />
+                d={`M${formatFixed(x(segment[0]!.index), 1)},${formatFixed(y(0), 1)} ${path(segment).replace(/^M/, "L")} L${formatFixed(x(segment[segment.length - 1]!.index), 1)},${formatFixed(y(0), 1)} Z`} />
             )) : null}
             {segments.map((segment, s) => segment.length === 1 ? (
               <circle key={s} cx={x(segment[0]!.index)} cy={y(segment[0]!.value)} r="1.3" fill={line.color} />

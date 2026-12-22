@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { formatCurrency } from "@/lib/format";
 import type { MarginControlAccount } from "@/types";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 export function marginAccountKey(account: MarginControlAccount): string {
   return `${account.providerId}:${account.accountId}`;
@@ -49,7 +50,7 @@ export function MarginComparisonOverview({ accounts, selectedId, onSelect }: {
         { id: "account", label: "Account / source state", className: "min-w-[240px]", render: (account) =>
           <button type="button" className="text-left underline decoration-border underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-pressed={selectedId === marginAccountKey(account)} onClick={() => onSelect(account)}>
             <span className="font-semibold">{account.providerId} · {account.accountId}</span><span className="block text-muted-foreground">{account.snapshotPhase} · {account.certificationState} · {account.riskLevel}</span>
-            <span className="block font-mono text-xs text-muted-foreground">As of {account.asOf}</span>
+            <span className="block font-mono text-xs text-muted-foreground">As of <AsOfText value={account.asOf} /></span>
           </button>
         },
         { id: "requirement", label: `${metric === "maintenance" ? "Maintenance" : "Initial"} requirement`, className: "w-[35%] min-w-[240px]", render: (account) => {

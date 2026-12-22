@@ -19,6 +19,7 @@ import type {
   PreparerAttestationEvidenceProjection
 } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
+import { TimeText } from "@/components/ui/time-text";
 
 export function AmountPassportRail({ onClose, width, children }: { onClose: () => void; width: number; children: ReactNode }) {
   const viewport = useMemo(() => window.matchMedia?.(`(max-width: ${width}rem)`), [width]);
@@ -113,7 +114,7 @@ function LedgerAmountProofContent({ selection }: { selection: LedgerAmountSelect
         {blocked || supporting.length === 0 ? <p>No current retained supporting evidence is available for this amount.</p> : supporting.map((item) => (
           <article key={item.evidenceId} className="rounded-md border border-border/70 p-3">
             <p className="font-semibold">{item.label}</p>
-            <p className="text-xs text-muted-foreground">{item.kind} · {item.sourceSystem} · {item.retainedAt}</p>
+            <p className="text-xs text-muted-foreground">{item.kind} · {item.sourceSystem} · <TimeText value={item.retainedAt} precision="second" /></p>
             <p className="break-all font-mono text-xs">{item.evidenceId}</p>
             {item.contentHash ? <p className="break-all font-mono text-xs">{item.contentHash}</p> : null}
             {(proof.subjectId.startsWith("report:") || proof.subjectId.startsWith("trial-balance:")) && item.sourceScope && item.sourceSubjectId ? (

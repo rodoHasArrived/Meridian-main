@@ -124,10 +124,6 @@ function readAccountingViewModel() {
   return readFileSync(resolve(process.cwd(), "src/screens/accounting-screen.view-model.ts"), "utf8");
 }
 
-function readDesignSystemPrimitives() {
-  return readFileSync(resolve(process.cwd(), "src/design-system/primitives.tsx"), "utf8");
-}
-
 function readReferenceWorkbenchPreview() {
   return readFileSync(resolve(process.cwd(), "../../../Meridian Design System/preview/reference-workbench.html"), "utf8");
 }
@@ -212,7 +208,6 @@ describe("dashboard design-system contract", () => {
     };
     const componentNames = new Set(manifest.components.map((component) => component.name));
     const bridge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/assets.ts");
-    const primitives = readDesignSystemPrimitives();
     const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx");
     const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx");
     const status = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/status.tsx");
@@ -245,9 +240,6 @@ describe("dashboard design-system contract", () => {
     expect(bridge).toContain("DESIGN_SYSTEM_MANIFEST_FILE");
     expect(bridge).toContain("DESIGN_SYSTEM_SHELL_ASSET_MAPPINGS");
     expect(bridge).toContain("DESIGN_SYSTEM_CORE_COMPONENTS");
-    expect(primitives).toContain('export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button"');
-    expect(primitives).toContain('export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge"');
-    expect(primitives).toContain('export { DesignSystemTrustStrip } from "@/design-system/trust-strip"');
     expect(button).toContain("export const DesignSystemButton");
     expect(badge).toContain("export function DesignSystemBadge");
     expect(badge).toContain("mds-badge__dot");
@@ -263,7 +255,9 @@ describe("dashboard design-system contract", () => {
     expect(topbar).toContain("DesignSystemMasthead");
     expect(nav).toContain("DesignSystemNavRail");
     expect(nav).toContain("meridianWorkspaceIconAssets[item.key]");
-    expect(primitives).not.toContain("../../../Meridian Design System/components");
+    for (const adapter of [button, badge, status, masthead, navRail]) {
+      expect(adapter).not.toContain("../../../Meridian Design System/components");
+    }
     expect(statusBar).toContain("export function WorkstationStatusBar");
     expect(trialBalance).toContain("export function TrialBalanceTable");
     expect(aging).toContain("export function AgingTable");
@@ -827,10 +821,10 @@ describe("dashboard design-system contract", () => {
       "button.tsx",
       "checkbox.tsx",
       "context-menu.tsx",
+      "dialog.tsx",
       "eyebrow.tsx",
       "form.tsx",
       "input.tsx",
-      "modal.tsx",
       "multi-select.tsx",
       "panel-surface.tsx",
       "select.tsx",
@@ -871,9 +865,11 @@ describe("dashboard design-system contract", () => {
   });
 
   it("exposes dashboard-native design-system primitive adapters for the shell and core controls", () => {
-    expect(existsSync(resolve(process.cwd(), "src/design-system/primitives.tsx"))).toBe(true);
+    // Retired compatibility modules (DS-01): consumers import the owning module.
+    for (const retired of ["design-system/primitives.tsx", "components/ui/modal.tsx", "components/ui/gauge.tsx"]) {
+      expect(existsSync(resolve(process.cwd(), "src", retired)), retired).toBe(false);
+    }
 
-    const primitives = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives.tsx");
     const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx");
     const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx");
     const status = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/status.tsx");
@@ -883,20 +879,6 @@ describe("dashboard design-system contract", () => {
     const tokens = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/tokens.ts");
     const bridge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/assets.ts");
     const implementation = [button, badge, status, masthead, trustStrip, navRail, tokens].join("\n");
-
-    // `primitives.tsx` remains the compatibility barrel while the adapters live in
-    // per-component modules.
-    for (const reexport of [
-      'export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button"',
-      'export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge"',
-      'DesignSystemStatus',
-      'DesignSystemMasthead',
-      'export { DesignSystemTrustStrip } from "@/design-system/trust-strip"',
-      'DesignSystemNavRail',
-      'export { DESIGN_SYSTEM_SHELL_TOKEN_CONTRACT } from "@/design-system/tokens"'
-    ]) {
-      expect(primitives).toContain(reexport);
-    }
 
     // The primitive adapters are all present and typed.
     for (const symbol of [
@@ -946,7 +928,7 @@ describe("dashboard design-system contract", () => {
     // The rail composes the design-system rail class contract; the shell masthead renders
     // the design-system masthead adapter directly, and the WorkstationTopbar live-adapter
     // name keeps resolving through a delegating wrapper. Live consumers import the owning
-    // module: the primitives barrel is deprecated in the component registry (DS-01).
+    // module: the primitives compatibility barrel is retired (DS-01).
     expect(nav).toContain('import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/nav-rail"');
     expect(nav).toContain("<DesignSystemNavRail");
     expect(nav).toContain("designSystemNavRailClasses.item");
