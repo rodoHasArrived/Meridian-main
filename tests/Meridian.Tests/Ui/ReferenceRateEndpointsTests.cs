@@ -59,12 +59,31 @@ public sealed class ReferenceRateEndpointsTests
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    private static async Task<WebApplication> CreateAppAsync(UserPermission permissions, IReferenceFxFixingSource fx)
+    [Fact]
+    public async Task SecondPublisher_IsListedWithItsOwnTerms_AndIsNeverChosenForACallerThatNamesNone()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports, new SyntheticFxSource(),
+            new SyntheticFxSource { Name = "acme-bank" });
+        var client = app.GetTestClient();
+
+        var sources = await client.GetFromJsonAsync<List<ReferenceRateSourceDto>>("/api/reference-rates/sources", Json);
+        sources!.Where(static s => s.Kind == ReferenceRateSourceKind.ExchangeRateFixings).Select(static s => s.Name).Should().Equal("acme-bank", "ecb");
+
+        var unnamed = await client.GetAsync("/api/reference-rates/fx/resolve?from=GBP&to=USD&date=2026-11-30");
+        unnamed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await unnamed.Content.ReadAsStringAsync()).Should().Contain("acme-bank, ecb");
+        (await client.GetFromJsonAsync<ReferenceFxResolutionDto>(
+            "/api/reference-rates/fx/resolve?source=acme-bank&from=GBP&to=USD&date=2026-11-30", Json))!.Status
+            .Should().Be(ReferenceFxResolutionStatus.Resolved);
+    }
+
+    private static async Task<WebApplication> CreateAppAsync(UserPermission permissions, params IReferenceFxFixingSource[] fx)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<ISecurityRateObservationProvider>(new NewYorkFedReferenceRateProvider(new HttpClient(new RefusingHandler())));
-        builder.Services.AddSingleton(fx);
+        foreach (var source in fx)
+            builder.Services.AddSingleton(source);
         builder.Services.AddMutationRateLimiter(forceEnable: false);
         var app = builder.Build();
         app.Use(async (context, next) =>
@@ -90,7 +109,7 @@ public sealed class ReferenceRateEndpointsTests
     private sealed class SyntheticFxSource : IReferenceFxFixingSource
     {
         public bool Fail { get; init; }
-        public string Name => "ecb";
+        public string Name { get; init; } = "ecb";
         public string DisplayName => "Synthetic ECB";
         public string BaseCurrency => "EUR";
 

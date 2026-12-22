@@ -63,8 +63,52 @@ public sealed partial class TradingOperatorReadinessService
                 : string.Join(" ", reasons),
             portfolio,
             reasons,
-            await ResolveAffectedBrokerageRunsAsync(fundAccountId, scope, ready, ct).ConfigureAwait(false));
+            await ResolveAffectedBrokerageRunsAsync(fundAccountId, scope, ready, ct).ConfigureAwait(false))
+        {
+            OrdersAwaitingBrokerEvidence = fundAccountId.HasValue && Resolve<IOrderManager>() is OrderManagementSystem oms
+                ? DescribeOrdersAwaitingBrokerEvidence(oms.GetOrdersAwaitingBrokerEvidence(fundAccountId))
+                : null
+        };
     }
+
+    /// <summary>
+    /// Words each retained order whose broker outcome is unknown. Says only what the retained
+    /// state establishes: which outcome is open and how much of the order is not confirmed.
+    /// </summary>
+    internal static IReadOnlyList<TradingBrokerageOrderAwaitingEvidenceDto> DescribeOrdersAwaitingBrokerEvidence(
+        IReadOnlyList<BrokerageOrderAwaitingEvidence> orders) =>
+        orders.Select(static order =>
+        {
+            var state = order.State;
+            var (uncertainty, detail) = order.HasPendingAmendment
+                ? ("AmendmentOutcome", "A replace was sent and the broker has not confirmed whether it took effect. The original terms may still be working, and the replace may have changed the quantity that can fill.")
+                : state.Status switch
+                {
+                    OrderStatus.PendingNew when order.BrokerOrderId is null => ("SubmissionOutcome",
+                        "The order was handed to the broker connection and no acknowledgement has been retained. It may be in flight, working at the broker, or never have arrived; it must not be sent again."),
+                    OrderStatus.PendingCancel => ("CancelOutcome",
+                        "A cancel was sent and the broker has not confirmed it. The order may still fill."),
+                    OrderStatus.Filled or OrderStatus.Cancelled or OrderStatus.Rejected or OrderStatus.Expired => ("TerminalOutcomeUnverified",
+                        "The order was last processed as finished, and that has not been confirmed against the broker since. A fill may exist that is not booked here."),
+                    _ => ("WorkingOrderUnverified",
+                        "The last processed state has not been confirmed against the broker since it was retained. Fills may have occurred that are not booked here.")
+                };
+            return new TradingBrokerageOrderAwaitingEvidenceDto(
+                state.OrderId,
+                order.BrokerOrderId,
+                state.Symbol,
+                state.Side.ToString(),
+                state.Quantity,
+                state.FilledQuantity,
+                Math.Max(0m, state.Quantity - state.FilledQuantity),
+                state.Status.ToString(),
+                uncertainty,
+                detail,
+                state.StrategyId,
+                state.RunId,
+                state.CreatedAt,
+                state.LastUpdatedAt);
+        }).ToArray();
 
     private async Task<IReadOnlyList<TradingBrokerageAffectedRunDto>> ResolveAffectedBrokerageRunsAsync(
         Guid? fundAccountId,

@@ -443,19 +443,33 @@ public static partial class AccountingSystemEndpoints
             }
 
             var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-            var result = await service
-                .ReconcileLatestAsync(
-                    providerId,
-                    fundProfileId,
-                    ledgerBookId,
-                    context.RequestAborted,
-                    tenantContext.TenantId,
-                    tenantContext.CompanyId)
-                .ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
+            try
+            {
+                var result = await service
+                    .ReconcileLatestAsync(
+                        providerId,
+                        fundProfileId,
+                        ledgerBookId,
+                        context.RequestAborted,
+                        tenantContext.TenantId,
+                        tenantContext.CompanyId)
+                    .ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = [ex.Message] });
+            }
+            catch (InvalidOperationException ex)
+            {
+                // An unusable mapping or ledger-book basis is a state the operator can correct.
+                return Results.Conflict(new { error = ex.Message });
+            }
         })
         .WithName("GetLatestAccountingSystemReconciliation").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
         .Produces<AccountingSystemReconciliationSummaryDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status403Forbidden)
         .RequireFundProfileTenantScope(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure);
 

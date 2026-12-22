@@ -87,7 +87,8 @@ const livePromotionEvidenceReferences = [
   "EXCEPTION_HANDLING_REVIEWED:exceptions/live-readiness",
   "ROLLBACK_KILL_SWITCH_REVIEWED:controls/kill-switch/live-readiness",
   "AUDIT_RETENTION_REVIEWED:audit-retention/live-readiness",
-  "LIVE_OVERRIDE_REVIEWED:manual-override/override-9"
+  "LIVE_OVERRIDE_REVIEWED:manual-override/override-9",
+  "PAPER_EXECUTION_MODEL_REVIEWED:paper-match/1+paper-cost/1"
 ];
 
 const paperPromotionEvidenceReferences = paperPromotionApprovalChecklist.map(
@@ -2482,7 +2483,8 @@ describe("trading promotion gate view model", () => {
         "Exception handling",
         "Rollback/kill-switch",
         "Audit retention",
-        "Live override"
+        "Live override",
+        "Paper execution model"
       ]);
       expect(checklist.find((item) => item.id === "broker-execution-reconciliation")).toMatchObject({
         label: "Broker order parity",

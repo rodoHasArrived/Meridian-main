@@ -1,3 +1,4 @@
+using Meridian.Contracts.ReferenceRates;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Declarative;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,35 @@ public static partial class ProviderServiceExtensions
                 () => sp.GetService<ProviderRegistry>()?.GetBackfillProvider(instanceId) as DeclarativeHistoricalDataProvider));
             published.Add(instanceId);
             log?.Information("Declarative connector instance {InstanceId} publishes corporate actions (lineage {Lineage})", instanceId, lineage);
+        }
+
+        return published;
+    }
+
+    /// <summary>
+    /// Publishes the exchange-rate fixing capability of every configured declarative instance that
+    /// declares one as an ordinary <see cref="IReferenceFxFixingSource"/>. As above, discovery reads
+    /// definitions only. The instance is activated by its first request, on the host's shared runtime.
+    /// </summary>
+    internal static IReadOnlyList<string> AddDeclarativeReferenceFxSources(
+        IServiceCollection services,
+        AppConfig registrationConfig,
+        ILogger? log = null,
+        Func<string, string>? readDefinition = null)
+    {
+        var configured = registrationConfig.Backfill?.DeclarativeConnectors;
+        if (configured is not { Length: > 0 })
+            return [];
+
+        var published = new List<string>();
+        foreach (var descriptor in DeclarativeConnectorRuntime.Shared.Discover(configured, readDefinition).Instances
+                     .Where(static d => d.Spec.FxFixings is not null))
+        {
+            services.AddSingleton<IReferenceFxFixingSource>(sp => new DeclarativeReferenceFxSource(descriptor,
+                sp.GetService<DeclarativeConnectorRuntime>() ?? DeclarativeConnectorRuntime.Shared, log));
+            published.Add(descriptor.Provenance.InstanceId);
+            log?.Information("Declarative connector instance {InstanceId} publishes exchange-rate fixings against {BaseCurrency}",
+                descriptor.Provenance.InstanceId, descriptor.Spec.FxFixings!.BaseCurrency);
         }
 
         return published;

@@ -100,12 +100,12 @@ public static class DeclarativeConnectorEndpoints
 
             if (request is null)
                 return Results.Json(new DeclarativeConnectorPreviewResult(false,
-                    [new("$", "invalid-request", "Supply {definition, symbol, from?, to?, samplePages[]} as JSON.")]), jsonOptions);
+                    [new("$", "invalid-request", "Supply {definition, symbol, from?, to?, samplePages[]} as JSON, or {definition, currencies[], from, to, samplePages[]} for exchange-rate fixings.")]), jsonOptions);
             return Results.Json(await DeclarativeConnectorCatalogService.PreviewAsync(request, ct).ConfigureAwait(false), jsonOptions);
         })
         .WithName("PreviewDeclarativeConnectorDefinition")
         .RequirePermission(UserPermission.ManageProviders)
-        .WithDescription("Runs a connector definition against pasted sample responses through the production admission pipeline and returns the requests it would send (credentials masked), the bars it would admit and every refusal. Contacts no provider, reads no secret, registers and retains nothing.")
+        .WithDescription("Runs a connector definition against pasted sample responses through the production admission pipeline and returns the requests it would send (credentials masked), the bars or exchange-rate fixings it would admit and every refusal. Contacts no provider, reads no secret, registers and retains nothing.")
         .Produces<DeclarativeConnectorPreviewResult>(200)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 

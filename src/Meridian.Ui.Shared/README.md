@@ -11,6 +11,14 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+Margin stress execution accepts an optional retained source run and exposes a comparison POST
+through `WorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
+tenant/company context, current owner registry and calculation rate limit. The Risk service owns
+all calculation, frozen-input validation and comparison eligibility. A hidden source/candidate is
+not found; incompatible visible evidence returns no deltas. These routes retain analytical
+artifacts only and have no financial-action dependency. See [the shared contract and browser
+procedure](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Submitting C# at `/api/quant/run` requires a separate `ExecuteResearchCode` grant.
 See [QuantScript isolation](../Meridian.QuantScript/README.md#isolated-execution-boundary).
 Independently authenticated callbacks, grant exchanges and shutdown requests accept at most
