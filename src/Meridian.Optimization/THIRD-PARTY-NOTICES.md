@@ -57,7 +57,7 @@ source-availability declarations and the distinction between analytical allocati
 changes. PyPortfolioOpt's MIT-licensed
 [`DiscreteAllocation.lp_portfolio`](https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/discrete_allocation.py)
 informed the absolute-deviation formulation; its code is not copied, linked or executed. Regression
-ownership: `WholeUnitAllocatorTests` (exhaustive enumeration of 400 seeded cases) and the whole-unit case in `ScriptRunnerTests`.
+ownership: `WholeUnitAllocatorTests` (exhaustive enumeration of about 1,000 seeded cases) and the whole-unit case in `ScriptRunnerTests`.
 
 ### License text
 

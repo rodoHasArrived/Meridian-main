@@ -55,13 +55,15 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   availability, source/version and synthetic/historical/hypothetical origin. Missing returns,
   mixed currency and unsupported precision cannot become a usable allocation.
 - `Portfolio/WholeUnitAllocator` — turns target weights into whole tradable quantities (HiGHS MIP) that
-  cost no more than available cash less an optional reserve. It supports quantity increments,
-  multipliers, existing holdings, quantity limits, and per-unit and proportional fees. It minimises
-  the total absolute gap between final and target value across assets and cash (before fees), plus fees.
-  Sales are off by default, and sale proceeds fund purchases only when requested. Weights are never
-  rescaled. The published plan is recomputed in decimal, must meet every limit exactly, and must not be
-  worse than the `RoundDown` or `Greedy` comparison methods. Minimum or per-order fees, taxes, accrued
-  interest, spreads and settlement timing are not modelled.
+  settled cash can pay for, less an optional reserve. It supports quantity increments, multipliers, existing
+  holdings, quantity limits, bid/ask spread, accrued interest, proportional, minimum and per-order fees,
+  purchase and gain tax, settlement dates and margined short positions. It minimises the total absolute gap
+  between final and target value across assets and cash (before costs), plus costs. Sales, use of sale proceeds
+  and shorts are off by default. New short proceeds are margin and never fund a purchase. Price age is checked
+  unless the caller accepts unchecked prices. Weights are never rescaled. The published plan is recomputed in
+  decimal, must meet every limit exactly, and must not be worse than the `RoundDown` or `Greedy` methods.
+  Market impact, borrow costs and lot choice are not modelled. See the
+  [operator guide](../../docs/operators/whole-unit-allocation.md).
 - `CashFlowMatching/CashFlowMatchingOptimizer` — minimum-cost dedicated portfolio (LP, or MIP with
   whole lots) that funds dated liabilities from supplied per-unit instrument cash flows, then
   re-verifies the published holdings as a decimal cash ledger in the request currency.

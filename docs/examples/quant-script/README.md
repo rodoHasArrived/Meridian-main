@@ -129,5 +129,6 @@ across both assets and cash, plus fees:
 | Optimized | 3 | 1 | 10 | 100 + 110 + 10 = 220 |
 
 Weights are fractions of cash plus current holdings, so set `CurrentQuantity` for anything already held.
-Only purchases are proposed unless `AllowSales` is set. Prices are used as supplied; the script does not
-check how old they are. The result is a proposal and places no order.
+Only purchases are proposed unless `AllowSales` is set. Prices older than `MaximumPriceAge` at `EvaluatedAt`
+are refused. The [operator guide](../../operators/whole-unit-allocation.md) covers fees, spread, tax,
+settlement dates and shorts, and the browser and desktop screens. The result is a proposal and places no order.

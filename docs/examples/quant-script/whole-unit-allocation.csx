@@ -8,7 +8,10 @@ var request = new WholeUnitAllocationRequest("USD", 1_000m, new[]
     new WholeUnitAsset("B", "USD", 0.20m, 90m),
 })
 {
+    // Price age is checked. A live script would use DateTimeOffset.UtcNow for EvaluatedAt.
     PricesAsOf = new DateTimeOffset(2026, 12, 22, 21, 0, 0, TimeSpan.Zero),
+    EvaluatedAt = new DateTimeOffset(2026, 12, 23, 14, 30, 0, TimeSpan.Zero),
+    MaximumPriceAge = TimeSpan.FromHours(24),
     PriceSource = "Synthetic closing prices",
 };
 var result = AllocateWholeUnits(request);
