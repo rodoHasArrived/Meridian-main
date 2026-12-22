@@ -42,7 +42,9 @@ posting a journal or executing a payment.
 | Preview/prepare coupon recognition | `POST /bond-accounting/coupon-preview`, `POST /bond-accounting/coupon-prepare` |
 
 Reference routes under `/api/reference-data/bonds` include `POST /screen`,
-`POST /{securityId}/workflow`, `POST /comparisons/preview`, `GET /connection-readiness` and
+`POST /{securityId}/workflow`, `POST /comparisons/preview`, `POST /opportunities/screen`,
+`GET`/`POST /opportunities/studies`, `GET /opportunities/studies/{studyId}`,
+`POST /opportunities/studies/{studyId}/recheck`, `GET /connection-readiness` and
 `GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
 `POST /fred-observations/import` performs the reviewed typed intake below, and
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
@@ -160,6 +162,56 @@ missing and conflicting evidence in its coverage gaps.
   The stored request preserves the selected membership even if an individual calculation becomes
   unavailable. The criteria describe the researcher's selection and the reference screen cannot
   verify when its terms were recorded.
+
+### Price and order matching bonds
+
+After **Screen comparison bonds** runs, **Price and order matching bonds** evaluates every bond those
+filters match, up to 100, on quotes Meridian already retains. It answers which bonds yield enough at one
+settlement date, and which cannot be judged.
+
+1. Choose the settlement date, the kinds of quote to accept, the oldest quote allowed and, if you want
+   only one, a provider.
+2. Enter a minimum or maximum for any of: yield to worst, yield to maturity, yield over funding, spread
+   to curve, duration and quoted clean price. Enter rates as percentages. Blank criteria are ignored.
+3. For yield over funding, enter your own annual effective funding rate and its currency. It is subtracted
+   from yield to worst. Haircuts, margin, funding term and resets are not modelled.
+4. Choose the figure to order by and what to do when a figure is missing.
+
+| Standing | Meaning |
+| --- | --- |
+| Qualifies | Meets every criterion on every eligible quote |
+| Does not qualify | Fails a criterion on every eligible quote |
+| Depends on the quote | Meets the criteria on one eligible quote and fails on another |
+| Not enough data | Priced, but a figure a criterion needs is unavailable; the reason is shown |
+| No usable quote | Nothing retained is recent, timed, accepted and in the bond's currency |
+
+- **No provider is chosen.** The latest quote of each provider and category is read. An older quote never
+  replaces a latest one that is stale or expired. A bond whose quotes give different figures is not
+  ordered until you name a provider.
+- **Order stays within one currency and cash-flow basis.** Yields on forecast floating coupons are ordered
+  apart from yields on contractual cash flows. Ties share a position.
+- **Cutoffs apply to quotes and terms.** A quote recorded, published or timed after the cutoffs is not
+  read. A bond is left unjudged when the terms recorded by the knowledge cutoff are not the version the
+  filters matched.
+- **Settlement is not guessed.** A quote for another settlement date needs a retained discount curve to be
+  moved. Without one the yield is unavailable. Spread and duration always need that curve.
+- **Inflation-linked bonds are not priced here**, because a retained quote does not say whether it is real
+  or nominal. Use the comparison, where you choose.
+- **Excluded issuers** are flagged and kept off the shortlist. A bond with no recorded issuer is flagged
+  too, because the list cannot be checked against it.
+- A population over 100 bonds, or one that cannot be searched to the end, is refused rather than shortened.
+
+**Compare selected bonds on these quotes** opens the comparison below with the same cutoffs, settlement
+and quotes. A bond with several quotes opens without one, for you to choose.
+
+**Save study** retains the reviewed result for the company: criteria, bonds, quotes, figures and reasons.
+The server repeats the calculation first and refuses if the evidence has changed. Saving needs permission
+to manage strategies or modify the Security Master. A study is never rewritten. **Recheck the same
+criteria** runs them at a later date and lists bonds that now qualify, no longer qualify, or can no longer
+be judged, each with its figures and quotes before and after. A bond that lost its quote is listed as
+unjudged, not as failing. Nothing here places an order, changes a holding or selects a valuation price.
+
+### Call protection and quote evidence
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
 date. An expired discrete exercise does not remain an eligible call. Continuous rights, unmatched

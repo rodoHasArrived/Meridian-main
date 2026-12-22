@@ -7,7 +7,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { screenBonds } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
 import { defaultBondScreeningFilters, readBondScreeningFilters, saveBondScreeningFilters, type BondScreeningFilters } from "./bond-screening-filters";
-import type { BondScreeningPage, BondScreeningQuery } from "@/types/bond-workflow.types";
+import type { BondMarketObservation, BondScreeningPage, BondScreeningQuery } from "@/types/bond-workflow.types";
 import { TimeText } from "@/components/ui/time-text";
 import { AsOfText } from "@/components/ui/as-of-text";
 
@@ -15,6 +15,10 @@ export interface BondResearchShortlist {
   criteria: BondScreeningQuery;
   securityIds: string[];
   labels: Record<string, string>;
+  /** Set by a priced screen, so the comparison opens on the same dates and quotes. */
+  economicAsOf?: string;
+  settlementDate?: string;
+  quotes?: Record<string, BondMarketObservation>;
 }
 
 interface BondScreeningPanelProps {
@@ -23,6 +27,8 @@ interface BondScreeningPanelProps {
   currentSecurityId?: string;
   onCandidate?: (securityId: string) => void;
   onShortlist?: (shortlist: BondResearchShortlist) => void;
+  /** The filters behind the results on screen; null once they no longer apply. */
+  onScreened?: (query: BondScreeningQuery | null) => void;
   savedFiltersScope?: string;
   screen?: typeof screenBonds;
 }
@@ -34,7 +40,7 @@ function bondLabel(reference: BondScreeningPage["rows"][number]["reference"]) {
 }
 
 export function BondScreeningPanel({
-  asOf, knownAtUtc, currentSecurityId, onCandidate, onShortlist, savedFiltersScope, screen = screenBonds
+  asOf, knownAtUtc, currentSecurityId, onCandidate, onShortlist, onScreened, savedFiltersScope, screen = screenBonds
 }: BondScreeningPanelProps) {
   const id = useId();
   const [filters, setFilters] = useState(() => defaultBondScreeningFilters(asOf, knownAtUtc));
@@ -55,6 +61,7 @@ export function BondScreeningPanel({
     setQuery(null);
     setShortlist([]);
     setError(null);
+    onScreened?.(null);
   }
 
   function edit(field: keyof BondScreeningFilters, value: string) {
@@ -106,12 +113,14 @@ export function BondScreeningPanel({
     if (!next) {
       setResult(null);
       setShortlist([]);
+      onScreened?.(null);
     }
     setPending(true);
     try {
       const page = await screen(request, { signal: controller.signal, allowDevelopmentFallback: false });
       if (controller.signal.aborted) return;
       setQuery({ ...request, cursor: undefined });
+      if (!next) onScreened?.({ ...request, cursor: undefined });
       setResult(next && result ? {
         ...page,
         rows: [...result.rows, ...page.rows.filter((candidate) =>

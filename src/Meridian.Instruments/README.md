@@ -105,6 +105,12 @@ historical monitoring v1 and native forecast v2 retain their original replay rul
 Risk scenarios reuse the selected baseline request/version, and monitoring verifies each retained
 obligation's exact model evidence. Screening drops expired verified European/Bermudan exercises;
 continuous, ambiguous and unresolved calendar-adjusted rights remain conservative or unverified.
+`BondOpportunityService` joins `BondScreeningService` to retained quotes and `BondWorkflowService`, so
+matching bonds can be filtered and ordered on yield, spread and duration. It calculates nothing itself and
+never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`. See
+[priced bond screens](../../docs/operators/bond-workflows.md#price-and-order-matching-bonds) and
+`BondOpportunityEndpointsTests`.
+
 See [bond operations and limits](../../docs/operators/bond-workflows.md).
 
 New analytical requests default to workflow v3, replacing only the natural balloon in final-payment

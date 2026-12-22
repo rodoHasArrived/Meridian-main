@@ -55,6 +55,9 @@ internal static class BondWorkflowServiceRegistration
             sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),
             Meridian.Optimization.OptimizationEngine.CreateDefault(), sp.GetService<IBondReferenceService>()));
         services.TryAddSingleton<IBondScreeningService, BondScreeningService>();
+        services.TryAddSingleton<IBondOpportunityService, BondOpportunityService>();
+        services.TryAddSingleton<IBondOpportunityStudyStore>(sp =>
+            new FileBondOpportunityStudyStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<IBondPerformanceTransactionPopulationStore>(sp =>
             new FileBondPerformanceTransactionStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<BondPerformanceTransactionSource>();
