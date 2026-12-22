@@ -697,7 +697,11 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var store = StoreReturning(existing, incoming);
         var service = NewService(store);
 
-        await service.RecordConflictsForProjectionAsync(incoming, CancellationToken.None);
+        var opened = await service.RecordAndCollectConflictIdsAsync(incoming, CancellationToken.None);
+        opened.Should().ContainSingle();
+        var persisted = await service.GetConflictAsync(opened.Single(), CancellationToken.None);
+        persisted!.Status.Should().Be("Open");
+        (await service.RecordAndCollectConflictIdsAsync(incoming, CancellationToken.None)).Should().BeEmpty();
 
         var open = await service.GetOpenConflictsAsync(CancellationToken.None);
         open.Should().Contain(c => c.SecurityId == newId && c.FieldPath.Contains("Figi"));
