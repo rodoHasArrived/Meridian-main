@@ -23,6 +23,17 @@ public static class SetupAssistantEndpoints
             .Produces<SetupAssistantPlanDto>(200)
             .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
 
+        // Read-only and light enough for the workstations to call when an operator changes page.
+        app.MapGet(UiApiRoutes.SetupAssistantPageReadiness, async (string? page, SetupAssistantService service, CancellationToken ct) =>
+                SetupPageCapabilities.NormalizePage(page) is { } path
+                    ? Results.Ok(await service.EvaluatePageAsync(path, ct).ConfigureAwait(false))
+                    : Results.BadRequest(new { error = "A workstation page path such as /accounting is required." }))
+            .WithTags("Setup assistant")
+            .WithName("GetSetupAssistantPageReadiness")
+            .Produces<SetupPageReadinessDto>(200)
+            .Produces(400)
+            .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
+
         // Read-only, but it opens database connections, so the browser calls it only when the
         // operator asks for an assessment rather than on every page load.
         app.MapGet(UiApiRoutes.SetupAssistantUpgradeReadiness, async (SetupUpgradeReadinessService service, CancellationToken ct) =>

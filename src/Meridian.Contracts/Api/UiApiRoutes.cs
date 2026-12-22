@@ -981,6 +981,7 @@ public static class UiApiRoutes
     // Setup Assistant: host-evaluated capability readiness and personal setup progress
     public const string SetupAssistant = "/api/workstation/setup-assistant";
     public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
+    public const string SetupAssistantPageReadiness = "/api/workstation/setup-assistant/page-readiness";
     public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
