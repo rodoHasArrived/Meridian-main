@@ -1031,27 +1031,5 @@
       ]
     }
   },
-  "compatibility": [
-    {
-      "id": "meridian.browser.primitives-barrel",
-      "lifecycle": "deprecated",
-      "path": "src/Meridian.Ui/dashboard/src/design-system/primitives.tsx",
-      "replacement": "Import the named adapter from its owning module under src/design-system.",
-      "removalCondition": "Every production importer now uses its owning module. Remove the barrel once open PR branches are verified to add no new import (rule 13)."
-    },
-    {
-      "id": "meridian.browser.modal-adapter",
-      "lifecycle": "deprecated",
-      "path": "src/Meridian.Ui/dashboard/src/components/ui/modal.tsx",
-      "replacement": "Import Dialog, DialogContent, DialogHeader and DialogTitle from components/ui/dialog.tsx (meridian.Dialog).",
-      "removalCondition": "No production importer remains. Verify open PR branches add none (rule 13), then remove the adapter and its test."
-    },
-    {
-      "id": "meridian.browser.gauge-adapter",
-      "lifecycle": "deprecated",
-      "path": "src/Meridian.Ui/dashboard/src/components/ui/gauge.tsx",
-      "replacement": "Use Progress from components/ui/progress.tsx (meridian.ProgressBar); the portable Gauge was retired in 1.24.",
-      "removalCondition": "No production importer remains. Verify open PR branches add none (rule 13), then remove the adapter and its test."
-    }
-  ]
+  "compatibility": []
 }

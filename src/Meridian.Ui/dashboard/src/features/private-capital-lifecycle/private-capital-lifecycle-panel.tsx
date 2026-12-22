@@ -10,6 +10,7 @@ import { privateCapitalApi } from "./private-capital-records.api";
 import { ApiError } from "@/lib/api-errors";
 import { formatTaxDecimal, isTaxDecimalText } from "@/lib/ledger-tax-results-format";
 import { buildCapitalRows, capitalBarWidth, capitalMeasures } from "./private-capital-lifecycle.view-model";
+import { TimeText } from "@/components/ui/time-text";
 import type { PrivateCapitalChoices, PrivateCapitalEvidence, PrivateCapitalPreview, PrivateCapitalRecords,
   PrivateCapitalSnapshotInput } from "@/types/private-capital.types";
 
@@ -198,7 +199,7 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
           const value = event.target.value === "strategy" ? "strategy" : "vintage"; setGroup(value); setView("pcGroup", value);
         }}><option value="vintage">Vintage</option><option value="strategy">Strategy</option></Select></label>
         <PanelReload reload={() => { if (!locked && (error || !hasDraft)) setRefresh(value => value + 1); }} failed={Boolean(error)} busy={loading || locked} what="private-capital records" />
-        {data && <span className="text-xs text-muted-foreground">Read generated {data.generatedAt}</span>}
+        {data && <span className="text-xs text-muted-foreground">Read generated <TimeText value={data.generatedAt} precision="second" /></span>}
       </div>
       <fieldset className="flex flex-wrap items-end gap-3"><legend className="text-sm font-semibold">Filter retained commitments</legend>
         <label className="text-sm">Currency<Select value={currencyFilter} onChange={event => { setCurrencyFilter(event.target.value); setView("pcCurrency", event.target.value); }}><option value="">All currencies</option>{currencyOptions.map(value => <option key={value} value={value}>{value}</option>)}</Select></label>
@@ -241,7 +242,7 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
         <p>Commitment {chosen.commitment.commitmentId} · holder {chosen.commitment.holderEntityId} · currency {chosen.commitment.currency}</p>
         <p>Source {chosen.snapshot?.sourceReference ?? chosen.commitment.sourceReference} · financial as-of {chosen.snapshot?.asOfDate ?? "Unavailable"} · NAV valuation {chosen.snapshot?.navValuationDate ?? "Unavailable"}</p>
         <details><summary className="cursor-pointer">Observation history ({history.length})</summary>{history.map(item => <div key={item.snapshotId} className="my-2 border-l-2 pl-3">
-          <p>{item.snapshotId} · as-of {item.asOfDate} · recorded {item.recordedAt} by {item.recordedBy}</p>
+          <p>{item.snapshotId} · as-of {item.asOfDate} · recorded <TimeText value={item.recordedAt} precision="second" /> by {item.recordedBy}</p>
           <p>{capitalMeasures.map(([key, label]) => `${label}: ${textAmount(item[key])}`).join(" · ")}</p>
           <p>Evidence {item.evidence.documentId} · SHA-256 {item.evidence.contentHash}</p>
           {item.batchId && <a className="underline" href={`/api/private-capital/imports/${encodeURIComponent(item.batchId)}`} target="_blank" rel="noreferrer">Inspect original import and receipt</a>}

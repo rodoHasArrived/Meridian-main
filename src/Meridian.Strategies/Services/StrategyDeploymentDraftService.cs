@@ -331,7 +331,7 @@ public sealed class StrategyDeploymentDraftService(
             return $"must name a draft revision as {Tokens.EvidenceReferencePrefix}{{draftId}}@{{revision}}";
 
         // An unscoped caller has already been given the run; read drafts within the run's own scope.
-        var readScope = scope ?? RetainedScopeOf(sourceRun);
+        var readScope = scope ?? StrategyRunRepositoryVisibility.RetainedScopeOf(sourceRun);
         var load = await store.LoadAsync(ct).ConfigureAwait(false);
         if (load.UnreadableLines > 0)
         {
@@ -874,11 +874,6 @@ public sealed class StrategyDeploymentDraftService(
             ? run
             : null;
     }
-
-    private static StrategyRunReadScope RetainedScopeOf(StrategyRunEntry run) =>
-        StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retained)
-            ? new StrategyRunReadScope(retained.TenantId, retained.CompanyId)
-            : new StrategyRunReadScope(null, null);
 
     private static bool InScope(StoredStrategyDeploymentDraftEvent stored, StrategyRunReadScope scope) =>
         string.Equals(stored.TenantId, scope.TenantId, StringComparison.Ordinal) &&

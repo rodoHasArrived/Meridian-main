@@ -808,21 +808,6 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
         };
     }
 
-    private static string ResolveAccountId(string? primary, string? fallback)
-    {
-        if (!string.IsNullOrWhiteSpace(primary))
-        {
-            return primary.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(fallback))
-        {
-            return fallback.Trim();
-        }
-
-        return "unscoped-account";
-    }
-
     private static JsonElement? GetObject(JsonElement element, string propertyName)
     {
         if (element.ValueKind != JsonValueKind.Object ||

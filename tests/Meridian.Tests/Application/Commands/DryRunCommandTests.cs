@@ -103,9 +103,19 @@ public sealed class DryRunCommandTests
         cmd.CanHandle(new[] { "--wal-repair", "--dry-run" }).Should().BeTrue();
     }
 
+    [Fact]
+    public void PolygonPreview_DefersOnlyForAnUnambiguousDryRun()
+    {
+        string[] args = ["--security-master-ingest", "--provider", "polygon", "--dry-run"];
+        var command = CreateCommand();
+        command.DefersToOwner(args).Should().BeTrue();
+        DryRunCommand.UnsupportedDryRunCombination(args).Should().BeNull();
+        command.DefersToOwner([.. args, "--check-config"]).Should().BeFalse();
+        command.DefersToOwner([.. args, "--wal-repair"]).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("--security-master-ingest", "./securities.csv", "--dry-run")]
-    [InlineData("--security-master-ingest", "--provider", "polygon", "--dry-run")]
     // The host command graph composes no Security Master services, so even the providers whose handlers
     // implement --dry-run cannot preview from the CLI. Refuse rather than hand off to a ConfigurationInvalid.
     [InlineData("--security-master-ingest", "--provider", "edgar", "--dry-run")]

@@ -260,8 +260,15 @@ public static partial class DirectLendingEndpoints
                 return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var detail = await service.ActivateLoanAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
-            return detail is null ? Results.NotFound() : Results.Json(detail, jsonOptions);
+            try
+            {
+                var detail = await service.ActivateLoanAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                return detail is null ? Results.NotFound() : Results.Json(detail, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
         })
         .WithName("ActivateLoan")
         .Produces<LoanContractDetailDto>(StatusCodes.Status200OK)
@@ -492,6 +499,35 @@ public static partial class DirectLendingEndpoints
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
+
+        // Read-only: the same aggregate decision the payment command records, returned without recording it.
+        app.MapPost(UiApiRoutes.DirectLendingPaymentPreview, async (Guid loanId, ApplyMixedPaymentRequest request, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var contract = await service.GetLoanAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+            var servicing = await service.GetServicingStateAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+            if (contract is null || servicing is null)
+                return Results.NotFound();
+            var cash = await service.GetCashTransactionsAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            try
+            {
+                return Results.Json(LoanPaymentPreviewCalculator.Calculate(contract, servicing, cash, request,
+                    DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime)), jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("PreviewLoanPayment")
+        .WithTags("Direct Lending")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .AddEndpointFilter(requireViewDirectLending)
+        .RequireRateLimiting(UiEndpoints.DirectLendingMutationRateLimitPolicy)
+        .Produces<LoanPaymentPreviewDto>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
 
         group.MapGet("/{loanId:guid}/cash-transactions", async (Guid loanId, HttpContext context) =>
         {
@@ -1448,8 +1484,19 @@ public static partial class DirectLendingEndpoints
                 return Results.Problem("Resolution request body is required.", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var result = await service.ResolveReconciliationExceptionAsync(exceptionId, request, context.RequestAborted).ConfigureAwait(false);
-            return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
+            // The resolution names the signed-in operator, not a name supplied in the request.
+            if (EndpointAuthorization.TryResolveActor(context, out var actor))
+                request = request with { AssignedTo = actor };
+
+            try
+            {
+                var result = await service.ResolveReconciliationExceptionAsync(exceptionId, request, context.RequestAborted).ConfigureAwait(false);
+                return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
         })
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()

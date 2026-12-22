@@ -167,6 +167,7 @@ public static partial class ContractualCashFlowEngine
             Require(s.SpreadSteps is null || s.SpreadSteps.Count is > 0 and <= 1200 && s.SpreadSteps.All(p => p is not null && p.EffectiveDate > contract.IssueDate && p.EffectiveDate < contract.MaturityDate),
                 "Spread steps must be strictly inside the term.");
             Require((s.OpeningBalance is null) == (s.OpeningBalanceDate is null) && s.OpeningBalance is not < 0, "Opening balance requires its evidence date.");
+            ValidateAdvances(contract, s, request);
             Require(s.OpeningBalanceDate is null || s.OpeningBalanceDate <= request.ValuationDate, "Opening balance evidence is after valuation.");
             Require(s.OpeningBalanceDate is null || s.OpeningBalanceDate >= contract.IssueDate, "Opening balance evidence precedes origination.");
             Require(s.PrincipalSchedule?.All(p => p is not null && p.Amount >= 0 && p.PaymentDate >= contract.IssueDate && p.PaymentDate <= contract.MaturityDate) != false, "Principal payments must be nonnegative and in term.");

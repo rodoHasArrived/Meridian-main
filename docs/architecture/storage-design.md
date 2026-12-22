@@ -531,7 +531,9 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   definition's instrument symbols over its assumptions' `From..To`. Those runs read the store
   through the backtest engine but write no strategy-run history, so the retained-backtest source
   does not see them. A record that cannot be read or fails its integrity check makes the source
-  unavailable. Governed report runs and reconciliation casework have no source because they do not
+  unavailable. The count of variants tried on a saved definition
+  (`strategies/builder-trials/`, one file per definition) holds hashes and times only, reads no
+  stored market data, and so is not a dependency source. Governed report runs and reconciliation casework have no source because they do not
   read stored market-data partitions: reports are built from the ledger, Security Master and
   PostgreSQL, daily marks come from live provider APIs, and reconciliation compares custodian
   statements with the ledger.

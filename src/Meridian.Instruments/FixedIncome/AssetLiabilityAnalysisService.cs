@@ -60,10 +60,14 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         if (stressErrors.Count > 0)
             throw new ArgumentException(string.Join(" ", stressErrors), nameof(request));
 
+        if (request.AssetSpreadWideningBps is <= 0m or > 1000m)
+            throw new ArgumentException("Asset spread widening must be above 0bp and at most 1000bp; omit it to skip the scenario.", nameof(request));
+
         var issues = new List<string>();
         var discount = await ResolveDiscountAsync(request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
 
-        var portfolio = await risk.CalculateAsync(scope, new BondPortfolioRiskRequest(request.Context, request.ParallelShiftBps, 0m, pillars), ct)
+        var portfolio = await risk.CalculateAsync(scope, new BondPortfolioRiskRequest(request.Context, request.ParallelShiftBps,
+                request.AssetSpreadWideningBps ?? 0m, pillars), ct)
             .ConfigureAwait(false);
         issues.AddRange(portfolio.Issues);
         var assets = new List<AlmAssetPositionDto>();
@@ -119,9 +123,39 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0,
             KeyRates = keyRates,
             Reinvestment = reinvestment,
-            FundingStresses = request.FundingStresses ?? []
+            FundingStresses = request.FundingStresses ?? [],
+            AssetSpreadWideningBps = request.AssetSpreadWideningBps
         });
         return result with { ArrangementLiability = arrangement };
+    }
+
+    public async Task<AssetLiabilityRunComparisonDto> CompareAsync(AssetLiabilityAnalysisResult baseline,
+        AssetLiabilityAnalysisResult compare, CancellationToken ct = default)
+    {
+        var comparison = AssetLiabilityRunHistory.Compare(baseline, compare);
+        var (factor, issue) = await RetainedFactorAsync(baseline.LiabilityDiscount, ct).ConfigureAwait(false);
+        return comparison with { SurplusAttribution = AssetLiabilitySurplusAttribution.Build(baseline, compare, factor, issue) };
+    }
+
+    /// <summary>
+    /// The base run's discount basis at any valuation date, read back by its exact retained identity. A
+    /// missing version or changed content is reported rather than replaced by another curve.
+    /// </summary>
+    private async Task<(Func<DateOnly, DateOnly, decimal?>? Factor, string? Issue)> RetainedFactorAsync(
+        AlmDiscountBasisDto? basis, CancellationToken ct)
+    {
+        if (basis is null)
+            return (null, "The base run has no liability discount basis.");
+        if (basis.FlatAnnualEffectiveRate is { } rate)
+            return ((valuation, payment) => AlmEconomics.FlatDiscountFactor(rate, valuation, payment), null);
+        var version = curves is not null && basis.CurveId is { } curveId && basis.CurveVersionId is { } versionId
+            ? await curves.GetVersionByIdAsync(curveId, versionId, ct).ConfigureAwait(false)
+            : null;
+        if (version is null)
+            return (null, "The base run's discount curve version is no longer available.");
+        if (!string.Equals(version.ContentSha256, basis.CurveContentSha256, StringComparison.Ordinal))
+            return (null, "The base run's discount curve content no longer matches its retained hash.");
+        return ((valuation, payment) => SecurityCurveRules.DiscountFactorAt(version, valuation, payment), null);
     }
 
     /// <summary>
@@ -212,7 +246,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             if (rate <= -1m || rate > 1m || selection.Currency is not { Length: 3 } currency || string.IsNullOrWhiteSpace(selection.AssumptionLabel))
                 throw new ArgumentException("A flat liability discount assumption needs a rate above -100% and at most 100%, a currency and a stated label.");
             return new(new("FlatAnnualEffectiveAssumption", currency, selection.AssumptionLabel.Trim(), null, null, null, null, rate),
-                date => (decimal)Math.Pow((double)(1m + rate), -(date.DayNumber - start.DayNumber) / 365d));
+                date => AlmEconomics.FlatDiscountFactor(rate, start, date));
         }
         if (selection.CurveId is not { } curveId || selection.CurveVersionId is not { } versionId)
             throw new ArgumentException("A curve basis must name both the curve and the exact retained version.");

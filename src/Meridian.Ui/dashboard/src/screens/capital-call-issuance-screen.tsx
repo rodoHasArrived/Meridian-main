@@ -22,6 +22,7 @@ import type { PrivateCapitalCall, PrivateCapitalCommitment, PrivateCapitalNotice
 import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { TimeText } from "@/components/ui/time-text";
 
 export function CapitalCallIssuanceScreen({ session }: { session?: SessionInfo | null }) {
   // Resets scope selection when the signed-in operator changes; never the desk-label displayName.
@@ -211,7 +212,7 @@ function CallDetail({ call, generatedAtUtc, notices, locked, mutate }: { call: P
   return <section className="space-y-3" aria-label={`Call ${call.callId}`}>
     <p className="text-sm">Notice {call.noticeDate} · Due {call.dueDate} · {call.purpose ?? "No purpose specified"}</p>
     {capitalCallIsOverdue(call, generatedAtUtc) ? <StatusBanner role="status" tone="warning" title="Overdue receivable" detail={`A posted receivable remains outstanding after ${call.dueDate}. Evaluated at server observation ${generatedAtUtc}.`} /> : null}
-    <TechnicalDetails label="Retained plan and preparation"><p className="break-all text-xs">Period {call.periodId} · Plan {call.planHash} · {call.createdBy} · {call.createdAtUtc}</p></TechnicalDetails>
+    <TechnicalDetails label="Retained plan and preparation"><p className="break-all text-xs">Period {call.periodId} · Plan {call.planHash} · {call.createdBy} · <TimeText value={call.createdAtUtc} precision="second" /></p></TechnicalDetails>
     <CapitalCallLines call={call} />
     <div className="rounded border border-border p-3 space-y-2"><p className="text-sm">Queue issuance drafts for the retained allocation. Review, approval and posting take place in Journal entries.</p>
       <Checkbox className="flex gap-2 text-sm" checked={confirmIssuance} disabled={locked} onChange={event => setConfirmIssuance(event.target.checked)} label={<>I reviewed this retained call allocation.</>} />

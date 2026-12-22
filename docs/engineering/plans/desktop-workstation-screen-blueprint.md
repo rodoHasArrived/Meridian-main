@@ -94,7 +94,7 @@ Accounting reconciliation workbench behavior, backed by `FundLedgerViewModelTest
 ### 13. Export & Reporting Workspace
 
 Report/export preparation and presets, with focused `AnalysisExportViewModelTests`,
-`DataExportViewModelTests`, and `ExportPresetsViewModelTests`.
+`DataExportViewModelTests` (in `Meridian.Tests`), `DataExportPageSourceTests`, and `ExportPresetsViewModelTests`.
 
 ### 14. Backfill & Data Repair Workspace
 

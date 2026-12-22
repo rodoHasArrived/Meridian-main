@@ -12,6 +12,7 @@ import { RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy"
 import { CombinationStudy, PeriodStudy } from "@/screens/strategy-builder-portfolio-studies";
 import { SourceComparisonStudy } from "@/screens/strategy-builder-source-study";
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
+import { describeTrialCount } from "@/screens/strategy-builder-trial-count";
 import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-builder-studies.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
 import {
@@ -110,6 +111,7 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
   const id = useId();
   const running = studies.running === "sweep";
   const blocker = studies.sharedBlocker ?? studies.sweepPlan.blocker;
+  const trialCount = describeTrialCount(studies.trialCount);
   return (
     <div className="space-y-4">
       <p className="text-sm leading-6 text-muted-foreground">
@@ -118,9 +120,9 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
       <StudyForm label="Parameter sweep settings" blocker={blocker} onRun={studies.runSweep}>
         <ParameterRangesEditor studies={studies} optional={false} />
         <ObjectiveField id={`${id}-objective`} label="Rank combinations by" value={studies.sweepObjective} onChange={studies.setSweepObjective} />
-        <LabeledInput id={`${id}-prior-trials`} label="Runs already tried on this data (optional)" value={studies.priorTrialsText}
+        <LabeledInput id={`${id}-prior-trials`} label={trialCount.label} value={studies.priorTrialsText}
           onChange={studies.setPriorTrialsText} error={studies.priorTrialsError} placeholder="0"
-          hint="Earlier sweeps and single backtests over the same window. They are added to this sweep's combinations when judging whether the best run could be luck; nothing else records them." />
+          hint={trialCount.hint} />
         <StudyRunRow label="Run parameter sweep" busyLabel="Running sweep" running={running} blocker={blocker} plan={studies.sweepPlan.text} />
       </StudyForm>
       <RequestError title="The sweep could not be run" error={studies.sweep.error} />

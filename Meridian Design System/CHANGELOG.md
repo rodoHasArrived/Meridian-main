@@ -6,6 +6,28 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 
 ## [Unreleased] — work after 4.3.0
 
+### Changed — package workflow runs when a native consumer's palette changes (2026-12-21)
+
+- `.github/workflows/design-system-package.yml` now also triggers on
+  `src/Meridian.Wpf/Styles/ThemeTokens.xaml`, `src/Meridian.Ui.Services/Services/ColorPalette.cs`
+  and `src/Meridian.Ui/dashboard/src/styles/**`, so a change to those files alone runs the
+  parity and contrast checks that hold them to the tokens.
+- `release-governance` runs `scripts/check_token_parity.py` as its own step and puts its
+  findings in the job summary. The workflow stays path-filtered and not required.
+
+### Added — WPF desktop palette is checked against the tokens (2026-12-21)
+
+- `tokens/wpf-token-map.json` accounts for all 141 colours in
+  `src/Meridian.Wpf/Styles/ThemeTokens.xaml`: 70 mapped to a package token, 13 recorded
+  as divergences with the token they should follow, 58 declared desktop-only.
+- `scripts/check_token_parity.py` gains pass 6 (`WPF`), run when the package sits in
+  the monorepo. A mapped colour must equal its token's resolved light value, a recorded
+  divergence must still differ, and a colour added to or removed from the XAML must be
+  added to or removed from the map.
+- No colour changed. The 13 divergences (the 80% `*Dim` shades, masthead and status-bar
+  dividers, masthead secondary text, the modal scrim, chart plot and frame, the sidebar
+  active indicator) are listed for a later desktop visual pass.
+
 ### Fixed — one text per mirrored guide, stale entry points (2026-12-21)
 
 - **`PATTERNS.md`** · **`guidelines/PATTERNS.md`** — one text in both copies. The root copy still

@@ -406,6 +406,14 @@ the caller may see):
 | No linked account observed | No linked account that you may see has a sync naming this connection. An account outside your access, or one linked before connections were recorded, is not included. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
 
+A verdict for order execution also says **Stale: last said, not current** when any linked account's
+report is older than the account sync's staleness limit (30 minutes by default) or dated more than
+five minutes in the future. The verdict itself does not change: it is still what the institution
+last said. Each account in the response carries `freshness` (`Current`, `Stale` or `NotReported`),
+the capability carries `staleEvidence`, and the report carries `staleAfterMinutes`. Sync the account
+to learn what the institution says now. The same rule marks reports stale on the borrowing and
+margin room read, so a report is never current on one screen and stale on another.
+
 When a capability is **Set up** and the institution reports it blocked, the panel raises an alert.
 The configuration is not changed and nothing is unbound: the alert is the institution's last
 retained report, which may be out of date. A linked account whose provider or account number

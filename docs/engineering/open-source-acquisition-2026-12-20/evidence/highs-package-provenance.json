@@ -1,0 +1,58 @@
+{
+  "package": "highs.native.1.16.1.nupkg",
+  "version": "1.16.1",
+  "sha512_base64": "4zLSRI0PLIKpg6C9qbDVEuSoF/BCJeH8X6pH2RK6QKwJxsEeuKXzOtfaZuYlXyyy9OtJ2bpkPGK6p+8GXE86Nw==",
+  "sha512_matches_nuget_cache": true,
+  "package_bytes": 24305393,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ERGO-Code/HiGHS",
+    "commit": "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da"
+  },
+  "license": {
+    "expression": "MIT",
+    "type": "expression"
+  },
+  "copyright": null,
+  "dependency_groups": [
+    "<ns0:dependencies xmlns:ns0=\"http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd\">\n      <ns0:group targetFramework=\".NETStandard2.0\" />\n    </ns0:dependencies>\n  "
+  ],
+  "native_assets": [
+    {
+      "path": "runtimes/linux-arm/native/highs.so",
+      "bytes": 4751124
+    },
+    {
+      "path": "runtimes/linux-arm64/native/highs.so",
+      "bytes": 6043832
+    },
+    {
+      "path": "runtimes/linux-x64/native/highs.so",
+      "bytes": 7269144
+    },
+    {
+      "path": "runtimes/osx-arm64/native/highs.dylib",
+      "bytes": 4973616
+    },
+    {
+      "path": "runtimes/osx-x64/native/highs.dylib",
+      "bytes": 5796328
+    },
+    {
+      "path": "runtimes/win-arm64/native/highs.dll",
+      "bytes": 13672448
+    },
+    {
+      "path": "runtimes/win-x64/native/highs.dll",
+      "bytes": 13325312
+    },
+    {
+      "path": "runtimes/win-x86/native/highs.dll",
+      "bytes": 11482624
+    }
+  ],
+  "netstandard_wrapper_bytes": 27136,
+  "signature_check": "dotnet nuget verify --all: exit 0; NuGet.org repository signature",
+  "source_license": "https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/LICENSE.txt",
+  "scope": "Package authenticity/integrity and declared provenance, not a reproducible source-to-binary build or absence-of-vulnerabilities proof."
+}

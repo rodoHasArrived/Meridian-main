@@ -132,6 +132,22 @@ export interface BondScheduleFlowComparison {
   matches: boolean;
 }
 
+/** One remaining floating reset; a side that did not resolve it has null values and never matches. Rates are annual fractions. */
+export interface BondScheduleFloatingCouponComparison {
+  resetDate: string;
+  meridianObserved?: boolean | null;
+  independentObserved?: boolean | null;
+  meridianIndexRate?: BondDecimal | null;
+  independentIndexRate?: BondDecimal | null;
+  meridianCouponRate?: BondDecimal | null;
+  independentCouponRate?: BondDecimal | null;
+  /** Basis points. */
+  meridianSpreadBps?: BondDecimal | null;
+  independentSpreadBps?: BondDecimal | null;
+  tolerance: BondDecimal;
+  matches: boolean;
+}
+
 export interface BondScheduleIndependentCheck {
   status: BondPricingIndependentCheckStatus;
   engine: string;
@@ -139,6 +155,8 @@ export interface BondScheduleIndependentCheck {
   method: string;
   comparisons: BondPricingIndependentCheck["comparisons"];
   cashFlows: BondScheduleFlowComparison[];
+  /** Present only for floating bonds. */
+  floatingCoupons?: BondScheduleFloatingCouponComparison[] | null;
   reason?: string | null;
   scope: string;
 }

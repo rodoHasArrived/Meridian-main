@@ -368,6 +368,7 @@ export * from "./workstation-endpoints.security-master-review";
 export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 export * from "./workstation-endpoints.obligation-agenda";
+export * from "./workstation-endpoints.activity-exchange";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -602,7 +603,7 @@ export const SYMBOL_API_ENDPOINTS = {
   bulkAdd: UI_API_ROUTES.SymbolsBulkAdd
 } as const;
 
-/** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
+/** Direct-lending read surface. Servicing commands are in api/loan-servicing.api.ts. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
   portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
   obligations: UI_API_ROUTES.DirectLendingObligations,
@@ -1284,6 +1285,10 @@ export function coveredCallRunCancelEndpoint(runId: string): string {
 
 export function promotionEvaluateEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionEvaluate, "runId", runId);
+}
+
+export function promotionWalkForwardEvidenceEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionWalkForwardEvidence, "runId", runId);
 }
 
 export function promotionLiveAuthorizationRevokeEndpoint(authorizationId: string): string {
