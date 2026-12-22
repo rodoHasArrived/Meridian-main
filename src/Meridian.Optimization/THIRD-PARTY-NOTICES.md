@@ -51,6 +51,14 @@ Regression ownership: `ExpectedShortfallPortfolioTests`, `ExpectedShortfallFailu
 `ScriptRunnerTests`. Review probability/confidence semantics, original decimal/currency constraints,
 source-availability declarations and the distinction between analytical allocation and authority.
 
+### Whole-unit allocation (2026-12-22)
+
+`WholeUnitAllocator` reuses the same pinned branch-and-cut solver as lot relief; no version or package
+changes. PyPortfolioOpt's MIT-licensed
+[`DiscreteAllocation.lp_portfolio`](https://github.com/PyPortfolio/PyPortfolioOpt/blob/a6638d2e06dae6f444fd022cfd4b3c528902a85b/pypfopt/discrete_allocation.py)
+informed the absolute-deviation formulation; its code is not copied, linked or executed. Regression
+ownership: `WholeUnitAllocatorTests` (exhaustive enumeration of 400 seeded cases) and the whole-unit case in `ScriptRunnerTests`.
+
 ### License text
 
 ```text
