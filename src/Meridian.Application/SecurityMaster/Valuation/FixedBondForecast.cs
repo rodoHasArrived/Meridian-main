@@ -36,7 +36,8 @@ internal sealed record FixedBondForecast(
                 throw new InvalidOperationException("Expected contiguous governing revisions for one bond at the knowledge cutoff.");
 
             var detail = SecurityMasterValidTimeQuery.ToDetail(period.Definition);
-            if (detail.AssetClass != "Bond" || detail.Status != SecurityStatusDto.Active)
+            if (!SecurityAssetClassCatalog.GetOrDefault(detail.AssetClass).CarriesBondCouponStructure
+                || detail.Status != SecurityStatusDto.Active)
                 throw new NotSupportedException("Only active bonds can contribute to this forecast.");
 
             var contract = ContractualCashFlowPreviewService.FromSecurity(detail);
