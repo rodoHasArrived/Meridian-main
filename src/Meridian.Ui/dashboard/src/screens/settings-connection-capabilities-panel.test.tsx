@@ -192,6 +192,22 @@ describe("connection capabilities panel", () => {
     expect(orders).toHaveTextContent("Reported blocked");
   });
 
+  it("marks an allowed verdict that rests on a stale report as what the institution last said", async () => {
+    const load = vi.fn().mockResolvedValue([report({
+      capabilities: [row({ capability: "OrderExecution", support: "DeclaredByAdapter", sendsInstructions: true })]
+    })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [entitlement({ entitlement: "ReportedAllowed", staleEvidence: true })]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const orders = within(await screen.findByRole("table", { name: "Capabilities of Broker A" })).getByRole("row", { name: /Order execution/ });
+    await waitFor(() => expect(orders).toHaveTextContent("Reported not blocked"));
+    expect(orders).toHaveTextContent("Stale: last said, not current");
+  });
+
   it("shows an unreported permission as not reported, never as allowed", async () => {
     const load = vi.fn().mockResolvedValue([report({
       capabilities: [row({ capability: "OrderExecution", support: "DeclaredByAdapter", sendsInstructions: true })]

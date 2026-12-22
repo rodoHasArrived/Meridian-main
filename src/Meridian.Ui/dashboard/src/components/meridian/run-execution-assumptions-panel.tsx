@@ -40,6 +40,9 @@ export interface CommissionSettings {
   commissionRate: number;
   commissionMinimum: number;
   commissionMaximum?: number | null;
+  /** Broker fee schedule id and pinned version when commissionKind is BrokerSchedule. */
+  commissionScheduleId?: string | null;
+  commissionScheduleVersion?: string | null;
 }
 
 /** "$0.005 per share, $1.00 minimum", "2 bps of notional, $1.00 minimum", or "None". */
@@ -48,6 +51,10 @@ export function formatCommission(settings: CommissionSettings): string {
   switch (commissionKind) {
     case "Free":
       return "None";
+    case "BrokerSchedule":
+      return settings.commissionScheduleId
+        ? `Broker fee schedule ${settings.commissionScheduleId} (version ${settings.commissionScheduleVersion ?? "not recorded"})`
+        : "Broker fee schedule (not recorded)";
     case "Percentage":
       return `${formatBasisPoints(commissionRate)} of notional, ${usd.format(commissionMinimum)} minimum`;
     case "PerShare": {

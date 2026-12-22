@@ -87,6 +87,16 @@ class DesignSystemGovernanceTests(unittest.TestCase):
         })
         self.assertFalse(any(v.code == "manifest" for v in self.run_on_files(files)))
 
+    def test_root_and_guidelines_copies_of_a_guide_must_be_one_text(self):
+        files = {**self.retirement_files(), "PATTERNS.md": "# Patterns\n", "guidelines/PATTERNS.md": "# Patterns\n",
+                 "ICONOGRAPHY.md": "# Icons\n"}
+        files.pop("components/core/Legacy.jsx")
+        self.assertEqual([], [v for v in self.run_on_files(files) if v.code == "mirror"])
+        files["guidelines/PATTERNS.md"] = "# Patterns, revised\n"
+        mirror = [v for v in self.run_on_files(files) if v.code == "mirror"]
+        self.assertEqual(1, len(mirror))
+        self.assertIn("guidelines/PATTERNS.md", mirror[0].detail)
+
     def test_missing_local_link_is_reported(self):
         violations = self.run_on_files({"index.html": '<a href="missing.html">Broken</a>'})
         self.assertTrue(any(v.code == "local-link" for v in violations))

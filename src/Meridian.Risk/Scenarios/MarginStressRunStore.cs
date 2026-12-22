@@ -29,9 +29,32 @@ public sealed class MarginStressRunStore(string dataRoot)
             ?? throw new ArgumentException("A stress run id must be a 32-character hexadecimal id.", nameof(record));
         if (File.Exists(path))
             throw new InvalidOperationException($"Stress run {record.Run.RunId} is already retained and cannot be rewritten.");
+        ct.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_directory);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions);
-        await AtomicFileWriter.WriteAsync(path, bytes, ct).ConfigureAwait(false);
+        var staging = path + "." + Guid.NewGuid().ToString("N") + ".staging";
+        try
+        {
+            // Reuse durable staging, but never its overwrite publication mode for a retained ID.
+            await AtomicFileWriter.WriteAsync(staging, bytes, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(staging, path, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                throw new InvalidOperationException($"Stress run {record.Run.RunId} is already retained and cannot be rewritten.");
+            }
+
+            // The complete run is now published. Finish durability even if the caller cancels.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_directory, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (File.Exists(staging))
+                File.Delete(staging);
+        }
     }
 
     /// <summary>Returns the run, or null when no run has that id. An unreadable file is an error, not absence.</summary>

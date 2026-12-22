@@ -141,7 +141,7 @@ public static partial class FinancialArrangementScenarios
         + "that covers it without extrapolation. Periods paid before the as-of date are still required because the engine reconstructs "
         + "the schedule from origination. Zero is never substituted for a missing observation. For an observed fixing the all-in rate "
         + "is the reference after any reference-rate floor and cap, plus the spread in force on the reset date (the latest spread step "
-        + "on or before it, else the base spread), after any all-in floor and cap.";
+        + "on or before it, else the base spread), after any all-in floor and cap. Periods before a delayed-draw loan's first draw need no rate.";
 
     /// <summary>
     /// Projects a callable fixed-rate bullet to maturity and under each selected hypothetical call. Fee
@@ -311,13 +311,17 @@ public static partial class FinancialArrangementScenarios
         var fixings = (floating.Fixings ?? []).Where(x => x is not null).ToDictionary(x => x.ResetDate);
         var used = new HashSet<DateOnly>();
         var requirements = new List<ArrangementFixingRequirement>();
-        foreach (var period in periods)
+        // The engine reads no rate while nothing is outstanding, so a delayed-draw loan needs no
+        // observation for a slice that ends before its first draw.
+        var firstDraw = d.DelayedDraw is null ? DateOnly.MinValue : FinancialArrangementDelayedDraw.Advances(d)[0].Date;
+        foreach (var period in periods.Where(p => p.AccrualEnd > firstDraw))
         {
             // The engine's reset for any accrual slice is the latest supplied fixing dated in
             // [accrual start, slice start]; with none, the accrual start itself is the reset.
             var resets = new[] { period.AccrualStart }
                 .Concat(fixings.Keys.Where(r => r > period.AccrualStart && r < period.AccrualEnd))
-                .Distinct().Order();
+                .Distinct().Order().ToArray();
+            resets = resets.Where((_, i) => i == resets.Length - 1 || resets[i + 1] > firstDraw).ToArray();
             foreach (var reset in resets)
             {
                 fixings.TryGetValue(reset, out var fixing);

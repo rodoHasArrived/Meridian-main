@@ -50,6 +50,7 @@ public sealed class LedgerApiClient
     {
         "api/workstation/operator/inbox",
         "api/workstation/setup-assistant",
+        "api/workstation/setup-assistant/page-readiness",
         "api/workstation/settings/feature-capabilities",
         "api/workstation/reconciliation/break-queue",
         "api/workstation/reconciliation/break-queue/{breakId}",
@@ -67,6 +68,8 @@ public sealed class LedgerApiClient
         "api/workstation/runs/{runId}/attribution",
         "api/workstation/runs/{runId}/reviews",
         "api/workstation/run-reviews/queue",
+        "api/workstation/runs/{runId}/deployment-drafts",
+        "api/workstation/deployment-drafts/{draftId}",
         "api/execution/order-terms",
         "api/execution/health",
         "api/providers/capability-matrix",

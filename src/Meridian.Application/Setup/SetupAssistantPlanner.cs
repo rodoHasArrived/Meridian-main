@@ -224,6 +224,63 @@ public static class SetupAssistantPlanner
     public static string CanonicalPrerequisiteId(string id) =>
         PrerequisiteCatalog.First(prerequisite => prerequisite.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Id;
 
+    /// <summary>
+    /// Statuses that mean something must change before the capability can work. Unverified states
+    /// are not blocking: the host could not check them, which is not evidence of a problem.
+    /// </summary>
+    public static bool IsBlocking(SetupCapabilityStatus status) => status
+        is SetupCapabilityStatus.NotConfigured
+        or SetupCapabilityStatus.ConfigurationIncomplete
+        or SetupCapabilityStatus.ConfigurationInvalid
+        or SetupCapabilityStatus.DependencyUnavailable;
+
+    /// <summary>
+    /// Evaluates the capabilities one workstation page needs. Each carries only its own remaining
+    /// setup steps. Personal goals and deferrals do not apply: deferring a step leaves the page
+    /// just as limited.
+    /// </summary>
+    public static SetupPageReadinessDto BuildPage(
+        string page,
+        IReadOnlyList<string> capabilityIds,
+        SetupAssistantEvidence evidence,
+        DateTimeOffset evaluatedAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(capabilityIds);
+
+        var plan = Build(evidence, SetupAssistantProgress.Empty with { AdditionalCapabilityIds = capabilityIds }, evaluatedAtUtc);
+        var capabilities = capabilityIds.Select(id =>
+        {
+            var capability = plan.Capabilities.First(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            var steps = plan.Plan
+                .Where(step => step.UnblocksCapabilityIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                .Select((step, index) => step with { Order = index + 1 })
+                .ToArray();
+            return new SetupPageCapabilityDto(
+                capability.Id,
+                capability.Label,
+                capability.Status,
+                Headline(capability.Label, capability.Status),
+                capability.StatusDetail,
+                IsBlocking(capability.Status) || capability.Status == SetupCapabilityStatus.Degraded,
+                steps);
+        }).ToArray();
+
+        return new SetupPageReadinessDto(plan.EvaluatedAtUtc, plan.EvaluatedBy, page, capabilities);
+    }
+
+    private static string Headline(string label, SetupCapabilityStatus status) => status switch
+    {
+        SetupCapabilityStatus.Ready => $"{label}: ready",
+        SetupCapabilityStatus.AvailableUnverified => $"{label}: configured but not verified",
+        SetupCapabilityStatus.Degraded => $"{label}: degraded",
+        SetupCapabilityStatus.NotConfigured => $"{label}: not configured on this host",
+        SetupCapabilityStatus.ConfigurationIncomplete => $"{label}: setup is incomplete",
+        SetupCapabilityStatus.ConfigurationInvalid => $"{label}: configuration was rejected",
+        SetupCapabilityStatus.DependencyUnavailable => $"{label}: a dependency is unavailable",
+        SetupCapabilityStatus.RestrictedByAuthorization => $"{label}: governed separately",
+        _ => $"{label}: not verified"
+    };
+
     public static SetupAssistantPlanDto Build(
         SetupAssistantEvidence evidence,
         SetupAssistantProgress progress,
@@ -437,11 +494,25 @@ public static class SetupAssistantPlanner
         }
 
         return (SetupPrerequisiteStatus.NotConfigured,
-            $"No {domain} database connection is configured; this store runs in memory and loses data on restart.",
+            $"No {domain} database connection is configured. {DescribeUnconfiguredStore(domain)}",
             Remediate(
                 $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database.",
                 null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true, DatabaseDocumentation));
     }
+
+    /// <summary>
+    /// What the host does without each database, as <c>StorageFeatureRegistration</c> and
+    /// <c>PortfolioRecordsServiceRegistration</c> compose it. The domains differ: some have no
+    /// store at all, others fall back to a local file.
+    /// </summary>
+    private static string DescribeUnconfiguredStore(string domain) => domain switch
+    {
+        "ledger" => "This host has no ledger store, so ledger books and journal posting are unavailable.",
+        "security-master" => "This host has no Security Master store: instruments cannot be created or amended, and lookups return no records.",
+        "fund-accounts" => "Fund accounts are kept in a local file under the data directory (governance/fund-accounts.json). That mode is for development only.",
+        "fund-structure" => "The fund structure is kept in a local file under the data directory (governance/fund-structure.json). That mode is for development only.",
+        _ => "This host has no database-backed store for it."
+    };
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateSchema(
         SetupAssistantEvidence evidence,

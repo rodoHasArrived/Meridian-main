@@ -43,6 +43,10 @@ export interface StatementMatchResidual {
 }
 
 export interface BankActivityMatchEvidence {
+  classifications?: Array<{
+    lineId: string; bookingDate: string; valueDate: string; amount: string; category: string;
+    rule: string; reason: string; reviewRequired: boolean;
+  }> | null;
   rule: string;
   status: string;
   candidateCount: number;
@@ -117,6 +121,11 @@ export interface ReconciliationAdjustmentReview {
 export interface ReconciliationBreakQueueItem {
   fundProfileId?: string | null;
   adjustmentReview?: ReconciliationAdjustmentReview | null;
+  bankProposal?: {
+    fingerprint: string; category: string; rule: string; statementLineId: string; bankLineId: string;
+    accountingDate: string; amount: string; currency: string; cashSide: "Debit" | "Credit";
+    cashAccountPath: string; offsetAccountPaths: string[]; chartVersion: string;
+  } | null;
   lineage?: ReconciliationBreakLineage | null;
   statementEvidence?: RetainedStatementCaseEvidence | null;
   manualMatchGroup?: import("./statement-run-detail.types").StatementManualMatchGroup | null;

@@ -110,8 +110,10 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
             if (projection.Status.IsStale)
                 unavailable[accountPositions.Key] = "Brokerage activity is stale. Refresh the account before concluding cash is missing.";
 
+            // Normalize both sides before counting IDs so padding cannot hide a second holding.
             var securityBySymbol = accountPositions
-                .GroupBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
+                .Where(static position => !string.IsNullOrWhiteSpace(position.Symbol))
+                .GroupBy(static position => position.Symbol.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     static group => group.Key,
                     // A shared ticker needs the dated expectations to resolve its identity.
@@ -120,6 +122,7 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
 
             foreach (var cash in cashTransactions)
             {
+                // The retained window includes both UTC calendar dates.
                 var payDate = DateOnly.FromDateTime(cash.PostedAt.UtcDateTime);
                 if (payDate < periodStart || payDate > periodEnd)
                     continue;

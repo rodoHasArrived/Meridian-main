@@ -1,6 +1,6 @@
 // Research studies for the definition in the editor: a parameter sweep, a walk-forward study, a
-// cost sensitivity ladder, a comparison of data sources, a split of the result by period and a
-// combination with saved definitions. Each reruns the research backtest with the settings entered above; nothing here
+// cost sensitivity ladder, a comparison of data sources, a split of the result by period, a
+// combination with saved definitions and a comparison with random entry dates. Each reruns the research backtest with the settings entered above; nothing here
 // records a run.
 import { useId, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,8 +10,10 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import type { StrategyBuilderObjective } from "@/types";
 import { RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy";
 import { CombinationStudy, PeriodStudy } from "@/screens/strategy-builder-portfolio-studies";
+import { PlaceboStudy } from "@/screens/strategy-builder-placebo-study";
 import { SourceComparisonStudy } from "@/screens/strategy-builder-source-study";
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
+import { describeTrialCount } from "@/screens/strategy-builder-trial-count";
 import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-builder-studies.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
 import {
@@ -33,7 +35,8 @@ const TABS: Array<{ id: StudyKind; label: string }> = [
   { id: "costSensitivity", label: "Cost sensitivity" },
   { id: "providerSensitivity", label: "Data sources" },
   { id: "periods", label: "By period" },
-  { id: "combination", label: "Combine" }
+  { id: "combination", label: "Combine" },
+  { id: "placebo", label: "Placebo" }
 ];
 
 export function ObjectiveField({ id, label, value, onChange }: {
@@ -110,6 +113,7 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
   const id = useId();
   const running = studies.running === "sweep";
   const blocker = studies.sharedBlocker ?? studies.sweepPlan.blocker;
+  const trialCount = describeTrialCount(studies.trialCount);
   return (
     <div className="space-y-4">
       <p className="text-sm leading-6 text-muted-foreground">
@@ -118,9 +122,9 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
       <StudyForm label="Parameter sweep settings" blocker={blocker} onRun={studies.runSweep}>
         <ParameterRangesEditor studies={studies} optional={false} />
         <ObjectiveField id={`${id}-objective`} label="Rank combinations by" value={studies.sweepObjective} onChange={studies.setSweepObjective} />
-        <LabeledInput id={`${id}-prior-trials`} label="Runs already tried on this data (optional)" value={studies.priorTrialsText}
+        <LabeledInput id={`${id}-prior-trials`} label={trialCount.label} value={studies.priorTrialsText}
           onChange={studies.setPriorTrialsText} error={studies.priorTrialsError} placeholder="0"
-          hint="Earlier sweeps and single backtests over the same window. They are added to this sweep's combinations when judging whether the best run could be luck; nothing else records them." />
+          hint={trialCount.hint} />
         <StudyRunRow label="Run parameter sweep" busyLabel="Running sweep" running={running} blocker={blocker} plan={studies.sweepPlan.text} />
       </StudyForm>
       <RequestError title="The sweep could not be run" error={studies.sweep.error} />
@@ -226,6 +230,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
           <TabPanel>{active === "providerSensitivity" ? <SourceComparisonStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "periods" ? <PeriodStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "combination" ? <CombinationStudy studies={studies} /> : null}</TabPanel>
+          <TabPanel>{active === "placebo" ? <PlaceboStudy studies={studies} /> : null}</TabPanel>
         </Tabs>
       </CardContent>
     </Card>

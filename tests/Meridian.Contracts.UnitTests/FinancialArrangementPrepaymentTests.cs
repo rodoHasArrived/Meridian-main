@@ -328,7 +328,8 @@ public sealed class FinancialArrangementPrepaymentTests
             .Should().Contain(d => d.Code == "PrepaymentFeeRateRequired");
         var collision = Amortizing(fees: [new ArrangementFee(ArrangementPrepaymentTerms.DefaultFeeId, ArrangementFeeKind.Upfront, ArrangementFeeBasis.FixedAmount, 10m)]);
         FinancialArrangementBuilder.Validate(collision).Should().Contain(d => d.Code == "FeeIdDuplicate" && d.Field == "prepayment.feeId");
-        FinancialArrangementTemplates.All.Should().OnlyContain(t => t.AllowsPrepayment);
+        // Whether prepaying a delayed-draw loan also reduces its undrawn commitment is not stated, so only those templates refuse the right.
+        FinancialArrangementTemplates.All.Should().OnlyContain(t => t.AllowsPrepayment != t.UsesDelayedDraw);
     }
 
     [Fact]

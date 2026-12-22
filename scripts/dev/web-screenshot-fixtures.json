@@ -554,6 +554,86 @@
       "reservedNames": ["Asset class"],
       "basis": "Gross market value of the portfolio holdings."
     },
+    "/api/portfolio/activity-exchange/profiles": {
+      "profiles": [
+        {
+          "profile": {
+            "profileId": "meridian-account-activity-v1",
+            "sourceSystem": "meridian",
+            "columns": {
+              "activity_type": "activity_type"
+            },
+            "cashSign": "InflowPositive",
+            "dateFormat": "yyyy-MM-dd",
+            "decimalConvention": "Point",
+            "delimiter": ","
+          },
+          "revision": 1,
+          "profileHash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "savedBy": "system",
+          "savedAtUtc": "1970-01-01T00:00:00Z"
+        },
+        {
+          "profile": {
+            "profileId": "custodian-monthly",
+            "sourceSystem": "custodian",
+            "columns": {
+              "activity_type": "Kind"
+            },
+            "cashSign": "InflowPositive",
+            "dateFormat": "yyyy-MM-dd",
+            "decimalConvention": "Point",
+            "delimiter": ","
+          },
+          "revision": 2,
+          "profileHash": "1111111111111111111111111111111111111111111111111111111111111111",
+          "savedBy": "scenario-operator",
+          "savedAtUtc": "2026-06-01T09:00:00Z"
+        }
+      ],
+      "unreadable": 0
+    },
+    "/api/portfolio/activity-exchange/stages": {
+      "stages": [
+        {
+          "stageId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tenantId": "scenario-tenant",
+          "companyId": "scenario-company",
+          "profileId": "custodian-monthly",
+          "profileRevision": 2,
+          "sourceSystem": "custodian",
+          "sourceFileName": "june-activity.csv",
+          "accountId": "ACCT-001",
+          "stagedBy": "scenario-operator",
+          "firstTradeDate": "2026-06-02",
+          "lastTradeDate": "2026-06-26",
+          "stagedAtUtc": "2026-06-30T09:00:00Z",
+          "status": "ReadyWithExclusions"
+        }
+      ],
+      "truncated": false,
+      "unreadable": 0
+    },
+    "/api/portfolio/holdings-migrations/stages": {
+      "stages": [
+        {
+          "stageId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tenantId": "scenario-tenant",
+          "companyId": "scenario-company",
+          "profileId": "custodian-monthly",
+          "profileRevision": 2,
+          "sourceSystem": "custodian",
+          "sourceFileName": "june-opening.csv",
+          "accountId": "ACCT-001",
+          "stagedBy": "scenario-operator",
+          "asOfDate": "2026-05-31",
+          "stagedAtUtc": "2026-06-30T08:00:00Z",
+          "status": "Ready"
+        }
+      ],
+      "truncated": false,
+      "unreadable": 0
+    },
     "/api/workstation/portfolio": {
       "metrics": [
         {
@@ -1479,6 +1559,7 @@
         ]
       }
     ],
+    "/api/accounting-system/trial-balance-files/receipts": [],
     "/api/accounting-system/import/latest": {
       "summary": {
         "importId": "qbo-fixture-20260131",
@@ -3638,6 +3719,12 @@
           "createdAt": "2026-04-01T00:00:00Z"
         }
       ]
+    },
+    "/api/workstation/setup-assistant/page-readiness": {
+      "evaluatedAtUtc": "2026-04-05T12:00:00Z",
+      "evaluatedBy": "host",
+      "page": "/",
+      "capabilities": []
     },
     "/api/workstation/settings/feature-capabilities": {
       "capabilities": [

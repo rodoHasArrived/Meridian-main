@@ -84,6 +84,8 @@
     <Compile Include="..\..\src\Meridian.Wpf\Services\FundAccountReadService.cs" Link="Shared\Wpf\FundAccountReadService.cs" />
     <Compile Include="..\..\src\Meridian.Wpf\Services\FundProfileKeyTranslator.cs" Link="Shared\Wpf\FundProfileKeyTranslator.cs" />
     <Compile Include="..\..\src\Meridian.Wpf\ViewModels\PaperSessionTcaPresentation.cs" Link="Shared\Wpf\PaperSessionTcaPresentation.cs" />
+    <Compile Include="..\..\src\Meridian.Wpf\ViewModels\BindableBase.cs" Link="Shared\Wpf\BindableBase.cs" />
+    <Compile Include="..\..\src\Meridian.Wpf\ViewModels\DataExportViewModel.cs" Link="Shared\Wpf\DataExportViewModel.cs" />
     <None Include="..\Meridian.ProcessTestHelper\Meridian.ProcessTestHelper.runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" Link="Meridian.ProcessTestHelper.runtimeconfig.json" />
     <None Include="..\fixtures\corporate-actions\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\corporate-actions\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\fund-economics\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\fund-economics\golden\%(RecursiveDir)%(Filename)%(Extension)" />
@@ -103,6 +105,7 @@
     <Compile Remove="@(StorageCoreTestSource)" />
     <Compile Remove="@(ExecutionTestSource)" />
     <Compile Include="../Shared/Ledger/CanonicalCashFlowTestData.cs" Link="Shared/Ledger/CanonicalCashFlowTestData.cs" />
+    <Compile Include="../Shared/Execution/PaperFillReports.cs" Link="Shared/Execution/PaperFillReports.cs" />
   </ItemGroup>
 
   <Import Project="..\..\src\Meridian.QuantScript.Worker\QuantScriptWorker.Sidecar.targets" />

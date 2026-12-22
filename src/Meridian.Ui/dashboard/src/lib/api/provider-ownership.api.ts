@@ -3,6 +3,7 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { ProviderRoutingConnection } from "@/types";
 import type {
   ApplyProviderRuntimeCredentialRequest,
+  BrokerAccountChangeLog,
   BrokerFinancingCapacity,
   BrokerReportedAccountState,
   BindProviderRuntimeCredentialRequest,
@@ -94,6 +95,14 @@ export function getBrokerReportedAccountStates(options: ApiRequestOptions = {}) 
  */
 export function getBrokerFinancingCapacity(options: ApiRequestOptions = {}) {
   return apiGetJson<BrokerFinancingCapacity>(UI_API_ROUTES.PortfolioBrokerFinancingCapacity, strict(options));
+}
+
+/**
+ * What changed in each linked broker account's reported permissions, restrictions and margin
+ * condition between retained syncs. Retained evidence only; nothing is authorized. Read-only.
+ */
+export function getBrokerAccountChanges(options: ApiRequestOptions = {}) {
+  return apiGetJson<BrokerAccountChangeLog>(UI_API_ROUTES.PortfolioBrokerAccountChanges, strict(options));
 }
 
 /** The tenant's connections grouped by the institution each one states. Read-only. */

@@ -87,6 +87,7 @@ function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: Pro
   if (!match) return <span className="text-muted-foreground">Not available</span>;
   return <>
     <span className="font-medium">{entitlementLabel[match.entitlement] ?? match.entitlement}</span>
+    {match.staleEvidence ? <span className="block font-medium">Stale: last said, not current</span> : null}
     <span className="block text-muted-foreground">{match.entitlementReason}</span>
   </>;
 }

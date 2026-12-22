@@ -2,10 +2,10 @@
 # Diagnostics & Observability
 # =============================================================================
 
-.PHONY: doctor doctor-ci doctor-quick doctor-fix verify-setup \
+.PHONY: doctor doctor-ci doctor-quick verify-setup \
         doctor-unit-test doctor-browser doctor-desktop doctor-full-quality-gate \
-        diagnose diagnose-build \
-        collect-debug collect-debug-minimal \
+        diagnose \
+        collect-debug \
         build-profile build-binlog \
         validate-data analyze-errors \
         build-graph fingerprint \
@@ -35,10 +35,6 @@ doctor-desktop: ## Check desktop workstation prerequisites without restoring or 
 
 doctor-full-quality-gate: ## Check full CI quality-gate prerequisites without restoring or building
 	@$(BUILDCTL) doctor --profile full-quality-gate
-
-doctor-fix: ## Run environment check and auto-fix issues
-	@echo "$(YELLOW)Auto-fix not yet implemented in buildctl doctor$(NC)"
-	@$(BUILDCTL) doctor $(if $(PROFILE),--profile $(PROFILE),)
 
 verify-setup: ## Verify the development environment is correctly set up
 	@echo ""
@@ -72,16 +68,10 @@ verify-setup: ## Verify the development environment is correctly set up
 		exit 1; \
 	fi
 
-diagnose: ## Run build diagnostics (alias)
-	@$(BUILDCTL) build --project $(PROJECT) --configuration Release
-
-diagnose-build: ## Run full build diagnostics
+diagnose: ## Run Release build diagnostics for PROJECT
 	@$(BUILDCTL) build --project $(PROJECT) --configuration Release
 
 collect-debug: ## Collect debug bundle for issue reporting
-	@$(BUILDCTL) collect-debug --project $(PROJECT) --configuration Release
-
-collect-debug-minimal: ## Collect minimal debug bundle (no config/logs)
 	@$(BUILDCTL) collect-debug --project $(PROJECT) --configuration Release
 
 build-profile: ## Build with timing information

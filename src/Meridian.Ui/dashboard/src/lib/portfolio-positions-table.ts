@@ -60,12 +60,18 @@ export function selectPortfolioPositionRows<T extends PortfolioPositionTableRow>
   const sort = state.sort;
   if (sort) {
     const direction = sort.direction === "asc" ? 1 : -1;
-    matches.sort((left, right) => {
-      const comparison = sort.columnId === "mark-readiness"
-        ? Number(left.row.markFreshness.reviewRequired) - Number(right.row.markFreshness.reviewRequired)
-        : left.row[sort.columnId].localeCompare(right.row[sort.columnId], "en", { sensitivity: "base" });
-      return comparison * direction || left.sourceIndex - right.sourceIndex;
-    });
+    const { columnId } = sort;
+    if (columnId === "mark-readiness") {
+      matches.sort((left, right) =>
+        (Number(left.row.markFreshness.reviewRequired) - Number(right.row.markFreshness.reviewRequired)) * direction ||
+        left.sourceIndex - right.sourceIndex
+      );
+    } else {
+      const collator = new Intl.Collator("en", { sensitivity: "base" });
+      matches.sort((left, right) =>
+        collator.compare(left.row[columnId], right.row[columnId]) * direction || left.sourceIndex - right.sourceIndex
+      );
+    }
   }
   return matches.map(({ row }) => row);
 }

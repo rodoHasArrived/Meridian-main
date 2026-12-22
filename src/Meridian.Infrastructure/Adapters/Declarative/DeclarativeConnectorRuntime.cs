@@ -317,7 +317,11 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             var quotaName = $"declarative:{spec.ConnectorId}@{spec.BaseUri.Host}";
             shared = spec.RateLimitScope switch
             {
-                DeclarativeRateLimitScope.Instance => null,
+                // One adapter per instance normally owns this budget. Bars and fixings are activated
+                // separately, so an instance that declares both must share it explicitly.
+                DeclarativeRateLimitScope.Instance => spec.HistoricalBars is null || spec.FxFixings is null
+                    ? null
+                    : _quotas.GetOrCreate(quotaName, $"instance:{id}", "historical-bars", budget),
                 DeclarativeRateLimitScope.Connector => _quotas.GetOrCreate(quotaName, "connector-wide", "historical-bars", budget),
                 _ => _quotas.GetOrCreate(quotaName, secret ?? "anonymous", "historical-bars", budget)
             };
@@ -346,7 +350,11 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             instruments, instruments.WindowSource is null ? null : _instrumentWindows, descriptor.PermittedUses);
     }
 
-    /// <summary>Discovers and activates every enabled instance, isolating each instance's failure.</summary>
+    /// <summary>
+    /// Discovers every enabled instance and activates those that serve historical bars, isolating
+    /// each instance's failure. Instances that declare only other capabilities stay in the report
+    /// but never become a price source.
+    /// </summary>
     public (IReadOnlyList<DeclarativeHistoricalDataProvider> Providers, DeclarativeConnectorDiscoveryReport Report) CreateProviders(
         IEnumerable<DeclarativeConnectorInstanceConfig>? instances,
         ILogger? log = null,
@@ -355,7 +363,7 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         var report = Discover(instances, readDefinition);
         var providers = new List<DeclarativeHistoricalDataProvider>();
         var failures = report.Failures.ToList();
-        foreach (var descriptor in report.Instances)
+        foreach (var descriptor in report.Instances.Where(static d => d.Spec.HistoricalBars is not null))
         {
             var provider = Activate(descriptor, out var failure, log);
             if (provider is not null)
@@ -385,6 +393,12 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         {
             registered.Add(descriptor.Provenance.InstanceId);
             var failure = report.Failures.FirstOrDefault(f => string.Equals(f.InstanceId, descriptor.Provenance.InstanceId, StringComparison.OrdinalIgnoreCase));
+            if (descriptor.Spec.HistoricalBars is null)
+            {
+                candidates.Add(descriptor.ToSourceCandidate(false, "The instance declares no historical-bar capability."));
+                continue;
+            }
+
             var isActive = activated?.Contains(descriptor.Provenance.InstanceId) ?? failure is null && IsActivatable(descriptor);
             candidates.Add(descriptor.ToSourceCandidate(isActive, failure?.Diagnostics.FirstOrDefault()?.Message
                 ?? (descriptor.SecretReference is null ? "The instance is not activated." : $"Secret '{descriptor.SecretReference}' is not configured. Supply it through {_secrets.Describe(descriptor.SecretReference)}.")));

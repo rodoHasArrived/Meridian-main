@@ -15,7 +15,7 @@ it("downloads server CSV bytes for the complete selected period", async () => {
   vi.mocked(exportLedgerPeriodJournalCsv).mockResolvedValue(bytes);
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   render(<PostedJournalCsvButton periodId="period-a" bookId="book-a" />);
-  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV (complete period)" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Complete period journal downloaded");
   expect(exportLedgerPeriodJournalCsv).toHaveBeenCalledWith("period-a", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(URL.createObjectURL).toHaveBeenCalledWith(bytes);
@@ -26,7 +26,8 @@ it("aborts and discards late bytes when the book or period changes", async () =>
   vi.mocked(exportLedgerPeriodJournalCsv).mockImplementation(() => new Promise((done) => { resolve = done; }));
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   const { rerender } = render(<PostedJournalCsvButton periodId="period-a" bookId="book-a" />);
-  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV (complete period)" }));
+  expect(screen.getByRole("button", { name: "Downloading journal CSV (complete period)…" })).toBeDisabled();
   const signal = vi.mocked(exportLedgerPeriodJournalCsv).mock.calls[0][1]?.signal;
   rerender(<PostedJournalCsvButton periodId="period-b" bookId="book-b" />);
   expect(signal?.aborted).toBe(true);
@@ -38,8 +39,8 @@ it("aborts and discards late bytes when the book or period changes", async () =>
 it("reports a refused export and allows an explicit retry", async () => {
   vi.mocked(exportLedgerPeriodJournalCsv).mockRejectedValue(new Error("Export permission required"));
   render(<PostedJournalCsvButton periodId="period-a" bookId="book-a" />);
-  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download journal CSV (complete period)" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Export permission required");
-  expect(screen.getByRole("button", { name: "Download journal CSV" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Download journal CSV (complete period)" })).toBeEnabled();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });

@@ -1521,7 +1521,7 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             return Empty("Manual journal entry workbench service is not registered.");
         }
 
-        var fundProfileId = TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
+        var fundProfileId = EvidenceContributionHelpers.TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
         var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, context.Subject.LedgerBookId, context.CancellationToken)
             .ConfigureAwait(false);
         var record = activity.FundEventRecords.FirstOrDefault(item =>
@@ -1739,20 +1739,6 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
                link.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? Artifact(artifactId, "retained-evidence-link", route: link, generatedAt: generatedAt, retained: true)
             : Artifact(artifactId, "retained-evidence-link", path: link, generatedAt: generatedAt, retained: true);
-    }
-
-    private static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
-    {
-        if (string.IsNullOrWhiteSpace(fundEventId))
-        {
-            return null;
-        }
-
-        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 3 &&
-               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
-            ? parts[1]
-            : null;
     }
 }
 
@@ -2642,6 +2628,24 @@ internal static class EvidenceContributionHelpers
         => string.IsNullOrWhiteSpace(value)
             ? "artifact"
             : string.Join("-", value.Trim().Split(NodePartSeparators, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// Reads the fund profile id out of a <c>fund-event:{fundProfileId}:{eventId}</c> subject id.
+    /// Returns <see langword="null"/> for any other shape.
+    /// </summary>
+    public static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
+    {
+        if (string.IsNullOrWhiteSpace(fundEventId))
+        {
+            return null;
+        }
+
+        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 3 &&
+               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
+            ? parts[1]
+            : null;
+    }
 
     public static string NodeId(EvidenceSubjectDto subject, string suffix)
         => $"{subject.SubjectKind}:{subject.SubjectId}:{suffix}";

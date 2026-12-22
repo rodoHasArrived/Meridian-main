@@ -7,7 +7,7 @@ namespace Meridian.Application.Composition;
 /// </summary>
 /// <param name="Mode">"none", "partial", or "configured".</param>
 /// <param name="ConfiguredDomains">Domains backed by a database connection.</param>
-/// <param name="MissingDomains">Domains that will run in-memory (or unregistered) and lose data on restart.</param>
+/// <param name="MissingDomains">Domains without a database. Depending on the domain the host then has no store, keeps a local file, or runs in memory.</param>
 public sealed record PersistenceStatusSnapshot(
     string Mode,
     IReadOnlyList<string> ConfiguredDomains,

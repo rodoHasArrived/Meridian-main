@@ -146,7 +146,7 @@ public sealed partial class SecurityMasterPostgresProjectionNotificationTests : 
             "the change was committed while the listener was disconnected");
     }
 
-    private static async Task TerminateListenerBackendsAsync(SecurityMasterOptions options)
+    internal static async Task TerminateListenerBackendsAsync(SecurityMasterOptions options)
     {
         var channel = SecurityProjectionChangeNotification.ChannelFor(options.Schema);
         await using var connection = new NpgsqlConnection(options.ConnectionString);
@@ -165,7 +165,7 @@ public sealed partial class SecurityMasterPostgresProjectionNotificationTests : 
 
     private static string UniqueTicker() => "N" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
 
-    private static SecurityProjectionRecord CreateProjection(Guid securityId, string ticker, string displayName, long version)
+    internal static SecurityProjectionRecord CreateProjection(Guid securityId, string ticker, string displayName, long version)
         => new(
             securityId,
             "Equity",
@@ -202,7 +202,7 @@ public sealed partial class SecurityMasterPostgresProjectionNotificationTests : 
             Array.Empty<SecurityAliasDto>());
 
     /// <summary>A second Security Master node: its own identity, store, cache, and running listener.</summary>
-    private sealed class ListeningNode : IAsyncDisposable
+    internal sealed class ListeningNode : IAsyncDisposable
     {
         private readonly SecurityMasterProjectionChangeListener _listener;
         private readonly ConcurrentBag<string> _handled = new();

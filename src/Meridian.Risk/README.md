@@ -286,6 +286,17 @@ reads, so verification can recompute a retained run and report evidence drift. N
 creates orders, transfers, borrowing, journal entries or certifications; the model id and version
 are retained with every run, and a model change must raise `ModelVersion`.
 
+An optional `SourceRunId` selects the complete, authorized baseline set of a retained run instead
+of current observations. `MarginStressScenarioService.RetainedBaselines.cs` validates saved
+identity, owners, fingerprints and reproducible results before revision; it never repairs a
+historical input from a current source. A revision receives a new ID and source lineage. Current
+model compatibility is required, while older results remain readable. `CompareAsync` in the
+comparison partial pairs explicit scenarios only on identical owner/account populations,
+baseline evidence, currency and model; incompatible runs return explanations without deltas.
+Account deltas are candidate minus reference, unavailable metrics stay null, and native currencies
+remain separate. The store publishes complete JSON with a create-only final move to prevent
+concurrent replacement. See [methodology, operator workflow and validation](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Model v3 adds two hypothetical decision aids. `LinearAccountStressModel.SolveCure` reports, per
 scenario, the cash deposit and the pro-rata reduction of revalued longs at which headroom (after
 horizon financing when known) is exactly zero, solved piecewise on whether the loan is fully

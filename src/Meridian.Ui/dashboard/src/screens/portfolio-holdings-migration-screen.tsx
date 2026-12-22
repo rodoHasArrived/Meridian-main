@@ -13,8 +13,8 @@
  * The URL keeps only identifiers (profileId, stageId, runId). Restoring the page re-reads those
  * records; it never re-submits an acceptance.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +42,9 @@ import {
   type HoldingsReconciliationReport,
   type PortfolioImportRun
 } from "@/lib/api/holdings-migration.api";
+import { ErrorState, Field, saveBlob } from "@/screens/portfolio-exchange-shared";
+import { HoldingsStageListCard } from "@/screens/portfolio-retained-stages";
+import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
   EMPTY_HOLDINGS_ACCEPT_FORM,
   buildAcceptRequest,
@@ -79,29 +82,6 @@ function newRunId(): string {
   return globalThis.crypto.randomUUID();
 }
 
-function saveBlob(blob: Blob, fileName: string) {
-  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-function ErrorState({ error }: { error: HoldingsMigrationErrorView }) {
-  return <StatusBanner role="alert" tone={error.tone} title={error.title} detail={error.detail || undefined} />;
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words font-mono text-sm text-foreground">{children}</dd>
-    </div>
-  );
-}
-
 export function PortfolioHoldingsMigrationScreen() {
   const [search, setSearch] = useSearchParams();
   const [initial] = useState(() => readHoldingsMigrationUrlState(search));
@@ -134,6 +114,18 @@ export function PortfolioHoldingsMigrationScreen() {
     setSearch((current) => writeHoldingsMigrationUrlState(current, state), { replace: true });
   }, [setSearch]);
 
+  const openRequest = useRef<AbortController | null>(null);
+  const reconcileRequest = useRef<AbortController | null>(null);
+  const resetStageWork = () => {
+    reconcileRequest.current?.abort();
+    setAcceptForm(EMPTY_HOLDINGS_ACCEPT_FORM);
+    setAcceptErrors({});
+    setPendingRunId(null);
+    setAcceptError(null);
+    setRun(IDLE);
+    setReconciliation(IDLE);
+  };
+
   const loadProfile = useCallback(async (profileId: string, signal?: AbortSignal) => {
     setProfile({ state: "loading" });
     try {
@@ -144,11 +136,31 @@ export function PortfolioHoldingsMigrationScreen() {
     }
   }, []);
 
+  /** Opens a listed stage. Work on another stage (acceptance, run, comparison) does not carry over. */
+  useEffect(() => () => { openRequest.current?.abort(); reconcileRequest.current?.abort(); }, []);
+  const onOpenStage = async (stageId: string) => {
+    openRequest.current?.abort();
+    const controller = new AbortController();
+    openRequest.current = controller;
+    setStage({ state: "loading" });
+    resetStageWork();
+    updateUrl({ stageId, runId: null });
+    try {
+      const data = await getHoldingsMigrationStage(stageId, { signal: controller.signal });
+      if (!controller.signal.aborted) setStage({ state: "ready", data });
+    } catch (error) {
+      if (!controller.signal.aborted) setStage({ state: "error", error: describeHoldingsMigrationError(error, "loadStage") });
+    }
+  };
+
   // Restore: read the retained records named in the URL. Never re-submits an acceptance.
   useEffect(() => {
     const controller = new AbortController();
-    const { signal } = controller;
-    if (initial.profileId && validateProfileId(initial.profileId) === null) void loadProfile(initial.profileId, signal);
+    if (initial.profileId && validateProfileId(initial.profileId) === null) void loadProfile(initial.profileId, controller.signal);
+    // Opening or staging another file supersedes the restored stage and run.
+    const restore = new AbortController();
+    openRequest.current = restore;
+    const { signal } = restore;
     if (initial.stageId) {
       setStage({ state: "loading" });
       getHoldingsMigrationStage(initial.stageId, { signal })
@@ -161,7 +173,7 @@ export function PortfolioHoldingsMigrationScreen() {
         .then((data) => { if (!signal.aborted) setRun({ state: "ready", data }); })
         .catch((error: unknown) => { if (!signal.aborted) setRun({ state: "error", error: describeHoldingsMigrationError(error, "run") }); });
     }
-    return () => controller.abort();
+    return () => { controller.abort(); restore.abort(); };
   }, [initial, loadProfile]);
 
   const onLoadProfile = () => {
@@ -184,13 +196,9 @@ export function PortfolioHoldingsMigrationScreen() {
     setStageError(null);
     try {
       const staged = await stageHoldingsMigrationFile(loadedProfile.profile.profileId, file);
+      openRequest.current?.abort();
       setStage({ state: "ready", data: staged });
-      setAcceptForm(EMPTY_HOLDINGS_ACCEPT_FORM);
-      setAcceptErrors({});
-      setPendingRunId(null);
-      setAcceptError(null);
-      setRun(IDLE);
-      setReconciliation(IDLE);
+      resetStageWork();
       updateUrl({ stageId: staged.stageId, runId: null });
     } catch (error) {
       setStageError(describeHoldingsMigrationError(error, "stage"));
@@ -243,16 +251,18 @@ export function PortfolioHoldingsMigrationScreen() {
     const problem = validateReconciliationDestination(destinationKind, destinationId, currentStage.stageId);
     setDestinationError(problem);
     if (problem) return;
+    reconcileRequest.current?.abort();
+    const { signal } = (reconcileRequest.current = new AbortController());
     setReconciliation({ state: "loading" });
     try {
       const report = await reconcileHoldingsMigration({
         sourceStageId: currentStage.stageId,
         destinationStageId: destinationKind === "stage" ? destinationId : null,
         destinationRunId: destinationKind === "run" ? destinationId : null
-      });
-      setReconciliation({ state: "ready", data: report });
+      }, { signal });
+      if (!signal.aborted) setReconciliation({ state: "ready", data: report });
     } catch (error) {
-      setReconciliation({ state: "error", error: describeHoldingsMigrationError(error, "reconcile") });
+      if (!signal.aborted) setReconciliation({ state: "error", error: describeHoldingsMigrationError(error, "reconcile") });
     }
   };
 
@@ -299,8 +309,8 @@ export function PortfolioHoldingsMigrationScreen() {
             <Button
               size="sm"
               onClick={() => void onStage()}
-              disabled={!loadedProfile || !file || stageBusy}
-              disabledReason={!loadedProfile ? "Load a mapping profile first." : !file ? "Choose a holdings file first." : null}
+              disabled={!loadedProfile || !file || stageBusy || acceptBusy}
+              disabledReason={!loadedProfile ? "Load a mapping profile first." : !file ? "Choose a holdings file first." : acceptBusy ? "Wait for the import to finish." : null}
               busy={stageBusy}
               busyLabel="Staging…"
             >
@@ -312,10 +322,12 @@ export function PortfolioHoldingsMigrationScreen() {
         </CardContent>
       </Card>
 
+      <HoldingsStageListCard busyReason={acceptBusy ? "Wait for the import to finish." : null} reloadKey={currentStage?.stageId ?? null} openStageId={currentStage?.stageId ?? null} onOpen={(stageId) => void onOpenStage(stageId)} />
+
       {stage.state === "loading" ? <StatusBanner role="status" tone="info" title="Loading the retained stage" /> : null}
       {stage.state === "error" ? <ErrorState error={stage.error} /> : null}
       {stage.state === "idle" ? (
-        <StatusBanner tone="info" title="No stage yet" detail="Load a profile and stage a file to review its rows, totals and diagnostics." />
+        <StatusBanner tone="info" title="No stage yet" detail="Load a profile and stage a file, or open a staged file, to review its rows, totals and diagnostics." />
       ) : null}
 
       {currentStage ? (
@@ -370,6 +382,16 @@ export function PortfolioHoldingsMigrationScreen() {
           onIdChange={setDestinationId}
           onReconcile={() => void onReconcile()}
         />
+      ) : null}
+
+      {currentStage?.status === "Ready" ? (
+        <p className="text-sm text-muted-foreground">
+          Have the transactions after this snapshot?{" "}
+          <Link className="underline" to={`${WORKSTATION_ROUTE_CATALOG.portfolioAccountActivity}?openingStageId=${encodeURIComponent(currentStage.stageId)}`}>
+            Check them in Account activity
+          </Link>{" "}
+          with this file as the opening snapshot.
+        </p>
       ) : null}
     </section>
   );

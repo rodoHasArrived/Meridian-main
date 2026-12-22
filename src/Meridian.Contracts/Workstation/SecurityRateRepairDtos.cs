@@ -47,6 +47,9 @@ public sealed record SecurityRateRepairItemDto(
     string State, Guid? RevisionId, Guid? WorkflowId, string? ImpactReceiptId,
     string? ApprovalReceiptId, string? ErrorCode, string? Error);
 
+/// <summary>Picker label only. Commands and evidence require a fresh batch detail read.</summary>
+public sealed record SecurityRateRepairSummaryDto(Guid BatchId, DateTimeOffset CreatedAtUtc, string SourceSystem, int ItemCount);
+
 public sealed record SecurityRateRepairBatchDto(
     Guid BatchId, long Version, DateTimeOffset CreatedAtUtc, string CreatedBy,
     SecurityRateRepairScopeDto Scope, SecurityRateRepairCohortDto Cohort, string Unit,

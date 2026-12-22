@@ -30,7 +30,7 @@ public sealed class StartupSummary
 
         // Determine mode
         var resolvedMode = CliModeResolver.Resolve(args);
-        var port = GetArgValue(args, "--http-port") ?? "8080";
+        var port = CliModeResolver.GetArgValue(args, "--http-port") ?? "8080";
         var mode = resolvedMode == CliModeResolver.RunMode.Desktop
             ? $"Desktop | Port: {port}"
             : "Headless";
@@ -383,16 +383,6 @@ public sealed class StartupSummary
             DataSourceKind.Synthetic => "Synthetic Offline Dataset",
             _ => kind.ToString()
         };
-    }
-
-    private static string? GetArgValue(string[] args, string key)
-    {
-        for (var i = 0; i < args.Length - 1; i++)
-        {
-            if (args[i].Equals(key, StringComparison.OrdinalIgnoreCase))
-                return args[i + 1];
-        }
-        return null;
     }
 }
 

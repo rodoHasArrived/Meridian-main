@@ -229,30 +229,13 @@ public static partial class LedgerEndpoints
     private static async Task<IResult> ExecuteScopedCapitalAsync<TService>(HttpContext context, Guid bookId,
         Func<PrivateCapitalScopeDto, TService, string, Task<IResult>> execute) where TService : class
     {
-        if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending))
-            return EndpointHelpers.Forbidden();
-        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        if (!HasAccountingPackageTenantScope(tenant) || !EndpointAuthorization.TryResolveActor(context, out var actor))
-            return EndpointHelpers.Forbidden();
         var service = context.RequestServices.GetService<TService>();
-        var books = context.RequestServices.GetService<ILedgerBookService>();
-        var registry = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
-        if (service is null || books is null || registry is null)
-            return PrivateCapitalUnavailable("Durable private-capital authority is not configured.");
         try
         {
-            var book = await books.GetBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
-            if (book is null || book.LedgerBookId != bookId)
-                return Results.NotFound();
-            var owner = await registry.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
-            if (owner is null || !string.Equals(owner.FundProfileId, book.FundProfileId, StringComparison.OrdinalIgnoreCase)
-                || !CloseWorkflowOwnerMatches(owner, tenant))
-                return EndpointHelpers.Forbidden();
-            if (book.FundStructureNodeKind != FundStructureNodeKindDto.Entity || book.FundStructureNodeId == Guid.Empty)
-                throw new InvalidOperationException("This private-capital slice requires a legal-entity-owned ledger book.");
-            var scope = PrivateCapitalAuthorityRules.NormalizeScope(new(tenant.TenantId!, tenant.CompanyId!, book.FundStructureNodeId.ToString("D"),
-                book.FundProfileId, book.LedgerBookId, book.BaseCurrency));
-            return await execute(scope, service, actor).ConfigureAwait(false);
+            var (scope, actor, refusal) = await ResolvePrivateCapitalScopeAsync(context, bookId, service is not null).ConfigureAwait(false);
+            if (refusal is not null)
+                return refusal;
+            return await execute(scope!, service!, actor!).ConfigureAwait(false);
         }
         catch (KeyNotFoundException) { return Results.NotFound(); }
         catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -263,6 +246,38 @@ public static partial class LedgerEndpoints
         }
         catch (Exception ex) when (ex is Npgsql.NpgsqlException or IOException or NotSupportedException or TimeoutException)
         { return PrivateCapitalUnavailable("Retained private-capital authority or evidence is unavailable; no operation was authorized."); }
+    }
+
+    /// <summary>
+    /// The private-capital authority scope for one ledger book, under the same permission, tenant,
+    /// fund-owner and legal-entity rules as every private-capital route. A refusal is returned as the
+    /// route's own result; a book that is not legal-entity owned throws <see cref="InvalidOperationException"/>.
+    /// Reading the scope writes nothing.
+    /// </summary>
+    internal static async Task<(PrivateCapitalScopeDto? Scope, string? Actor, IResult? Refusal)> ResolvePrivateCapitalScopeAsync(
+        HttpContext context, Guid bookId, bool serviceAvailable = true)
+    {
+        if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending))
+            return (null, null, EndpointHelpers.Forbidden());
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (!HasAccountingPackageTenantScope(tenant) || !EndpointAuthorization.TryResolveActor(context, out var actor))
+            return (null, null, EndpointHelpers.Forbidden());
+        var books = context.RequestServices.GetService<ILedgerBookService>();
+        var registry = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
+        if (!serviceAvailable || books is null || registry is null)
+            return (null, null, PrivateCapitalUnavailable("Durable private-capital authority is not configured."));
+        var book = await books.GetBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
+        if (book is null || book.LedgerBookId != bookId)
+            return (null, null, Results.NotFound());
+        var owner = await registry.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
+        if (owner is null || !string.Equals(owner.FundProfileId, book.FundProfileId, StringComparison.OrdinalIgnoreCase)
+            || !CloseWorkflowOwnerMatches(owner, tenant))
+            return (null, null, EndpointHelpers.Forbidden());
+        if (book.FundStructureNodeKind != FundStructureNodeKindDto.Entity || book.FundStructureNodeId == Guid.Empty)
+            throw new InvalidOperationException("This private-capital slice requires a legal-entity-owned ledger book.");
+        var scope = PrivateCapitalAuthorityRules.NormalizeScope(new(tenant.TenantId!, tenant.CompanyId!, book.FundStructureNodeId.ToString("D"),
+            book.FundProfileId, book.LedgerBookId, book.BaseCurrency));
+        return (scope, actor, null);
     }
 
     private static IResult PrivateCapitalUnavailable(string detail) =>

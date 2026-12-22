@@ -31,6 +31,8 @@ public static partial class ContractualCashFlowEngine
         if (stream.CouponAmounts is { Count: > 0 } amounts && (amounts.Count != periods.Count || amounts.Any(a => !periods.Any(p => p.PaymentDate == a.PaymentDate))))
             throw new ArgumentException("Explicit coupon amounts must name every coupon payment date exactly once.");
         var principal = (stream.PrincipalSchedule ?? []).GroupBy(p => p.PaymentDate).ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
+        var advances = (stream.Advances ?? []).ToDictionary(a => a.Date, a => a.Amount);
+        DateOnly? lastAdvance = advances.Count == 0 ? null : advances.Keys.Max();
         var notionals = (stream.NotionalSchedule ?? []).ToDictionary(p => p.EffectiveDate, p => p.Notional);
         var couponAmounts = (stream.CouponAmounts ?? []).ToDictionary(p => p.PaymentDate, p => p.Amount);
         var cashAccrued = periods.ToDictionary(p => p.Sequence, _ => 0m);
@@ -38,7 +40,7 @@ public static partial class ContractualCashFlowEngine
         var start = continuation ? request.ValuationDate : contract.IssueDate;
         var balance = continuation ? stream.OpeningBalance!.Value : stream.Principal;
         var timeline = periods.SelectMany(p => new[] { p.AccrualStart, p.AccrualEnd, p.PaymentDate })
-            .Concat(principal.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
+            .Concat(principal.Keys).Concat(advances.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
             .Concat((stream.Resets ?? []).Select(s => s.ResetDate)).Concat((stream.SpreadSteps ?? []).Select(s => s.EffectiveDate))
             .Concat(selected.Select(s => s.ExerciseDate))
             .Concat(assumptions.Where(p => p.Method == CashFlowPrepaymentMethod.Amount).Select(p => p.StartDate))
@@ -131,6 +133,16 @@ public static partial class ContractualCashFlowEngine
                     balance -= repayment;
                 }
             }
+            var advanced = 0m;
+            if (advances.TryGetValue(date, out var advance))
+            {
+                // A calendar can move the final payment ahead of maturity; an advance on or after it
+                // would never be repaid.
+                if (date >= periods[^1].PaymentDate)
+                    throw Refuse("AdvanceAfterFinalPayment", "A principal advance falls on or after the final payment date and would never be repaid.");
+                advanced = advance;
+                balance += advance;
+            }
             var redeemed = 0m;
             var premium = 0m;
             if (selected.SingleOrDefault(e => e.ExerciseDate == date) is { } election)
@@ -195,17 +207,19 @@ public static partial class ContractualCashFlowEngine
                 scheduled += balance;
                 balance = 0;
             }
-            if (balance == 0 && (stream.ExchangesPrincipal && stream.NotionalSchedule is not { Count: > 0 } || redeemed > 0))
+            // A stream awaiting a later advance is unfunded, not repaid.
+            if (balance == 0 && !(lastAdvance > date) && (stream.ExchangesPrincipal && stream.NotionalSchedule is not { Count: > 0 } || redeemed > 0))
                 terminated = true;
             balance = Cash(balance);
             var period = periods.FirstOrDefault(p => p.PaymentDate == date || p.AccrualStart < date && p.AccrualEnd >= date);
             if (date >= request.ValuationDate && (request.Horizon is null || date <= request.Horizon)
-                && (cashInterest != 0 || capitalized != 0 || scheduled != 0 || prepayment != 0 || redeemed != 0 || opening != balance))
+                && (cashInterest != 0 || capitalized != 0 || scheduled != 0 || prepayment != 0 || redeemed != 0 || advanced != 0 || opening != balance))
             {
                 var periodId = period is null ? null : $"{stream.StreamId}:{period.UnadjustedStart:yyyy-MM-dd}/{period.UnadjustedEnd:yyyy-MM-dd}";
                 output.Add(new($"{stream.StreamId}:{date:yyyy-MM-dd}", stream.StreamId, periodId, date,
                     period?.AccrualStart, period?.AccrualEnd, Cash(opening), Cash(cashInterest), Cash(capitalized),
-                    Cash(scheduled), Cash(prepayment), Cash(redeemed), Cash(premium), Cash(penalty), balance, stream.Direction));
+                    Cash(scheduled), Cash(prepayment), Cash(redeemed), Cash(premium), Cash(penalty), balance, stream.Direction)
+                { AdvancedPrincipal = Cash(advanced) });
             }
             // The next accrual starts after movements effective on this boundary. A later
             // adjusted repayment cannot retroactively reduce its opening balance.

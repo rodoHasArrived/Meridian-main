@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Microsoft.Extensions.Hosting;
@@ -12,6 +13,10 @@ namespace Meridian.Application.DirectLending;
 /// <summary>
 /// Processes retained direct-lending outbox work through command, query, and accounting services.
 /// </summary>
+/// <remarks>
+/// Each message runs under the tenant retained when its command committed. Under strict tenant
+/// enforcement a message without one is never claimed: the worker cannot know whose data it may read.
+/// </remarks>
 public sealed class DirectLendingOutboxDispatcher : BackgroundService
 {
     private const int MinimumOutboxBatchSize = 1;
@@ -26,6 +31,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
     private readonly int _outboxBatchSize;
     private readonly TimeSpan _outboxPollInterval;
     private readonly ILogger<DirectLendingOutboxDispatcher> _logger;
+    private readonly bool _requireTenant;
 
     public DirectLendingOutboxDispatcher(
         IDirectLendingOperationsStore operationsStore,
@@ -33,8 +39,10 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         IDirectLendingQueryService queryService,
         DirectLendingOptions options,
         ILogger<DirectLendingOutboxDispatcher> logger,
-        IAccountingPolicyService? accountingPolicyService = null)
+        IAccountingPolicyService? accountingPolicyService = null,
+        TenantScopeEnforcementOptions? tenantScope = null)
     {
+        _requireTenant = tenantScope?.IsFailClosed == true;
         _operationsStore = operationsStore;
         _commandService = commandService;
         _queryService = queryService;
@@ -46,11 +54,22 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var reportHeld = _requireTenant;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var messages = await _operationsStore.GetPendingOutboxMessagesAsync(_outboxBatchSize, stoppingToken).ConfigureAwait(false);
+                if (reportHeld)
+                {
+                    var held = await _operationsStore.CountPendingOutboxMessagesWithoutTenantAsync(stoppingToken).ConfigureAwait(false);
+                    if (held > 0)
+                        _logger.LogWarning("{HeldCount} direct lending outbox messages retain no tenant and are held under strict tenant enforcement.", held);
+                    reportHeld = false;
+                }
+
+                var messages = await (_requireTenant
+                    ? _operationsStore.GetPendingTenantOutboxMessagesAsync(_outboxBatchSize, stoppingToken)
+                    : _operationsStore.GetPendingOutboxMessagesAsync(_outboxBatchSize, stoppingToken)).ConfigureAwait(false);
                 if (messages.Count == 0)
                 {
                     await Task.Delay(_outboxPollInterval, stoppingToken).ConfigureAwait(false);
@@ -61,7 +80,8 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
                 {
                     try
                     {
-                        await ProcessAsync(message, stoppingToken).ConfigureAwait(false);
+                        using (EnterTenant(message))
+                            await ProcessAsync(message, stoppingToken).ConfigureAwait(false);
                         await _operationsStore.MarkOutboxProcessedAsync(message.OutboxMessageId, stoppingToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
@@ -101,6 +121,15 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             configuredPollIntervalSeconds,
             MinimumOutboxPollIntervalSeconds,
             MaximumOutboxPollIntervalSeconds));
+
+    private IDisposable? EnterTenant(DirectLendingOutboxMessage message)
+    {
+        if (message.RetainedTenantId is { } tenant)
+            return FundScopeTenantAuthority.Enter(tenant, "direct-lending outbox");
+        if (_requireTenant)
+            throw new TenantScopeRejectedException("direct lending outbox work without a retained tenant");
+        return null;
+    }
 
     private async Task ProcessAsync(DirectLendingOutboxMessage message, CancellationToken ct)
     {

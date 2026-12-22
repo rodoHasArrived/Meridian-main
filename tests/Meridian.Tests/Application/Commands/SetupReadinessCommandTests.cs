@@ -219,6 +219,30 @@ public sealed class SetupReadinessCommandTests
             .Should().NotContain("live-execution-authority", "governed authority is never a setup step");
     }
 
+    [Fact]
+    public async Task PageOption_AssessesThatPagesCapability_AndRefusesPagesItCannotAssess()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(PageOption_AssessesThatPagesCapability_AndRefusesPagesItCannotAssess));
+        var configPath = await WriteConfigAsync(artifacts.RootPath, artifacts.RootPath);
+        SetupReadinessCommand.IsStandaloneQuery(["--setup-readiness", "--setup-page", "/accounting/close"]).Should().BeTrue();
+
+        var (blocked, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/accounting/close", "--json"]);
+        blocked.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode());
+        using var json = JsonDocument.Parse(output);
+        json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("investment-accounting");
+
+        // A zero exit code would read as "this page is ready" when nothing was assessed.
+        var (unassessed, unassessedOutput, unassessedError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/portfolio/loan-book"]);
+        unassessed.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());
+        unassessedOutput.Should().BeEmpty();
+        unassessedError.Should().Contain("No setup requirement is declared for /portfolio/loan-book").And.Contain("/accounting");
+
+        var (missing, _, missingError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "--json"]);
+        missing.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());
+        missingError.Should().Contain("--setup-page requires a workstation page path");
+    }
+
     [Theory]
     [InlineData("--setup-profile", "unknown-goal", "Unknown setup profile 'unknown-goal'")]
     [InlineData("--setup-capabilities", "security-master,bogus", "Unknown setup capability 'bogus'")]
