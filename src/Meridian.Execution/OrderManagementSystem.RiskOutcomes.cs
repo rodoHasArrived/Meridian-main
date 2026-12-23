@@ -340,7 +340,7 @@ public sealed partial class OrderManagementSystem
         await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var remaining = amendmentProbe with { Quantity = Math.Max(0m, amendmentProbe.Quantity - state.FilledQuantity) };
+            var remaining = amendmentProbe with { Quantity = OrderQuantities.Unfilled(amendmentProbe.Quantity, state.FilledQuantity) };
             var permission = _admissionPolicy.CheckAccountPermissions(remaining, state.FundAccountId, orderId);
             if (permission.Refusal is { } denied)
                 return new AmendmentGateResult(null, denied.Reason, null);

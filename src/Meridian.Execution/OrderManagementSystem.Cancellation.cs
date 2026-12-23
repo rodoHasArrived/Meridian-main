@@ -78,7 +78,7 @@ public sealed partial class OrderManagementSystem
             // retained successor can also be working and must be included in the cancellation.
             unresolvedCandidate = await ReconcileRetainedReplacementReferenceAsync(orderId, ct).ConfigureAwait(false)
                 ?? await CancelRetainedReplacementCandidateAsync(state, gatewayOrderId, ct).ConfigureAwait(false);
-            report = await CancelAtGatewayAsync(cancellationIdentifier, ct).ConfigureAwait(false);
+            report = await _gateway.CancelByIdentifierAsync(cancellationIdentifier, ct).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -227,7 +227,7 @@ public sealed partial class OrderManagementSystem
         ExecutionReport candidate;
         try
         {
-            candidate = await CancelAtGatewayAsync(
+            candidate = await _gateway.CancelByIdentifierAsync(
                 new OrderCancellationIdentifier(candidateId, OrderCancellationIdentifierKind.BrokerOrderId), ct)
                 .ConfigureAwait(false);
         }
@@ -281,13 +281,6 @@ public sealed partial class OrderManagementSystem
             return $"Replacement {candidateRef} could not be reconciled before cancellation. Verify it at the broker.";
         }
     }
-
-    private Task<ExecutionReport> CancelAtGatewayAsync(
-        OrderCancellationIdentifier identifier,
-        CancellationToken ct) =>
-        _gateway is IExplicitOrderCancellationGateway explicitCancellationGateway
-            ? explicitCancellationGateway.CancelOrderAsync(identifier, ct)
-            : _gateway.CancelOrderAsync(identifier.Value, ct);
 
     private void RememberBrokerOrderId(string localOrderId, ExecutionReport report) =>
         _brokerIdentities.Remember(localOrderId, report);
