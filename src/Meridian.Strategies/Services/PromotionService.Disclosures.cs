@@ -51,7 +51,26 @@ public sealed partial class PromotionService
             return ([DescribeFillParity(run, backtests)], null);
 
         var (selection, disclosure) = AssessSelection(run, backtests);
-        return ([DescribeDataQuality(run), disclosure], selection);
+        return (DescribeLedgerIntegrity(run) is { } ledger
+            ? [DescribeDataQuality(run), ledger, disclosure]
+            : [DescribeDataQuality(run), disclosure], selection);
+    }
+
+    /// <summary>
+    /// The run's recorded ledger differences, or null when it recorded none. A run can record none
+    /// because nothing checked it, so their absence is not reported as a reconciled ledger.
+    /// </summary>
+    private static PromotionDisclosure? DescribeLedgerIntegrity(StrategyRunEntry run)
+    {
+        if (run.Metrics?.LedgerIntegrityBreaks is not { Count: > 0 } breaks)
+            return null;
+
+        var first = breaks[0];
+        var days = breaks.Select(static item => item.AsOf.Date).Distinct().Count();
+        var checks = string.Join(", ", breaks.Select(static item => item.Check).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        return PromotionDisclosure.Create(PromotionDisclosureCodes.LedgerIntegrity, true, "The ledger did not reconcile",
+            string.Create(CultureInfo.InvariantCulture,
+                $"At day end the run's ledger differed from its portfolio: {breaks.Count} {(breaks.Count == 1 ? "difference" : "differences")} on {days} {(days == 1 ? "day" : "days")} ({checks}). First on {first.AsOf:yyyy-MM-dd}: {first.Message.TrimEnd('.')} (expected {first.Expected}, ledger {first.Actual}). Reported cash, cost basis and P&L are unverified until this is explained."));
     }
 
     private static PromotionDisclosure DescribeDataQuality(StrategyRunEntry run)
