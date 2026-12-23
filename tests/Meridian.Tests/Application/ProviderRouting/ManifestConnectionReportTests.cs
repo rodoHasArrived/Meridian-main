@@ -1,5 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition;
+using Meridian.Application.Composition.Features;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.UI;
 using Meridian.Contracts.Api;
@@ -7,7 +9,11 @@ using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
+using Meridian.Storage;
 using Meridian.Storage.Integrations;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 using ManifestConnection = Meridian.Contracts.Integrations.ProviderConnectionDto;
 
@@ -161,6 +167,37 @@ public sealed class ManifestConnectionReportTests : IDisposable
             .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
         (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle()
             .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
+
+        // With no routed connection to carry the note, an empty answer would read as "none exist".
+        var empty = await ConfigAsync();
+        await FluentActions.Awaiting(() => Capabilities(empty).GetReportsForTenantAsync(Tenant)).Should().ThrowAsync<JsonException>();
+        await FluentActions.Awaiting(() => Institutions(empty).GetRelationshipsForTenantAsync(Tenant)).Should().ThrowAsync<JsonException>();
+    }
+
+    // The store is an optional dependency, so a host that failed to supply it would report nothing.
+    [Fact]
+    public async Task ComposedHost_SuppliesTheManifestStoreToBothReports()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var options = CompositionOptions.Minimal with
+        {
+            Configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DOTNET_ENVIRONMENT"] = "Test",
+                ["MERIDIAN_USE_INMEMORY_GOVERNANCE"] = "true"
+            }).Build()
+        };
+        services.AddSingleton(await ConfigAsync());
+        new StorageFeatureRegistration().Register(services, options);
+        new ProviderRoutingFeatureRegistration().Register(services, options);
+        services.Replace(ServiceDescriptor.Singleton(new StorageOptions { RootPath = _root }));
+        services.Replace(ServiceDescriptor.Singleton<IProviderFamilyCatalogService>(new NoFamilies()));
+        await using var provider = services.BuildServiceProvider();
+
+        (await provider.GetRequiredService<ProviderConnectionCapabilityService>().GetReportsForTenantAsync(Tenant)).Should().ContainSingle();
+        (await provider.GetRequiredService<ProviderInstitutionRelationshipService>().GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle();
     }
 
     private static ManifestConnection Bank() => new("bank", "first-bank", "manifest-first-bank", "First Bank operating", "production",

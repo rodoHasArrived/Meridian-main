@@ -26,11 +26,12 @@ internal static class ManifestConnectionReports
 
     /// <summary>
     /// The tenant's manifest connections. Null when the retained records could not be read, which is
-    /// not the same as having none. A store that cannot scope to a tenant contributes nothing, and
+    /// not the same as having none; when the view has no routed connection to carry that note
+    /// (<paramref name="hasRoutedConnections"/> is false) the failure is thrown instead. A store that cannot scope to a tenant contributes nothing, and
     /// connections saved without a tenant have no owner to report them to.
     /// </summary>
     internal static async Task<IReadOnlyList<ManifestConnection>?> ReadAsync(
-        IProviderIntegrationManifestStore? store, string tenantId, CancellationToken ct)
+        IProviderIntegrationManifestStore? store, string tenantId, bool hasRoutedConnections, CancellationToken ct)
     {
         if (store is not IProviderIntegrationTenantManifestStoreFactory factory)
             return [];
@@ -39,7 +40,7 @@ internal static class ManifestConnectionReports
         {
             return await factory.ForTenant(tenantId).ListConnectionsAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (hasRoutedConnections && ex is (IOException or UnauthorizedAccessException or JsonException))
         {
             return null;
         }

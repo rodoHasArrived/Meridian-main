@@ -68,7 +68,7 @@ public sealed class ProviderInstitutionRelationshipService
             .Select(group => group.Single())
             .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
             .ToArray();
-        var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, ct).ConfigureAwait(false);
+        var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, connections.Length > 0, ct).ConfigureAwait(false);
         if (connections.Length == 0 && manifests is not { Count: > 0 })
             return [];
 
