@@ -276,7 +276,9 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
                 sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>()));
+                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
+                // Desktop chart configuration is saved without a tenant scope, so none is resolved here.
+                configurationService: sp.GetService<IAccountingConfigurationService>()));
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
         services.TryAddSingleton<IPrivateCapitalCloseCockpitService>(sp =>

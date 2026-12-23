@@ -14,9 +14,8 @@ import {
   RadioTower,
   RefreshCcw,
   ShieldCheck,
-  TimerReset
+  TimerReset, type LucideIcon
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StatStrip } from "@/components/meridian/stat-strip";
@@ -66,6 +65,7 @@ import { CoverageGapsRegion, DataQualityRegion } from "@/screens/data-screen.dat
 import { DataOverviewHub, RouteFocusCard } from "@/screens/data-screen-navigation-panels";
 import { CanonicalSymbolRegistryRegion } from "@/screens/data-screen.canonical-symbols";
 import { ProviderAccountingRegion } from "@/screens/data-screen.provider-accounting";
+import { useHistoryLoadLink } from "@/screens/data-screen.history-load-link";
 import { FailoverRegion } from "@/screens/data-screen.failover";
 import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
 import { canTestProviderDraft } from "@/screens/data-screen.draft-verification";
@@ -280,7 +280,7 @@ function DataScreenContent({
     providerRoutingTrustSnapshots
   ]);
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
-  const vm = useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence);
+  const vm = useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data));
   // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
   const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });

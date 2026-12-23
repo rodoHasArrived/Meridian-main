@@ -59,7 +59,10 @@ public sealed partial class AccountingPostingCandidatePostService
                     projection.Currency,
                     line.Debit,
                     line.Credit,
-                    1m));
+                    1m))
+            {
+                ChartAccount = line.ChartAccount
+            };
         }).ToArray();
         var entry = new JournalEntry(
             write.Entry.JournalEntryId,

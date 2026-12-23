@@ -1156,6 +1156,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileParquetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFilePreviewDto"
     },
     {
@@ -5843,6 +5849,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ExtendedSymbolConfigDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Configuration.IBClientIdOptionsDto"
     },
     {
       "kind": "contract-set-member",
@@ -24916,6 +24928,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IngestionCheckpointDto"
     },
     {
@@ -36238,6 +36256,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileParquetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFilePreviewDto"
     },
     {
@@ -45705,6 +45729,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileExportDto",
+      "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileParquetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileExportRequestDto",
       "target": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileBalanceScopeDto"
     },
@@ -50579,6 +50609,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.ExtendedSymbolConfigDto",
       "target": "contract:Meridian.Contracts.Configuration.SymbolConfigDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Configuration.IBOptionsDto",
+      "target": "contract:Meridian.Contracts.Configuration.IBClientIdOptionsDto"
     },
     {
       "kind": "contract-reference",
@@ -76714,6 +76750,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingControlReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingControlReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingControlEvidenceDto"
     },
     {
@@ -91801,6 +91843,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFileParquetDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AccountingSystem.TrialBalanceFileParquetDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.AccountingSystem.TrialBalanceFilePreviewDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AccountingSystem.TrialBalanceFilePreviewDto"
@@ -96490,6 +96538,12 @@
       "id": "contract:Meridian.Contracts.Configuration.ExtendedSymbolConfigDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ExtendedSymbolConfigDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Configuration.IBClientIdOptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Configuration.IBClientIdOptionsDto"
     },
     {
       "classification": "dto",
@@ -115558,6 +115612,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ImportOnboardingOpeningBalancesRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ImportOnboardingOpeningBalancesRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InactiveRiskControlDto"
     },
     {
       "classification": "dto",

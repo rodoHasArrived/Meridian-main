@@ -217,6 +217,7 @@ Checked and kept:
 | `CreateManualOverrideCommandRequest`, `ClearManualOverrideCommandRequest` | Unused public aliases documented as "preserved for older callers". | Retain under the route-alias rule. |
 | `IConfigurationProvider.cs` (`Meridian.Core.Config`) and `ServiceRegistryExtensions` | No implementation or caller, but carry `[ImplementsAdr("ADR-001", ...)]`. | Decide together with `ServiceRegistry`. |
 | WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter`; `Meridian.Ui.Services` `ErrorMessages` | Still unreferenced. | The WPF types were removed in the fourth pass below. `ErrorMessages` stays a candidate. |
+| `ReportPackDeliveryService.DeliverLatestForTemplate` | No caller or test. It chose the newest published pack for a template across every tenant, so wiring it up could have delivered another tenant's report. | Removed 2026-12-23. Scheduled delivery uses the release handoffs in `ReportingScheduleService`. |
 
 ### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
 

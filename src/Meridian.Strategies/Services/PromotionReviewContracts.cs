@@ -174,13 +174,11 @@ public sealed record PromotionRejectionRequest(
     string? RejectedBy = null,
     string? ManualOverrideId = null);
 
-/// <summary>Request to record walk-forward/out-of-sample evidence on a run.</summary>
-public sealed record RecordWalkForwardEvidenceRequest(
-    double OutOfSampleSharpeRatio,
-    decimal OutOfSampleMaxDrawdownPercent,
-    double DegradationRatio,
-    int WindowCount,
-    string? SourceReference = null);
+/// <summary>Request to attach a retained walk-forward report to the run it was derived for.</summary>
+public sealed record RecordWalkForwardEvidenceRequest(string? ReportId);
+
+/// <summary>Recorded evidence, or why the report was refused; neither when the run was not found.</summary>
+public sealed record WalkForwardEvidenceResult(StrategyRunWalkForwardEvidence? Evidence, string? Refusal);
 
 /// <summary>Result of a promotion approval or rejection.</summary>
 public sealed record PromotionDecisionResult(

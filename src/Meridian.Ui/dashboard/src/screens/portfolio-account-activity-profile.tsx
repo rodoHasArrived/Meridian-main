@@ -10,6 +10,7 @@ import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TextArea } from "@/components/ui/text-area";
 import {
   CANONICAL_ACTIVITY_PROFILE_ID,
+  OFX_ACTIVITY_PROFILE_ID,
   saveAccountActivityProfile,
   type AccountActivityProfileList,
   type AccountActivityProfileRecord,
@@ -44,13 +45,14 @@ export function ActivityProfileSection({ profiles, selected, file, onSelect, onS
 }) {
   const [editing, setEditing] = useState<{ form: ActivityProfileForm; revises: string | null } | null>(null);
   const canonical = selected?.profile.profileId === CANONICAL_ACTIVITY_PROFILE_ID;
+  const ofx = selected?.profile.profileId === OFX_ACTIVITY_PROFILE_ID;
   return (
     <Card>
       <CardHeader>
         <CardTitle>1. Mapping profile</CardTitle>
         <CardDescription>
           A profile says which source column holds each field, how the file writes dates, decimals and cash direction, and what its
-          activity codes mean. The built-in profile reads files already in Meridian&apos;s activity format.
+          activity codes mean. The built-in profiles read files already in Meridian&apos;s activity format, and OFX or QFX statements.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -61,13 +63,19 @@ export function ActivityProfileSection({ profiles, selected, file, onSelect, onS
               onChange={(event) => { setEditing(null); onSelect(event.target.value); }}>
               {profiles.profiles.map(({ profile, revision }) => (
                 <option key={profile.profileId} value={profile.profileId}>
-                  {profile.profileId === CANONICAL_ACTIVITY_PROFILE_ID ? "Meridian activity format (built in)" : `${profile.profileId} (revision ${revision})`}
+                  {profile.profileId === CANONICAL_ACTIVITY_PROFILE_ID ? "Meridian activity format (built in)"
+                    : profile.profileId === OFX_ACTIVITY_PROFILE_ID ? "OFX or QFX statement (built in)" : `${profile.profileId} (revision ${revision})`}
                 </option>
               ))}
             </Select>
           </div>
           <Button size="sm" variant="outline" onClick={() => setEditing({ form: EMPTY_ACTIVITY_PROFILE_FORM, revises: null })}>New profile</Button>
-          {selected && !canonical ? (
+          {selected && ofx ? (
+            <Button size="sm" variant="outline" onClick={() => setEditing({ form: { ...profileToForm(selected.profile), profileId: "" }, revises: null })}>
+              Copy as a new profile
+            </Button>
+          ) : null}
+          {selected && !canonical && !ofx ? (
             <Button size="sm" variant="outline" onClick={() => setEditing({ form: profileToForm(selected.profile), revises: selected.profile.profileId })}>
               Revise this profile
             </Button>
@@ -81,7 +89,7 @@ export function ActivityProfileSection({ profiles, selected, file, onSelect, onS
           <dl className="grid gap-3 sm:grid-cols-3" aria-label="Selected profile">
             <Field label="Source system">{selected.profile.sourceSystem}</Field>
             <Field label="Conventions">{describeProfile(selected)}</Field>
-            <Field label="Saved">{canonical ? "Built in" : `Revision ${selected.revision}, ${formatTimestamp(selected.savedAtUtc)} by ${selected.savedBy}`}</Field>
+            <Field label="Saved">{canonical || ofx ? "Built in" : `Revision ${selected.revision}, ${formatTimestamp(selected.savedAtUtc)} by ${selected.savedBy}`}</Field>
           </dl>
         ) : null}
         {editing ? (
