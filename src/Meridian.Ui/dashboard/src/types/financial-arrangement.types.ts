@@ -37,7 +37,7 @@ export interface FinancialArrangementTemplate {
 export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
 /** Bermudan holder put from the first put date at a clean price in percent of par; never assumed exercised. */
 export interface ArrangementPutProvision { firstPutDate: string; cleanPricePercentOfPar: string | number }
-export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
+export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number; /** Dated replacements of the amount; omitted when none is stated. */ steps?: { effectiveDate: string; amount: string | number; reason: string }[] }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
 export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
@@ -55,6 +55,8 @@ export interface ArrangementFloatingRateTerms {
   fixings?: ArrangementRateFixing[] | null;
   /** Omitted when no step is stated, so earlier definitions keep their JSON and hash. */
   spreadSteps?: ArrangementSpreadStep[];
+  /** Dated replacements of both bounds; omitted when none is stated. */
+  boundSteps?: { effectiveDate: string; floor: string | number | null; cap: string | number | null; reason: string }[];
 }
 
 /** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
@@ -98,7 +100,9 @@ export interface FinancialArrangementDefinition {
   dayCount: string;
   rateUnit: ArrangementRateUnit | null;
   /** `schedule` lists explicit principal repayments (ExplicitSchedule only); any unscheduled principal is a balloon at maturity. */
-  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null };
+  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null;
+    /** Set by an amendment so the schedule can be recast again; it never changes cash. */
+    recastFormula?: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null } | null };
   fixedRate?: string | number | null;
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;

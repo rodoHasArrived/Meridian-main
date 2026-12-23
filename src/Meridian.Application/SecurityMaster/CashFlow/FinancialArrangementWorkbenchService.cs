@@ -2,6 +2,8 @@ using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.FinancialOperations.Ledger;
+using Meridian.Instruments.FixedIncome;
 
 namespace Meridian.Application.SecurityMaster.CashFlow;
 
@@ -24,6 +26,9 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
     FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
+    Task<ArrangementValuation> ValueAsync(ArrangementValuationRequest request, CancellationToken ct = default);
+    Task<ArrangementPortfolioRisk> RiskAsync(ArrangementRiskRequest request, CancellationToken ct = default);
+    ArrangementAccountingPreview PreviewAccounting(ArrangementAccountingRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -245,6 +250,40 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var grid = FinancialArrangementRateShifts.Grid(request, calendars, curves);
         return issues.Count == 0 ? grid : grid with { Diagnostics = [.. issues, .. grid.Diagnostics] };
+    }
+
+    /// <summary>
+    /// A discounted value and its sensitivities on pinned curves, resolved under the preview's as-of and
+    /// knowledge-cutoff rules. Nothing is marked, approved or posted.
+    /// </summary>
+    public async Task<ArrangementValuation> ValueAsync(ArrangementValuationRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ArgumentNullException.ThrowIfNull(request.Basis);
+        ct.ThrowIfCancellationRequested();
+        var pins = (request.CurvePins ?? []).Append(request.Basis.DiscountCurve).ToArray();
+        var (curves, issues) = await ResolveCurvesAsync(pins, request.Definition.Currency, request.ValuationDate, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var valuation = ArrangementValuationEngine.Value(request, calendars, curves);
+        return issues.Count == 0 ? valuation : valuation with { Diagnostics = [.. issues, .. valuation.Diagnostics] };
+    }
+
+    /// <summary>Each arrangement valued on its own basis, then added by currency. Nothing is netted across currencies.</summary>
+    public async Task<ArrangementPortfolioRisk> RiskAsync(ArrangementRiskRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var items = new List<(ArrangementPerspective, ArrangementValuation)>();
+        foreach (var item in (request.Arrangements ?? []).Take(ArrangementValuationEngine.MaxArrangements + 1))
+            items.Add((item.Definition.Perspective, await ValueAsync(item, ct).ConfigureAwait(false)));
+        return ArrangementValuationEngine.Portfolio(items);
+    }
+
+    /// <summary>An amortized-cost schedule under the caller's stated elections. No policy is resolved and nothing is posted.</summary>
+    public ArrangementAccountingPreview PreviewAccounting(ArrangementAccountingRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ArrangementAmortizedCostPreview.Build(request, calendars);
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(

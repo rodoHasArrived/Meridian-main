@@ -275,6 +275,7 @@ public static class FinancialArrangementBuilder
         }
         FinancialArrangementCapitalizedInterest.Validate(d, template, issues);
         FinancialArrangementDelayedDraw.Validate(d, template, issues);
+        FinancialArrangementDatedTerms.Validate(d, issues);
         return issues;
     }
 
@@ -341,7 +342,12 @@ public static class FinancialArrangementBuilder
             SpreadSteps: d.Floating?.SpreadSteps is { Count: > 0 } spreadSteps
                 ? spreadSteps.OrderBy(x => x.EffectiveDate).Select(x => new ContractualSpreadStep(x.EffectiveDate, ToFraction(x.Spread, unit)!.Value * 10000m)).ToArray()
                 : null)
-        { Advances = FinancialArrangementDelayedDraw.LaterAdvances(d) };
+        {
+            Advances = FinancialArrangementDelayedDraw.LaterAdvances(d),
+            BoundSteps = d.Floating?.BoundSteps?.OrderBy(s => s.EffectiveDate).Select(s => d.Floating.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate
+                ? new ContractualBoundStep(s.EffectiveDate, null, null, ToFraction(s.Floor, unit), ToFraction(s.Cap, unit))
+                : new ContractualBoundStep(s.EffectiveDate, ToFraction(s.Floor, unit), ToFraction(s.Cap, unit), null, null)).ToArray()
+        };
         var exerciseEntries = (d.Calls ?? []).OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
                 CashFlowExerciseStyle.Bermudan, c.CleanPricePercentOfPar, StreamId))
             // Holder puts map onto the engine's existing Put side with the same Bermudan coupon-date grid.
@@ -397,6 +403,11 @@ public static class FinancialArrangementBuilder
                         $"Spread steps must take effect on an accrual period start; {string.Join(", ", offBoundary.Select(x => x.EffectiveDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))} fall inside a period. Accrual starts: {string.Join(", ", starts.Order().Select(x => x.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))}."));
                     return (null, diagnostics);
                 }
+            }
+            if (FinancialArrangementDatedTerms.BoundaryIssue(d, () => ContractualCashFlowEngine.AccrualPeriods(contract, stream, calendars).Select(p => p.AccrualStart).ToHashSet()) is { } boundary)
+            {
+                diagnostics.Add(boundary);
+                return (null, diagnostics);
             }
         }
         catch (ArgumentException ex)
@@ -540,22 +551,29 @@ public static class FinancialArrangementBuilder
                 continue;
             if (fee.Kind == ArrangementFeeKind.AnnualOpeningBalance)
             {
-                var annualRate = ToFraction(fee.Amount, d.RateUnit)!.Value;
                 foreach (var period in feePeriods!.Where(p => p.PaymentDate >= asOf))
                 {
+                    var stated = FinancialArrangementDatedTerms.AmountOn(fee, period.Start);
+                    var annualRate = ToFraction(stated, d.RateUnit)!.Value;
                     var accrued = decimal.Round(period.OpeningBalance * annualRate * period.YearFraction, 8, MidpointRounding.AwayFromZero);
                     if (accrued == 0)
                         continue;
-                    var evidence = new ArrangementFeeAccrual(period.PeriodId, fee.Amount, d.RateUnit!.Value, d.DayCount, period.YearFraction);
+                    var evidence = new ArrangementFeeAccrual(period.PeriodId, stated, d.RateUnit!.Value, d.DayCount, period.YearFraction);
                     lines.Add(new(period.PaymentDate, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * accrued,
                         period.Start, period.End, period.OpeningBalance, null, nameof(ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods))
                     { FeeAccrual = evidence });
                 }
                 continue;
             }
-            var amount = fee.Basis == ArrangementFeeBasis.FixedAmount
-                ? fee.Amount
-                : decimal.Round(d.Principal * ToFraction(fee.Amount, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
+            // A recurring charge uses the amount in force when the period it is paid for began.
+            var periodStarts = fee.Kind == ArrangementFeeKind.PeriodicFixed && fee.Steps is not null
+                ? ContractualCashFlowEngine.AccrualPeriods(contract, contract.Streams[0], calendars).GroupBy(p => p.PaymentDate).ToDictionary(g => g.Key, g => g.Max(p => p.AccrualStart))
+                : null;
+            decimal Amount(DateOnly date)
+            {
+                var stated = FinancialArrangementDatedTerms.AmountOn(fee, periodStarts?.GetValueOrDefault(date, date) ?? date);
+                return fee.Basis == ArrangementFeeBasis.FixedAmount ? stated : decimal.Round(d.Principal * ToFraction(stated, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
+            }
             IEnumerable<DateOnly> dates = fee.Kind switch
             {
                 ArrangementFeeKind.Upfront => [d.StartDate],
@@ -563,8 +581,8 @@ public static class FinancialArrangementBuilder
                 ArrangementFeeKind.Exit => [paymentDates[^1]],
                 _ => []
             };
-            foreach (var date in dates.Where(date => date >= asOf && amount != 0))
-                lines.Add(new(date, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * amount, null, null, null, null,
+            foreach (var date in dates.Where(date => date >= asOf && Amount(date) != 0))
+                lines.Add(new(date, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * Amount(date), null, null, null, null,
                     $"{fee.Kind}:{fee.Basis}"));
         }
         var ordered = lines.OrderBy(l => l.Date).ThenBy(l => l.Component).ThenBy(l => l.ComponentId, StringComparer.Ordinal).ToArray();
@@ -656,6 +674,7 @@ public static class FinancialArrangementBuilder
             list.Add(FinancialArrangementCapitalizedInterest.Assumption(pik));
         if (d.DelayedDraw is { } delayed)
             list.AddRange(FinancialArrangementDelayedDraw.Assumptions(d, delayed));
+        list.AddRange(FinancialArrangementDatedTerms.Assumptions(d));
         return list;
     }
 
@@ -666,8 +685,8 @@ public static class FinancialArrangementBuilder
         var unsupported = diagnostics.Where(x => x.Severity == ArrangementDiagnosticSeverity.Unsupported).Select(x => x.Code).Distinct().ToArray();
         var valid = contract is not null && errors == 0 && unsupported.Length == 0;
         var calculated = valid && result is { IsCalculated: true };
-        var list = new List<ArrangementCapability>
-        {
+        List<ArrangementCapability> list =
+        [
             new("DefinitionAccepted", FinancialArrangementTemplates.Find(d.TemplateId) is null ? ArrangementSupportLevel.Unsupported : ArrangementSupportLevel.Supported,
                 "The definition names a supported template and is portable as versioned JSON."),
             new("EconomicValidation", valid ? ArrangementSupportLevel.Supported : ArrangementSupportLevel.Unsupported,
@@ -689,12 +708,9 @@ public static class FinancialArrangementBuilder
                     : d.DelayedDraw is not null
                     ? "The shared engine contract carries the draws, but projection views outside this workbench show an advance only in net cash and balances, not as its own column."
                     : "The built contract can be supplied as a hypothetical override to Security Master and direct-lending projection previews."),
-            new("FairValue", ArrangementSupportLevel.Unsupported, "No valuation methodology (curve, credit spread, optionality) is attached to builder arrangements."),
-            new("Risk", ArrangementSupportLevel.Unsupported, "Not included in exposure, duration or concentration analysis."),
-            new("TreasuryForecast", ArrangementSupportLevel.Unsupported, "Hypothetical arrangements never become expected or settled cash in the cash ladder."),
-            new("Accounting", ArrangementSupportLevel.Unsupported, "No accounting policy is attached; nothing is accrued, recognized or posted."),
+            .. FinancialArrangementStatements.Current,
             new("TransactionAuthority", ArrangementSupportLevel.Unsupported, "A definition never grants authority to originate, trade, settle or move cash.")
-        };
+        ];
         // Stated only when a put exists, so previews and packets without one keep their statements byte for byte.
         if (d.Puts is { Count: > 0 })
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("PutOptionality", ArrangementSupportLevel.Partial,

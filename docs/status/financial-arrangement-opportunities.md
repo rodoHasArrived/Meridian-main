@@ -622,7 +622,6 @@ Scores use the same eight criteria as the previous run.
 | Commitment cancellation amendment | Demonstrated | Demonstrated | Demonstrated | Partial (shared path) | Partial (shared path) | Partial (shared path) | Demonstrated | Unsupported (stated) | Demonstrated |
 | Fee per draw or cancellation | Demonstrated | Demonstrated | Demonstrated | Demonstrated (annual cost) | Demonstrated | Demonstrated | Demonstrated | Unsupported (stated) | Demonstrated (percent only) |
 | Reopened definition | n/a | Demonstrated | n/a | n/a | n/a | n/a | n/a | n/a | Demonstrated |
-| Amended fee, floor or cap | Unsupported | n/a | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Unsupported | Hidden |
 
 ### Opportunities considered this run
 
@@ -637,18 +636,18 @@ Scores use the same eight criteria as the previous run.
 | 7 | Reopen a saved definition for editing (loan structurers) | Accept only an exact rebuild | Selected |
 | 8 | Calculate a file the form cannot edit (reviewers) | Preview the saved terms unchanged | Selected with 7 |
 | 9 | Enter several fixings and spread steps (floating-rate analysts) | Repeating rows | Selected with 7 |
-| 10 | Amend a fee, floor or cap (lenders) | Dated bound or fee change at a period start | Next: needs dated bounds in the engine |
+| 10 | Amend a fee, floor or cap (lenders) | Dated bound or fee change at a period start | Added in the second part of this run |
 | 11 | Retain a recorded history in evidence (auditors) | Revisions in a packet version | Next |
 | 12 | Save the terms in force from a history (credit reviewers) | Exact-decimal download of the amended definition | Next: small |
 | 13 | Edit dated rate revisions in the form (loan structurers) | Rows like the spread steps | Next: small |
 | 14 | Author calendars in the browser (operators) | Picker over installed calendars | Deferred: needs a calendar list route |
-| 15 | Amend the maturity of an amortizing loan (borrowers) | A stated recast election | Deferred: methodology not stated |
+| 15 | Amend the maturity of an amortizing loan (borrowers) | A stated recast election | Added in the second part of this run |
 | 16 | Adjust the margin to an observed ratio (lenders) | Spread chosen by a covenant value | Deferred: observation source not owned |
 | 17 | Withhold a fee from an advance (borrowers) | Net funding election | Deferred: contract term absent |
 | 18 | Capitalize interest during construction (project finance) | Interest funded from the commitment | Deferred: circularity rule not stated |
 | 19 | Re-borrow repaid principal (corporate borrowers) | Revolving availability | Deferred: Lending owns facility state |
 | 20 | Compare actual loan amendments with a preview (servicing) | Read-only match against servicing events | Deferred: servicing history mapping |
-| 21 | Overlay hypothetical obligations on treasury cash (treasury) | Tagged lines in a scenario | Deferred: treasury ownership |
+| 21 | Overlay hypothetical obligations on treasury cash (treasury) | Tagged lines in a scenario | Added in the second part of this run |
 | 22 | Report the accounting questions an amendment raises (controllers) | Missing policy list, no journals | Deferred: accounting owner |
 | 23 | Desktop parity (desktop users) | WPF view over the same routes | Deferred: W8-WPF-PARITY-001 |
 
@@ -668,3 +667,28 @@ Scores use the same eight criteria as the previous runs.
 **Engineering economics.** Each new amendment kind is about ten lines that append an existing dated term. A new event-fee trigger is one case that lists its dated movements.
 
 **Next batch:** retain a recorded history in evidence and let the terms in force be saved, then dated floor and cap changes.
+
+### Second part of this run: remaining amendments, and value, risk, treasury and accounting
+
+The owner asked for the items listed above as unsupported. They were built on existing owners, not on new engines.
+
+| Need | Existing owner reused | What was added |
+| --- | --- | --- |
+| Fee, floor and cap amendments | Accrual schedule and rate bounds in the shared engine | Dated steps, omitted from JSON when absent |
+| Maturity changes on amortizing loans | Builder schedules and engine level payments | A required choice: keep, recast or list the installments |
+| Fair value | Pinned discount curves (`SecurityCurveRules`) | Discounting with a stated credit spread; missing option value is named |
+| Risk | Shift, duration and key-rate methods (`AlmEconomics`) | Full revaluation and totals by currency |
+| Treasury forecast | Retained account cash forecasts | A read-only overlay |
+| Accounting | Registered loan account roles | An amortized-cost preview under stated elections; nothing is posted |
+
+Three choices were left to the caller because no agreement or policy settles them here: how remaining principal is repaid, which credit spread applies, and how each fee is recognized.
+
+| Component | Validation | Calculation | Browser | Limits |
+| --- | --- | --- | --- | --- |
+| Fee, floor and cap amendments | Demonstrated | Demonstrated | Demonstrated | From an accrual start; no new fee |
+| Amortizing maturity amendment | Demonstrated | Demonstrated | Demonstrated | From a payment date |
+| Discounted value and sensitivity | Demonstrated | Demonstrated | Demonstrated | Partial when options or undrawn amounts exist |
+| Forecast overlay | Demonstrated | Demonstrated | Demonstrated | Currencies the account already forecasts |
+| Amortized cost | Demonstrated | Demonstrated for fixed-rate loans | Demonstrated | No posting, impairment or modification test |
+
+**Next batch (replaces the one above):** month-end accruals and a modification test for the accounting preview, then keeping recorded histories and valuations in evidence.

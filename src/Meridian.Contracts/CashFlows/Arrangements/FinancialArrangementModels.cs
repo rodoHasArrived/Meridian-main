@@ -210,7 +210,21 @@ public sealed record ArrangementFloatingRateTerms(
     decimal? Cap = null,
     ArrangementFloorCapBasis FloorCapBasis = ArrangementFloorCapBasis.AllInRate,
     IReadOnlyList<ArrangementRateFixing>? Fixings = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ArrangementSpreadStep>? SpreadSteps = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ArrangementSpreadStep>? SpreadSteps = null)
+{
+    /// <summary>
+    /// Dated replacements of the floor and cap, on the same stated basis and each effective from an
+    /// accrual period start. Written only when stated, so existing definitions keep their hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ArrangementBoundStep>? BoundSteps { get; init; }
+}
+
+/// <summary>
+/// The complete floor and cap from <paramref name="EffectiveDate"/>, in the definition's rate unit and on
+/// its stated basis. An absent floor or cap no longer applies; neither carries over from before.
+/// </summary>
+public sealed record ArrangementBoundStep(DateOnly EffectiveDate, decimal? Floor, decimal? Cap, string Reason);
 
 /// <summary>
 /// A contractual spread effective from <paramref name="EffectiveDate"/>, which must be an accrual period
@@ -229,12 +243,36 @@ public sealed record ArrangementRateFixing(DateOnly ResetDate, decimal Rate, str
 public sealed record ArrangementRepaymentTerms(
     ArrangementRepaymentKind Kind,
     int? InterestOnlyPeriods = null,
-    IReadOnlyList<StructuredPrincipalScheduleEntry>? Schedule = null);
+    IReadOnlyList<StructuredPrincipalScheduleEntry>? Schedule = null)
+{
+    /// <summary>
+    /// The formula an explicit schedule was amended from, so a later amendment can recast it again. It never
+    /// changes cash. Written only by an amendment, so other definitions keep their hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementRecastFormula? RecastFormula { get; init; }
+}
+
+/// <param name="Kind">Equal principal, level payment, or interest-only periods followed by equal principal.</param>
+/// <param name="InterestOnlyPeriods">Interest-only periods counted from the start date, for that kind only.</param>
+public sealed record ArrangementRecastFormula(ArrangementRepaymentKind Kind, int? InterestOnlyPeriods = null);
 
 /// <remarks>
 /// <para><c>Amount</c>: A currency amount for <see cref="ArrangementFeeBasis.FixedAmount"/>; a rate in the definition's unit for either percentage basis. <see cref="ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods"/> explicitly elects the loan's accrual periods, day count and payment dates.</para>
 /// </remarks>
-public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, ArrangementFeeBasis Basis, [property: JsonRequired] decimal Amount);
+public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, ArrangementFeeBasis Basis, [property: JsonRequired] decimal Amount)
+{
+    /// <summary>
+    /// Dated replacements of <c>Amount</c>, on the same kind and basis. A charge that accrues or recurs by
+    /// period changes from an accrual period start; an exit or event fee uses the amount in force on its
+    /// own date. Written only when stated, so existing definitions keep their hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ArrangementFeeStep>? Steps { get; init; }
+}
+
+/// <summary>A new fee amount or rate from <paramref name="EffectiveDate"/>; zero ends the charge.</summary>
+public sealed record ArrangementFeeStep(DateOnly EffectiveDate, [property: JsonRequired] decimal Amount, string Reason);
 
 /// <summary>
 /// An issuer call exercisable on each coupon payment date from <paramref name="FirstCallDate"/>
@@ -436,7 +474,51 @@ public sealed record ArrangementAmendment(
     decimal? NewRate = null,
     DateOnly? NewMaturityDate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NewSpread = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? CancelCommitment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? CancelCommitment = null)
+{
+    /// <summary>A new amount for one existing fee; its kind and basis do not change.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementFeeAmendment? NewFee { get; init; }
+
+    /// <summary>The complete new floor and cap of a floating arrangement, on its stated basis.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementBoundsAmendment? NewBounds { get; init; }
+
+    /// <summary>
+    /// How remaining principal is repaid after a maturity or rate change. Required to change the maturity
+    /// of an amortizing arrangement, because the agreement decides it; never inferred.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementReamortization? Reamortization { get; init; }
+
+    /// <summary>Whether two submissions state the same change, comparing listed installments by value.</summary>
+    internal bool SameTermsAs(ArrangementAmendment other)
+        => this with { Reamortization = null } == other with { Reamortization = null }
+            && Reamortization?.Election == other.Reamortization?.Election
+            && (Reamortization?.Installments ?? []).SequenceEqual(other.Reamortization?.Installments ?? []);
+}
+
+public sealed record ArrangementFeeAmendment(string FeeId, [property: JsonRequired] decimal Amount);
+
+/// <summary>An absent floor or cap is removed. The two replace whatever was in force.</summary>
+public sealed record ArrangementBoundsAmendment(decimal? Floor, decimal? Cap);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementReamortizationElection>))]
+public enum ArrangementReamortizationElection
+{
+    /// <summary>Scheduled principal stays as it was; whatever is unpaid at the new maturity is a balloon.</summary>
+    PreserveInstallments,
+    /// <summary>Outstanding principal is spread again over the remaining payment dates by the arrangement's own formula.</summary>
+    RecastInstallments,
+    /// <summary>The amendment lists the remaining installments; anything unlisted is a balloon at maturity.</summary>
+    StateInstallments
+}
+
+/// <param name="Election">The agreement's treatment of remaining principal.</param>
+/// <param name="Installments">Principal repayments after the effective date; <see cref="ArrangementReamortizationElection.StateInstallments"/> only.</param>
+public sealed record ArrangementReamortization(
+    [property: JsonRequired] ArrangementReamortizationElection Election,
+    IReadOnlyList<StructuredPrincipalScheduleEntry>? Installments = null);
 
 /// <remarks>
 /// <para><c>AsOfDate</c>: Lines on or after this date are shown; defaults to the start date (full life). It cannot follow the effective date, because the amendment would then change cash that is not in view.</para>

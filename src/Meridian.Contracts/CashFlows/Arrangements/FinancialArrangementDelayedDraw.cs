@@ -336,9 +336,10 @@ public static class FinancialArrangementDelayedDraw
             yield break;
         foreach (var fee in (d.Fees ?? []).Where(f => f.Kind == ArrangementFeeKind.Commitment))
         {
-            var rate = FinancialArrangementBuilder.ToFraction(fee.Amount, d.RateUnit)!.Value;
             foreach (var period in utilization.Periods.Where(p => p.PaymentDate >= asOf))
             {
+                var stated = FinancialArrangementDatedTerms.AmountOn(fee, period.AccrualStart);
+                var rate = FinancialArrangementBuilder.ToFraction(stated, d.RateUnit)!.Value;
                 var available = period.Segments.Where(s => s.End <= utilization.CommitmentTerminationDate).ToArray();
                 var weighted = available.Sum(s => s.Undrawn * s.YearFraction);
                 var accrued = decimal.Round(rate * weighted, 8, MidpointRounding.AwayFromZero);
@@ -348,7 +349,7 @@ public static class FinancialArrangementDelayedDraw
                 yield return new(period.PaymentDate, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * accrued, period.AccrualStart, available[^1].End,
                     null, null, nameof(ArrangementFeeBasis.AnnualRateOnUndrawnCommitment))
                 {
-                    FeeAccrual = new(period.PeriodId, fee.Amount, d.RateUnit!.Value, d.DayCount, fraction)
+                    FeeAccrual = new(period.PeriodId, stated, d.RateUnit!.Value, d.DayCount, fraction)
                     { AverageUndrawn = decimal.Round(weighted / fraction, 8, MidpointRounding.AwayFromZero) }
                 };
             }

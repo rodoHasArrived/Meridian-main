@@ -172,8 +172,8 @@ public static class FinancialArrangementAnalysis
     /// Previews an effective-dated amendment against the unchanged original. A fixed-rate change becomes a
     /// dated contractual rate revision, a spread change a dated spread step and a cancellation a dated
     /// commitment reduction, so each reuses the term the builder already calculates; a maturity change is
-    /// limited to bullet repayment, whose earlier periods do not depend on the term. Any change to a line
-    /// dated before the effective date is a rewrite of history and is refused.
+    /// either bullet or states how remaining principal is repaid. A fee, floor or cap change is a dated step. Any
+    /// change to a line dated before the effective date is a rewrite of history and is refused.
     /// </summary>
     public static FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request,
         IBusinessDayCalendarSource? calendars = null, IReadOnlyList<CashFlowCurveSnapshot>? curves = null)
@@ -206,8 +206,8 @@ public static class FinancialArrangementAnalysis
             Error("OriginalInvalid", ArrangementDiagnosticSeverity.Error, "original", "The original arrangement must be valid before it can be amended.");
         if (string.IsNullOrWhiteSpace(amendment.Reason))
             Error("AmendmentReasonRequired", ArrangementDiagnosticSeverity.Error, "amendment.reason", "Record why the terms change.");
-        if (amendment is { NewRate: null, NewMaturityDate: null, NewSpread: null, CancelCommitment: null })
-            Error("AmendmentEmpty", ArrangementDiagnosticSeverity.Error, "amendment", "Change the rate, the spread or the maturity, or cancel undrawn commitment.");
+        if (amendment is { NewRate: null, NewMaturityDate: null, NewSpread: null, CancelCommitment: null, NewFee: null, NewBounds: null })
+            Error("AmendmentEmpty", ArrangementDiagnosticSeverity.Error, "amendment", "Change the rate, the spread, a fee, the floor and cap or the maturity, or cancel undrawn commitment.");
         if (amendment.EffectiveDate <= original.StartDate || amendment.EffectiveDate >= original.MaturityDate)
             Error("AmendmentEffectiveDateOutsideTerm", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate", "An amendment takes effect strictly inside the current term.");
         else if (asOf > amendment.EffectiveDate)
@@ -238,11 +238,55 @@ public static class FinancialArrangementAnalysis
             else
                 amended = amended with { DelayedDraw = commitment with { Reductions = [.. commitment.Reductions ?? [], new ArrangementCommitmentReduction(amendment.EffectiveDate, cancelled, amendment.Reason)] } };
         }
-        if (amendment.NewMaturityDate is { } maturity)
+        if (amendment.NewBounds is { } bounds)
+        {
+            if (amended.Floating is not { } floating)
+                Error("BoundsAmendmentRequiresFloating", ArrangementDiagnosticSeverity.Unsupported, "amendment.newBounds", "Only a floating arrangement has a floor or cap.");
+            else if ((floating.BoundSteps ?? []).Any(s => s?.EffectiveDate >= amendment.EffectiveDate))
+                Error("AmendmentPrecedesExistingBoundStep", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate",
+                    "A floor and cap change already takes effect on or after this date, and the amendment does not say whether it still applies.");
+            else
+                amended = amended with { Floating = floating with { BoundSteps = [.. floating.BoundSteps ?? [], new ArrangementBoundStep(amendment.EffectiveDate, bounds.Floor, bounds.Cap, amendment.Reason)] } };
+        }
+        if (amendment.NewFee is { } newFee)
+        {
+            var fee = (amended.Fees ?? []).FirstOrDefault(f => f is not null && string.Equals(f.FeeId, newFee.FeeId?.Trim(), StringComparison.Ordinal));
+            if (fee is null)
+                Error("AmendedFeeUnknown", ArrangementDiagnosticSeverity.Error, "amendment.newFee", $"The arrangement has no fee '{newFee.FeeId}'. An amendment changes an existing fee; it does not add one.");
+            else if ((fee.Steps ?? []).Any(s => s?.EffectiveDate >= amendment.EffectiveDate))
+                Error("AmendmentPrecedesExistingFeeStep", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate",
+                    $"Fee {fee.FeeId} already changes on or after this date, and the amendment does not say whether that change still applies.");
+            else
+                amended = amended with
+                {
+                    Fees = amended.Fees!.Select(f => ReferenceEquals(f, fee)
+                        ? f with { Steps = [.. f.Steps ?? [], new ArrangementFeeStep(amendment.EffectiveDate, newFee.Amount, amendment.Reason)] } : f).ToArray()
+                };
+        }
+        if (amendment.Reamortization is not null)
+        {
+            if (amendment.NewMaturityDate is null && amendment.NewRate is null)
+                Error("ReamortizationWithoutChange", ArrangementDiagnosticSeverity.Error, "amendment.reamortization", "Remaining installments are restated together with a new maturity or a new fixed rate.");
+            else if (originalPreview.IsValid && !diagnostics.Any(x => x.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported))
+            {
+                (FinancialArrangementDefinition? restated, ArrangementDiagnostic? refusal) = (null, null);
+                try
+                { (restated, refusal) = FinancialArrangementReamortization.Apply(original, amended, amendment, calendars); }
+                catch (OverflowException) { refusal = new("NumericRangeExceeded", ArrangementDiagnosticSeverity.Error, "amendment.reamortization", "The installments exceed the supported decimal range."); }
+                if (restated is null)
+                    diagnostics.Add(refusal!);
+                else
+                    amended = restated;
+            }
+        }
+        else if (amendment.NewRate is not null && original.Repayment?.RecastFormula?.Kind == ArrangementRepaymentKind.LevelPayment)
+            Error("LevelRepricingNeedsElection", ArrangementDiagnosticSeverity.Unsupported, "amendment.reamortization",
+                "This schedule was recast to a level payment. State how remaining principal is repaid at the new rate; otherwise payments would stop being level.");
+        else if (amendment.NewMaturityDate is { } maturity)
         {
             if (original.Repayment?.Kind != ArrangementRepaymentKind.Bullet)
                 Error("MaturityAmendmentRequiresBullet", ArrangementDiagnosticSeverity.Unsupported, "amendment.newMaturityDate",
-                    "Changing the term of an amortizing schedule changes every installment; only bullet repayment supports a maturity amendment here.");
+                    "Changing the term of an amortizing schedule changes its remaining installments. State whether they are preserved, recast or listed.");
             else if (maturity <= amendment.EffectiveDate || maturity == original.MaturityDate)
                 Error("AmendmentMaturityInvalid", ArrangementDiagnosticSeverity.Error, "amendment.newMaturityDate", "The new maturity must differ from the current one and follow the effective date.");
             else
@@ -258,12 +302,13 @@ public static class FinancialArrangementAnalysis
             return new(originalPreview, amendedPreview, amendment, false, [], diagnostics, AmendmentAccountingImpact);
         }
         static IEnumerable<(DateOnly, ArrangementCashFlowComponent, string, decimal)> Before(FinancialArrangementPreview p, DateOnly date)
-            => p.CashFlows.Where(l => l.Date < date).Select(l => (l.Date, l.Component, l.ComponentId, l.Amount));
+            // Interest and principal due on the effective date belong to the period before it.
+            => p.CashFlows.Where(l => l.Date < date || (l.Date == date && l.Component is (ArrangementCashFlowComponent.Interest or ArrangementCashFlowComponent.Principal))).Select(l => (l.Date, l.Component, l.ComponentId, l.Amount));
         var preserved = Before(originalPreview, amendment.EffectiveDate).SequenceEqual(Before(amendedPreview, amendment.EffectiveDate))
             && (asOf <= original.StartDate || HiddenHistoryPreserved());
         if (!preserved)
             Error("AmendmentRewritesHistory", ArrangementDiagnosticSeverity.Error, "amendment",
-                "The amended terms change cash dated before the effective date; history is never rewritten.");
+                "The amended terms change cash dated before the effective date, or interest or principal due on it; history is never rewritten.");
         var originalByKey = originalPreview.CashFlows.GroupBy(l => (l.Date, l.Component)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
         var amendedByKey = amendedPreview.CashFlows.GroupBy(l => (l.Date, l.Component)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
         var deltas = originalByKey.Keys.Union(amendedByKey.Keys)
