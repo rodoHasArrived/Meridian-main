@@ -1458,13 +1458,7 @@ internal sealed partial class SimulatedPortfolio
         {
             var metadata = fillMetadata with { ActivityType = activity };
             if (posting.Kind is SecurityTradePostingKind.CloseLong or SecurityTradePostingKind.CoverShort)
-            {
-                var tags = new Dictionary<string, string>(metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
-                foreach (var tag in retainedInputs.ToTags())
-                    tags[tag.Key] = tag.Value;
-                tags["marketData.coverage"] = "conservative-position-history";
-                metadata = metadata with { Tags = tags };
-            }
+                metadata = SecurityTradePositionEvidence.WithPositionInputHistory(metadata, retainedInputs.Snapshot());
             return SecurityTradePositionEvidence.WithPostings(metadata, [posting], unit, multiplier);
         }
     }
