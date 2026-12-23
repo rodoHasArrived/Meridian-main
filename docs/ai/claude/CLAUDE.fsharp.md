@@ -36,7 +36,8 @@ src/Meridian.FSharp/
 ├── Calculations/
 │   ├── Spread.fs          # Bid-ask spread calculations
 │   ├── Imbalance.fs       # Order book imbalance metrics
-│   └── Aggregations.fs    # VWAP, TWAP, volume analysis
+│   ├── Aggregations.fs    # VWAP, TWAP, volume analysis
+│   └── Completeness.fs    # Data completeness score, session window, calibration
 ├── Pipeline/
 │   └── Transforms.fs      # Stream transformation functions
 └── Interop.fs             # C# interoperability helpers

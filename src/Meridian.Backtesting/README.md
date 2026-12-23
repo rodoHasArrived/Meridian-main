@@ -723,6 +723,15 @@ and include residual accounts for closed positions. Return-of-capital distributi
 long lot/component's exact basis to zero before recognizing excess gain. `BasisReturned` stays
 separate from income in cash-flow evidence and symbol attribution; short payments remain expenses.
 
+Each run also screens its daily bars for splits it did not account for. An overnight move within 4%
+of a 3:2, 5:2 or whole-number split ratio (or its reverse) that no applied action explains, and that
+holds into the close, adds a `possible-missing-split` Warning item to the bias disclosure. The
+previous close is first restated for the splits and cash the run applied, so a recorded split
+replayed over already-adjusted prices is also caught. The screen never changes prices or postings,
+and a genuine price collapse can trigger it. It does not cover splits smaller than 3:2, gaps longer
+than 10 calendar days, dates with a merger or spin-off, runs without daily bars, or securities
+mastered as something other than shares or funds.
+
 Financing accrues on every calendar date using ACT/365 fixed. Margin interest is charged on the
 debit carried into the day; short rebates and borrow fees then update that debit, so a fee that
 overdraws an account bears interest from the next day and a rebate that repays it stops interest.

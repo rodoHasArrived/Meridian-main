@@ -1,8 +1,8 @@
 import type { ArrangementDelayedDrawDraft } from "@/components/meridian/financial-arrangement-delayed-draw";
+import { type ArrangementFeeDraft, feeChargeOptions } from "@/components/meridian/financial-arrangement-fee-rows";
 import {
   ARRANGEMENT_DAY_COUNTS,
   type ArrangementFee,
-  type ArrangementFeeKind,
   type ArrangementFloorCapBasis,
   type ArrangementPerspective,
   type ArrangementRateUnit,
@@ -17,6 +17,9 @@ export const ARRANGEMENT_FREQUENCIES = [["1", "Monthly"], ["3", "Quarterly"], ["
 /** One observed reference rate or contractual spread step beyond the first. */
 export interface ArrangementFixingDraft { date: string; rate: string; source: string }
 export interface ArrangementSpreadStepDraft { date: string; spread: string; reason: string }
+/** One call or put beyond the first, or one dated change of a fixed rate. */
+export interface ArrangementExerciseDraft { date: string; price: string }
+export interface ArrangementRateRevisionDraft { date: string; rate: string; reason: string }
 
 /** One editable explicit principal repayment row; values stay as typed until the server validates them. */
 export interface ArrangementInstallmentDraft { paymentDate: string; amount: string }
@@ -60,6 +63,11 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
   /** Observations and spread steps after the first; optional so earlier drafts stay assignable. */
   moreFixings?: ArrangementFixingDraft[];
   moreSpreadSteps?: ArrangementSpreadStepDraft[];
+  /** Fees without a dedicated field, further calls and puts, and dated fixed-rate changes. */
+  otherFees?: ArrangementFeeDraft[];
+  moreCalls?: ArrangementExerciseDraft[];
+  morePuts?: ArrangementExerciseDraft[];
+  rateRevisions?: ArrangementRateRevisionDraft[];
   chargeOpeningBalanceFee: boolean;
   openingBalanceFeeId: string;
   openingBalanceFeeRate: string;
@@ -73,7 +81,7 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
 export const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", firstRegularDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
-  floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "", moreFixings: [], moreSpreadSteps: [],
+  floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "", moreFixings: [], moreSpreadSteps: [], otherFees: [], moreCalls: [], morePuts: [], rateRevisions: [],
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
   prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender", commitmentTerminationDate: "", draws: [], reductions: [], commitmentFeeRate: "", drawFeeRate: "", cancellationFeeRate: ""
@@ -114,6 +122,11 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
       amount: draft.openingBalanceFeeRate.trim()
     });
   }
+  for (const row of draft.otherFees ?? []) fees.push({ feeId: row.feeId.trim(), kind: row.kind, basis: row.basis, amount: row.amount.trim() });
+  const exercises = (date: string | undefined, price: string | undefined, more: ArrangementExerciseDraft[] | undefined) =>
+    [...(date && optional(price ?? "") ? [{ date, price: price ?? "" }] : []), ...(more ?? [])].map((row) => ({ date: row.date, price: row.price.trim() }));
+  const calls = template?.allowsCalls ? exercises(draft.firstCallDate, draft.callPrice, draft.moreCalls) : [];
+  const puts = template?.allowsPuts ? exercises(draft.firstPutDate, draft.putPrice, draft.morePuts) : [];
   return {
     templateId: draft.templateId,
     name: draft.name.trim(),
@@ -146,13 +159,12 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
       }
       : null,
     fees: fees.length ? fees : null,
-    calls: template?.allowsCalls && draft.firstCallDate && optional(draft.callPrice)
-      ? [{ firstCallDate: draft.firstCallDate, cleanPricePercentOfPar: draft.callPrice.trim() }]
-      : null,
-    // Puts and prepayment are only stated when chosen, so definitions without them keep their portable JSON and hash.
-    ...(template?.allowsPuts && draft.firstPutDate && optional(draft.putPrice ?? "")
-      ? { puts: [{ firstPutDate: draft.firstPutDate, cleanPricePercentOfPar: (draft.putPrice ?? "").trim() }] }
+    calls: calls.length ? calls.map((row) => ({ firstCallDate: row.date, cleanPricePercentOfPar: row.price })) : null,
+    ...(!floating && draft.rateRevisions?.length
+      ? { rateRevisions: draft.rateRevisions.map((row) => ({ effectiveDate: row.date, rate: row.rate.trim(), reason: row.reason.trim() })) }
       : {}),
+    // Puts and prepayment are only stated when chosen, so definitions without them keep their portable JSON and hash.
+    ...(puts.length ? { puts: puts.map((row) => ({ firstPutDate: row.date, cleanPricePercentOfPar: row.price })) } : {}),
     ...(template?.allowsPrepayment && draft.prepaymentPermitted
       ? { prepayment: { feeRate: optional(draft.prepaymentFeeRate) } }
       : {}),
@@ -243,6 +255,12 @@ function differences(definition: FinancialArrangementDefinition, draft: Arrangem
   if (!template.repayments.includes(draft.repayment)) outer.push("repayment.kind");
   if (!ARRANGEMENT_FREQUENCIES.some(([months]) => months === draft.paymentMonths)) outer.push("paymentMonths");
   if (!ARRANGEMENT_DAY_COUNTS.some((dayCount) => dayCount === draft.dayCount)) outer.push("dayCount");
+  // A row's choice list shows only what the template calculates; any other pair would display as a different charge.
+  const charges = feeChargeOptions(template);
+  (draft.otherFees ?? []).forEach((fee) => {
+    const index = (definition.fees ?? []).findIndex((row) => row.feeId === fee.feeId);
+    if (!charges.some((option) => option.kind === fee.kind && option.basis === fee.basis)) outer.push(`fees[${index}]`);
+  });
   for (const [path, value] of saved)
     if (/^-?\d[\d.]*[eE][+-]?\d+$/.test(value) && !/(?:name|indexName|source|reason|feeId)$/.test(path)) outer.push(`${path} (written with an exponent)`);
   return [...new Set(outer)].sort();
@@ -284,12 +302,20 @@ export function readArrangementDefinition(text: string, templates: readonly Fina
 
   const word = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
   const list = <T,>(value: T[] | null | undefined): T[] => (Array.isArray(value) ? value.filter((row) => row && typeof row === "object") : []);
-  const fee = (kind: ArrangementFeeKind) => list(definition.fees).find((row) => row.kind === kind);
+  // The dedicated fee fields are always written first and in this order with fixed identifiers. A saved fee uses one only from
+  // that position; every other fee becomes a row, so neither its identifier nor its place in the list changes.
+  const otherFees: ArrangementFeeDraft[] = list(definition.fees).map((row) => ({ feeId: word(row.feeId), kind: row.kind, basis: row.basis, amount: word(row.amount) }));
+  const take = (kind: string, basis: string, feeId?: string) =>
+    otherFees[0]?.kind === kind && otherFees[0].basis === basis && (feeId === undefined || otherFees[0].feeId === feeId) ? otherFees.shift() : undefined;
+  const upfront = take("Upfront", template.usesDelayedDraw ? "PercentOfCommitment" : "PercentOfOriginalPrincipal", "upfront");
+  const commitment = take("Commitment", "AnnualRateOnUndrawnCommitment", "commitment");
+  const drawFee = take("PerDraw", "PercentOfEventAmount", "draw");
+  const cancellation = take("PerCancellation", "PercentOfEventAmount", "cancellation");
+  const opening = take("AnnualOpeningBalance", "AnnualRateOnLoanAccrualPeriods");
   const [fixing, ...moreFixings] = list(definition.floating?.fixings).map((row) => ({ date: word(row.resetDate), rate: word(row.rate), source: word(row.source) }));
   const [step, ...moreSpreadSteps] = list(definition.floating?.spreadSteps).map((row) => ({ date: word(row.effectiveDate), spread: word(row.spread), reason: word(row.reason) }));
-  const call = list(definition.calls)[0];
-  const put = list(definition.puts)[0];
-  const opening = fee("AnnualOpeningBalance");
+  const [call, ...moreCalls] = list(definition.calls).map((row) => ({ date: word(row.firstCallDate), price: word(row.cleanPricePercentOfPar) }));
+  const [put, ...morePuts] = list(definition.puts).map((row) => ({ date: word(row.firstPutDate), price: word(row.cleanPricePercentOfPar) }));
   const draft: ArrangementDraft = {
     ...initialDraft,
     templateId: definition.templateId, name: word(definition.name), currency: word(definition.currency),
@@ -302,11 +328,13 @@ export function readArrangementDefinition(text: string, templates: readonly Fina
     spreadStepDate: step?.date ?? "", spreadStepRate: step?.spread ?? "", spreadStepReason: step?.reason ?? "", moreSpreadSteps,
     repayment: definition.repayment.kind, interestOnlyPeriods: word(definition.repayment.interestOnlyPeriods),
     installments: list(definition.repayment.schedule).map((row) => ({ paymentDate: word(row.paymentDate), amount: word(row.amount) })),
-    upfrontFee: word(fee("Upfront")?.amount), commitmentFeeRate: word(fee("Commitment")?.amount),
-    drawFeeRate: word(fee("PerDraw")?.amount), cancellationFeeRate: word(fee("PerCancellation")?.amount),
-    chargeOpeningBalanceFee: opening != null, openingBalanceFeeId: word(opening?.feeId), openingBalanceFeeRate: word(opening?.amount),
-    firstCallDate: word(call?.firstCallDate), callPrice: word(call?.cleanPricePercentOfPar),
-    firstPutDate: word(put?.firstPutDate), putPrice: word(put?.cleanPricePercentOfPar),
+    upfrontFee: upfront?.amount ?? "", commitmentFeeRate: commitment?.amount ?? "",
+    drawFeeRate: drawFee?.amount ?? "", cancellationFeeRate: cancellation?.amount ?? "",
+    chargeOpeningBalanceFee: opening !== undefined, openingBalanceFeeId: opening?.feeId ?? "", openingBalanceFeeRate: opening?.amount ?? "",
+    otherFees,
+    firstCallDate: call?.date ?? "", callPrice: call?.price ?? "", moreCalls,
+    firstPutDate: put?.date ?? "", putPrice: put?.price ?? "", morePuts,
+    rateRevisions: list(definition.rateRevisions).map((row) => ({ date: word(row.effectiveDate), rate: word(row.rate), reason: word(row.reason) })),
     prepaymentPermitted: definition.prepayment != null, prepaymentFeeRate: word(definition.prepayment?.feeRate),
     pikSharePercent: word(definition.capitalizedInterest?.capitalizedSharePercent),
     commitmentTerminationDate: word(definition.delayedDraw?.commitmentTerminationDate),

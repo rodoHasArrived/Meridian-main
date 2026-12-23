@@ -9,6 +9,8 @@ using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 
 namespace Meridian.Execution.Services;
 
@@ -318,7 +320,8 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
                 lot.OpenQuantity * quantityFactor,
                 lot.EntryPrice * priceFactor,
                 lot.OpenedAt,
-                bases?.GetValueOrDefault(lot.LotId)))
+                bases?.GetValueOrDefault(lot.LotId),
+                lot.CanonicalTaxLotRecordId))
             .ToList();
 
         if (adjustedTotalCostBasis.HasValue && rescaled.Count > 0)
@@ -426,16 +429,20 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
             ? _lots.Where(static lot => lot.OpenQuantity < 0m)
             : _lots.Where(static lot => lot.OpenQuantity > 0m);
 
-        return method switch
+        var order = method switch
         {
-            PositionLotSelectionMethod.Fifo when UsesCanonicalLotOrdering => candidates
-                .OrderBy(lot => DateOnly.FromDateTime(lot.OpenedAt.UtcDateTime)).ThenBy(lot => lot.CanonicalTaxLotRecordId
-                    ?? throw new InvalidOperationException("Canonical FIFO requires a retained durable lot identity.")),
-            PositionLotSelectionMethod.Fifo => candidates.OrderBy(static lot => lot.OpenedAt),
-            PositionLotSelectionMethod.Lifo => candidates.OrderByDescending(static lot => lot.OpenedAt),
-            PositionLotSelectionMethod.Hifo => candidates.OrderByDescending(static lot => lot.EntryPrice).ThenBy(static lot => lot.OpenedAt),
-            _ => candidates.OrderBy(static lot => lot.OpenedAt),
+            PositionLotSelectionMethod.Lifo => LotReliefOrder.Lifo,
+            PositionLotSelectionMethod.Hifo => LotReliefOrder.Hifo,
+            _ => LotReliefOrder.Fifo,
         };
+
+        return UsesCanonicalLotOrdering
+            ? LotReliefOrdering.ByDurableIdentity(
+                candidates, order, static lot => DateOnly.FromDateTime(lot.OpenedAt.UtcDateTime), static lot => lot.EntryPrice,
+                static lot => lot.CanonicalTaxLotRecordId
+                    ?? throw new InvalidOperationException("Canonical lot relief requires a retained durable lot identity."),
+                Comparer<Guid>.Default)
+            : LotReliefOrdering.ByOpeningTime(candidates, order, static lot => lot.OpenedAt, static lot => lot.EntryPrice);
     }
 
     /// <summary>
