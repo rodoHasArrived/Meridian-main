@@ -2523,6 +2523,8 @@ investor portal or cap-table surface. The activity endpoint accepts optional `fu
 and `investorId` filters, retains posted fund events through matching child subledger, GL-impact,
 or report-output rows, and recomputes account totals and net activity from the retained subledger
 rows so multi-account posted events still drill into the selected capital account.
+Report outputs are matched against every report pack the fund retains, limited to the tenant and
+company when the caller supplies them.
 `UiApiRoutes.LedgerPrivateCapitalFundEventRecord` exposes one shared event-level record by
 `fundEventId`, and
 `UiApiRoutes.LedgerPrivateCapitalCapitalAccountSubledger` exposes one capital-account subledger by
