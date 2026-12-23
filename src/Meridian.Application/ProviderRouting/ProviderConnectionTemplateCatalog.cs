@@ -208,6 +208,10 @@ internal static partial class ProviderConnectionTemplateCatalog
 
     private static bool Supports(ProviderCredentialCatalogEntry provider, ProviderCapabilityKind kind, ProviderConnectionMode mode)
     {
+        // A template requests capabilities to route. These are only reported, never routed.
+        if (ProviderSafetyModes.IsReportedOnly(kind))
+            return false;
+
         var adapter = ProviderCapabilityDescriptorCatalog.Descriptors.FirstOrDefault(item => item.ProviderId == provider.ProviderId);
         var brokerage = provider.Capability is Contracts.Configuration.ProviderConnectionCapabilityDto.Brokerage
             or Contracts.Configuration.ProviderConnectionCapabilityDto.DataAndBrokerage;

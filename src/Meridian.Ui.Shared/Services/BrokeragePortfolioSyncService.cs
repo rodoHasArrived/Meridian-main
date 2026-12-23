@@ -175,7 +175,7 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime)
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
             || runtime.ExternalAccountId is not null && runtime.ExternalAccountId != link.ExternalAccountId)
@@ -184,14 +184,22 @@ public sealed partial class BrokeragePortfolioSyncService
                 "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.");
         }
 
-        if (!_portfolioAdapters.TryGetValue(link.ProviderId, out var portfolioAdapter)
-            && !_activityAdapters.TryGetValue(link.ProviderId, out _))
+        await using var ownLogin = runtime.OwnLogin is { } own
+            ? await OpenOwnLoginAsync(link.ProviderId, own, ct).ConfigureAwait(false)
+            : null;
+        var portfolioAdapter = runtime.OwnLogin is null ? _portfolioAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Portfolio;
+        var activityAdapter = runtime.OwnLogin is null ? _activityAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Activity;
+        if (portfolioAdapter is null && activityAdapter is null)
         {
             var status = FailedStatus(
                 fundAccountId,
                 link,
                 attemptedAt,
-                $"Provider credentials are missing or no brokerage sync adapter is registered for provider '{link.ProviderId}'.");
+                runtime.OwnLogin is null
+                    ? $"Provider credentials are missing or no brokerage sync adapter is registered for provider '{link.ProviderId}'."
+                    : "This connection's saved credentials are missing or could not be read. Save them on the connection, test it, then sync again.");
+            if (runtime.OwnLogin is not null)
+                await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.CredentialMissing, ct).ConfigureAwait(false);
             await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
             await RecordSharedSyncHistoryAsync(
                 fundAccountId,
@@ -204,10 +212,8 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
-        _portfolioAdapters.TryGetValue(link.ProviderId, out portfolioAdapter);
-        _activityAdapters.TryGetValue(link.ProviderId, out var activityAdapter);
-
         var warnings = new List<string>();
+        var connectionFailure = AccountSyncFailureKindDto.None;
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
@@ -229,11 +235,15 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             catch (OperationCanceledException)
             {
+                // A provider timeout surfaces as a cancellation the caller did not ask for.
+                if (!ct.IsCancellationRequested)
+                    await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
             {
                 warnings.Add($"Portfolio snapshot failed: {SanitizeProviderFailureMessage(ex)}");
+                connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage portfolio sync", link.ProviderId, ex);
             }
         }
@@ -242,7 +252,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no portfolio sync adapter registered.");
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity) || beforeActivity != runtime
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
             return FailedStatus(fundAccountId, link, attemptedAt,
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
@@ -252,7 +262,7 @@ public sealed partial class BrokeragePortfolioSyncService
             {
                 var imported = await new BrokerActivityImportService(ActivityInbox(link))
                     .ImportWithHistoryAsync(new ScopedActivityReader(activityAdapter, _timeProvider,
-                        () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active) && active == runtime),
+                        () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId) && active == runtime),
                         link.ExternalAccountId, request.Since, ct).ConfigureAwait(false);
                 activity = imported.Current;
                 retainedActivity = imported.Retained;
@@ -262,11 +272,16 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             catch (OperationCanceledException)
             {
+                // A provider timeout surfaces as a cancellation the caller did not ask for.
+                if (!ct.IsCancellationRequested)
+                    await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
             {
                 warnings.Add($"Activity snapshot failed: {SanitizeProviderFailureMessage(ex)}");
+                if (connectionFailure is AccountSyncFailureKindDto.None)
+                    connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage activity sync", link.ProviderId, ex);
             }
         }
@@ -275,13 +290,14 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after) || after != runtime
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
             return FailedStatus(fundAccountId, link, attemptedAt,
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         }
 
+        await RecordSyncOutcomeAsync(runtime, passportTenantId, connectionFailure, ct).ConfigureAwait(false);
         var passportScope = portfolio is null ? null
             : await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
         var raw = new BrokerageRawSyncSnapshot(
@@ -447,7 +463,8 @@ public sealed partial class BrokeragePortfolioSyncService
     public async Task<WorkstationBrokerageAccountLinkDto?> LinkAccountAsync(
         Guid fundAccountId,
         BrokerageAccountLinkRequestDto request,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? tenantId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -480,7 +497,8 @@ public sealed partial class BrokeragePortfolioSyncService
             ConnectionId: NormalizeOptional(request.ConnectionId))
         {
             LinkId = Guid.NewGuid(),
-            Environment = NormalizeOptional(request.Environment) ?? AdapterEnvironment(providerId)
+            Environment = NormalizeOptional(request.Environment)
+                ?? LinkEnvironment(providerId, NormalizeOptional(request.ConnectionId), tenantId)
         };
 
         var liveSync = _services.GetService<LiveBrokeragePortfolioSyncService>();

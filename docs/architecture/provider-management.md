@@ -781,6 +781,27 @@ from `BrokerageConfiguration` and the account the gateway is connected to. The c
 supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
+`IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
+account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
+sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.
+`ConnectionBrokerageSyncRules` decides which connections qualify; a missing record never falls back
+to host-wide credentials. The host-selected connection keeps the shared adapter. The source returns
+no order gateway, and it is registered with the hosted gateways, so a host that composes no
+brokerage sync has none. Only Alpaca is supported: Interactive Brokers is session-backed and the
+Robinhood adapter is configured for the whole host. Account
+discovery uses the same source: it returns one outcome per connection and labels each account with
+the connection that listed it.
+
+`IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
+a connection from its own last test, discovery and sync. The vault retains the test;
+`ProviderConnectionOutcomeStore` retains the last discovery and sync in
+`_status/connection-outcomes.json`, keyed by tenant, connection, external account and environment.
+A failure stands until the same check or a deeper one (test, then discovery, then sync) succeeds.
+The snapshot carries the failure kind in `Status` and the outcome's time in `CheckedAt`. A read refused
+over scope, discarded because the link changed, or cancelled by the caller records nothing, and a
+connection with no outcome is unknown, never healthy. An impaired connection is unhealthy to the
+router: it can fail over, or be refused where its policy forbids failover.
+
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the
 family's adapter registered it, or, for account relationships no adapter describes, when the
@@ -1000,6 +1021,10 @@ export TIINGO__TOKEN=your-token
   types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
   connector that backs them. A family with a declaration offers exactly what it declares, bounded by
   the connection's type; a family without one keeps the assumption from its connection type.
+- `SettlementStatus`, `MarginAndFinancing` and `SecuritiesBorrow` are declared and reported only
+  (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed
+  from a connection type, cannot be requested by a template, and no caller routes by them. The
+  entitlement report is their only consumer.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside

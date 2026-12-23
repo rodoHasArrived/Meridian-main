@@ -450,7 +450,8 @@ public static partial class FundAccountEndpoints
             if (request is null)
                 return Results.Problem("Request body is required.", statusCode: StatusCodes.Status400BadRequest);
 
-            var link = await sync.LinkAccountAsync(accountId, request, context.RequestAborted).ConfigureAwait(false);
+            var link = await sync.LinkAccountAsync(accountId, request, context.RequestAborted,
+                HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId).ConfigureAwait(false);
             return link is null
                 ? Results.Problem("Fund account or brokerage account link is invalid.", statusCode: StatusCodes.Status400BadRequest)
                 : Results.Json(link, jsonOptions, statusCode: StatusCodes.Status201Created);

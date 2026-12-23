@@ -161,7 +161,11 @@ public sealed record ProviderTrustSnapshotDto(
     bool IsProductionReady,
     bool IsCertificationFresh,
     string[] Signals,
-    DecisionResult<double>? Decision = null);
+    DecisionResult<double>? Decision = null)
+{
+    /// <summary>When the outcome behind the health status was observed. Null when health is unknown.</summary>
+    public DateTimeOffset? HealthCheckedAt { get; init; }
+}
 
 /// <summary>
 /// Candidate item in a route preview.
@@ -281,7 +285,9 @@ public sealed record ProviderConnectionCertificationSummaryDto(
 /// </param>
 /// <param name="State">
 /// <c>Configured</c> (the router would consider it), <c>NotBound</c>, <c>BlockedByConnectionMode</c>, <c>NeedsAccountScopedBinding</c>,
-/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c> or <c>BoundButNotSupported</c>.
+/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c> or <c>BoundButNotSupported</c>. For settlement, margin and
+/// stock borrow without a binding: <c>ReportedOnly</c> (read with the account; nothing is routed by it) or
+/// <c>NotOffered</c> (the provider's adapters do not read it).
 /// </param>
 /// <param name="SendsInstructions">True when using the capability sends an instruction to the institution.</param>
 /// <param name="DeclaredBy">
@@ -387,11 +393,13 @@ public sealed record ProviderConnectionUnmatchedAccountDto(
 /// <c>NoAccountObserved</c> (no linked account the caller may see names the connection),
 /// <c>NotReported</c> (an account is linked but the institution did not say),
 /// <c>ReportedAllowed</c>, <c>ReportedBlocked</c> or <c>ReportedMixed</c> (accounts disagree).
+/// For settlement, margin and stock borrow: <c>Reported</c> or <c>ReportedForSome</c> (the last read of every or some
+/// linked accounts carried figures) or <c>NotOffered</c> (the connection does not read it).
 /// </param>
 /// <param name="EntitlementReason">The evidence behind <paramref name="Entitlement"/>, naming accounts and times.</param>
 /// <param name="LastAnsweredAt">
 /// For a read capability, the latest time an institution answered an account read through this
-/// connection. Null when none is retained. An answer in the past does not show the read works now.
+/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. Null when none is retained. An answer in the past does not show the read works now.
 /// </param>
 /// <param name="Conflict">
 /// True when configuration would route the capability to this connection while the institution
