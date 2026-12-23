@@ -13,26 +13,60 @@ namespace Meridian.Wpf.Views;
 /// </summary>
 internal static class PanelDockLayout
 {
+    private const int DefaultWindowWidth = 480;
+    private const int DefaultWindowHeight = 360;
+
     /// <param name="createDocument">Makes the document that shows one panel.</param>
     /// <param name="paneIds">Filled with the shared tab-group id of every pane that is built.</param>
-    public static LayoutRoot Build(PanelLayoutNode? layout, Func<string, LayoutDocument> createDocument, IDictionary<ILayoutElement, string> paneIds)
+    public static LayoutRoot Build(PanelArrangement arrangement, Func<string, LayoutDocument> createDocument, IDictionary<ILayoutElement, string> paneIds)
     {
         paneIds.Clear();
         var root = new LayoutPanel { Orientation = Orientation.Horizontal };
-        root.Children.Add(layout is null ? new LayoutDocumentPane() : BuildNode(layout, createDocument, paneIds));
-        return new LayoutRoot { RootPanel = root };
+        root.Children.Add(arrangement.Docked is null ? new LayoutDocumentPane() : BuildNode(arrangement.Docked, createDocument, paneIds));
+        var layout = new LayoutRoot { RootPanel = root };
+        foreach (var window in arrangement.Windows)
+        {
+            var content = BuildNode(window.Layout, createDocument, paneIds);
+            if (content is not LayoutDocumentPaneGroup group)
+            {
+                group = new LayoutDocumentPaneGroup();
+                group.Children.Add(content);
+            }
+
+            // AvalonDock places the window from its outermost group, on a screen that is still connected.
+            (group.FloatingLeft, group.FloatingTop, group.FloatingWidth, group.FloatingHeight) = (window.Left, window.Top, window.Width, window.Height);
+            layout.FloatingWindows.Add(new LayoutDocumentFloatingWindow { RootPanel = group });
+        }
+
+        return layout;
     }
 
-    /// <summary>
-    /// Reads the arrangement on screen. Panels floating in their own window are not placed; the
-    /// caller keeps them in the workspace. Null when nothing is docked.
-    /// </summary>
-    public static PanelLayoutNode? Capture(ILayoutElement element, IDictionary<ILayoutElement, string> paneIds, PanelLayoutNode? previous)
+    /// <summary>Reads the arrangement on screen, docked and in separate windows.</summary>
+    /// <param name="boundsOf">Where a window is now. Null uses what the layout model last recorded.</param>
+    public static PanelArrangement Capture(
+        LayoutRoot root, IDictionary<ILayoutElement, string> paneIds, PanelArrangement previous, Func<LayoutFloatingWindow, Rect?>? boundsOf = null)
     {
         // A pane made by dragging gets an id no group had before, so a saved id never changes meaning.
-        var used = paneIds.Values.Concat(PanelWorkspaceEditor.ListTabs(previous).Select(static tabs => tabs.Id)).ToHashSet(StringComparer.Ordinal);
-        return CaptureNode(element, paneIds, used, PanelWorkspaceEditor.ListTabs(previous).ToDictionary(static tabs => tabs.Id, StringComparer.Ordinal));
+        var used = paneIds.Values.Concat(previous.Tabs.Select(static tabs => tabs.Id)).ToHashSet(StringComparer.Ordinal);
+        var before = previous.Tabs.ToDictionary(static tabs => tabs.Id, StringComparer.Ordinal);
+        var docked = CaptureNode(root.RootPanel, paneIds, used, before);
+        var windows = new List<PanelFloatingWindow>();
+        foreach (var window in root.FloatingWindows.OfType<LayoutDocumentFloatingWindow>())
+        {
+            if (window.RootPanel is not { } group || CaptureNode(group, paneIds, used, before) is not { } inside)
+                continue;
+            var bounds = boundsOf?.Invoke(window) ?? new Rect(group.FloatingLeft, group.FloatingTop, group.FloatingWidth, group.FloatingHeight);
+            windows.Add(new(Pixels(bounds.Left, 0), Pixels(bounds.Top, 0), Pixels(bounds.Width, DefaultWindowWidth), Pixels(bounds.Height, DefaultWindowHeight), inside));
+        }
+
+        return new(docked, windows);
     }
+
+    /// <summary>Text that is equal when two arrangements look the same.</summary>
+    /// <param name="withActive">False to ignore which tab is in front.</param>
+    public static string Key(PanelArrangement arrangement, bool withActive)
+        => string.Join(';', [Key(arrangement.Docked, withActive), .. arrangement.Windows.Select(window =>
+            string.Create(CultureInfo.InvariantCulture, $"{window.Left},{window.Top},{window.Width},{window.Height}{Key(window.Layout, withActive)}"))]);
 
     /// <summary>Text that is equal when two layouts look the same.</summary>
     /// <param name="withActive">False to ignore which tab is in front.</param>
@@ -42,6 +76,12 @@ internal static class PanelDockLayout
         PanelSplitNode split => $"{(split.Horizontal ? 'h' : 'v')}({string.Join(',', split.Children.Select((child, index) => $"{split.Sizes[index].ToString("0.000", CultureInfo.InvariantCulture)}{Key(child, withActive)}"))})",
         _ => string.Empty
     };
+
+    /// <summary>A window that was never sized reports zero or NaN.</summary>
+    private static int Pixels(double value, int fallback)
+        => double.IsFinite(value) && (value > 0 || fallback == 0)
+            ? (int)Math.Clamp(Math.Floor(value + 0.5), fallback == 0 ? -PanelWorkspaceCodec.MaxWindowCoordinate : 1, PanelWorkspaceCodec.MaxWindowCoordinate)
+            : fallback;
 
     private static ILayoutDocumentPane BuildNode(PanelLayoutNode node, Func<string, LayoutDocument> createDocument, IDictionary<ILayoutElement, string> paneIds)
     {

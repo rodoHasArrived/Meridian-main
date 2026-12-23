@@ -1,5 +1,14 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using AvalonDock.Controls;
+using AvalonDock.Layout;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Workstation.PanelWorkspaces;
@@ -156,6 +165,128 @@ public sealed class PanelWorkspaceViewModelTests : IAsyncLifetime
             viewModel.IsOpen.Should().BeTrue();
         });
     }
+
+    [Fact]
+    public void APanelMovedToItsOwnWindow_IsSavedAndReopenedThere()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            using var viewModel = Create();
+            var page = new PanelWorkspacePage(viewModel);
+            var window = new Window { Width = 1280, Height = 900, Content = new Frame { Content = page } };
+            try
+            {
+                window.Show();
+                viewModel.Start("instrument-research");
+                RunMatUiAutomationFacade.DrainDispatcher();
+                var dock = page.DockHost.DockManager;
+                page.DockHost.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
+
+                dock.Layout.Descendents().OfType<LayoutDocument>().Single(static document => document.ContentId == "terms").Float();
+                RunMatUiAutomationFacade.DrainDispatcher();
+                viewModel.VisibleArrangement.Windows.Should().ContainSingle().Which.Layout.Should().BeOfType<PanelTabsNode>().Which.PanelIds.Should().Equal("terms");
+
+                MoveByUser(dock.FloatingWindows.Single(), new Rect(120, 90, 700, 500));
+                RunMatUiAutomationFacade.DrainDispatcher();
+                var moved = viewModel.VisibleArrangement.Windows.Single();
+                (moved.Left, moved.Top, moved.Width, moved.Height).Should().Be((120, 90, 700, 500));
+
+                var id = viewModel.Document!.WorkspaceId;
+                await viewModel.SaveAsync(replace: true);
+                viewModel.GoHomeCommand.Execute(null);
+                RunMatUiAutomationFacade.DrainDispatcher();
+                dock.FloatingWindows.Where(static entry => entry.IsVisible).Should().BeEmpty("closing the workspace closes its windows");
+
+                await viewModel.OpenAsync(id);
+                RunMatUiAutomationFacade.DrainDispatcher();
+
+                var reopened = dock.FloatingWindows.Where(static entry => entry.IsVisible).Distinct().Should().ContainSingle().Subject;
+                (reopened.Left, reopened.Top, reopened.Width, reopened.Height).Should().Be((120, 90, 700, 500));
+                reopened.Model.Descendents().OfType<LayoutDocument>().Select(static document => document.ContentId).Should().Equal("terms");
+                dock.Layout.RootPanel.Descendents().OfType<LayoutDocument>().Should().NotContain(static document => document.ContentId == "terms");
+
+                MoveByUser(reopened, new Rect(200, 150, 700, 500));
+                RunMatUiAutomationFacade.DrainDispatcher();
+                viewModel.VisibleArrangement.Windows.Single().Left.Should().Be(200, "a restored window is followed too");
+
+                viewModel.BuildMenu("terms").Single(static entry => entry?.Label == "Dock in the main window")!.Run!();
+                RunMatUiAutomationFacade.DrainDispatcher();
+                dock.Layout.FloatingWindows.Should().BeEmpty();
+                viewModel.VisibleIds().Should().Contain("terms");
+            }
+            finally
+            {
+                viewModel.GoHomeCommand.Execute(null);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ResizingASplitInsideASeparateWindow_IsSaved()
+    {
+        WpfTestThread.Run(() =>
+        {
+            using var viewModel = Create();
+            var page = new PanelWorkspacePage(viewModel);
+            var window = new Window { Width = 1280, Height = 900, Content = new Frame { Content = page } };
+            try
+            {
+                window.Show();
+                viewModel.Start("instrument-research");
+                var docked = PanelWorkspaceEditor.ArrangementOf(PanelWorkspaceEditor.RemovePanel(PanelWorkspaceEditor.RemovePanel(viewModel.Document!, "terms"), "issuer")).Docked;
+                var split = new PanelSplitNode(true, [0.5, 0.5], [new PanelTabsNode("tabs-8", ["terms"], "terms"), new PanelTabsNode("tabs-9", ["issuer"], "issuer")]);
+                viewModel.ApplyArrangement(new(docked, [new(60, 60, 900, 500, split)]));
+                RunMatUiAutomationFacade.DrainDispatcher();
+                var dock = page.DockHost.DockManager;
+                var group = dock.Layout.FloatingWindows.OfType<LayoutDocumentFloatingWindow>().Single().RootPanel;
+                var issuer = group.Descendents().OfType<LayoutDocument>().Single(static document => document.ContentId == "issuer");
+                var pane = (LayoutDocumentPane)issuer.Parent;
+                var splitter = Splitter(PresentationSource.CurrentSources.OfType<HwndSource>().Select(static source => source.RootVisual), group);
+
+                splitter.RaiseEvent(new DragStartedEventArgs(0, 0));
+                splitter.RaiseEvent(new DragDeltaEventArgs(-200, 0));
+                splitter.RaiseEvent(new DragCompletedEventArgs(-200, 0, canceled: false));
+                RunMatUiAutomationFacade.DrainDispatcher();
+
+                pane.DockWidth.IsStar.Should().BeTrue();
+                viewModel.VisibleArrangement.Windows.Single().Layout.Should().BeOfType<PanelSplitNode>().Which.Sizes[1].Should().BeGreaterThan(0.6);
+            }
+            finally
+            {
+                viewModel.GoHomeCommand.Execute(null);
+                window.Close();
+            }
+        });
+    }
+
+    private static LayoutGridResizerControl Splitter(IEnumerable<DependencyObject?> roots, ILayoutElement group)
+    {
+        var pending = new Queue<DependencyObject?>(roots);
+        while (pending.TryDequeue(out var element))
+        {
+            if (element is null)
+                continue;
+            if (element is LayoutGridResizerControl splitter && VisualTreeHelper.GetParent(splitter) is ILayoutControl control && control.Model == group)
+                return splitter;
+            for (var index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
+                pending.Enqueue(VisualTreeHelper.GetChild(element, index));
+        }
+
+        throw new InvalidOperationException("The separate window has no splitter.");
+    }
+
+    /// <summary>Windows sends this message when the user lets go of a window they moved or resized.</summary>
+    private static void MoveByUser(Window window, Rect bounds)
+    {
+        const int exitSizeMove = 0x0232;
+        (window.Left, window.Top, window.Width, window.Height) = (bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        window.UpdateLayout();
+        SendMessage(new WindowInteropHelper(window).Handle, exitSizeMove, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     private PanelWorkspaceViewModel Create(string? shellAccount = null)
     {
