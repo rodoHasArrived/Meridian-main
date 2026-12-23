@@ -15,9 +15,10 @@ export interface AddressedStudy<TForm, TRequest, TResult> {
 
 /**
  * Runs a read-only portfolio study whose inputs live in the address, so it can be reopened. A
- * newer run, another account or leaving the page cancels the one in flight.
+ * newer run, another account or leaving the page cancels the one in flight. A study that is not
+ * `shown` drops figures that no longer apply but asks the host for nothing until it is.
  */
-export function useAddressedStudy<TForm, TRequest, TResult>(study: AddressedStudy<TForm, TRequest, TResult>) {
+export function useAddressedStudy<TForm, TRequest, TResult>(study: AddressedStudy<TForm, TRequest, TResult>, shown = true) {
   const [searchParams, setSearchParams] = useSearchParams();
   const fundAccountId = searchParams.get("fundAccountId") ?? searchParams.get("accountId");
   const [form, setForm] = useState<TForm>(() => study.read(searchParams) ?? study.empty);
@@ -64,7 +65,8 @@ export function useAddressedStudy<TForm, TRequest, TResult>(study: AddressedStud
   const started = useRef<{ key: string; run: typeof run } | null>(null);
   useEffect(() => {
     if (started.current?.key === askedKey && started.current.run === run) return;
-    started.current = { key: askedKey, run };
+    if (!shown && started.current === null) return;
+    started.current = shown ? { key: askedKey, run } : null;
     request.current?.abort();
     setResult(null);
     setError(null);
@@ -72,8 +74,8 @@ export function useAddressedStudy<TForm, TRequest, TResult>(study: AddressedStud
     setBusy(false);
     const next = askedKey ? JSON.parse(askedKey) as TForm : null;
     setForm(next ?? study.empty);
-    if (next) run(next);
-  }, [askedKey, run, study]);
+    if (next && shown) run(next);
+  }, [askedKey, run, shown, study]);
   useEffect(() => () => {
     request.current?.abort();
     started.current = null;

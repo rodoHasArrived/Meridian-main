@@ -185,6 +185,9 @@ public sealed class PanelWorkspaceStore
             return PanelWorkspaceSyncMode.Unavailable;
         if (!listing.Success || listing.Data is not { } snapshot || snapshot.InstallationId != host.InstallationId)
             return PanelWorkspaceSyncMode.Offline;
+        // Someone else signed in after the identity was read. Their workspaces are not this user's.
+        if (snapshot.OperatorWorkspaceFingerprint is { } listed && listed != operatorKey)
+            return PanelWorkspaceSyncMode.HostChanged;
         await UpdateAsync(state =>
         {
             foreach (var item in snapshot.Items.Where(static item => item.Kind == PersonalWorkspaceItemKinds.PanelWorkspace))
@@ -198,7 +201,7 @@ public sealed class PanelWorkspaceStore
             // At most one interrupted change plus one newer edit per pass; anything later waits for the next.
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                var mode = await PushAsync(id, host.InstallationId, ct).ConfigureAwait(false);
+                var mode = await PushAsync(id, host.InstallationId, operatorKey, ct).ConfigureAwait(false);
                 if (mode is not null)
                     return mode.Value;
             }
@@ -208,7 +211,7 @@ public sealed class PanelWorkspaceStore
     }
 
     /// <summary>Sends one item's pending change. Null to carry on with the next.</summary>
-    private async Task<PanelWorkspaceSyncMode?> PushAsync(string id, string installationId, CancellationToken ct)
+    private async Task<PanelWorkspaceSyncMode?> PushAsync(string id, string installationId, string operatorKey, CancellationToken ct)
     {
         // The attempt is stored before it is sent, so a retry after a crash resends the same change.
         var change = await UpdateAsync(state =>
@@ -228,11 +231,12 @@ public sealed class PanelWorkspaceStore
             change.Content is null ? null : change.Name,
             change.Content,
             DeviceId: null,
-            installationId), ct).ConfigureAwait(false);
+            installationId,
+            operatorKey), ct).ConfigureAwait(false);
 
         if (response is { Success: true, Data: { } result })
         {
-            if (result.Outcome == PersonalWorkspaceChangeOutcomes.WrongInstallation)
+            if (result.Outcome is PersonalWorkspaceChangeOutcomes.WrongInstallation or PersonalWorkspaceChangeOutcomes.WrongOperator)
                 return PanelWorkspaceSyncMode.HostChanged;
             await UpdateAsync(state =>
             {

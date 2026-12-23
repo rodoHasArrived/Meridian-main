@@ -304,6 +304,41 @@ public sealed partial class WorkstationEndpointsTests
         next.Item!.Revision.Should().Be(3, "revisions keep increasing across restarts; they are never reissued");
     }
 
+    [Fact]
+    public async Task PersonalWorkspace_StrategyDraftsAreRevisionCheckedAndLimitedSeparatelyFromLayouts()
+    {
+        var (identity, store) = NewWorkspace(NewDataRoot());
+        var installation = (await identity.GetAsync()).InstallationId;
+        PersonalWorkspaceChangeRequest Draft(string changeId, long? baseRevision, string content, bool deleted = false)
+            => new(changeId, PersonalWorkspaceItemKinds.StrategyDraft, baseRevision, deleted, deleted ? null : "Pair rotation", deleted ? null : content, "device-a", installation);
+
+        // A definition too large for a layout is still an ordinary draft.
+        var large = new string('x', FilePersonalWorkspaceStore.MaxContentLength + 1);
+        for (var index = 1; index <= FilePersonalWorkspaceStore.MaxLiveStrategyDraftsPerOperator; index++)
+        {
+            (await store.ApplyAsync(Operator, $"draft-{index}", Draft($"create-{index}", 0, large))).Outcome
+                .Should().Be(PersonalWorkspaceChangeOutcomes.Applied);
+        }
+
+        var overLimit = () => store.ApplyAsync(Operator, "draft-extra", Draft("create-extra", 0, "content"));
+        await overLimit.Should().ThrowAsync<ArgumentException>();
+        (await store.ApplyAsync(Operator, "layout-1", Layout(installation, "layout-change", 0))).Outcome
+            .Should().Be(PersonalWorkspaceChangeOutcomes.Applied, "drafts do not use up the room for layouts");
+
+        // At the limit, existing drafts can still be edited, and a stale edit never overwrites.
+        (await store.ApplyAsync(Operator, "draft-1", Draft("edit-desktop", 1, "desktop"))).Outcome
+            .Should().Be(PersonalWorkspaceChangeOutcomes.Applied);
+        var stale = await store.ApplyAsync(Operator, "draft-1", Draft("edit-laptop", 1, "laptop"));
+        stale.Outcome.Should().Be(PersonalWorkspaceChangeOutcomes.Conflict);
+        stale.Item!.Content.Should().Be("desktop");
+
+        // Finishing one frees its place.
+        (await store.ApplyAsync(Operator, "draft-2", Draft("finish-2", 2, "", deleted: true))).Outcome
+            .Should().Be(PersonalWorkspaceChangeOutcomes.Applied);
+        (await store.ApplyAsync(Operator, "draft-extra", Draft("create-extra-2", 0, "content"))).Outcome
+            .Should().Be(PersonalWorkspaceChangeOutcomes.Applied);
+    }
+
     public static TheoryData<PersonalWorkspaceChangeRequest, string> InvalidWorkspaceChanges => new()
     {
         { new("change-1", "order-ticket", 0, false, "Buy", "token", "device-a", "inst-x"), "Kind" },
@@ -312,6 +347,7 @@ public sealed partial class WorkstationEndpointsTests
         { new("change-1", PersonalWorkspaceItemKinds.SavedLayout, 0, false, " ", "token", "device-a", "inst-x"), "Name" },
         { new("change-1", PersonalWorkspaceItemKinds.SavedLayout, 0, false, "Name", new string('x', FilePersonalWorkspaceStore.MaxContentLength + 1), "device-a", "inst-x"), "Content" },
         { new("change-1", PersonalWorkspaceItemKinds.SavedLayout, 0, false, "Name", "tok\u0000en", "device-a", "inst-x"), "Content" },
+        { new("change-1", PersonalWorkspaceItemKinds.StrategyDraft, 0, false, "Name", new string('x', FilePersonalWorkspaceStore.MaxStrategyDraftContentLength + 1), "device-a", "inst-x"), "Content" },
         { new("change-1", PersonalWorkspaceItemKinds.SavedLayout, 0, false, "Name", "token", "device a", "inst-x"), "DeviceId" },
         { new("change-1", PersonalWorkspaceItemKinds.SavedLayout, 0, false, "Name", "token", "device-a", " "), "ExpectedInstallationId" }
     };
@@ -369,6 +405,16 @@ public sealed partial class WorkstationEndpointsTests
         // ... and another operator sees nothing of it.
         var other = await bobClient.GetFromJsonAsync<PersonalWorkspaceSnapshotDto>(WorkspacePath, ServerJsonOptions);
         other!.Items.Should().BeEmpty();
+
+        // A change alice's browser was still sending when bob signed in never lands in bob's workspace.
+        var misdirected = await bobClient.PutAsJsonAsync($"{WorkspacePath}/items/draft-1",
+            new PersonalWorkspaceChangeRequest("change-late", PersonalWorkspaceItemKinds.StrategyDraft, 0, false, "Alice's idea", "content",
+                "device-a", host.InstallationId, host.OperatorWorkspaceFingerprint), ServerJsonOptions);
+        (await misdirected.Content.ReadFromJsonAsync<PersonalWorkspaceChangeResultDto>(ServerJsonOptions))!.Outcome
+            .Should().Be(PersonalWorkspaceChangeOutcomes.WrongOperator);
+        var bobAfter = await bobClient.GetFromJsonAsync<PersonalWorkspaceSnapshotDto>(WorkspacePath, ServerJsonOptions);
+        bobAfter!.Items.Should().BeEmpty();
+        bobAfter.OperatorWorkspaceFingerprint.Should().Be(bobHost.OperatorWorkspaceFingerprint);
 
         // A stale laptop edit is an expected conflict outcome, not an HTTP error.
         await aliceClient.PutAsJsonAsync($"{WorkspacePath}/items/layout-close",

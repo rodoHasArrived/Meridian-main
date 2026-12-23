@@ -69,7 +69,14 @@ public static class PersonalWorkspaceItemKinds
     /// </summary>
     public const string PanelWorkspace = "panel-workspace";
 
-    public static IReadOnlyList<string> All { get; } = [SavedLayout, PanelWorkspace];
+    /// <summary>
+    /// Unsaved Strategy Builder work, with the saved revision it started from. A proposal only: the
+    /// host stores it for the operator's other devices and never runs it or writes it over a saved
+    /// definition. Saving goes through the definition store's own revision check.
+    /// </summary>
+    public const string StrategyDraft = "strategy-draft";
+
+    public static IReadOnlyList<string> All { get; } = [SavedLayout, StrategyDraft, PanelWorkspace];
 }
 
 /// <summary>Outcomes of a personal workspace change. Conflicts are an expected outcome, not an error.</summary>
@@ -96,6 +103,12 @@ public static class PersonalWorkspaceChangeOutcomes
     /// must not retry against this host without the operator explicitly rebinding.
     /// </summary>
     public const string WrongInstallation = "wrong-installation";
+
+    /// <summary>
+    /// The change was made for a different operator than the one now signed in, for example after a
+    /// sign-in from another tab while a client was still sending. Nothing was changed.
+    /// </summary>
+    public const string WrongOperator = "wrong-operator";
 }
 
 /// <summary>One personal workspace item held by the host, including deletion tombstones.</summary>
@@ -122,12 +135,14 @@ public sealed record PersonalWorkspaceItemDto(
 /// <summary>
 /// The operator's personal workspace items changed after <paramref name="Since"/>, with the
 /// watermark a client stores once it has durably applied them.
+/// <paramref name="OperatorWorkspaceFingerprint"/> says whose items they are, so a client can refuse another operator's.
 /// </summary>
 public sealed record PersonalWorkspaceSnapshotDto(
     string InstallationId,
     long Since,
     long Watermark,
-    IReadOnlyList<PersonalWorkspaceItemDto> Items);
+    IReadOnlyList<PersonalWorkspaceItemDto> Items,
+    string? OperatorWorkspaceFingerprint = null);
 
 /// <summary>
 /// A client's change to one personal workspace item.
@@ -140,6 +155,9 @@ public sealed record PersonalWorkspaceSnapshotDto(
 /// <param name="Content">Opaque client document; required unless deleting.</param>
 /// <param name="DeviceId">Client device identity (random, local); informational.</param>
 /// <param name="ExpectedInstallationId">The installation the client believes it is talking to.</param>
+/// <param name="ExpectedOperatorFingerprint">
+/// The operator workspace fingerprint the client is bound to. When given, the host refuses the change for any other operator.
+/// </param>
 public sealed record PersonalWorkspaceChangeRequest(
     string ChangeId,
     string Kind,
@@ -148,7 +166,8 @@ public sealed record PersonalWorkspaceChangeRequest(
     string? Name,
     string? Content,
     string? DeviceId,
-    string ExpectedInstallationId);
+    string ExpectedInstallationId,
+    string? ExpectedOperatorFingerprint = null);
 
 /// <summary>The outcome of a <see cref="PersonalWorkspaceChangeRequest"/>.</summary>
 /// <param name="Outcome">One of <see cref="PersonalWorkspaceChangeOutcomes"/>.</param>

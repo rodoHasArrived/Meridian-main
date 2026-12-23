@@ -140,6 +140,26 @@ public sealed class PanelWorkspaceStoreTests : IDisposable
         (await store.ListAsync()).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SomeoneElseSigningInDuringASync_ExchangesNothing(bool beforeTheList)
+    {
+        var store = Store();
+        await store.SaveAsync(Document("One"), null);
+        await store.SyncAsync();
+        await store.SaveAsync(Document("Two"), (await store.ListAsync()).Single().Content);
+        _host.SignInDuringNextSync = ("operator-2", beforeTheList);
+
+        (await store.SyncAsync()).Mode.Should().Be(PanelWorkspaceSyncMode.HostChanged);
+
+        _host.Items["ws"].Name.Should().Be("One");
+        (await store.ListAsync()).Single().Name.Should().Be("Two");
+        _host.Operator = "operator-1";
+        (await store.SyncAsync()).Mode.Should().Be(PanelWorkspaceSyncMode.Synced);
+        _host.Items["ws"].Name.Should().Be("Two", "the change waits for the user it belongs to");
+    }
+
     [Fact]
     public async Task ADamagedFile_IsKeptBesideTheNewOne()
     {
@@ -176,6 +196,7 @@ public sealed class PanelWorkspaceStoreTests : IDisposable
 
         public Dictionary<string, PersonalWorkspaceItemDto> Items { get; } = [];
         public string Operator { get; set; } = "operator-1";
+        public (string Operator, bool BeforeTheList)? SignInDuringNextSync { get; set; }
         public bool Offline { get; set; }
         public bool LoseNextAcknowledgment { get; set; }
         public bool RefuseContent { get; set; }
@@ -188,13 +209,21 @@ public sealed class PanelWorkspaceStoreTests : IDisposable
             "installation-1", "development", true, null, DateTimeOffset.UnixEpoch, "1", 1, DateTimeOffset.UnixEpoch, Operator));
 
         public Task<ApiResponse<PersonalWorkspaceSnapshotDto>> ListAsync(CancellationToken ct)
-            => Answer(new PersonalWorkspaceSnapshotDto("installation-1", 0, _revision, [.. Items.Values]));
+        {
+            var before = Operator;
+            Operator = SignInDuringNextSync?.Operator ?? Operator;
+            var answering = SignInDuringNextSync is { BeforeTheList: false } ? before : Operator;
+            SignInDuringNextSync = null;
+            return Answer(new PersonalWorkspaceSnapshotDto("installation-1", 0, _revision, [.. Items.Values], answering));
+        }
 
         public Task<ApiResponse<PersonalWorkspaceChangeResultDto>> PutAsync(string itemId, PersonalWorkspaceChangeRequest change, CancellationToken ct)
         {
             PutCount++;
             if (RefuseContent)
                 return Task.FromResult(ApiResponse<PersonalWorkspaceChangeResultDto>.Fail("refused", 400));
+            if (change.ExpectedOperatorFingerprint is { } expected && expected != Operator)
+                return Answer(new PersonalWorkspaceChangeResultDto(PersonalWorkspaceChangeOutcomes.WrongOperator, change.ChangeId, null, 0));
             if (!_changes.TryGetValue(change.ChangeId, out var result))
             {
                 var current = Items.GetValueOrDefault(itemId);

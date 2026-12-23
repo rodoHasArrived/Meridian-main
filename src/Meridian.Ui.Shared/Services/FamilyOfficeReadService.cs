@@ -3,6 +3,7 @@ using Meridian.Application.FundStructure;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
+using Meridian.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Contracts;
 
@@ -106,7 +107,7 @@ public sealed class FamilyOfficeReadService
         }
 
         var accounts = accountContexts.Select(static context => context.Summary).ToArray();
-        var publicAssets = BuildPublicAssets(accountContexts, warnings);
+        var publicAssets = BuildPublicAssets(accountContexts, familyClient.BaseCurrency, warnings);
         var privateAssets = BuildPrivateAssets(relevant, asOfDate, warnings);
         var source = _privateCapitalSource is null
             ? new PrivateCapitalLifecycleRead([], [], ["No retained private-capital lifecycle source is registered; balances are unavailable."], IsAvailable: false)
@@ -430,12 +431,31 @@ public sealed class FamilyOfficeReadService
         DateTimeOffset generatedAt)
     {
         var asOfDate = snapshot?.AsOfDate ?? (runDetail?.Portfolio is not null ? DateOnly.FromDateTime(runDetail.Portfolio.AsOf.UtcDateTime) : DateOnly.FromDateTime(generatedAt.UtcDateTime));
-        var cash = snapshot?.CashBalance ?? runDetail?.Portfolio?.Cash ?? 0m;
-        var marketValue = snapshot?.SecuritiesMarketValue ?? runDetail?.Portfolio?.LongMarketValue ?? 0m;
+        var runPortfolio = runDetail?.Portfolio;
+        var runCurrency = string.IsNullOrWhiteSpace(runPortfolio?.LedgerCurrency) ? account.BaseCurrency : runPortfolio.LedgerCurrency;
+        var currency = TreasuryCashBasis.NormalizeCurrency(snapshot is null ? runCurrency : snapshot.Currency ?? account.BaseCurrency);
+        // A run may complete a snapshot that lacks a securities value only when both are in one currency.
+        var runSecurities = TreasuryCashBasis.NormalizeCurrency(runCurrency) == currency ? runPortfolio?.LongMarketValue : null;
+        var cash = snapshot?.CashBalance ?? runPortfolio?.Cash ?? 0m;
+        var reportedSecurities = snapshot?.SecuritiesMarketValue ?? runSecurities;
+        var marketValue = reportedSecurities ?? 0m;
         var accrued = snapshot?.AccruedInterest ?? 0m;
-        var totalEquity = cash + marketValue + accrued + (snapshot?.PendingSettlement ?? 0m);
+        // Run equity already nets short positions; cash plus long value alone would count short-sale
+        // proceeds as wealth.
+        var securitiesFromRun = snapshot?.SecuritiesMarketValue is null && runSecurities is not null;
+        var totalEquity = snapshot is null && runPortfolio is not null
+            ? runPortfolio.TotalEquity
+            : cash + marketValue + accrued + (snapshot?.PendingSettlement ?? 0m)
+                + (securitiesFromRun ? runPortfolio!.ShortMarketValue : 0m);
+        var lacksBalance = snapshot is null && runPortfolio is null;
+        var lacksSecurities = !lacksBalance && reportedSecurities is null && account.AccountType != AccountTypeDto.Bank;
         var reconciliationStatus = ResolveReconciliationStatus(reconciliationRuns, reconciliationResults);
         var evidenceCompleteness = ResolveEvidenceCompleteness(snapshot?.ExternalReference, readiness);
+        if (lacksSecurities && evidenceCompleteness == "Complete")
+        {
+            evidenceCompleteness = "Partial";
+        }
+
         var source = snapshot?.Source ?? (runDetail?.Portfolio is null ? "fund-account" : "portfolio-read-service");
 
         var summary = new FamilyAccountSummaryDto(
@@ -445,7 +465,7 @@ public sealed class FamilyOfficeReadService
             AccountType: account.AccountType.ToString(),
             Custodian: account.Institution,
             ProviderAccountId: account.CustodianDetails?.SubAccountNumber ?? account.BankDetails?.AccountNumber,
-            Currency: snapshot?.Currency ?? account.BaseCurrency,
+            Currency: currency,
             CashBalance: cash,
             MarketValue: marketValue,
             AccruedIncome: accrued,
@@ -459,13 +479,23 @@ public sealed class FamilyOfficeReadService
             LastReviewedBy: null,
             LastReviewedAtUtc: null);
 
-        return new AccountContext(account, summary, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail);
+        return new AccountContext(account, summary, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail,
+            lacksBalance, lacksSecurities, securitiesFromRun);
     }
 
-    private static IReadOnlyList<FamilyAssetSummaryDto> BuildPublicAssets(IReadOnlyList<AccountContext> accounts, List<string> warnings)
+    private static IReadOnlyList<FamilyAssetSummaryDto> BuildPublicAssets(
+        IReadOnlyList<AccountContext> accounts,
+        string baseCurrency,
+        List<string> warnings)
     {
         var assets = new List<FamilyAssetSummaryDto>();
-        var netWorth = accounts.Sum(static account => account.Summary.TotalEquity);
+        var netWorth = ReportingCurrencyScope.Split(accounts, baseCurrency, static account => account.Summary.Currency)
+            .Included.Sum(static account => account.Summary.TotalEquity);
+        decimal? ShareOfNetWorth(decimal marketValue, string currency)
+            => netWorth > 0m && TreasuryCashBasis.NormalizeCurrency(currency) == TreasuryCashBasis.NormalizeCurrency(baseCurrency)
+                ? Percent(marketValue, netWorth)
+                : null;
+
         foreach (var account in accounts)
         {
             var portfolio = account.RunDetail?.Portfolio;
@@ -483,9 +513,11 @@ public sealed class FamilyOfficeReadService
                         Currency: account.Summary.Currency,
                         Quantity: 1m,
                         MarketValue: account.Summary.MarketValue,
-                        CostBasis: account.Summary.MarketValue,
-                        UnrealizedGainLoss: 0m,
-                        PercentOfNetWorth: Percent(account.Summary.MarketValue, netWorth),
+                        // Only a reported gain establishes cost; without one, cost is unknown rather
+                        // than equal to value.
+                        CostBasis: account.Summary.MarketValue - account.Snapshot?.UnrealizedPnl,
+                        UnrealizedGainLoss: account.Snapshot?.UnrealizedPnl,
+                        PercentOfNetWorth: ShareOfNetWorth(account.Summary.MarketValue, account.Summary.Currency),
                         SourceSystem: account.Summary.SourceSystem,
                         SourceDocumentId: account.Summary.SourceDocumentId,
                         AsOfDate: account.Summary.AsOfDate,
@@ -501,7 +533,14 @@ public sealed class FamilyOfficeReadService
 
             foreach (var position in portfolio.Positions)
             {
-                var marketValue = Math.Abs(position.Quantity) * position.AverageCostBasis + position.UnrealizedPnl;
+                var quantity = position.ExactQuantity ?? position.Quantity;
+                // Signed cost: a short holding is an obligation, so its value is negative and grows
+                // more negative as the price rises.
+                var costBasis = SignedCostBasis(portfolio, position, quantity);
+                var marketValue = costBasis + position.UnrealizedPnl;
+                var currency = string.IsNullOrWhiteSpace(portfolio.LedgerCurrency)
+                    ? account.Account.BaseCurrency
+                    : TreasuryCashBasis.NormalizeCurrency(portfolio.LedgerCurrency);
                 assets.Add(new FamilyAssetSummaryDto(
                     AssetId: $"position:{portfolio.RunId}:{position.Symbol}",
                     EntityId: account.Summary.EntityId,
@@ -509,12 +548,12 @@ public sealed class FamilyOfficeReadService
                     DisplayName: position.Security?.DisplayName ?? position.Symbol,
                     AssetClass: position.Security?.AssetClass ?? "PublicSecurity",
                     Symbol: position.Symbol,
-                    Currency: account.Summary.Currency,
-                    Quantity: position.Quantity,
+                    Currency: currency,
+                    Quantity: quantity,
                     MarketValue: marketValue,
-                    CostBasis: Math.Abs(position.Quantity) * position.AverageCostBasis,
+                    CostBasis: costBasis,
                     UnrealizedGainLoss: position.UnrealizedPnl,
-                    PercentOfNetWorth: Percent(marketValue, netWorth),
+                    PercentOfNetWorth: ShareOfNetWorth(marketValue, currency),
                     SourceSystem: "portfolio-read-service",
                     SourceDocumentId: portfolio.RunId,
                     AsOfDate: DateOnly.FromDateTime(portfolio.AsOf.UtcDateTime),
@@ -532,6 +571,22 @@ public sealed class FamilyOfficeReadService
         }
 
         return assets.OrderByDescending(static asset => asset.MarketValue).ToArray();
+    }
+
+    /// <summary>
+    /// Position cost with the sign of the holding. Retained open lots are preferred because they carry
+    /// the contract multiplier and the percentage-of-par convention; average cost per unit does not.
+    /// </summary>
+    private static decimal SignedCostBasis(PortfolioSummary portfolio, PortfolioPositionSummary position, decimal quantity)
+    {
+        var lots = portfolio.AccountingPositions
+            .Where(row => string.Equals(row.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return lots.Length > 0
+            && lots.All(static row => row.MonetaryBasis.HasValue)
+            && lots.Sum(static row => row.Quantity ?? 0m) == quantity
+                ? lots.Sum(static row => row.IsShort ? -Math.Abs(row.MonetaryBasis!.Value) : row.MonetaryBasis!.Value)
+                : quantity * position.AverageCostBasis;
     }
 
     private static IReadOnlyList<PrivateAssetSummaryDto> BuildPrivateAssets(RelevantFamilyGraph graph, DateOnly asOfDate, List<string> warnings)
@@ -642,16 +697,69 @@ public sealed class FamilyOfficeReadService
         DateTimeOffset generatedAt,
         DateOnly asOfDate)
     {
-        var cash = accounts.Sum(static account => account.Summary.CashBalance);
-        var securities = accounts.Sum(static account => account.Summary.MarketValue);
+        var currencyScope = ReportingCurrencyScope.Split(accounts, familyClient.BaseCurrency, static account => account.Summary.Currency);
+        var included = currencyScope.Included;
+        var cash = included.Sum(static account => account.Summary.CashBalance);
+        var securities = included.Sum(static account => account.Summary.MarketValue);
+        // Ledger liabilities follow the run's ledger currency, which can differ from the currency of
+        // the account's balance snapshot.
+        var liabilityScope = ReportingCurrencyScope.Split(
+            accounts.Where(static account => account.RunDetail?.Ledger is not null || account.SecuritiesFromRun),
+            familyClient.BaseCurrency,
+            static account => string.IsNullOrWhiteSpace(account.RunDetail!.Portfolio?.LedgerCurrency)
+                ? account.Account.BaseCurrency
+                : account.RunDetail.Portfolio.LedgerCurrency);
+        static decimal Liability(AccountContext account)
+        {
+            var ledger = account.RunDetail!.Ledger;
+            var recorded = ledger?.LiabilityBalance ?? 0m;
+            if (!account.SecuritiesFromRun)
+                return recorded;
+
+            // Securities taken from a run are its long holdings only. The ledger carries what is owed on
+            // short holdings at sale proceeds, so that amount is replaced by their current value.
+            var shortAtProceeds = ledger?.TrialBalance
+                .Where(static line => line.AccountType.Equals(nameof(LedgerAccountType.Liability), StringComparison.OrdinalIgnoreCase)
+                    && line.AccountName.Equals(LedgerAccounts.ShortSecuritiesPayableAccountName, StringComparison.OrdinalIgnoreCase))
+                .Sum(static line => line.Balance) ?? 0m;
+            return recorded - shortAtProceeds + Math.Abs(account.RunDetail.Portfolio!.ShortMarketValue);
+        }
+
+        var otherCurrencyBalances = currencyScope.OtherCurrencies.Keys
+            .Union(liabilityScope.OtherCurrencies.Keys, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Select(currency =>
+            {
+                var held = currencyScope.OtherCurrencies.GetValueOrDefault(currency) ?? [];
+                return new FamilyCurrencyBalanceDto(
+                    currency,
+                    held.Count,
+                    held.Sum(static account => account.Summary.CashBalance),
+                    held.Sum(static account => account.Summary.MarketValue),
+                    held.Sum(static account => account.Summary.AccruedIncome),
+                    liabilityScope.OtherCurrencies.GetValueOrDefault(currency)?.Sum(Liability) ?? 0m);
+            })
+            .ToArray();
+        if (otherCurrencyBalances.Length > 0)
+            warnings.Add($"Household totals cover {familyClient.BaseCurrency} only. Balances held in {string.Join(", ", otherCurrencyBalances.Select(static row => row.Currency))} are not converted and are listed separately.");
+        if (currencyScope.Undeclared.Count > 0)
+            warnings.Add("One or more account balances declare no currency and are left out of household totals.");
+        var lacksBalance = accounts.Count(static account => account.LacksBalance);
+        if (lacksBalance > 0)
+            warnings.Add($"{lacksBalance} account(s) have no retained balance; their value is unknown and is not included in household totals.");
+        var lacksSecurities = accounts.Count(static account => account.LacksSecuritiesValue);
+        if (lacksSecurities > 0)
+            warnings.Add($"{lacksSecurities} account(s) reported cash without a securities value; household totals include their cash only.");
+        var coversEveryAccount = otherCurrencyBalances.Length == 0 && currencyScope.Undeclared.Count == 0
+            && liabilityScope.Undeclared.Count == 0 && lacksBalance == 0 && lacksSecurities == 0;
         var hasUnmappedLifecycleBalances = commitments.Any(static commitment => commitment.BalancesAvailable);
         if (commitments.Any(commitment => commitment.BalancesAvailable && !commitment.Currency.Equals(familyClient.BaseCurrency, StringComparison.Ordinal)))
             warnings.Add("Private-capital balances in other currencies are excluded from household scalar totals; inspect currency-separated lifecycle rows.");
         if (hasUnmappedLifecycleBalances)
             warnings.Add("Retained private-capital lifecycle balances remain outside consolidated totals until explicit reconciliation and representation mapping prevents duplicate counting; inspect the separately reported lifecycle rows.");
         var privateValue = privateAssets.Sum(static asset => asset.CurrentValue);
-        var liabilities = accounts.Sum(static account => account.RunDetail?.Ledger?.LiabilityBalance ?? 0m);
-        var totalAssets = cash + securities + accounts.Sum(static account => account.Summary.AccruedIncome) + privateValue;
+        var liabilities = liabilityScope.Included.Sum(Liability);
+        var totalAssets = cash + securities + included.Sum(static account => account.Summary.AccruedIncome) + privateValue;
         var latestAsOf = accounts.Select(static account => account.Summary.AsOfDate).DefaultIfEmpty(asOfDate).Max();
         var staleCutoff = DateOnly.FromDateTime(generatedAt.UtcDateTime).AddDays(-2);
         if (accounts.Any(account => account.Summary.AsOfDate < staleCutoff))
@@ -676,7 +784,7 @@ public sealed class FamilyOfficeReadService
             SourceDocumentId: null,
             AsOfDate: latestAsOf,
             ValuationDate: latestAsOf == FallbackAsOfDate ? null : latestAsOf,
-            EvidenceCompleteness: privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
+            EvidenceCompleteness: coversEveryAccount && privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
                 && accounts.All(static account => account.Summary.EvidenceCompleteness == "Complete")
                 && privateAssets.All(static asset => asset.EvidenceCompleteness == "Complete")
                 && commitments.All(commitment => commitment.BalancesAvailable && commitment.EvidenceCompleteness == "Complete"
@@ -686,7 +794,8 @@ public sealed class FamilyOfficeReadService
                 && privateAssets.All(static asset => asset.ReconciliationStatus == "Reconciled")
                 && commitments.All(static commitment => commitment.BalancesAvailable && commitment.ReconciliationStatus == "Reconciled") ? "Reconciled" : "NeedsReview",
             LastReviewedBy: null,
-            LastReviewedAtUtc: null);
+            LastReviewedAtUtc: null,
+            OtherCurrencyBalances: otherCurrencyBalances);
     }
 
     private static FamilyOwnershipGraphDto BuildOwnershipGraph(RelevantFamilyGraph graph, DateOnly asOfDate)
@@ -811,5 +920,8 @@ public sealed class FamilyOfficeReadService
         IReadOnlyList<AccountReconciliationRunDto> ReconciliationRuns,
         IReadOnlyList<AccountReconciliationResultDto> ReconciliationResults,
         AccountReadinessSnapshotDto? Readiness,
-        StrategyRunDetail? RunDetail);
+        StrategyRunDetail? RunDetail,
+        bool LacksBalance,
+        bool LacksSecuritiesValue,
+        bool SecuritiesFromRun);
 }

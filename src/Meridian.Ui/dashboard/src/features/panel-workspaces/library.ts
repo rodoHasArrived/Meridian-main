@@ -2,19 +2,17 @@
 //
 // Saved entries keep the exact text that was saved. A workspace written by a newer version is
 // listed, refused on opening, and stored and synced byte for byte.
-import { getHostIdentity, getPersonalWorkspace, savePersonalWorkspaceItem } from "@/lib/api/operator-workstation.api";
-import type { PersonalWorkspaceItem } from "@/types/local-first-workspace";
 import {
-  dismissConflictNotices,
-  rebindToHost,
+  browserLocalStorage,
+  dismissCollectionConflicts,
+  rebindCollection,
   syncCollection,
-  type SyncedItem,
-  type WorkspaceSyncCollection,
+  type WorkspaceCollection,
   type WorkspaceSyncRemote,
   type WorkspaceSyncStatus
-} from "@/lib/workspace-sync";
+} from "@/lib/workspace-sync-engine";
 import type { HostIdentity } from "@/types/local-first-workspace";
-import { MAX_WORKSPACE_CONTENT_LENGTH, MAX_WORKSPACE_NAME_LENGTH, decodeWorkspace, encodeWorkspace, type DecodedWorkspace } from "./document";
+import { MAX_WORKSPACE_CONTENT_LENGTH, decodeWorkspace, encodeWorkspace, type DecodedWorkspace } from "./document";
 import type { PanelWorkspaceDocument } from "./model";
 
 export const PANEL_WORKSPACE_KIND = "panel-workspace";
@@ -25,7 +23,9 @@ const SYNC_STATE_STORAGE_KEY = "meridian.workstation.panel-workspaces.sync.v1";
 export const MAX_SAVED_WORKSPACES = 40;
 const MAX_DRAFTS = 8;
 
-export interface SavedWorkspace extends SyncedItem {
+export interface SavedWorkspace {
+  id: string;
+  name: string;
   content: string;
 }
 
@@ -38,14 +38,6 @@ export interface WorkspaceDraft {
 
 export type SaveOutcome = "saved" | "changed-elsewhere" | "limit-reached" | "too-large" | "storage-unavailable";
 
-export function browserStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 export function newWorkspaceId(): string {
   const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   return `workspace-${random}`;
@@ -53,7 +45,7 @@ export function newWorkspaceId(): string {
 
 // --- Saved entries ----------------------------------------------------------------
 
-export function readSavedWorkspaces(storage: Storage | null = browserStorage()): SavedWorkspace[] {
+export function readSavedWorkspaces(storage: Storage | null = browserLocalStorage()): SavedWorkspace[] {
   return readList(PANEL_WORKSPACES_STORAGE_KEY, storage).flatMap((entry) => {
     const { id, name, content } = entry as Partial<SavedWorkspace>;
     return typeof id === "string" && typeof name === "string" && typeof content === "string" ? [{ id, name, content }] : [];
@@ -73,7 +65,7 @@ export function saveWorkspace(
   baseContent: string | null,
   options: { replace?: boolean; storage?: Storage | null } = {}
 ): { outcome: SaveOutcome; content: string } {
-  const storage = options.storage === undefined ? browserStorage() : options.storage;
+  const storage = options.storage === undefined ? browserLocalStorage() : options.storage;
   const content = encodeWorkspace(document);
   if (content.length > MAX_WORKSPACE_CONTENT_LENGTH) return { outcome: "too-large", content };
   const entries = readSavedWorkspaces(storage);
@@ -87,7 +79,7 @@ export function saveWorkspace(
   return { outcome: writeSavedWorkspaces(next, storage) ? "saved" : "storage-unavailable", content };
 }
 
-export function deleteWorkspace(id: string, storage: Storage | null = browserStorage()): void {
+export function deleteWorkspace(id: string, storage: Storage | null = browserLocalStorage()): void {
   writeSavedWorkspaces(readSavedWorkspaces(storage).filter((entry) => entry.id !== id), storage);
   writeList(DELETIONS_STORAGE_KEY, [...new Set([...readDeletions(storage), id])].slice(-200), storage);
   discardDraft(id, storage);
@@ -103,7 +95,7 @@ export function openContent(entry: { id: string; name?: string; content: string 
 
 // --- Drafts -------------------------------------------------------------------------
 
-export function readDrafts(storage: Storage | null = browserStorage()): WorkspaceDraft[] {
+export function readDrafts(storage: Storage | null = browserLocalStorage()): WorkspaceDraft[] {
   return readList(DRAFTS_STORAGE_KEY, storage).flatMap((entry) => {
     const { id, content, baseContent } = entry as Partial<WorkspaceDraft>;
     return typeof id === "string" && typeof content === "string"
@@ -112,51 +104,54 @@ export function readDrafts(storage: Storage | null = browserStorage()): Workspac
   });
 }
 
-export function writeDraft(draft: WorkspaceDraft, storage: Storage | null = browserStorage()): boolean {
+export function writeDraft(draft: WorkspaceDraft, storage: Storage | null = browserLocalStorage()): boolean {
   return writeList(DRAFTS_STORAGE_KEY, [draft, ...readDrafts(storage).filter((entry) => entry.id !== draft.id)].slice(0, MAX_DRAFTS), storage);
 }
 
-export function discardDraft(id: string, storage: Storage | null = browserStorage()): void {
+export function discardDraft(id: string, storage: Storage | null = browserLocalStorage()): void {
   writeList(DRAFTS_STORAGE_KEY, readDrafts(storage).filter((entry) => entry.id !== id), storage);
 }
 
 // --- Host exchange ------------------------------------------------------------------
 
-export const PANEL_WORKSPACE_COLLECTION: WorkspaceSyncCollection<SavedWorkspace> = {
-  kind: PANEL_WORKSPACE_KIND,
-  stateKey: SYNC_STATE_STORAGE_KEY,
-  lockName: "meridian-panel-workspace-sync",
-  noun: "workspaces",
-  idPrefix: "workspace",
-  limit: MAX_SAVED_WORKSPACES,
-  maxNameLength: MAX_WORKSPACE_NAME_LENGTH,
-  read: readSavedWorkspaces,
-  write: (entries, storage) => { writeSavedWorkspaces(entries, storage); },
-  readDeletions,
-  clearDeletions: (ids, storage) => { writeList(DELETIONS_STORAGE_KEY, readDeletions(storage).filter((id) => !ids.includes(id)), storage); },
-  toContent: (entry) => entry.content,
-  fromItem: (item: PersonalWorkspaceItem) =>
-    item.kind === PANEL_WORKSPACE_KIND && !item.deleted && item.name && item.content
+/** Host content is kept exactly as it came, so a workspace this build cannot read still syncs. */
+function panelWorkspaceCollection(storage: Storage | null): WorkspaceCollection {
+  return {
+    kind: PANEL_WORKSPACE_KIND,
+    stateKey: SYNC_STATE_STORAGE_KEY,
+    idPrefix: "workspace",
+    read: () => readSavedWorkspaces(storage),
+    place: ({ id, name, content }) => {
+      const entries = readSavedWorkspaces(storage);
+      const exists = entries.some((entry) => entry.id === id);
+      if (!exists && entries.length >= MAX_SAVED_WORKSPACES) return "full";
+      const saved = { id, name, content };
+      const next = exists ? entries.map((entry) => (entry.id === id ? saved : entry)) : [...entries, saved];
+      return writeSavedWorkspaces(next, storage) ? "kept" : "failed";
+    },
+    hasRoom: () => readSavedWorkspaces(storage).length < MAX_SAVED_WORKSPACES,
+    remove: (id) => {
+      const entries = readSavedWorkspaces(storage);
+      if (entries.some((entry) => entry.id === id)) writeSavedWorkspaces(entries.filter((entry) => entry.id !== id), storage);
+    },
+    parse: (item) => (item.kind === PANEL_WORKSPACE_KIND && !item.deleted && item.name && item.content
       ? { id: item.itemId, name: item.name, content: item.content }
-      : null
-};
-
-export const apiPanelWorkspaceRemote: WorkspaceSyncRemote = {
-  getHostIdentity: () => getHostIdentity(),
-  list: (since) => getPersonalWorkspace(since),
-  put: (itemId, change) => savePersonalWorkspaceItem(itemId, change)
-};
-
-export function syncPanelWorkspaces(remote: WorkspaceSyncRemote, storage: Storage | null = browserStorage()): Promise<WorkspaceSyncStatus> {
-  return syncCollection(PANEL_WORKSPACE_COLLECTION, { remote, storage });
+      : null),
+    readDeletions: () => readDeletions(storage),
+    clearDeletions: (ids) => { writeList(DELETIONS_STORAGE_KEY, readDeletions(storage).filter((id) => !ids.includes(id)), storage); }
+  };
 }
 
-export function bindPanelWorkspacesToHost(host: HostIdentity, storage: Storage | null = browserStorage()): void {
-  rebindToHost(host, storage, undefined, SYNC_STATE_STORAGE_KEY);
+export function syncPanelWorkspaces(remote: WorkspaceSyncRemote, storage: Storage | null = browserLocalStorage()): Promise<WorkspaceSyncStatus> {
+  return syncCollection(panelWorkspaceCollection(storage), { remote, storage });
 }
 
-export function dismissPanelWorkspaceConflicts(storage: Storage | null = browserStorage()): void {
-  dismissConflictNotices(storage, SYNC_STATE_STORAGE_KEY);
+export function bindPanelWorkspacesToHost(host: HostIdentity, storage: Storage | null = browserLocalStorage()): void {
+  rebindCollection(SYNC_STATE_STORAGE_KEY, host, storage);
+}
+
+export function dismissPanelWorkspaceConflicts(storage: Storage | null = browserLocalStorage()): void {
+  dismissCollectionConflicts(SYNC_STATE_STORAGE_KEY, storage);
 }
 
 // --- Storage --------------------------------------------------------------------------

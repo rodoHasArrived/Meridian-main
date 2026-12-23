@@ -1,8 +1,6 @@
 // The open workspace: its document, saved copy, draft, and the identities found to be gone.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  apiPanelWorkspaceRemote,
-  browserStorage,
   deleteWorkspace,
   discardDraft,
   newWorkspaceId,
@@ -19,7 +17,8 @@ import { encodeWorkspace, type WorkspaceIssue } from "./document";
 import type { ContextValues, PanelWorkspaceDocument } from "./model";
 import { createWorkspace, setContextValue } from "./operations";
 import { findTemplate } from "./catalog";
-import type { WorkspaceSyncRemote, WorkspaceSyncStatus } from "@/lib/workspace-sync";
+import { browserLocalStorage, type WorkspaceSyncRemote, type WorkspaceSyncStatus } from "@/lib/workspace-sync-engine";
+import { apiWorkspaceSyncRemote } from "@/lib/workspace-sync-remote";
 
 /** A saved workspace that needs a decision before any of its panels load. */
 export interface RestoreReview {
@@ -86,7 +85,7 @@ export interface PanelWorkspaceOptions {
   remote?: WorkspaceSyncRemote | null;
 }
 
-export function usePanelWorkspace({ shellAccountId = null, storage = browserStorage(), remote = apiPanelWorkspaceRemote }: PanelWorkspaceOptions = {}): PanelWorkspaceController {
+export function usePanelWorkspace({ shellAccountId = null, storage = browserLocalStorage(), remote = apiWorkspaceSyncRemote }: PanelWorkspaceOptions = {}): PanelWorkspaceController {
   const [phase, setPhase] = useState<WorkspacePhase>({ kind: "closed" });
   const [saved, setSaved] = useState<SavedWorkspace[]>(() => readSavedWorkspaces(storage));
   const [draftIds, setDraftIds] = useState<ReadonlySet<string>>(() => new Set(readDrafts(storage).map((draft) => draft.id)));

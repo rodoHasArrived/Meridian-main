@@ -747,11 +747,15 @@ public sealed partial class ProviderLedgerReconciliationService
                 .Where(static transaction => IsIncomeTransaction(transaction.TransactionType))
                 .Sum(static transaction => transaction.Amount);
         decimal? internalEquity = internalSnapshot is null
-            ? (decimal?)null
-            : internalSnapshot.CashBalance
-                + (internalSnapshot.SecuritiesMarketValue ?? 0m)
-                + (internalSnapshot.AccruedInterest ?? 0m)
-                + (internalSnapshot.PendingSettlement ?? 0m);
+            ? null
+            : InternalEquity(internalSnapshot, providerProjection is { Positions.Count: 0 });
+        // The same conflicts block the primary amount checks. A line that ignored them would show a
+        // USD and a CAD balance of equal size as matched.
+        var balanceConflict = DescribeCurrencyConflict(internalSnapshot?.Currency, providerProjection?.Balance?.Currency);
+        var positionConflict = providerProjection is null
+            ? null
+            : DescribePositionCurrencyConflict(internalSnapshot?.Currency, providerProjection.Positions);
+        var incomeConflict = DescribeIncomeCurrencyConflict(internalSnapshot?.Currency, providerProjection);
 
         var aggregateLines = new[]
         {
@@ -763,7 +767,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalSnapshot?.CashBalance,
                 providerProjection?.Balance?.Cash,
                 tolerance,
-                "Cash is compared between Meridian's internal shadow book and the provider balance snapshot."),
+                "Cash is compared between Meridian's internal shadow book and the provider balance snapshot.",
+                balanceConflict),
             BuildShadowBookLine(
                 "positions-market-value",
                 "Position market value",
@@ -772,7 +777,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalSnapshot?.SecuritiesMarketValue,
                 providerMarketValue,
                 tolerance,
-                "Securities market value is compared against provider position market value."),
+                "Securities market value is compared against provider position market value.",
+                positionConflict),
             BuildShadowBookLine(
                 "total-equity",
                 "Total equity",
@@ -781,7 +787,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalEquity,
                 providerProjection?.Balance?.Equity,
                 tolerance,
-                "Total equity compares cash, securities, accrued interest, and pending settlement against provider equity."),
+                "Total equity compares cash, securities, accrued interest, and pending settlement against provider equity.",
+                balanceConflict),
             BuildShadowBookLine(
                 "income-accrual",
                 "Income and accrual",
@@ -790,7 +797,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalSnapshot?.AccruedInterest,
                 providerIncomeCashFlow,
                 tolerance,
-                "Provider income cash movements are compared with internal accrued interest until a full income roll-forward is available."),
+                "Provider income cash movements are compared with internal accrued interest until a full income roll-forward is available.",
+                incomeConflict),
             BuildShadowBookLine(
                 "pending-settlement",
                 "Pending settlement",
@@ -808,7 +816,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalSnapshot?.UnrealizedPnl,
                 providerUnrealizedPnl,
                 tolerance,
-                "Unrealized P&L is compared between Meridian's internal account snapshot and provider position marks."),
+                "Unrealized P&L is compared between Meridian's internal account snapshot and provider position marks.",
+                positionConflict),
             BuildShadowBookLine(
                 "realized-pnl",
                 "Realized P&L",
@@ -817,7 +826,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalSnapshot?.RealizedPnl,
                 providerRealizedPnl,
                 tolerance,
-                "Realized P&L is compared only when provider fills retain explicit realized P&L.")
+                "Realized P&L is compared only when provider fills retain explicit realized P&L.",
+                positionConflict ?? balanceConflict)
         };
         var lines = aggregateLines
             .Concat(BuildBankStatementComparisonLines(providerProjection, internalSnapshot, bankStatementLines, tolerance))
@@ -879,6 +889,7 @@ public sealed partial class ProviderLedgerReconciliationService
         {
             providerBySymbol.TryGetValue(key, out var provider);
             custodianByIdentifier.TryGetValue(key, out var custodian);
+            var currencyConflict = DescribeCustodianCurrencyConflict(key, custodianPositions, providerProjection);
             var display = provider?.DisplayName ?? custodian?.DisplayName ?? key;
             lines.Add(BuildShadowBookLine(
                 $"position-quantity:{display}",
@@ -897,7 +908,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 custodian?.MarketValue,
                 provider?.MarketValue,
                 tolerance,
-                "Position market value is compared between retained custodian statement lines and provider positions."));
+                "Position market value is compared between retained custodian statement lines and provider positions.",
+                currencyConflict));
             lines.Add(BuildShadowBookLine(
                 $"position-cost-basis:{display}",
                 $"Position {display} cost basis",
@@ -906,7 +918,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 custodian?.CostBasis,
                 provider?.CostBasis,
                 tolerance,
-                "Position cost basis is compared between retained custodian statement lines and provider average-entry-price evidence."));
+                "Position cost basis is compared between retained custodian statement lines and provider average-entry-price evidence.",
+                currencyConflict));
         }
 
         return lines;
@@ -954,7 +967,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 bankIncomeCashFlow,
                 providerIncomeCashFlow,
                 tolerance,
-                "Income cash flow is compared between retained bank statement lines and provider cash activity.")
+                "Income cash flow is compared between retained bank statement lines and provider cash activity.",
+                DescribeIncomeCurrencyConflict(internalSnapshot?.Currency, providerProjection))
         ];
     }
 
@@ -967,6 +981,29 @@ public sealed partial class ProviderLedgerReconciliationService
     {
         foreach (var line in shadowBookComparison.Lines)
         {
+            if (IsUnraisedCurrencyConflict(line))
+            {
+                AddBreak(
+                    runId,
+                    lifecycle,
+                    checks,
+                    breaks,
+                    $"shadow-book:{line.Dimension}",
+                    line.Label,
+                    ProviderLedgerReconciliationCheckStatusDto.Blocked,
+                    $"SHADOW_BOOK_{NormalizeBreakIdPart(line.Dimension).Replace('-', '_').ToUpperInvariant()}_CURRENCY_MISMATCH",
+                    MapShadowBookBreakCategory(line.Dimension),
+                    MapShadowBookBreakSeverity(line.Dimension),
+                    line.InternalSource,
+                    line.ProviderSource,
+                    line.InternalAmount,
+                    null,
+                    line.Reason,
+                    TryGetShadowBookSymbol(line.Dimension),
+                    "/workstation/accounting/reconciliation");
+                continue;
+            }
+
             if (line.Status != ProviderLedgerReconciliationCheckStatusDto.Break ||
                 IsPrimaryAmountCheckDimension(line.Dimension))
             {
@@ -993,6 +1030,18 @@ public sealed partial class ProviderLedgerReconciliationService
                 "/workstation/accounting/reconciliation");
         }
     }
+
+    private const string CurrencyConflictMarker = "Amounts are not compared across currencies:";
+
+    /// <summary>
+    /// True for a currency conflict no primary amount check reports. Without its own blocked check the
+    /// run could read as reconciled. Cost basis and bank income repeat the conflict of a listed line.
+    /// </summary>
+    private static bool IsUnraisedCurrencyConflict(ProviderShadowBookComparisonLineDto line) =>
+        line.Status == ProviderLedgerReconciliationCheckStatusDto.Blocked
+        && line.Reason.Contains(CurrencyConflictMarker, StringComparison.Ordinal)
+        && (line.Dimension.StartsWith("position-market-value:", StringComparison.OrdinalIgnoreCase)
+            || line.Dimension.Equals("income-accrual", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsPrimaryAmountCheckDimension(string dimension) =>
         dimension.Equals("account-cash", StringComparison.OrdinalIgnoreCase) ||
@@ -1048,8 +1097,23 @@ public sealed partial class ProviderLedgerReconciliationService
         decimal? internalAmount,
         decimal? providerAmount,
         decimal tolerance,
-        string reason)
+        string reason,
+        string? currencyConflict = null)
     {
+        if (currencyConflict is not null)
+        {
+            return new ProviderShadowBookComparisonLineDto(
+                dimension,
+                label,
+                internalSource,
+                providerSource,
+                internalAmount,
+                null,
+                null,
+                ProviderLedgerReconciliationCheckStatusDto.Blocked,
+                $"{reason} {CurrencyConflictMarker} {currencyConflict}");
+        }
+
         if (!internalAmount.HasValue || !providerAmount.HasValue)
         {
             var missing = !internalAmount.HasValue && !providerAmount.HasValue
