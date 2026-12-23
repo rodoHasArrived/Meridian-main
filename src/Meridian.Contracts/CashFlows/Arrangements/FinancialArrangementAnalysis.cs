@@ -169,20 +169,36 @@ public static class FinancialArrangementAnalysis
     }
 
     /// <summary>
-    /// Previews an effective-dated amendment against the unchanged original. A rate change becomes a
-    /// dated contractual rate revision; a maturity change is limited to bullet repayment, whose earlier
-    /// periods do not depend on the term. Any change to a line dated before the effective date is a
-    /// rewrite of history and is refused.
+    /// Previews an effective-dated amendment against the unchanged original. A fixed-rate change becomes a
+    /// dated contractual rate revision, a spread change a dated spread step and a cancellation a dated
+    /// commitment reduction, so each reuses the term the builder already calculates; a maturity change is
+    /// limited to bullet repayment, whose earlier periods do not depend on the term. Any change to a line
+    /// dated before the effective date is a rewrite of history and is refused.
     /// </summary>
     public static FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request,
-        IBusinessDayCalendarSource? calendars = null)
+        IBusinessDayCalendarSource? calendars = null, IReadOnlyList<CashFlowCurveSnapshot>? curves = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Original);
         ArgumentNullException.ThrowIfNull(request.Amendment);
         var original = request.Original;
         var amendment = request.Amendment;
-        var originalPreview = FinancialArrangementBuilder.Preview(new(original, original.StartDate, request.KnowledgeCutoff), calendars);
+        var asOf = request.AsOfDate ?? original.StartDate;
+        FinancialArrangementPreview Calculate(FinancialArrangementDefinition terms)
+            => FinancialArrangementBuilder.Preview(new(terms, asOf, request.KnowledgeCutoff, CurvePins: request.CurvePins), calendars, curves);
+        var amended = original;
+        // Lines a later as-of date hides are still checked. Fixed terms need no observation, so their whole life is
+        // compared: a level payment, for one, is set from every rate at once and moves when a later rate does.
+        // Floating terms cannot be repriced before the as-of date, and no floating repayment depends on a rate.
+        bool HiddenHistoryPreserved()
+        {
+            if (original.Floating is not null)
+                return PeriodsPaidBefore(original, asOf, calendars).SequenceEqual(PeriodsPaidBefore(amended, asOf, calendars));
+            FinancialArrangementPreview FullLife(FinancialArrangementDefinition terms)
+                => FinancialArrangementBuilder.Preview(new(terms, terms.StartDate, request.KnowledgeCutoff), calendars);
+            return Before(FullLife(original), amendment.EffectiveDate).SequenceEqual(Before(FullLife(amended), amendment.EffectiveDate));
+        }
+        var originalPreview = Calculate(original);
         var diagnostics = new List<ArrangementDiagnostic>();
         void Error(string code, ArrangementDiagnosticSeverity severity, string field, string message) => diagnostics.Add(new(code, severity, field, message));
 
@@ -190,19 +206,37 @@ public static class FinancialArrangementAnalysis
             Error("OriginalInvalid", ArrangementDiagnosticSeverity.Error, "original", "The original arrangement must be valid before it can be amended.");
         if (string.IsNullOrWhiteSpace(amendment.Reason))
             Error("AmendmentReasonRequired", ArrangementDiagnosticSeverity.Error, "amendment.reason", "Record why the terms change.");
-        if (amendment.NewRate is null && amendment.NewMaturityDate is null)
-            Error("AmendmentEmpty", ArrangementDiagnosticSeverity.Error, "amendment", "Change the rate, the maturity or both.");
+        if (amendment is { NewRate: null, NewMaturityDate: null, NewSpread: null, CancelCommitment: null })
+            Error("AmendmentEmpty", ArrangementDiagnosticSeverity.Error, "amendment", "Change the rate, the spread or the maturity, or cancel undrawn commitment.");
         if (amendment.EffectiveDate <= original.StartDate || amendment.EffectiveDate >= original.MaturityDate)
             Error("AmendmentEffectiveDateOutsideTerm", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate", "An amendment takes effect strictly inside the current term.");
-        var amended = original;
+        else if (asOf > amendment.EffectiveDate)
+            Error("AsOfAfterEffectiveDate", ArrangementDiagnosticSeverity.Error, "asOfDate", "Choose an as-of date on or before the effective date; otherwise the amendment would change cash that is not in view.");
         if (amendment.NewRate is { } rate)
         {
             if (original.Floating is not null)
                 Error("RateAmendmentUnsupportedForFloating", ArrangementDiagnosticSeverity.Unsupported, "amendment.newRate", "Fixed-rate revisions do not apply to a floating arrangement.");
-            else if ((original.RateRevisions ?? []).Any(r => r.EffectiveDate >= amendment.EffectiveDate))
+            else if ((original.RateRevisions ?? []).Any(r => r?.EffectiveDate >= amendment.EffectiveDate))
                 Error("AmendmentPrecedesExistingRevision", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate", "Amendments are recorded in effective-date order; a revision already takes effect on or after this date.");
             else
                 amended = amended with { RateRevisions = [.. original.RateRevisions ?? [], new ArrangementRateRevision(amendment.EffectiveDate, rate, amendment.Reason)] };
+        }
+        if (amendment.NewSpread is { } spread)
+        {
+            if (original.Floating is not { } floating)
+                Error("SpreadAmendmentRequiresFloating", ArrangementDiagnosticSeverity.Unsupported, "amendment.newSpread", "A spread change applies to a floating arrangement only; change the fixed rate instead.");
+            else if ((floating.SpreadSteps ?? []).Any(s => s?.EffectiveDate >= amendment.EffectiveDate))
+                Error("AmendmentPrecedesExistingSpreadStep", ArrangementDiagnosticSeverity.Error, "amendment.effectiveDate",
+                    "A contractual spread step already takes effect on or after this date. The amendment does not say whether that step still applies, so state the full new terms as a new definition.");
+            else
+                amended = amended with { Floating = floating with { SpreadSteps = [.. floating.SpreadSteps ?? [], new ArrangementSpreadStep(amendment.EffectiveDate, spread, amendment.Reason)] } };
+        }
+        if (amendment.CancelCommitment is { } cancelled)
+        {
+            if (original.DelayedDraw is not { } commitment)
+                Error("CancellationRequiresDelayedDraw", ArrangementDiagnosticSeverity.Unsupported, "amendment.cancelCommitment", "Only a delayed-draw arrangement has undrawn commitment to cancel.");
+            else
+                amended = amended with { DelayedDraw = commitment with { Reductions = [.. commitment.Reductions ?? [], new ArrangementCommitmentReduction(amendment.EffectiveDate, cancelled, amendment.Reason)] } };
         }
         if (amendment.NewMaturityDate is { } maturity)
         {
@@ -217,7 +251,7 @@ public static class FinancialArrangementAnalysis
         if (diagnostics.Any(x => x.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported))
             return new(originalPreview, null, amendment, false, [], diagnostics, AmendmentAccountingImpact);
 
-        var amendedPreview = FinancialArrangementBuilder.Preview(new(amended, amended.StartDate, request.KnowledgeCutoff), calendars);
+        var amendedPreview = Calculate(amended);
         if (!amendedPreview.IsCalculated || !originalPreview.IsCalculated)
         {
             Error("AmendmentNotCalculated", ArrangementDiagnosticSeverity.Error, "amendment", "The amended arrangement could not be calculated; see its diagnostics.");
@@ -225,7 +259,8 @@ public static class FinancialArrangementAnalysis
         }
         static IEnumerable<(DateOnly, ArrangementCashFlowComponent, string, decimal)> Before(FinancialArrangementPreview p, DateOnly date)
             => p.CashFlows.Where(l => l.Date < date).Select(l => (l.Date, l.Component, l.ComponentId, l.Amount));
-        var preserved = Before(originalPreview, amendment.EffectiveDate).SequenceEqual(Before(amendedPreview, amendment.EffectiveDate));
+        var preserved = Before(originalPreview, amendment.EffectiveDate).SequenceEqual(Before(amendedPreview, amendment.EffectiveDate))
+            && (asOf <= original.StartDate || HiddenHistoryPreserved());
         if (!preserved)
             Error("AmendmentRewritesHistory", ArrangementDiagnosticSeverity.Error, "amendment",
                 "The amended terms change cash dated before the effective date; history is never rewritten.");
@@ -238,6 +273,15 @@ public static class FinancialArrangementAnalysis
             .ToArray();
         return new(originalPreview, amendedPreview, amendment, preserved, deltas, diagnostics, AmendmentAccountingImpact);
     }
+
+    /// <summary>
+    /// The schedule behind floating lines a later as-of date hides. Every amended term is dated from the
+    /// effective date, so these earlier amounts can only move if the schedule itself does.
+    /// </summary>
+    private static ContractualSchedulePeriodView[] PeriodsPaidBefore(FinancialArrangementDefinition definition, DateOnly asOf, IBusinessDayCalendarSource? calendars)
+        => FinancialArrangementBuilder.BuildEngineContract(definition, calendars).Contract is { } contract
+            ? ContractualCashFlowEngine.AccrualPeriods(contract, contract.Streams[0], calendars).Where(p => p.PaymentDate < asOf).ToArray()
+            : [];
 
     private static FinancialArrangementComparison Refused(IReadOnlyList<ArrangementDiagnostic> diagnostics)
         => new(null, null, null, null, ComparisonMethodology, [], diagnostics);

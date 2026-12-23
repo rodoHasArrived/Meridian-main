@@ -420,7 +420,7 @@ public static class FinancialArrangementBuilder
         {
             return CalculatePreview(request, calendars, curves, exercises: null);
         }
-        catch (OverflowException) when (HasOpeningBalanceFee(request.Definition))
+        catch (OverflowException) when (HasOpeningBalanceFee(request.Definition) || FinancialArrangementEventFees.HasEventFee(request.Definition))
         {
             var definition = request.Definition;
             var asOfDate = request.AsOfDate ?? definition.StartDate;
@@ -506,6 +506,7 @@ public static class FinancialArrangementBuilder
         var lines = new List<ArrangementCashFlowLine>();
         lines.AddRange(FinancialArrangementDelayedDraw.DrawdownLines(d, result, asOf, sign));
         lines.AddRange(FinancialArrangementDelayedDraw.CommitmentFeeLines(d, commitment, asOf, sign));
+        lines.AddRange(FinancialArrangementEventFees.Lines(d, asOf, sign));
         foreach (var e in result.Events)
         {
             if (e.CashInterest != 0)
@@ -535,7 +536,7 @@ public static class FinancialArrangementBuilder
             ?? ContractualCashFlowEngine.PaymentDates(contract, contract.Streams[0], calendars);
         foreach (var fee in d.Fees ?? [])
         {
-            if (fee.Kind == ArrangementFeeKind.Commitment)
+            if (fee.Kind == ArrangementFeeKind.Commitment || FinancialArrangementEventFees.IsEventFee(fee.Kind))
                 continue;
             if (fee.Kind == ArrangementFeeKind.AnnualOpeningBalance)
             {

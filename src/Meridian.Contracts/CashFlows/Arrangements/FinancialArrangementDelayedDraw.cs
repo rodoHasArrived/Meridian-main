@@ -74,7 +74,7 @@ public static class FinancialArrangementDelayedDraw
     internal static decimal TotalAdvanced(FinancialArrangementDefinition d)
         => d.DelayedDraw is null ? d.Principal : Advances(d).Sum(x => x.Amount);
 
-    private static ArrangementCommitmentReduction[] Reductions(FinancialArrangementDefinition d)
+    internal static ArrangementCommitmentReduction[] Reductions(FinancialArrangementDefinition d)
         => (d.DelayedDraw?.Reductions ?? []).Where(x => x is not null).OrderBy(x => x.Date).ToArray();
 
     /// <summary>
@@ -106,11 +106,13 @@ public static class FinancialArrangementDelayedDraw
         void Add(string code, ArrangementDiagnosticSeverity severity, string message) => issues.Add(new(code, severity, "fees", message));
         if (d.DelayedDraw is null)
         {
-            if (fee.Basis is ArrangementFeeBasis.AnnualRateOnUndrawnCommitment or ArrangementFeeBasis.PercentOfCommitment)
+            if (fee.Basis is ArrangementFeeBasis.AnnualRateOnUndrawnCommitment or ArrangementFeeBasis.PercentOfCommitment or ArrangementFeeBasis.PercentOfEventAmount)
                 Add("CommitmentBasisNotApplicable", ArrangementDiagnosticSeverity.Unsupported,
                     "A commitment-based fee needs delayed-draw terms; without them there is no commitment separate from the principal.");
             return;
         }
+        if (FinancialArrangementEventFees.ValidateBasis(d, fee, issues))
+            return;
         if ((fee.Kind == ArrangementFeeKind.Commitment) != (fee.Basis == ArrangementFeeBasis.AnnualRateOnUndrawnCommitment))
             Add("CommitmentFeeBasisInvalid", ArrangementDiagnosticSeverity.Error,
                 "A commitment fee is stated as an annual rate on the undrawn commitment, and only a commitment fee uses that basis.");
@@ -361,9 +363,11 @@ public static class FinancialArrangementDelayedDraw
             $"The undrawn commitment expires on {terms.CommitmentTerminationDate:yyyy-MM-dd}. Repaid principal cannot be drawn again. Weighted-average life is measured from the as-of date, not from each draw.");
         if ((d.Fees ?? []).Any(f => f?.Kind == ArrangementFeeKind.Commitment))
             yield return "Commitment fees accrue on the undrawn commitment, up to but excluding the termination date, using the loan's accrual periods, day count and payment dates. A draw reduces the undrawn amount from its own date.";
+        if (FinancialArrangementEventFees.Assumption(d) is { } eventFees)
+            yield return eventFees;
         if (Reductions(d) is { Length: > 0 } reductions)
             yield return string.Create(CultureInfo.InvariantCulture,
-                $"Commitment reductions: {string.Join("; ", reductions.Select(x => string.Create(CultureInfo.InvariantCulture, $"{x.Amount} on {x.Date:yyyy-MM-dd} ({x.Reason.Trim()})")))}. Each cancels undrawn commitment from its own date, moves no cash and cannot be reinstated. A fee stated as a percent of commitment stays on the original {d.Principal}.");
+                $"Commitment reductions: {string.Join("; ", reductions.Select(x => string.Create(CultureInfo.InvariantCulture, $"{x.Amount} on {x.Date:yyyy-MM-dd} ({x.Reason?.Trim()})")))}. Each cancels undrawn commitment from its own date, moves no cash and cannot be reinstated. A fee stated as a percent of commitment stays on the original {d.Principal}.");
         if (d.Repayment is { Kind: ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal })
             yield return "Equal repayments divide the total drawn over the payment dates after the interest-only periods; the final repayment absorbs cent rounding. If the borrower draws a different total, every repayment changes.";
     }
@@ -371,7 +375,10 @@ public static class FinancialArrangementDelayedDraw
     // The wording without a reduction is retained in evidence packets, so it stays byte for byte.
     internal static ArrangementCapability Capability(FinancialArrangementDefinition d, bool calculated)
         => new(CapabilityName, calculated ? ArrangementSupportLevel.Partial : ArrangementSupportLevel.Unsupported,
-            d.DelayedDraw?.Reductions is null
+            FinancialArrangementEventFees.HasEventFee(d)
+                ? "Cash flows follow the stated draws, commitment reductions and the fees they trigger only. Draw or cancellation probability, revolving re-borrowing, "
+                    + "draw conditions and accounting for the unfunded commitment and its fees are not determined."
+                : d.DelayedDraw?.Reductions is null
                 ? "Cash flows follow the stated draw schedule only. Draw probability, revolving re-borrowing, commitment reductions, draw conditions and "
                     + "accounting for the unfunded commitment are not determined."
                 : "Cash flows follow the stated draws and commitment reductions only. Draw or cancellation probability, revolving re-borrowing, cancellation fees, "
@@ -431,7 +438,8 @@ public static class FinancialArrangementDelayedDraw
             ArrangementCashFlowComponent.Drawdown => true,
             ArrangementCashFlowComponent.Principal => true,
             ArrangementCashFlowComponent.Interest => line.AccrualEnd is not { } end || end > asOf,
-            ArrangementCashFlowComponent.Fee => line.FeeAccrual?.AverageUndrawn is not null && line.AccrualEnd > asOf,
+            ArrangementCashFlowComponent.Fee => FinancialArrangementEventFees.IsEventFeeLine(d, line)
+                || (line.FeeAccrual?.AverageUndrawn is not null && line.AccrualEnd > asOf),
             _ => false
         };
 

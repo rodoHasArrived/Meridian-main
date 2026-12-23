@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import type {
   ArrangementRecordedAmendment,
   FinancialArrangementRevisionHistory
 } from "@/types/financial-arrangement-revisions.types";
+import type { ExactCurvePin } from "@/types/security-curves.types";
 
 interface Props {
   definition: FinancialArrangementDefinition;
@@ -21,12 +23,14 @@ interface DraftRow {
   recordedOn: string;
   effectiveDate: string;
   reason: string;
+  /** A new fixed rate, or a new spread on a floating arrangement. */
   newRate: string;
+  cancelCommitment: string;
   newMaturityDate: string;
 }
 
 const MAX_ROWS = 50;
-const emptyRow = (key: number): DraftRow => ({ key, recordedOn: "", effectiveDate: "", reason: "", newRate: "", newMaturityDate: "" });
+const emptyRow = (key: number): DraftRow => ({ key, recordedOn: "", effectiveDate: "", reason: "", newRate: "", cancelCommitment: "", newMaturityDate: "" });
 
 /**
  * Recorded amendment history for the previewed arrangement. Each row is a change with a recording
@@ -38,6 +42,10 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
   const [originalRecordedOn, setOriginalRecordedOn] = useState("");
   const [rows, setRows] = useState<DraftRow[]>([emptyRow(1)]);
   const [asRecordedOn, setAsRecordedOn] = useState("");
+  const [asOfDate, setAsOfDate] = useState("");
+  const [pins, setPins] = useState<ExactCurvePin[]>([]);
+  const floating = definition.floating != null;
+  const delayedDraw = definition.delayedDraw != null;
   const [history, setHistory] = useState<FinancialArrangementRevisionHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,15 +81,19 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
       if (!row.recordedOn || !row.effectiveDate) return `${label}: enter both the recording date and the effective date.`;
       if (!row.reason.trim()) return `${label}: record why the terms change.`;
       if (rate !== "" && !DECIMAL_LITERAL.test(rate)) return `${label}: enter the new rate as a plain decimal number in ${definition.rateUnit ?? "the definition's rate unit"}.`;
-      if (rate === "" && !row.newMaturityDate) return `${label}: change the rate, the maturity or both.`;
+      const cancelled = delayedDraw ? row.cancelCommitment.trim() : "";
+      if (cancelled !== "" && !DECIMAL_LITERAL.test(cancelled)) return `${label}: enter the cancelled commitment as a plain decimal number.`;
+      if (rate === "" && !row.newMaturityDate && cancelled === "") return `${label}: change at least one term.`;
       amendments.push({
         revisionId: `rev-${index + 1}`,
         recordedOn: row.recordedOn,
         amendment: {
           effectiveDate: row.effectiveDate,
           reason: row.reason.trim(),
-          newRate: rate === "" ? null : rate,
-          newMaturityDate: row.newMaturityDate || null
+          newRate: rate === "" || floating ? null : rate,
+          newMaturityDate: row.newMaturityDate || null,
+          ...(rate !== "" && floating ? { newSpread: rate } : {}),
+          ...(cancelled !== "" ? { cancelCommitment: cancelled } : {})
         }
       });
     }
@@ -92,6 +104,10 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
     if (!originalRecordedOn) { setError("Enter the date the original terms were recorded."); return; }
     const amendments = buildAmendments();
     if (typeof amendments === "string") { setError(amendments); return; }
+    if (floating && pins.some((pin) => !pin.role.trim() || !pin.curveId || !pin.curveVersionId)) {
+      setError("Complete each curve pin: the reference index, curve and exact version.");
+      return;
+    }
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -99,7 +115,12 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
     setError(null);
     try {
       const result = await reconstructFinancialArrangementRevisions(
-        { original: definition, originalRecordedOn, amendments, asRecordedOn: asRecordedOn || null },
+        {
+          original: definition, originalRecordedOn, amendments, asRecordedOn: asRecordedOn || null,
+          ...(floating && asOfDate ? { asOfDate } : {}),
+          ...(floating && pins.length > 0
+            ? { curvePins: pins.map((pin) => ({ benchmarkKey: pin.role.trim(), curveId: pin.curveId, curveVersionId: pin.curveVersionId })) } : {})
+        },
         { signal: controller.signal });
       if (!controller.signal.aborted) setHistory(result);
     } catch (reason) {
@@ -122,7 +143,17 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
           <Input aria-label="Terms as recorded on" type="date" value={asRecordedOn}
             onChange={(e) => { setAsRecordedOn(e.target.value); invalidate(); }} />
         </label>
+        {floating ? (
+          <label className="grid gap-1 font-medium text-muted-foreground">Show cash from (optional; start date when blank)
+            <Input aria-label="Revision history as-of date" type="date" value={asOfDate}
+              onChange={(e) => { setAsOfDate(e.target.value); invalidate(); }} />
+          </label>
+        ) : null}
       </div>
+      {floating ? (
+        <ExactCurveInputs roleLabel="Reference index" pins={pins} onChange={(next) => { setPins(next); invalidate(); }}
+          helpText="Resets after the date cash is shown from need a pinned forward curve. Earlier resets use the fixings in the terms. That date cannot be later than any amendment’s effective date." />
+      ) : null}
       <ol className="grid gap-2" aria-label="Recorded amendments">
         {rows.map((row, index) => (
           <li key={row.key} className="flex flex-wrap items-end gap-2">
@@ -135,10 +166,16 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
               <Input aria-label={`Revision ${index + 1} effective date`} type="date" value={row.effectiveDate}
                 onChange={(e) => update(row.key, { effectiveDate: e.target.value })} />
             </label>
-            <label className="grid gap-1 font-medium text-muted-foreground">New fixed rate ({definition.rateUnit ?? "rate unit"})
-              <Input aria-label={`Revision ${index + 1} new rate`} value={row.newRate}
+            <label className="grid gap-1 font-medium text-muted-foreground">{floating ? "New spread, from an accrual start" : "New fixed rate"} ({definition.rateUnit ?? "rate unit"})
+              <Input aria-label={`Revision ${index + 1} new ${floating ? "spread" : "rate"}`} value={row.newRate}
                 onChange={(e) => update(row.key, { newRate: e.target.value })} />
             </label>
+            {delayedDraw ? (
+              <label className="grid gap-1 font-medium text-muted-foreground">Cancel undrawn commitment ({definition.currency})
+                <Input aria-label={`Revision ${index + 1} cancelled commitment`} value={row.cancelCommitment}
+                  onChange={(e) => update(row.key, { cancelCommitment: e.target.value })} />
+              </label>
+            ) : null}
             <label className="grid gap-1 font-medium text-muted-foreground">New maturity (bullet only)
               <Input aria-label={`Revision ${index + 1} new maturity`} type="date" value={row.newMaturityDate}
                 onChange={(e) => update(row.key, { newMaturityDate: e.target.value })} />

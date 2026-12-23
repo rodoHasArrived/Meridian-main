@@ -4,9 +4,10 @@ import type { ContractualCashFlowResult, RateScenario } from "./contractual-cash
 /** Mirrors Meridian.Contracts.CashFlows.Arrangements; every arrangement is hypothetical. */
 export type ArrangementRateUnit = "Fraction" | "Percent" | "BasisPoints";
 export type ArrangementRepaymentKind = "Bullet" | "EqualPrincipal" | "LevelPayment" | "InterestOnlyThenEqualPrincipal" | "ExplicitSchedule";
-export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance";
+export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance"
+  | "PerDraw" | "PerCancellation";
 export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" | "AnnualRateOnLoanAccrualPeriods"
-  | "AnnualRateOnUndrawnCommitment" | "PercentOfCommitment";
+  | "AnnualRateOnUndrawnCommitment" | "PercentOfCommitment" | "PercentOfEventAmount";
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";

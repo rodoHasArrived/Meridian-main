@@ -26,7 +26,11 @@ public enum ArrangementFeeKind
     /// <summary>Annual charge on the undrawn commitment. Calculable only with <see cref="FinancialArrangementDefinition.DelayedDraw"/> terms, which supply the undrawn balance.</summary>
     Commitment,
     /// <summary>Annual charge on the contractual balance at the start of each loan accrual period.</summary>
-    AnnualOpeningBalance
+    AnnualOpeningBalance,
+    /// <summary>Charged on the date of every stated draw. Delayed-draw templates only.</summary>
+    PerDraw,
+    /// <summary>Charged on the date of every stated commitment reduction. Commitment that merely expires undrawn is not a reduction, so it is never charged.</summary>
+    PerCancellation
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementFeeBasis>))]
@@ -38,7 +42,9 @@ public enum ArrangementFeeBasis
     /// <summary>Annual rate on the daily undrawn commitment, using the loan's accrual periods, day count and payment dates.</summary>
     AnnualRateOnUndrawnCommitment,
     /// <summary>Percent of the total commitment, drawn or not. Delayed-draw templates only.</summary>
-    PercentOfCommitment
+    PercentOfCommitment,
+    /// <summary>Percent of the amount drawn or cancelled on the event date. <see cref="ArrangementFeeKind.PerDraw"/> and <see cref="ArrangementFeeKind.PerCancellation"/> only.</summary>
+    PercentOfEventAmount
 }
 
 /// <summary>Lender receives contractual cash; borrower pays it. Signs on every line follow this.</summary>
@@ -418,16 +424,30 @@ public sealed record FinancialArrangementComparison(
 /// <remarks>
 /// <para><c>NewRate</c>: New fixed rate in the original definition's rate unit.</para>
 /// </remarks>
+/// <remarks>
+/// <para><c>NewRate</c>: A new fixed rate in the definition's rate unit; fixed-rate templates only.</para>
+/// <para><c>NewMaturityDate</c>: A new maturity; bullet repayment only.</para>
+/// <para><c>NewSpread</c>: A new spread over the reference rate in the definition's rate unit; floating templates only. The effective date must be an accrual period start.</para>
+/// <para><c>CancelCommitment</c>: Undrawn commitment permanently cancelled on the effective date; delayed-draw templates only.</para>
+/// </remarks>
 public sealed record ArrangementAmendment(
     DateOnly EffectiveDate,
     string Reason,
     decimal? NewRate = null,
-    DateOnly? NewMaturityDate = null);
+    DateOnly? NewMaturityDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NewSpread = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? CancelCommitment = null);
 
+/// <remarks>
+/// <para><c>AsOfDate</c>: Lines on or after this date are shown; defaults to the start date (full life). It cannot follow the effective date, because the amendment would then change cash that is not in view.</para>
+/// <para><c>CurvePins</c>: Governed forward curves for floating resets after the as-of date, exactly as in the preview.</para>
+/// </remarks>
 public sealed record FinancialArrangementAmendmentRequest(
     FinancialArrangementDefinition Original,
     ArrangementAmendment Amendment,
-    DateTimeOffset? KnowledgeCutoff = null);
+    DateTimeOffset? KnowledgeCutoff = null,
+    DateOnly? AsOfDate = null,
+    IReadOnlyList<CashFlowCurvePin>? CurvePins = null);
 
 public sealed record ArrangementCashDelta(DateOnly Date, ArrangementCashFlowComponent Component, decimal Original, decimal Amended)
 {
@@ -436,7 +456,9 @@ public sealed record ArrangementCashDelta(DateOnly Date, ArrangementCashFlowComp
 
 /// <summary>
 /// The original revision stays inspectable and unchanged; the amended revision is a new definition.
-/// <see cref="HistoryPreserved"/> proves every line before the effective date is identical.
+/// <see cref="HistoryPreserved"/> proves every line in view before the effective date is identical, and
+/// that nothing a later as-of date hides has moved: fixed terms compare every amount, floating terms
+/// the schedule dates.
 /// Amendments never adjust accounting: <see cref="AccountingImpact"/> states that explicitly.
 /// </summary>
 public sealed record FinancialArrangementAmendmentPreview(

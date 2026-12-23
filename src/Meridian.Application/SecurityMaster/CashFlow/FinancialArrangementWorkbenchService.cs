@@ -11,8 +11,8 @@ public interface IFinancialArrangementWorkbenchService
     IReadOnlyList<FinancialArrangementTemplateDescriptor> ListTemplates();
     Task<FinancialArrangementPreview> PreviewAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
-    FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
-    FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request);
+    Task<FinancialArrangementAmendmentPreview> PreviewAmendmentAsync(FinancialArrangementAmendmentRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementRevisionHistory> ReconstructRevisionsAsync(FinancialArrangementRevisionHistoryRequest request, CancellationToken ct = default);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
@@ -89,12 +89,31 @@ public sealed class FinancialArrangementWorkbenchService(
         return issues.Count == 0 ? ladder : ladder with { Diagnostics = [.. issues, .. ladder.Diagnostics] };
     }
 
-    public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
-        => FinancialArrangementAnalysis.PreviewAmendment(request, calendars);
+    /// <summary>One amendment beside the unchanged original, with curves resolved exactly as the preview resolves them; nothing is applied.</summary>
+    public async Task<FinancialArrangementAmendmentPreview> PreviewAmendmentAsync(FinancialArrangementAmendmentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Original);
+        ct.ThrowIfCancellationRequested();
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Original.Currency, request.AsOfDate ?? request.Original.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var preview = FinancialArrangementAnalysis.PreviewAmendment(request, calendars, curves);
+        return issues.Count == 0 ? preview : preview with { Diagnostics = [.. issues, .. preview.Diagnostics] };
+    }
 
-    /// <summary>Recorded amendments applied in order against the installed calendars; nothing is stored or applied.</summary>
-    public FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request)
-        => FinancialArrangementRevisions.Reconstruct(request, calendars);
+    /// <summary>Recorded amendments applied in order against the installed calendars and one set of resolved curves; nothing is stored or applied.</summary>
+    public async Task<FinancialArrangementRevisionHistory> ReconstructRevisionsAsync(FinancialArrangementRevisionHistoryRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Original);
+        ct.ThrowIfCancellationRequested();
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Original.Currency, request.AsOfDate ?? request.Original.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var history = FinancialArrangementRevisions.Reconstruct(request, calendars, curves);
+        return issues.Count == 0 ? history : history with { Diagnostics = [.. issues, .. history.Diagnostics] };
+    }
 
     /// <summary>
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence
@@ -240,7 +259,7 @@ public sealed class FinancialArrangementWorkbenchService(
             issues.Add(new("CurveStoreUnavailable", ArrangementDiagnosticSeverity.Error, "curvePins", "No curve store is configured, so pinned curves cannot be resolved."));
             return (curves, issues);
         }
-        var knowledgeCutoff = cutoff ?? new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddTicks(-1);
+        var knowledgeCutoff = cutoff ?? new DateTimeOffset(asOf.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         foreach (var pin in pins)
         {
             if (pin is null || pin.CurveId == Guid.Empty || pin.CurveVersionId == Guid.Empty)

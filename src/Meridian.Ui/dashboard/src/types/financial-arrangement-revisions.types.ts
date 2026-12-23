@@ -1,4 +1,5 @@
 import type { BondDecimal } from "./bond-analytics.types";
+import type { CashFlowCurvePin } from "./contractual-cash-flow.types";
 import type {
   ArrangementCashDelta,
   ArrangementCashFlowComponent,
@@ -8,12 +9,16 @@ import type {
   FinancialArrangementPreview
 } from "./financial-arrangement.types";
 
-/** An effective-dated amendment: a new fixed rate (in the definition's rate unit), a new bullet maturity, or both. */
+/** An effective-dated amendment to one or more terms. Rates and spreads are in the definition's rate unit. */
 export interface ArrangementAmendment {
   effectiveDate: string;
   reason: string;
   newRate?: BondDecimal | null;
   newMaturityDate?: string | null;
+  /** Floating arrangements only; the effective date must be an accrual period start. */
+  newSpread?: BondDecimal | null;
+  /** Delayed-draw arrangements only: undrawn commitment cancelled on the effective date. */
+  cancelCommitment?: BondDecimal | null;
 }
 
 /** One recorded amendment; `recordedOn` is when it became known, separate from when it takes effect. */
@@ -28,6 +33,9 @@ export interface FinancialArrangementRevisionHistoryRequest {
   originalRecordedOn: string;
   amendments?: ArrangementRecordedAmendment[];
   asRecordedOn?: string | null;
+  /** Cash from this date; never later than an amendment's effective date. */
+  asOfDate?: string | null;
+  curvePins?: CashFlowCurvePin[] | null;
 }
 
 export interface ArrangementRevision {

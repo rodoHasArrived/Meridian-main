@@ -78,26 +78,26 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementObligationLadder>().Produces(StatusCodes.Status400BadRequest);
 
-        group.MapPost(UiApiRoutes.FinancialArrangementAmendmentPreview, (FinancialArrangementAmendmentRequest? request,
-                [FromServices] IFinancialArrangementWorkbenchService service) =>
+        group.MapPost(UiApiRoutes.FinancialArrangementAmendmentPreview, async (FinancialArrangementAmendmentRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
             {
                 if (request?.Original is null || request.Amendment is null)
                     return Results.BadRequest("An original arrangement and an amendment are required.");
-                return Results.Json(service.PreviewAmendment(request), jsonOptions);
+                return Results.Json(await service.PreviewAmendmentAsync(request, ct).ConfigureAwait(false), jsonOptions);
             })
             .WithName("PreviewFinancialArrangementAmendment")
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementAmendmentPreview>().Produces(StatusCodes.Status400BadRequest);
 
-        group.MapPost(UiApiRoutes.FinancialArrangementRevisionHistory, (FinancialArrangementRevisionHistoryRequest? request,
-                [FromServices] IFinancialArrangementWorkbenchService service) =>
+        group.MapPost(UiApiRoutes.FinancialArrangementRevisionHistory, async (FinancialArrangementRevisionHistoryRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
             {
                 if (request?.Original is null)
                     return Results.BadRequest("An original arrangement is required.");
                 if (request.Amendments?.Count > FinancialArrangementRevisions.MaxAmendments)
                     return Results.BadRequest($"At most {FinancialArrangementRevisions.MaxAmendments} recorded amendments are reconstructed at once.");
-                return Results.Json(service.ReconstructRevisions(request), jsonOptions);
+                return Results.Json(await service.ReconstructRevisionsAsync(request, ct).ConfigureAwait(false), jsonOptions);
             })
             .WithName("ReconstructFinancialArrangementRevisionHistory")
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
