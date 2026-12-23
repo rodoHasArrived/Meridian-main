@@ -60,6 +60,9 @@ export interface ArrangementFloatingRateTerms {
 /** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
 export interface ArrangementPrincipalRepayment { paymentDate: string; amount: string | number }
 
+/** A contractual change of the fixed rate from its effective date, in the definition's rate unit. */
+export interface ArrangementRateRevision { effectiveDate: string; rate: string | number; reason: string }
+
 /** An assumed advance; interest accrues from its date. Drawing is the borrower's election, never an obligation. */
 export interface ArrangementDraw { date: string; amount: string | number }
 /** A permanent cancellation of undrawn commitment from its date; it moves no cash. */
@@ -103,6 +106,8 @@ export interface FinancialArrangementDefinition {
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;
   calls?: ArrangementCallProvision[] | null;
+  /** Fixed-rate templates only. Omitted when the rate never changes, so earlier definitions keep their hashes. */
+  rateRevisions?: ArrangementRateRevision[] | null;
   /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
   prepayment?: ArrangementPrepaymentTerms | null;
   /** Payment-in-kind: percent (above 0, at most 100) of each period's interest added to principal. Omitted when absent. */

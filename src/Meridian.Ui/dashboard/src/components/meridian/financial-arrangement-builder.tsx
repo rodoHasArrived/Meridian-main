@@ -8,6 +8,7 @@ import {
   type ArrangementInstallmentDraft,
   ignoredTerms,
   initialDraft,
+  readArrangementDefinition,
   toArrangementDefinition
 } from "@/components/meridian/financial-arrangement-draft";
 import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
@@ -15,7 +16,8 @@ import { FinancialArrangementEvidencePanel } from "@/components/meridian/financi
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
 import { FinancialArrangementOpenDefinition } from "@/components/meridian/financial-arrangement-open-definition";
 import { FinancialArrangementPrepaymentPanel } from "@/components/meridian/financial-arrangement-prepayment-panel";
-import { ArrangementRateRows } from "@/components/meridian/financial-arrangement-rate-rows";
+import { ArrangementFeeRows, feeChargeOptions } from "@/components/meridian/financial-arrangement-fee-rows";
+import { ArrangementExerciseRows, ArrangementRateRevisionRows, ArrangementRateRows } from "@/components/meridian/financial-arrangement-rate-rows";
 import { FinancialArrangementSensitivityPanel } from "@/components/meridian/financial-arrangement-sensitivity-panel";
 import { FinancialArrangementRevisionPanel } from "@/components/meridian/financial-arrangement-revision-panel";
 import type {
@@ -74,6 +76,8 @@ export function FinancialArrangementBuilder() {
   const [discountRate, setDiscountRate] = useState("");
   const [comparison, setComparison] = useState<FinancialArrangementComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [busy, setBusy] = useState<"preview" | "compare" | null>(null);
   const inFlight = useRef<AbortController | null>(null);
   const [retainedCalls, setRetainedCalls] = useState<ArrangementEvidenceCallSelection | null>(null);
@@ -95,12 +99,18 @@ export function FinancialArrangementBuilder() {
   }, []);
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
-  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
+  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setCopied(null); setDraft((current) => ({ ...current, ...change })); };
   const explicitSchedule = draft.repayment === "ExplicitSchedule";
   const installments = draft.installments ?? [];
+  const rateRevisions = template?.floatingRate ? [] : draft.rateRevisions ?? [];
+  const exerciseRows = [...(template?.allowsCalls ? draft.moreCalls ?? [] : []), ...(template?.allowsPuts ? draft.morePuts ?? [] : [])];
+  const termRowsIncomplete = (draft.otherFees ?? []).some((row) => !row.feeId.trim() || !row.amount.trim())
+    || rateRevisions.some((row) => !row.date || !row.rate.trim() || !row.reason.trim())
+    || exerciseRows.some((row) => !row.date || !row.price.trim());
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.spreadStepRate ?? "", draft.fixingRate, draft.upfrontFee, draft.callPrice, draft.putPrice ?? "",
     draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? "", ...(explicitSchedule ? installments.map((row) => row.amount) : []),
     ...(template?.floatingRate ? [...(draft.moreFixings ?? []).map((row) => row.rate), ...(draft.moreSpreadSteps ?? []).map((row) => row.spread)] : []),
+    ...(draft.otherFees ?? []).map((row) => row.amount), ...rateRevisions.map((row) => row.rate), ...exerciseRows.map((row) => row.price),
     ...(template?.usesDelayedDraw ? [draft.commitmentFeeRate ?? "", draft.drawFeeRate ?? "", draft.cancellationFeeRate ?? "", ...(draft.draws ?? []).map((row) => row.amount), ...(draft.reductions ?? []).map((row) => row.amount)] : [])]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
   const installmentsIncomplete = explicitSchedule
@@ -125,7 +135,18 @@ export function FinancialArrangementBuilder() {
     if (reductionsIncomplete) { setError("Give every commitment reduction a date, an amount and a reason, or remove it."); return; }
     if (rateRowsIncomplete) { setError("Give every added fixing a date, a rate and a source, and every added spread step a date, a spread and a reason."); return; }
     if (interestOnlyMissing) { setError("State how many interest-only periods come before the first equal repayment, as a whole number of at least one."); return; }
+    if (termRowsIncomplete) { setError("Complete every added row: a fee needs an identifier and an amount, a rate change a date, a rate and a reason, and a call or put a date and a price."); return; }
     await calculate(toArrangementDefinition(draft, template));
+  }
+
+  /** Copies terms already on this page into the form, under the same exact-rebuild rule as a saved file. */
+  function editCopy(definition: FinancialArrangementDefinition, kept: string) {
+    const opened = readArrangementDefinition(JSON.stringify(definition), templates);
+    if (!opened.draft) { setError(`The form cannot hold every term of “${definition.name}”, so it is unchanged. Not editable here: ${opened.unmapped.join(", ")}.`); return; }
+    setError(null);
+    update(opened.draft);
+    setCopied(`Copied the terms of “${definition.name}” into the form. ${kept}`);
+    formRef.current?.scrollIntoView?.({ block: "start" });
   }
 
   async function calculate(definition: FinancialArrangementDefinition, asSaved = false) {
@@ -183,11 +204,14 @@ export function FinancialArrangementBuilder() {
       <FinancialArrangementOpenDefinition templates={templates} disabled={busy !== null}
         onEdit={(opened) => { setError(null); setDiscountRate(""); setComparison(null); update(opened); }} onPreviewAsSaved={(definition) => void calculate(definition, true)} />
 
-      <form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void submit(e)} aria-label="Arrangement terms">
+      {copied ? <p role="status" aria-label="Copied terms">{copied}</p> : null}
+
+      <form ref={formRef} className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void submit(e)} aria-label="Arrangement terms">
         <label className="grid gap-1 font-medium text-muted-foreground md:col-span-2">Template
           <Select aria-label="Template" value={draft.templateId} onChange={(e) => {
             const next = templates.find((t) => t.templateId === e.target.value);
-            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false });
+            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false,
+              otherFees: (draft.otherFees ?? []).filter((fee) => feeChargeOptions(next).some((option) => option.kind === fee.kind && option.basis === fee.basis)) });
           }}>
             {templates.map((t) => <option key={t.templateId} value={t.templateId}>{t.title}</option>)}
           </Select>
@@ -235,6 +259,9 @@ export function FinancialArrangementBuilder() {
             <ArrangementRateRows fixings={draft.moreFixings ?? []} steps={draft.moreSpreadSteps ?? []} onChange={update} />
           </>
         ) : text("Fixed rate", "fixedRate")}
+        {template && !template.floatingRate ? (
+          <ArrangementRateRevisionRows rows={draft.rateRevisions ?? []} onChange={(rows) => update({ rateRevisions: rows })} />
+        ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Repayment
           <Select aria-label="Repayment" value={draft.repayment} onChange={(e) => update({ repayment: e.target.value as ArrangementRepaymentKind })}>
             {(template?.repayments ?? []).map((r) => <option key={r} value={r}>{r === "ExplicitSchedule" ? "Explicit principal schedule" : r === "InterestOnlyThenEqualPrincipal" ? "Interest-only, then equal principal" : r}</option>)}
@@ -274,6 +301,10 @@ export function FinancialArrangementBuilder() {
           <ArrangementDrawFields draft={draft} currency={draft.currency} rateUnit={draft.rateUnit} onChange={update} />
         )}
         {text(template?.usesDelayedDraw ? "Upfront fee (rate unit, of commitment)" : "Upfront fee (rate unit, of principal)", "upfrontFee")}
+        {template ? (
+          <ArrangementFeeRows rows={draft.otherFees ?? []} options={feeChargeOptions(template)} currency={draft.currency} rateUnit={draft.rateUnit}
+            onChange={(otherFees) => update({ otherFees })} />
+        ) : null}
         {template?.allowsCalls ? (
           <>
             {text("First call date (optional)", "firstCallDate", { type: "date" })}
@@ -285,6 +316,9 @@ export function FinancialArrangementBuilder() {
             {text("First holder put date (optional)", "firstPutDate", { type: "date" })}
             {text("Put price (% of par)", "putPrice", { placeholder: "100" })}
           </>
+        ) : null}
+        {template?.allowsCalls || template?.allowsPuts ? (
+          <ArrangementExerciseRows calls={template.allowsCalls ? draft.moreCalls ?? [] : undefined} puts={template.allowsPuts ? draft.morePuts ?? [] : undefined} onChange={update} />
         ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Perspective
           <Select aria-label="Perspective" value={draft.perspective} onChange={(e) => update({ perspective: e.target.value as ArrangementPerspective })}>
@@ -415,6 +449,12 @@ export function FinancialArrangementBuilder() {
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { setAlternatives([]); setComparison(null); }}>Clear</Button>
           </div>
+          <div className="flex flex-wrap gap-2">
+            {alternatives.map((alternative, index) => (
+              <Button key={index} type="button" size="sm" variant="ghost" aria-label={`Edit a copy of arrangement ${index + 1}: ${alternative.name}`}
+                onClick={() => editCopy(alternative, "The comparison keeps the original.")}>Edit a copy of {alternative.name}</Button>
+            ))}
+          </div>
           {comparison ? (
             <>
               {comparison.diagnostics.map((d) => <p key={d.code} role="status"><span className="font-mono">{d.code}</span>: {d.message}</p>)}
@@ -443,7 +483,8 @@ export function FinancialArrangementBuilder() {
       {submitted?.result.isCalculated && hasOpeningBalanceFee(submitted.definition) && (
         <p role="status">Portable evidence does not yet support annual opening-balance fees. Retain the complete preview.</p>
       )}
-      <FinancialArrangementEvidencePanel request={previewRequest} scenarios={previewRequest ? evidenceScenarios : null} />
+      <FinancialArrangementEvidencePanel request={previewRequest} scenarios={previewRequest ? evidenceScenarios : null}
+        onEditTerms={(definition) => editCopy(definition, "Its as-of date, forward curves and saved scenarios were not copied, and the evidence file is unchanged.")} />
     </section>
   );
 }

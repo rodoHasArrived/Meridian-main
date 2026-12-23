@@ -63,9 +63,8 @@ describe("readArrangementDefinition", () => {
   });
 
   it.each<[string, Partial<FinancialArrangementDefinition> & Record<string, unknown>, string]>([
-    ["a dated rate revision", { rateRevisions: [{ effectiveDate: "2027-01-01", rate: "7", reason: "Repriced" }] }, "rateRevisions"],
-    ["an exit fee", { fees: [{ feeId: "exit", kind: "Exit", basis: "FixedAmount", amount: "10" }] }, "fees"],
-    ["a second call", { calls: [{ firstCallDate: "2027-01-01", cleanPricePercentOfPar: "102" }, { firstCallDate: "2028-01-01", cleanPricePercentOfPar: "101" }] }, "calls[1]"],
+    ["a fee its template does not calculate", { fees: [{ feeId: "exit", kind: "Exit", basis: "FixedAmount", amount: "10" }] }, "fees[0]"],
+    ["a named prepayment fee", { prepayment: { feeRate: "1", feeId: "make-whole" } }, "prepayment.feeId"],
     ["an unknown term", { covenant: "x" }, "covenant"],
     ["an unlisted frequency", { paymentMonths: 2 }, "paymentMonths"],
     ["a declared calendar", { conventions: { paymentCalendars: ["WEEKENDS"] } as never }, "conventions"],
@@ -135,13 +134,13 @@ describe("opening a saved definition", () => {
   });
 
   it("leaves the form alone when a term does not fit, and can still calculate the file as saved", async () => {
-    const definition = { ...bullet, rateRevisions: [{ effectiveDate: "2027-01-01", rate: "7", reason: "Repriced" }] } as FinancialArrangementDefinition;
+    const definition: FinancialArrangementDefinition = { ...bullet, prepayment: { feeRate: "1", feeId: "make-whole" } };
     api.previewFinancialArrangement.mockImplementation(({ definition: sent }) => Promise.resolve({
       definition: sent, definitionHash: "h", asOfDate: "2026-01-01", diagnostics: [], capabilities: [], cashFlows: [], totals: null, engineResult: null, assumptions: [],
       isHypothetical: true, isPostable: false, grantsTransactionAuthority: false, isValid: true, isCalculated: false
     }));
     await choose(definition);
-    expect(await screen.findByRole("alert")).toHaveTextContent("rateRevisions");
+    expect(await screen.findByRole("alert")).toHaveTextContent("prepayment.feeId");
     expect(screen.getByLabelText("Name")).toHaveValue("Form terms");
     fireEvent.click(screen.getByRole("button", { name: "Preview as saved" }));
     expect(await screen.findByText(/not the terms in the form/)).toBeInTheDocument();
