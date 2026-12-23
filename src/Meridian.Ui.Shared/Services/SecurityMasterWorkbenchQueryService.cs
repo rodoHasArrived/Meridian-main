@@ -103,7 +103,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         fundProfileId = await SanitizeFundScopeAsync(fundProfileId, ct).ConfigureAwait(false);
 
         var detailTask = _queryService.GetByIdAsync(securityId, ct);
-        var historyTask = _queryService.GetHistoryAsync(new SecurityHistoryRequest(securityId, 50), ct);
+        var historyTask = _queryService.GetHistoryAsync(new SecurityHistoryRequest(securityId, int.MaxValue), ct);
         var economicTask = _queryService.GetEconomicDefinitionByIdAsync(securityId, ct);
         var tradingTask = _queryService.GetTradingParametersAsync(securityId, nowUtc, ct);
         var corporateActionsTask = _queryService.GetCorporateActionsAsync(securityId, ct);
@@ -125,12 +125,21 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
             return null;
         }
 
-        var history = (await historyTask.ConfigureAwait(false))
+        // Valid time and changed fields compare each event with the ones recorded before it, so the
+        // display window is cut after they are placed, never before.
+        var fullHistory = await historyTask.ConfigureAwait(false);
+        var history = fullHistory
             .OrderByDescending(static item => item.EventTimestamp)
+            .Take(HistoryDisplayLimit)
             .ToArray();
         var economic = await economicTask.ConfigureAwait(false);
         var trading = await tradingTask.ConfigureAwait(false);
         var corporateActions = (await corporateActionsTask.ConfigureAwait(false))
+            .OrderByDescending(static action => action.ExDate)
+            .ToArray();
+        // The snapshot lists every recorded row; schedules use only the actions in force.
+        var effectiveCorporateActions = CorporateActionEffectiveStateProjector
+            .ProjectEffectiveActions(corporateActions, nowUtc)
             .OrderByDescending(static action => action.ExDate)
             .ToArray();
         var selectedConflicts = (await conflictsTask.ConfigureAwait(false))
@@ -151,14 +160,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         var recommendedActions = BuildRecommendedActions(detail, trustPosture, assessments, downstreamImpact, validationReport);
         var identifierSummary = BuildIdentifierSummary(detail);
         var schemaCompatibility = BuildSchemaCompatibility(detail, economic);
-        var changeHistory = BuildChangeHistory(history);
+        var changeHistory = BuildChangeHistory(fullHistory).Take(HistoryDisplayLimit).ToArray();
         var declaredExercise = await ResolveDeclaredExerciseAsync(detail, nowUtc, ct).ConfigureAwait(false);
-        var scheduleSummary = BuildScheduleSummary(detail, economic, corporateActions, winningSource, declaredExercise);
+        var scheduleSummary = BuildScheduleSummary(detail, economic, effectiveCorporateActions, winningSource, declaredExercise);
         var cashFlowBlocker = await ResolveCashFlowBlockerAsync(detail, nowUtc, ct).ConfigureAwait(false);
         if (cashFlowBlocker is not null)
             scheduleSummary = scheduleSummary with { Summary = $"{scheduleSummary.Summary} Cash-flow calculation is blocked ({cashFlowBlocker.Code}): {cashFlowBlocker.Reason}" };
         var lotModel = BuildLotModel(detail, economic, trading);
-        var scheduleBook = BuildScheduleBook(detail, economic, corporateActions, history, winningSource, scheduleSummary, declaredExercise);
+        var scheduleBook = BuildScheduleBook(detail, economic, effectiveCorporateActions, history, winningSource, scheduleSummary, declaredExercise);
         var openLotReadModel = await BuildOpenLotReadModelAsync(detail, economic, trading, fundProfileId, nowUtc, ct).ConfigureAwait(false);
         var corporateActionDescriptors = BuildCorporateActionDescriptors(corporateActions, nowUtc);
 

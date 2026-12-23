@@ -223,6 +223,30 @@ only to StructuredCredit. Profile metadata, including nested fields, cannot cont
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
 
+## Structured-credit conventions and strips
+
+A StructuredCredit cash flow or accrual is calculated only from stated terms. Issue date, payment
+frequency and day count are stored from terms version 7. When one is absent, projection and accrual refuse
+with `StructuredCreditConventionsMissing` and name it. Nothing falls back to annual periods or actual/365.
+Record the missing value through the governed field edit, with evidence.
+
+Interest-only, principal-only and inverse interest-only strips are refused with
+`StructuredCreditStripUnsupported` (`SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED` in accounting events). They
+have no calculation of their own yet, and treating one as an ordinary tranche would project principal for
+an interest-only strip. `structuredCreditKind` decides; without it, an `IO` or `PO` tranche label does.
+
+A flat StructuredCredit create naming a term the class does not store is refused instead of dropping it.
+Retained calculation receipts replay as they were computed. The arithmetic for a record with complete
+conventions is unchanged, so the model version is too.
+
+## Corporate actions are read in their effective state
+
+`GetEffectiveCorporateActionsAsync` applies amendments and cancellations and is the read for every
+calculation. `CorporateActionRawReadRatchetTests` lists the few callers that need the recorded history. A
+dividend accrued before its action was amended or cancelled is not settled at the old amount: settlement
+skips it and reports that a correction is needed. Whether to reverse the accrual or post the difference is
+the accounting owner's decision; neither is posted automatically.
+
 ## Structured-note valuation accounting
 
 StructuredNote uses fair value through profit or loss, as decided on 2026-11-11. Its catalog
