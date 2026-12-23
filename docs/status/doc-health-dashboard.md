@@ -19,7 +19,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 ### Orphaned files
 
-- Value: **28%**
+- Value: **27%**
 - Weight: 30 pts. Fewer orphaned files is better.
 
 ### Files without headings
