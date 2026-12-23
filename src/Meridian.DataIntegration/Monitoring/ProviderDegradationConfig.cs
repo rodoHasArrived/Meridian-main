@@ -1,3 +1,5 @@
+using Meridian.FSharp.Operations;
+
 namespace Meridian.DataIntegration.Monitoring;
 
 /// <summary>
@@ -42,4 +44,13 @@ public sealed record ProviderDegradationConfig
     public double ReconnectWeight { get; init; } = 0.15;
 
     public static ProviderDegradationConfig Default => new();
+
+    internal ProviderDegradationPolicy ToPolicy() => new(
+        degradationThreshold: DegradationThreshold,
+        latencyThresholdMs: LatencyThresholdMs,
+        latencyMaxMs: LatencyMaxMs,
+        errorRateThreshold: ErrorRateThreshold,
+        maxMissedHeartbeats: MaxMissedHeartbeatsForFullDegradation,
+        maxReconnectsPerHour: MaxReconnectsPerHour,
+        weights: new ProviderDegradationWeights(ConnectionWeight, LatencyWeight, ErrorRateWeight, ReconnectWeight));
 }

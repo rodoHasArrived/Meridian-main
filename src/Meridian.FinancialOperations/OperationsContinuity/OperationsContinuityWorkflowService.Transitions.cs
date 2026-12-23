@@ -215,6 +215,9 @@ public sealed partial class OperationsContinuityWorkflowService
                 ct).ConfigureAwait(false);
         }
 
+        if (eventType == "workflow-closed" && workflowForCommit.ClosePackage != null)
+            evidence = workflowForCommit.ClosePackage.EvidenceLinks;
+
         // A decision applies to the evidence reviewed in that submission, not later gate changes.
         if (eventType == "gate-posture-refreshed" ||
             (gate is not null and not OperationsGateKeyDto.Approval &&

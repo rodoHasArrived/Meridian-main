@@ -10,6 +10,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Serialization;
+using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Xunit;
 
@@ -394,10 +395,10 @@ public sealed class StrategyRunStoreTests
 
         var scoped = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 3),
-            new StrategyRunRepositoryScope("tenant-a", "company-a"));
+            new StrategyRunReadScope("tenant-a", "company-a"));
         var foreignScope = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 3),
-            new StrategyRunRepositoryScope("tenant-a", "company-other"));
+            new StrategyRunReadScope("tenant-a", "company-other"));
         var unscoped = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 10),
             scope: null);

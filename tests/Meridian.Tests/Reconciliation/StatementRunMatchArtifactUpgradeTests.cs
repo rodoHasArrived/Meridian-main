@@ -1,5 +1,6 @@
 using Meridian.Storage.Archival;
 using FluentAssertions;
+using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.DataIntegration.Reconciliation;
@@ -165,6 +166,42 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         retained!.MatchGroups.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Workflow_ArtifactRetainedBeforeSkippedValueNotes_ReplaysWithoutConflict()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var path = await WriteStatementAsync("before-notes.csv", "EUR");
+        var request = Request(path);
+        var act = async () => await CreateWorkflow(
+            new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.MatchArtifactVerified), ForeignPosition())
+            .CreateAsync(request, timeout.Token);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync(timeout.Token))
+            .Should().ContainSingle().Subject.ImportId;
+        var store = new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter());
+        var current = (await store.GetAsync(runId, timeout.Token))!;
+        StatementRunComparisonEvidence.HasSkippedValueNotes(current).Should().BeTrue();
+        var earlier = StatementRunComparisonEvidence.WithoutSkippedValueNotes(current);
+        await WriteRetainedArtifactAsync(runId, earlier, timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: ForeignPosition()).CreateAsync(request, timeout.Token);
+
+        var earlierHash = StatementDurabilityHashing.Hash(
+            earlier, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact);
+        recovered.MatchArtifactSha256.Should().Be(earlierHash, "the retained evidence is adopted, never rewritten");
+        var preview = await CreateWorkflow(populations: ForeignPosition()).PreviewMatchingAsync(recovered, timeout.Token);
+        preview.Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+    }
+
+    private static IInternalReconciliationPopulationProvider ForeignPosition() => new FixedPopulations(new(
+        [new InternalPortfolioPosition("i-spy", "EXT-1", "SPY", new DateOnly(2026, 5, 28), 10m, 5_500m, "internal:pos:spy")], [], []));
+
+    private sealed class FixedPopulations(InternalReconciliationPopulations populations) : IInternalReconciliationPopulationProvider
+    {
+        public Task<InternalReconciliationPopulations> GetPopulationsAsync(
+            InternalReconciliationPopulationContext context, CancellationToken ct = default) => Task.FromResult(populations);
+    }
+
     /// <summary>
     /// Rewrites the retained match artifact for <paramref name="runId"/> to the pre-upgrade shape
     /// (no match groups) and returns the legacy artifact, simulating a run written before groups
@@ -186,6 +223,12 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             SourceComparisonPolicyFingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
                 current.SourceComparisonMappingFingerprint, legacy: true)
         };
+        await WriteRetainedArtifactAsync(runId, legacy, ct);
+        return legacy;
+    }
+
+    private async Task WriteRetainedArtifactAsync(string runId, StatementRunMatchArtifact artifact, CancellationToken ct)
+    {
         var artifactPath = Path.Combine(
             _root,
             "reconciliation",
@@ -195,12 +238,12 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         File.Exists(artifactPath).Should().BeTrue();
         await File.WriteAllTextAsync(
             artifactPath,
-            JsonSerializer.Serialize(legacy, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact),
+            JsonSerializer.Serialize(artifact, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact),
             ct);
-        return legacy;
     }
 
-    private StatementRunWorkflowService CreateWorkflow(IStatementRunWorkflowFaultInjector? faultInjector = null)
+    private StatementRunWorkflowService CreateWorkflow(IStatementRunWorkflowFaultInjector? faultInjector = null,
+        IInternalReconciliationPopulationProvider? populations = null)
     {
         var imports = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         return new StatementRunWorkflowService(
@@ -209,7 +252,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
             new CsvBrokerStatementService(imports),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()),
-            EmptyInternalReconciliationPopulationProvider.Instance,
+            populations ?? EmptyInternalReconciliationPopulationProvider.Instance,
             IdentityReconciliationFxRateProvider.Instance,
             new InMemoryStatementToleranceProfileProvider(),
             new FileStatementRunRecoveryRepository(_root),
@@ -218,13 +261,13 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
     }
 
-    private async Task<string> WriteStatementAsync(string fileName)
+    private async Task<string> WriteStatementAsync(string fileName, string currency = "USD")
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, fileName);
         await File.WriteAllLinesAsync(
             path,
-            [Header, "EXT-1,SPY,10,500,5000,position,2026-05-28,,USD,,"]);
+            [Header, $"EXT-1,SPY,10,500,5000,position,2026-05-28,,{currency},,"]);
         return path;
     }
 

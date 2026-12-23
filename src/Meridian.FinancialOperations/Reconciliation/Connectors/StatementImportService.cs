@@ -325,6 +325,11 @@ public sealed partial class StatementImportService(
         // for another fund account must not overwrite that owner and move the evidence's visibility.
         var rawHash = ComputeSha256Hex(capturedSourceBytes);
         var canonicalHash = ComputeSha256Hex(artifactBytes);
+        using var lease = await AcquireAccountLeaseAsync(request.FundAccountId, ct).ConfigureAwait(false);
+        var backfillReplayRunId = request.ImportedBy == BackfillActor
+            ? await ValidateBackfillAsync(request, parse, canonicalHash, ct).ConfigureAwait(false)
+            : null;
+
         var ownerKey = parse.BankStatement is { } bank
             ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             {
@@ -384,7 +389,7 @@ public sealed partial class StatementImportService(
             TaxLots: parse.TaxLots ?? [],
             BorrowPositions: parse.BorrowPositions ?? [],
             FundAccountId: request.FundAccountId.Trim())
-        { SelectedStatement = parse.SelectedStatement, BankStatement = parse.BankStatement };
+        { SelectedStatement = parse.SelectedStatement, ReportedStart = parse.ReportedStart, ReportedEnd = parse.ReportedEnd, BankStatement = parse.BankStatement };
         var canonicalEvidenceBytes = JsonSerializer.SerializeToUtf8Bytes(
             canonicalEvidence,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact);
@@ -455,7 +460,7 @@ public sealed partial class StatementImportService(
             ExpectedBankStatementReceiptId = publication?.ReceiptId,
             BankReportWorkflowId = publication?.ReceiptId is not null ? request.ReportWorkflowId : null
         };
-        if (compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains) is { } retainedRunId)
+        if ((backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains)) is { } retainedRunId)
         {
             return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
         }

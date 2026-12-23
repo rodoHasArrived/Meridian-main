@@ -216,7 +216,7 @@ export type ProviderConnectionRuntimeState = "Serving" | "ConfiguredNotServed" |
  * nothing proves which connection the adapter acts for; it is never evidence that it is this one.
  */
 export interface ProviderConnectionRuntimePath {
-  path: "MarketData" | "AccountSync" | "OrderRouting";
+  path: "MarketData" | "AccountSync" | "OrderRouting" | "AccountingImport" | "StatementDownload";
   state: ProviderConnectionRuntimeState;
   reason: string;
   /** The environment the running adapter uses, when it is known. */

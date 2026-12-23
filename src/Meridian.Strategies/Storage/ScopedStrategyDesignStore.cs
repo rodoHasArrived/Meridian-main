@@ -16,7 +16,7 @@ public sealed class ScopedStrategyDesignStore(IOperationalCaseHistoryStore histo
     private const string DocumentKey = "document";
 
     public async Task<StrategyDesignDocument?> SaveAsync(
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         string actor,
         StrategyDesignDocument document,
         string? expectedRevision,
@@ -72,7 +72,7 @@ public sealed class ScopedStrategyDesignStore(IOperationalCaseHistoryStore histo
     }
 
     public async Task<StrategyDesignDocument?> GetAsync(
-        StrategyRunRepositoryScope scope, string documentId, string? revision, CancellationToken ct)
+        StrategyRunReadScope scope, string documentId, string? revision, CancellationToken ct)
     {
         var records = await ReadAsync(BuildCaseId(scope, documentId), ct).ConfigureAwait(false);
         var record = revision is null
@@ -82,7 +82,7 @@ public sealed class ScopedStrategyDesignStore(IOperationalCaseHistoryStore histo
     }
 
     public async Task<IReadOnlyList<StrategyDesignDraftSummary>> ListAsync(
-        StrategyRunRepositoryScope scope, CancellationToken ct)
+        StrategyRunReadScope scope, CancellationToken ct)
     {
         var scopeKey = ScopeKey(scope);
         var records = await history.ReadAsync(new OperationalCaseHistoryQuery { CaseType = CaseType }, ct).ConfigureAwait(false);
@@ -103,10 +103,10 @@ public sealed class ScopedStrategyDesignStore(IOperationalCaseHistoryStore histo
         return document with { Revision = record.RecordHashSha256 };
     }
 
-    private static string BuildCaseId(StrategyRunRepositoryScope scope, string documentId) =>
+    private static string BuildCaseId(StrategyRunReadScope scope, string documentId) =>
         $"strategy-design:{ScopeKey(scope)}:{Sha256Digest.ComputeUtf8(documentId)}";
 
-    private static string ScopeKey(StrategyRunRepositoryScope scope)
+    private static string ScopeKey(StrategyRunReadScope scope)
     {
         if (!StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out var key))
             throw new ArgumentException("An authenticated tenant and company are required.", nameof(scope));

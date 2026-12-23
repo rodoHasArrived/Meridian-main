@@ -57,13 +57,6 @@ public enum ReportingTemplateFamily
     CustomReport
 }
 
-public enum ReportingApprovalAction
-{
-    SubmitForReview,
-    Approve,
-    Release
-}
-
 public sealed record ReportingTemplateMetadata(
     string TemplateId,
     ReportingTemplateFamily Family,
@@ -667,10 +660,3 @@ public sealed class ReportingRunConcurrencyException : InvalidOperationException
             actualRevision: null,
             $"Reporting run '{tenantId}/{runId}' no longer exists at expected revision '{expectedRevision}'. Reload and retry.");
 }
-
-public sealed record ReportingApprovalDecision(
-    ReportingApprovalAction Action,
-    string Actor,
-    string Role,
-    string Notes,
-    DateTimeOffset DecidedAtUtc);

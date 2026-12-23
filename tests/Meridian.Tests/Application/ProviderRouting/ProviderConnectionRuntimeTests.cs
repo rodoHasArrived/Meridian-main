@@ -11,6 +11,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
+using Meridian.Infrastructure.DataSources;
 using Meridian.ProviderSdk;
 using Meridian.Tests.Ui;
 using Microsoft.Extensions.DependencyInjection;
@@ -235,6 +236,62 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
 
         PathOf(none, "desk-1", "MarketData").State.Should().Be("ConfiguredNotServed");
         PathOf(unlabelled, "desk-1", "MarketData").State.Should().Be("NotConfirmed");
+    }
+
+    // ---- Imports that read provider-wide credentials only ----
+
+    [Theory]
+    [InlineData("quickbooks", "AccountingImport", "book policy")]
+    [InlineData("xero", "AccountingImport", "cannot use a connection that has an owner")]
+    [InlineData("netsuite", "AccountingImport", "cannot use a connection that has an owner")]
+    [InlineData("ib-flex", "StatementDownload", "statement file still works")]
+    public async Task Import_OwnedConnection_IsNotInUseEvenWhenSelected(string family, string path, string expected)
+    {
+        var connection = Alpaca("owned", "A-1") with
+        {
+            ProviderFamilyId = family,
+            ConnectionType = ProviderConnectionType.DataVendor,
+            CredentialEnvironment = "production"
+        };
+        foreach (var selected in new[] { null, "owned" })
+        {
+            var store = await SaveAsync(selected, connection);
+
+            // The only path: no market-data, sync or order row that would give another reason.
+            var row = (await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same))).Single().Runtime.Should().ContainSingle().Subject;
+            row.Path.Should().Be(path);
+            row.State.Should().Be("ConfiguredNotServed");
+            row.Reason.Should().Contain(expected);
+
+            var read = () => new LegacyProviderRuntimeCredentialStore(store, new FileProviderCredentialStore(_root)).ReadForProviderAsync(family);
+            await read.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>("the import reads through this store");
+        }
+    }
+
+    /// <summary>
+    /// A credentialed provider with no adapter that can be built from the selection must be one the
+    /// report explains. Plaid is left out: its sync follows the connection each linked item names.
+    /// </summary>
+    [Fact]
+    public void Import_EveryCredentialedProviderWithoutAnAdapter_IsExplained()
+    {
+        var adapters = typeof(ProviderFactory).Assembly.GetTypes()
+            .Select(type => type.GetDataSourceAttribute()?.Id)
+            .Where(id => id is not null)
+            .Select(id => ProviderCredentialCatalog.NormalizeProviderId(id!))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var families = ProviderCredentialCatalog.All.Where(entry => entry.RequiredFields.Count > 0 && entry.ProviderId != "plaid")
+            .Select(entry => entry.ProviderId).ToArray();
+
+        var explained = families.Where(family =>
+        {
+            var connection = Alpaca("owned", "A-1") with { ProviderFamilyId = family };
+            return new ProviderConnectionRuntimeService()
+                .Describe(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: [connection])), connection)
+                .Any(row => row.Path is "AccountingImport" or "StatementDownload");
+        });
+
+        explained.Should().BeEquivalentTo(families.Where(family => !adapters.Contains(family)));
     }
 
     // ---- The institution view ----

@@ -26572,6 +26572,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelFloatingWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup"
     },
     {
@@ -30575,6 +30581,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ThreeWayCashActivityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ThreeWayCorporateActionDto"
     },
     {
       "kind": "contract-set-member",
@@ -71811,6 +71823,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelFloatingWindow",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup",
       "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
     },
@@ -71855,6 +71873,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
       "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelFloatingWindow"
     },
     {
       "kind": "contract-reference",
@@ -76649,6 +76673,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ThreeWaySourceSnapshotDto",
       "target": "contract:Meridian.Contracts.Workstation.ThreeWayCashActivityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ThreeWaySourceSnapshotDto",
+      "target": "contract:Meridian.Contracts.Workstation.ThreeWayCorporateActionDto"
     },
     {
       "kind": "contract-reference",
@@ -117199,6 +117229,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelFloatingWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelFloatingWindow"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup"
@@ -121204,6 +121240,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ThreeWayCashActivityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ThreeWayCashActivityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ThreeWayCorporateActionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ThreeWayCorporateActionDto"
     },
     {
       "classification": "dto",

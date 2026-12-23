@@ -1101,6 +1101,7 @@ client order id, then economics) and classifies missing, quantity, price, fee an
 differences with broker activity and journal entry evidence ids. Fill checks are added only when a
 source captured fill evidence; incomplete coverage is recorded as `NotCompared`, never as clean.
 An optional `BrokerRefreshInterval` lets the schedule runner sync the broker before capture, and
+`ThreeWayCorporateActionMatcher` reports broker corporate actions the ledger has not booked.
 `ThreeWayReconciliationMetrics` publishes run, check and per-account health series to `/metrics`.
 
 `GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/exports/general-ledger` downloads one

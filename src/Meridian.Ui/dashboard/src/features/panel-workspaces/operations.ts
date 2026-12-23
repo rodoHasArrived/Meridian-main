@@ -9,12 +9,14 @@ import {
   MAX_LAYOUT_DEPTH,
   PANEL_WORKSPACE_SCHEMA_VERSION,
   nextTabsId,
-  normalizeSizes
+  normalizeSizes,
+  tabIdsOf
 } from "./document";
 import type {
   ContextDimension,
   ContextScope,
   ContextValues,
+  FloatingWindow,
   LayoutNode,
   PanelInstance,
   PanelWorkspaceDocument,
@@ -88,10 +90,13 @@ export function addPanel(
 
 export function removePanel(document: PanelWorkspaceDocument, panelId: string): PanelWorkspaceDocument {
   if (!document.panels.some((panel) => panel.id === panelId)) return document;
+  const { windows, ...rest } = document;
+  const keptWindows = withoutWindow(windows ?? [], panelId);
   return {
-    ...document,
+    ...rest,
     panels: document.panels.filter((panel) => panel.id !== panelId),
     layout: document.layout ? detach(document.layout, panelId) : null,
+    ...(keptWindows.length ? { windows: keptWindows } : {}),
     maximizedPanelId: document.maximizedPanelId === panelId ? null : document.maximizedPanelId
   };
 }
@@ -134,7 +139,7 @@ export function splitPanel(document: PanelWorkspaceDocument, panelId: string, ta
   const before = edge === "left" || edge === "top";
   const added: TabsNode = {
     type: "tabs",
-    id: nextTabsId(new Set(listTabs(document.layout).map((tabs) => tabs.id))),
+    id: nextTabsId(new Set([document.layout, ...(document.windows ?? []).map((window) => window.layout)].flatMap(tabIdsOf))),
     panelIds: [panelId],
     activePanelId: panelId
   };
@@ -306,6 +311,13 @@ function detach(node: LayoutNode, panelId: string): LayoutNode | null {
   if (children.length === 0) return null;
   if (children.length === 1) return children[0];
   return children.length === node.children.length ? { ...node, children } : { ...node, children, sizes: normalizeSizes(sizes) };
+}
+
+function withoutWindow(windows: FloatingWindow[], panelId: string): FloatingWindow[] {
+  return windows.flatMap((window) => {
+    const layout = detach(window.layout, panelId);
+    return layout ? [{ ...window, layout }] : [];
+  });
 }
 
 function depthOf(node: LayoutNode): number {

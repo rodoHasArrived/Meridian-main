@@ -871,6 +871,22 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     }
 
     [Fact]
+    public async Task GetWorkspaceAsync_DirectDeliveryFallback_KeepsAttempts_WhenOtherTenantsHoldTheNewestFiveHundred()
+    {
+        var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a", newerForeignAttempts: 500);
+        var caller = new ReportAccessQueryContext(
+            ActorPrincipalId: "viewer-a",
+            CompanyId: "company-a",
+            TenantId: "tenant-a",
+            RequireBoundScope: true);
+
+        var workspace = await fixture.Service.GetWorkspaceAsync(fixture.Query, caller);
+
+        workspace.Reporting.DeliveryAttempts.Should().ContainSingle()
+            .Which.ReportId.Should().Be(workspace.Reporting.WorkflowRecords!.Single().ReportId);
+    }
+
+    [Fact]
     public async Task GetWorkspaceAsync_DirectDeliveryFallbackWithExactScope_RetainsOnlySecretFreeMetadata()
     {
         var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a");
@@ -2397,7 +2413,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
     private static async Task<LegacyDeliveryFallbackFixture> CreateLegacyDeliveryFallbackFixtureAsync(
         string recordTenantId,
-        string recordCompanyId)
+        string recordCompanyId,
+        int newerForeignAttempts = 0)
     {
         var fundProfileId = $"fund-delivery-{Guid.NewGuid():N}";
         var accountService = new InMemoryFundAccountService();
@@ -2428,7 +2445,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
                 CompanyId: recordCompanyId),
             accessContext: recordAccess);
         var attempt = BuildCredentialBearingDeliveryAttempt(record.ReportId);
-        var deliveryStore = new InMemoryDeliveryRecordStore([attempt]);
+        var deliveryStore = new InMemoryDeliveryRecordStore(
+        [
+            attempt,
+            .. Enumerable.Range(1, newerForeignAttempts).Select(i => attempt with
+            {
+                AttemptId = Guid.NewGuid(),
+                ReportId = Guid.NewGuid(),
+                AttemptedAtUtc = attempt.AttemptedAtUtc.AddSeconds(i)
+            })
+        ]);
         var deliveryService = new ReportPackDeliveryService(workflow, deliveryStore);
         var securityMaster = new NullSecurityMasterQueryService();
         var service = new FundOperationsWorkspaceReadService(

@@ -84,8 +84,8 @@ function ThreeWayCommands({ scope }: { scope: AccountingIntegrationScope }) {
       <DenseDataTable columns={comparisonColumns} rows={result.checks} getRowId={check => check.checkId}
         ariaLabel="Retained ledger OMS broker comparison operands" emptyText="No comparison checks were retained."
         caption="Retained comparison operands; amounts are displayed as supplied by the server." />
-      {result.adjustmentProposals?.length ? <section className="space-y-3" aria-label="Evidence-backed fee adjustment drafts">
-        <h4 className="text-sm font-semibold">Fee adjustment drafts</h4>
+      {result.adjustmentProposals?.length ? <section className="space-y-3" aria-label="Suggested corrections for review">
+        <h4 className="text-sm font-semibold">Suggested corrections</h4>
         {result.adjustmentProposals.map(proposal => <ThreeWayAdjustmentProposalPanel
           key={`${result.runId}:${proposal.checkId}:${proposal.evidenceHash}:${result.accountingPeriodVersion ?? scope.period.version}`}
           scope={scope} comparison={result} proposal={proposal} disabled={busy || draftBusy} onBusyChange={setDraftBusy} />)}
