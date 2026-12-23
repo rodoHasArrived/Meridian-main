@@ -314,6 +314,19 @@ python3 build/scripts/docs/check-doc-route-citations.py
 python3 build/scripts/docs/check-doc-route-citations.py --update-baseline
 ```
 
+#### `check-config-reference-coverage.py`
+
+Compares names in the two hand-written configuration references with source. It fails when `src/` reads
+a `MERIDIAN_*` or `MDC_*` variable that `environment-variables.md` does not name, when a variable
+listed in one of that page's tables is no longer read anywhere in the product, or when a configuration
+section constant or `GetSection("A:B")` literal is missing from `appsettings-schema.md`. A pass
+means the names are present. It does not prove a default or description, or that the shipped host
+binds the section, so check those in source when you document a setting.
+
+```bash
+python3 build/scripts/docs/check-config-reference-coverage.py --summary
+```
+
 These checks, and `check-cli-flag-docs.py`, run in the `quick`, `core` and `full` profiles of
 `run-docs-automation.py`.
 

@@ -396,7 +396,8 @@ another process filling the volume.
    [Sink write failures](#sink-write-failures).
 3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
    and archive directories under the data root. `mdc_wal_archive_bytes` reports archived WAL
-   segments, bounded by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes`.
+   segments. They grow without limit unless `Storage.WalArchiveRetentionDays` or
+   `Storage.WalArchiveMaxMegabytes` is set.
 4. To reclaim market data through retention, preview first. `GET
    /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
    assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
@@ -494,8 +495,7 @@ data from the provider.
    Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
    Review **Differences by trigger hour** in the browser. The buttons count all retained
    differences for the UTC day before the row limit, grouped by the event that triggered
-   each check. One check can report several fields and a pair can recur. The monitor does
-   not supply both input timestamps. **Exception start** marks the hour containing the
+   each check. One check can report several fields and a pair can recur. **Exception start** marks the hour containing the
    start, even if the exception spans other hours.
 
    Select an hour to read its first 250 differences in priority order. The outcome,
@@ -503,6 +503,13 @@ data from the provider.
    makes another read. Both reads can change as the host processes events. Hour selection
    is temporary. Pair, field and alert filters persist during drill-down. Clear them to
    see all returned rows. Export is unavailable for a truncated selection.
+
+   To see exactly what was compared, choose **Inspect** in the **Event interval** column. It shows each
+   provider's own value and event time, how far apart the two events were, and which provider's
+   event triggered the check. This explains rows whose rounded values look identical. Filter by
+   same time, different times or a third-source trigger. The interval compares event times: it is not
+   network delay, and equal times do not prove that both rows describe the same trade. **Inputs
+   unavailable** means the original pair was not retained.
 
    The host keeps at most 1,000 differences per ticker and event type across dates.
    Older differences can disappear before comparison counts. The absence of retained alerts cannot
@@ -577,6 +584,65 @@ issues.
 2. `GET /api/sla/metrics` for the trend — a slow decline and a step change have different causes.
 3. Evaluate provider health across all active providers, not just the primary.
 
+## Reconciliation Unbooked Fills
+
+Alert: `MeridianReconciliationUnbookedFills` — severity critical, priority P1.
+
+The latest three-way comparison found a broker fill with no posted Meridian fill. Ledger cash and
+positions for that account are wrong until the fill posts.
+
+**Probable causes:** fill-to-ledger posting stopped or failed; a fill was missed while the broker
+stream was disconnected; the trade was placed directly at the broker.
+
+**Immediate actions**
+
+1. Load the latest comparison (Accounting → three-way comparison, or `GET
+   /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`) and open the
+   `MissingFillInLedger` cases.
+2. Trace each case through its evidence ids: `broker-activity:`, `broker-order:` and `order:`.
+3. Replay the retained fill handoff. Do not hand-post the trade.
+4. Rerun the comparison.
+
+**Resolved when:** the latest comparison has no `MissingFillInLedger` break.
+
+## Reconciliation Degraded
+
+Alert: `MeridianReconciliationDegraded` — severity warning, priority P2.
+
+The latest comparison was blocked, or none completed within 36 hours. Records were not compared, so
+drift would not be detected.
+
+**Probable causes:** broker sync failing or stale; the accounting period rolled over without a
+schedule update; incomplete ledger lot, OMS or currency evidence.
+
+**Immediate actions**
+
+1. Load the latest comparison and read each source's coverage failures.
+2. Check the brokerage sync status and rerun the sync.
+3. Confirm `Reconciliation:ThreeWay:Schedules` names the current accounting period.
+
+**Resolved when:** a new comparison completes without `Blocked` checks.
+
+## Reconciliation Breaks Open
+
+Alert: `MeridianReconciliationBreaksOpen` — severity warning, priority P2.
+
+The ledger, position and broker records disagree beyond tolerance. Unbooked fills and blocked runs
+have their own alerts above.
+
+**Probable causes:** an unbooked corporate action or dividend; a missing broker fee; a fill price,
+quantity or commission difference.
+
+**Immediate actions**
+
+1. Load the latest comparison and group its breaks by classification. One cause usually appears
+   twice: once as a cash or quantity difference and once as the check that explains it.
+2. Follow each case's recommended action and evidence ids. See
+   [Reconciliation Operations](./reconciliation-operations.md#ledger-oms-and-broker-comparison).
+3. Submit any correction through journal approval, then rerun the comparison.
+
+**Resolved when:** the latest comparison has no breaks.
+
 ## Live provider and tolerance changes
 
 Every workstation save reports, per setting, what the running host did with it. The browser
@@ -629,6 +695,7 @@ applies these changes when the file changes, but the UI cannot see that process 
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
 | `MeridianProviderDisconnected` | Provider Platform |
+| `MeridianReconciliationUnbookedFills`, `MeridianReconciliationDegraded`, `MeridianReconciliationBreaksOpen` | Accounting |
 | `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 
 ## Troubleshooting

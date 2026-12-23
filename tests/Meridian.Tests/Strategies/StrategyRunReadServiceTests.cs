@@ -314,7 +314,7 @@ public sealed class StrategyRunReadServiceTests
         repository.Query!.Limit.Should().Be(17);
         repository.Query.StrategyId.Should().Be("covered-call-overwrite:local");
         repository.Query.RunTypes.Should().Equal(RunType.Backtest);
-        repository.Scope.Should().Be(new StrategyRunRepositoryScope(" tenant-a ", " company-a "));
+        repository.Scope.Should().Be(new StrategyRunReadScope(" tenant-a ", " company-a "));
         repository.UnscopedQueryWasUsed.Should().BeFalse();
     }
 
@@ -1613,7 +1613,7 @@ public sealed class StrategyRunReadServiceTests
     {
         public StrategyRunRepositoryQuery? Query { get; private set; }
 
-        public StrategyRunRepositoryScope? Scope { get; private set; }
+        public StrategyRunReadScope? Scope { get; private set; }
 
         public bool UnscopedQueryWasUsed { get; private set; }
 
@@ -1643,7 +1643,7 @@ public sealed class StrategyRunReadServiceTests
 
         public Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
             StrategyRunRepositoryQuery query,
-            StrategyRunRepositoryScope? scope,
+            StrategyRunReadScope? scope,
             CancellationToken ct = default)
         {
             Query = query;

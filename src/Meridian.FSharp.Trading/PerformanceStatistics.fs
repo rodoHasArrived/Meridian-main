@@ -99,6 +99,21 @@ module PerformanceStatistics =
         for value in equity do state.Add value
         state.Current
 
+    /// Largest magnitude reported for a compounded return figure. Annualising a short run can
+    /// exceed the decimal range or reach infinity; such figures are reported, not traded on.
+    [<Literal>]
+    let MaxReportedReturn = 1e12
+
+    /// Compound annual growth of a total return earned over `years`, for backtest and live runs
+    /// alike. Each caller measures `years` for its own run (snapshot dates, or session time) and
+    /// floors it above zero. A loss of 100% or more has no real root and is reported as -100%.
+    let AnnualizedReturn (totalReturn: decimal, years: float) : decimal =
+        if totalReturn <= -1m then -1m
+        else
+            let annualized = Math.Pow(1.0 + float totalReturn, 1.0 / years) - 1.0
+            if Double.IsNaN annualized then 0m
+            else decimal (Math.Clamp(annualized, -MaxReportedReturn, MaxReportedReturn))
+
     /// Share one date-aligned excess-return series. Sharpe uses sample volatility,
     /// Sortino uses RMS over negative excess returns only. Both use calendar years.
     let RiskAdjustedReturns (periods: IReadOnlyList<struct (DateOnly * float)>, annualRate: float,

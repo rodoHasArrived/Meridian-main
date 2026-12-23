@@ -145,3 +145,33 @@ describe("arrangement", () => {
     expect(contextOf(reset, "terms")).toEqual({ instrument: bond, asOf: "2025-06-30" });
   });
 });
+
+describe("windows saved on the desktop", () => {
+  const separate = (): PanelWorkspaceDocument => ({
+    ...research(),
+    windows: [
+      { left: 40, top: 60, width: 640, height: 480, layout: { type: "tabs", id: "tabs-1", panelIds: ["terms", "issuer"], activePanelId: "terms" } },
+      { left: 90, top: 60, width: 320, height: 240, layout: { type: "tabs", id: "tabs-2", panelIds: ["prices"], activePanelId: "prices" } }
+    ]
+  });
+
+  it("survive arranging panels in the browser", () => {
+    const { windows } = separate();
+    let document = splitPanel(separate(), "events", "centre-bottom", "right");
+    document = movePanelToTabs(activatePanel(document, "issuer"), "terms", "left");
+    document = toggleMaximized(document, "terms");
+    expect(document.windows).toEqual(windows);
+    expect(findTabsOf(document.layout, "events")?.id).toBe("tabs-3");
+    isStable(document);
+  });
+
+  it("lose a panel that is closed, and go when they are empty or the layout is reset", () => {
+    let document = removePanel(separate(), "terms");
+    expect(document.windows?.map((window) => listTabs(window.layout)[0].panelIds)).toEqual([["issuer"], ["prices"]]);
+    isStable(document);
+    document = removePanel(removePanel(document, "issuer"), "prices");
+    expect(document.windows).toBeUndefined();
+    isStable(document);
+    expect(resetToTemplate(separate()).windows).toBeUndefined();
+  });
+});

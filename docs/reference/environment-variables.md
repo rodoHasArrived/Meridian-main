@@ -2,7 +2,7 @@
 title: Environment Variable Reference
 status: active
 owner: core-team
-reviewed: 2026-12-16
+reviewed: 2026-12-23
 audience: developers-and-operators
 ---
 
@@ -12,21 +12,48 @@ The variables below configure supported runtime settings and override the corres
 `appsettings.json` values. Complex settings without a listed override still require configuration
 files or their owning setup surface.
 
-**This page is not exhaustive.** It covers the `AppConfig` overrides, authentication and
-deployment controls, provider credentials, and database connections an operator usually needs.
-The code reads further variables that are not listed here, including:
+This page names every `MERIDIAN_*` and `MDC_*` variable that `src/` reads by its literal name.
+`build/scripts/docs/check-config-reference-coverage.py` fails when one is missing or when a listed
+name no longer exists. Three kinds of name are not listed one by one:
 
-- per-domain PostgreSQL schema names (`MERIDIAN_*_SCHEMA`);
-- reporting delivery secrets and relay endpoints (`MERIDIAN_REPORTING_*`; see
-  [Accounting report packs](accounting-report-packs.md));
-- ledger, Security Master, and Direct Lending feature and tuning flags
-  (`MERIDIAN_LEDGER_*`, `MERIDIAN_SECURITY_MASTER_*`, `MERIDIAN_DIRECT_LENDING_*`);
-- declarative connector secrets (`MERIDIAN_CONNECTOR_SECRET__*`), install, upload, and
-  diagnostics paths, and the external-engine Python path;
-- variables read only by the MCP server, the WPF desktop, or the launcher and lifecycle
-  supervisor.
+- declarative connector secrets, whose names are built from the connector
+  (`MERIDIAN_CONNECTOR_SECRET__*`; see [Declarative connectors](../development/declarative-connectors.md));
+- alternative spellings of provider credentials, summarized under
+  [Historical Data Provider API Keys](#historical-data-provider-api-keys);
+- `Section__Key` overrides of host configuration sections, listed in
+  [Host-bound sections](appsettings-schema.md#host-bound-sections).
 
-Search `src/` for the exact name before relying on one of these.
+## Where a Setting Is Read From
+
+The host reads settings in four ways. A value in the wrong place is ignored without an error, so
+check which path a setting uses before you set it.
+
+```mermaid
+flowchart LR
+    FILE["Meridian config file<br/>appsettings.json"]
+    MDC["MDC_* variables"]
+    SEC["Section__Key variables<br/>--Section:Key arguments"]
+    MER["MERIDIAN_* variables"]
+    FILE --> APP["Application settings<br/>data root, provider, storage, backfill"]
+    MDC --> APP
+    FILE --> BIND["Host-bound sections<br/>Execution, PaperTrading, Reconciliation"]
+    SEC --> BIND
+    MER --> COMP["Service composition<br/>databases, schemas, ledger, lending"]
+    MER --> HOST["API host deployment<br/>and installation identity"]
+    FILE --> HOST
+```
+
+| Path | Set it with | Does the config file work? |
+| --- | --- | --- |
+| Application settings | The config file or its listed `MDC_*` variable | Yes. The variable wins |
+| Host-bound sections | The config file, `Section__Key` or `--Section:Key` | Yes. The variable and argument win |
+| API host deployment | `ApiHost:*` in the file, or the listed `MERIDIAN_*` variable | Yes. The file value wins |
+| Service composition | The process environment only | **No.** `MERIDIAN_DATABASE_URL` and the other database, ledger, lending and reporting variables are ignored in the config file |
+
+The last row describes the shipped host (`src/Meridian/UiServer.cs`), which composes its services
+without passing its own configuration, so `CompositionConfiguration` reads the environment.
+Boolean and integer values there are parsed strictly: `true` and `false` in any case, or a plain
+whole number. Anything else, such as `1` or `yes` for a boolean, silently keeps the default.
 
 Any other `MDC_` variable is passed through a generic fallback in `ConfigEnvironmentOverride`:
 the name after `MDC_` is split on `_` and each segment is title-cased to form a config path
@@ -234,6 +261,7 @@ set one of the first two for backfill.
 Some adapters, the setup wizard, and auto-configuration also accept alternative credential names:
 `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` (Alpaca), `MDC_POLYGON_API_KEY` and
 `MERIDIAN_POLYGON_API_KEY` (Polygon), `MDC_FINNHUB_API_KEY`, `MDC_FRED_API_KEY`,
+`MDC_NASDAQ_DATA_LINK_API_KEY` (symbol search only),
 `TIINGO_API_KEY`, `TIINGO_TOKEN`, and `MDC_TIINGO_TOKEN` (Tiingo), `TWELVEDATA_API_KEY` and
 `MDC_TWELVEDATA_API_KEY`, `MDC_NYSE_API_KEY`, `MDC_NASDAQ_API_KEY` and `QUANDL_API_KEY`
 (Nasdaq Data Link), and `ALPHAVANTAGE_API_KEY` and `MDC_ALPHA_VANTAGE_API_KEY`. Each is honoured
@@ -280,6 +308,79 @@ for launch procedures and [Failover and Recovery](../operators/failover-and-reco
 | `MERIDIAN_OPERATOR_TRIAGE_CONNECTION_STRING` | Operator triage store. Without it or a ledger connection, non-production hosts use a file store under the data root and production reports the store as unavailable. | No | inherits the ledger connection |
 | `MERIDIAN_RECONCILIATION_CONNECTION_STRING` | Reconciliation break queue. Set, the queue uses PostgreSQL rows that several hosts can work on at once. Unset, it keeps the file store under the workstation data directory, in production too. Deliberately has no fallback: existing file casework is not imported, so switching stores is an explicit operator decision. | No | unset (file store; never inherits `MERIDIAN_DATABASE_URL` or the ledger connection) |
 
+### Schema names
+
+Each PostgreSQL domain keeps its tables in its own schema. Change a schema name only before the first
+start against a database: Meridian migrates the named schema and does not move existing tables.
+
+| Variable | Default |
+|----------|---------|
+| `MERIDIAN_LEDGER_SCHEMA` | `ledger` |
+| `MERIDIAN_SECURITY_MASTER_SCHEMA` | `security_master` |
+| `MERIDIAN_DIRECT_LENDING_SCHEMA` | the Security Master schema |
+| `MERIDIAN_ASSET_OPERATIONS_SCHEMA` | `asset_operations` |
+| `MERIDIAN_FUND_ACCOUNTS_SCHEMA` | `fund_accounts` |
+| `MERIDIAN_FUND_STRUCTURE_SCHEMA` | `fund_structure` |
+| `MERIDIAN_BANKING_SCHEMA` | `banking` |
+| `MERIDIAN_MONEY_MARKET_SCHEMA` | `money_market` |
+| `MERIDIAN_SCOPED_ACCESS_SCHEMA` | `identity_access` |
+| `MERIDIAN_REPORTING_SCHEMA` | `reporting` |
+| `MERIDIAN_OPERATOR_TRIAGE_SCHEMA` | `operator_triage` |
+| `MERIDIAN_RECONCILIATION_SCHEMA` | `reconciliation_casework` |
+
+The ledger also reads the banking schema name to confirm bank receipts for capital calls, so set
+`MERIDIAN_BANKING_SCHEMA` to the same value for every process that shares the database.
+
+## Ledger, Lending and Accounting Controls
+
+These variables change how financial records are validated or posted. Restart the host after a
+change. Treat each one as an accounting control: record who approved it and why.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MERIDIAN_LEDGER_CHART_ENFORCEMENT` | What happens when a journal line uses an account that neither the book's configured chart nor the standard posting chart knows. `Report` logs a warning and **accepts** the journal. `Enforce` refuses it. `Off` skips the check. An unknown value means `Report`. | `Report` |
+| `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Whether the store takes a database row lock on the accounting period while it saves. This is not the open, soft-closed or hard-closed state of a period, and `false` does not reopen anything. With `false`, a hard close is refused. Leave it on. | `true` |
+| `MERIDIAN_FUND_SCOPED_WRITE_TENANT_REQUIRED` | `true` refuses a fund-scoped write from a session with no tenant (`403`). It matters only in the `deployment-boundary` compatibility mode, where such a write is otherwise logged and allowed. Under the default `fail-closed` tenant scope it is always enforced. | unset |
+| `MERIDIAN_INTERCOMPANY_REFERENCE_AUTHORING_ENABLED` | `true` lets operators attach intercompany agreement references to journals in the browser, when the posting authority is also registered. References that are supplied are validated either way. See [Intercompany agreements](../domain/intercompany-agreements.md). | unset (off) |
+| `MERIDIAN_DIRECT_LENDING_REQUIRE_SECURITY_MASTER_REFERENCE` | `true` refuses a new loan, or a terms change, that names no Security Master record. | `false` |
+| `MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES` | JSON array of approved collection sources, each bound to a tenant, accounts and loans. Without it no servicer source is authorized. See [Configure the collection source](../operators/reconciliation-operations.md#configure-the-collection-source). | unset (none authorized) |
+| `MERIDIAN_DIRECT_LENDING_LEDGER_BOOK_ID`, `MERIDIAN_DIRECT_LENDING_LEDGER_CHART_MAPPING_REVISION`, `MERIDIAN_DIRECT_LENDING_LEDGER_ACCOUNT_PATHS` | The ledger book that loan events post to, the approved chart-mapping revision, and a JSON object from account role to chart path. Set all three or none: a partial set stops startup. | unset (no posting book) |
+| `MERIDIAN_REPORTING_REVIEW_POLICIES` | JSON array of report review materiality policies. Write thresholds as decimal **strings**, because a JSON number may be rounded; a number is refused. Unset means no policy applies, never a built-in threshold. | unset |
+| `MERIDIAN_ECONOMIC_STUDIES_ENABLED` | `true` turns on the read-only economic comparisons in [Decision studies](decision-studies.md#connected-economic-comparisons). | unset (off) |
+
+### Security Master and lending tuning
+
+Defaults suit a single-node installation. The two snapshot and replay settings for Security Master
+must be at least 1.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE` | Loads the security projection cache at startup. | `true` |
+| `MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS` | Refreshes this node's cache when another node commits a change. Turn it off only on a single node. | `true` |
+| `MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL` | Versions between snapshots of one security. | `50` |
+| `MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE` | Events read per batch when projections are rebuilt. | `500` |
+| `MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE` | **Has no effect today.** The value is parsed into an option that no resolver reads. | `true` |
+| `MERIDIAN_SECURITY_MASTER_TERMS_FORMAT_BACKFILL_LEGACY_WRITERS_RETIRED` | One-time statement for upgrade migration 068 that no older writer can resume. Follow the [governed edit rollout](../operators/security-master-governed-edit-rollout.md). | `false` |
+| `MERIDIAN_DIRECT_LENDING_SNAPSHOT_INTERVAL` | Versions between snapshots of one loan. | `50` |
+| `MERIDIAN_DIRECT_LENDING_REPLAY_BATCH_SIZE` | Events read per batch when loan projections are rebuilt. | `250` |
+| `MERIDIAN_DIRECT_LENDING_OUTBOX_BATCH_SIZE` | Servicing events handled per worker pass, held between 1 and 5000. | `50` |
+| `MERIDIAN_DIRECT_LENDING_OUTBOX_POLL_SECONDS` | Seconds between worker passes, held between 1 and 3600. | `5` |
+| `MERIDIAN_DIRECT_LENDING_EVENT_SCHEMA_VERSION`, `MERIDIAN_DIRECT_LENDING_PROJECTION_ENGINE_VERSION` | Version labels written on new loan events and cash projections. They identify the format; changing one does not convert anything. | `1`, `dl-engine-v1` |
+
+### Report delivery
+
+[Accounting report packs](accounting-report-packs.md) owns the delivery setup. The four relay settings
+work as a set: startup stops when only some are present, and both HMAC secrets must be base64 of at
+least 256 bits.
+
+| Variable | Description |
+|----------|-------------|
+| `MERIDIAN_REPORTING_HTTP_RELAY_ENDPOINT`, `MERIDIAN_REPORTING_HTTP_RELAY_BEARER_TOKEN` | Relay address and credential. |
+| `MERIDIAN_REPORTING_RELAY_RECEIPT_HMAC_SECRET`, `MERIDIAN_REPORTING_DELIVERY_GRANT_HMAC_SECRET` | Secrets that authenticate delivery receipts and derive access grants. |
+| `MERIDIAN_REPORTING_RECIPIENT_DESTINATIONS_JSON` | Exact recipient bindings. Unset means every destination is refused. |
+| `MERIDIAN_REPORTING_EXTERNAL_ACCESS_BASE_URI` | Public base address used in recipient links. |
+| `MERIDIAN_REPORTING_DELIVERY_WORKER_ID`, `MERIDIAN_REPORTING_DELIVERY_POLL_SECONDS` | Worker identity, and seconds between passes (0.25 to 300; any other value stops startup). |
+
 ## Storage Configuration
 
 | Variable | Config Path | Description | Required | Default |
@@ -298,6 +399,30 @@ for launch procedures and [Failover and Recovery](../operators/failover-and-reco
 | `MDC_BACKFILL_SYMBOLS` | `Backfill:Symbols` | Comma-separated symbol list | No | — |
 | `MDC_BACKFILL_FROM` | `Backfill:From` | Backfill start date (YYYY-MM-DD) | No | — |
 | `MDC_BACKFILL_TO` | `Backfill:To` | Backfill end date (YYYY-MM-DD) | No | — |
+
+## Integrations, Diagnostics and Client Tools
+
+| Variable | Read by | Description | Default |
+|----------|---------|-------------|---------|
+| `MDC_API_URL` | MCP server | Host the read-only tools call. HTTPS is required for any non-loopback address. | `http://localhost:8080/` |
+| `MDC_LEDGER_SESSION_TOKEN`, or `MDC_LEDGER_USERNAME` with `MDC_LEDGER_PASSWORD` | MCP server | Operator session or account for those tools. Treat each as a credential. See the [MCP server guide](../../src/Meridian.Mcp/README.md#accounting-reads). | unset |
+| `MDC_REPO_ROOT` | MCP server | Repository the guidance and edit tools work on. It must contain `Meridian.sln`. | found from the executable's folder |
+| `MERIDIAN_DATA_UPLOAD_ROOT` | Host | Folder that keeps workstation uploads. Uploads can hold account data, so protect it like the data root. | `<local application data>/Meridian/workstation/data-uploads` |
+| `MERIDIAN_NAUTILUS_PYTHON` | Host command line | Python interpreter for `--cross-engine-check`; `--nautilus-python` wins. See [External engine interop](../integrations/external-engine-interop.md). | `python3` |
+| `LEAN_PATH`, `LEAN_DATA_PATH`, `LEAN_EXPORT_INTERVAL_SECONDS` | Host | Lean installation and data folder. Setting `LEAN_DATA_PATH` turns on automatic export at startup. See [Lean integration](../integrations/lean-integration.md). | unset, unset, `300` |
+| `MERIDIAN_KERNEL_DIAGNOSTICS`, `MERIDIAN_KERNEL_DETERMINISM_CHECKS` | Host | Either set to `true` turns on provider-routing repeatability checks in Production. Other environments always run them. | unset |
+| `MDC_WPF_SOFTWARE_RENDERING` | Desktop | `1` or `true` draws without the graphics card, for display faults. | unset |
+| `MDC_RUNMAT_PATH` | Desktop | Path to the RunMat executable. | searched for |
+| `MDC_LIFECYCLE_SUPERVISOR_PATH` | Desktop | Path to the lifecycle supervisor, read from the **user** environment only. | searched for |
+| `MERIDIAN_INSTALL_ROOT`, `MDC_LIFECYCLE_REQUEST_ID` | Installed releases | Set by the supervisor and launcher for the processes they start. Not user settings. | set at launch |
+| `MERIDIAN_DEV_SESSION` | Browser development | Marks a seeded development host so tooling can recognize it. Ignored unless `MERIDIAN_DEMO` is `true`. | unset |
+
+Plaid variables (`PLAID_*`) are in [Plaid provider operations](../operators/plaid-provider-operations.md).
+The read-only Robinhood account connection reads `ROBINHOOD_BROKERAGE_CLIENT_ID`,
+`ROBINHOOD_BROKERAGE_CLIENT_SECRET`, `ROBINHOOD_BROKERAGE_REDIRECT_URI`, `ROBINHOOD_BROKERAGE_SCOPE` and
+the matching `ROBINHOOD_BROKERAGE_AUTHORIZATION_ENDPOINT`, `ROBINHOOD_BROKERAGE_TOKEN_ENDPOINT` and
+`ROBINHOOD_BROKERAGE_REVOKE_ENDPOINT`. It is separate from the
+[execution gateway](#robinhood-execution-gateway) above.
 
 ## Appsettings Schema Mapping (Quick Index)
 
@@ -328,8 +453,8 @@ This order applies to the `AppConfig` settings that `ConfigurationPipeline` reso
 settings listed above and reported by `/api/config/effective`).
 
 Sections the desktop API host reads directly through ASP.NET configuration binding — for example
-`ApiHost`, `Execution:Brokerage`, the paper-trading gateway and cost options, `RegTMargin`, and
-`QuantLab:Enabled` — follow the same order: ASP.NET defaults and `appsettings*.json`, then the
+`ApiHost`, `Execution:Brokerage`, the paper-trading gateway and cost options,
+`Execution:Margin:RegT`, and `QuantLab:Enabled` — follow the same order: ASP.NET defaults and `appsettings*.json`, then the
 Meridian config file, then `Section__Key` environment variables, then `--Section:Key` arguments.
 These sections read the file once at startup, so restart the host after editing it. At startup the
 host logs a warning naming (never valuing) each file key that an environment variable or argument

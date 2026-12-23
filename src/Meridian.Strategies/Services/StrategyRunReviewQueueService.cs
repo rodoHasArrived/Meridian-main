@@ -60,7 +60,7 @@ public sealed class StrategyRunReviewQueueService(
         var runs = new List<StrategyRunEntry>();
         await foreach (var run in repository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
         {
-            if (IsVisible(run, scope))
+            if (StrategyRunRepositoryVisibility.IsVisible(run, scope))
                 runs.Add(run);
         }
 
@@ -92,14 +92,14 @@ public sealed class StrategyRunReviewQueueService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        if (run is null || run.RunType == RunType.Backtest || !IsVisible(run, scope))
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        if (run is null || run.RunType == RunType.Backtest)
             return (null, null);
 
         var runs = new List<StrategyRunEntry>();
         await foreach (var candidate in repository.GetRunsAsync(run.StrategyId, ct).WithCancellation(ct).ConfigureAwait(false))
         {
-            if (IsVisible(candidate, scope))
+            if (StrategyRunRepositoryVisibility.IsVisible(candidate, scope))
                 runs.Add(candidate);
         }
 
@@ -405,10 +405,6 @@ public sealed class StrategyRunReviewQueueService(
 
     private static (string StrategyId, RunType Mode, Guid? Account) GroupKey(StrategyRunEntry run) =>
         (run.StrategyId, run.RunType, run.FundAccountId);
-
-    private static bool IsVisible(StrategyRunEntry run, StrategyRunReadScope? scope) =>
-        StrategyRunRepositoryVisibility.IsVisible(
-            run, scope is null ? null : new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId));
 
     private static string? StoreUnreadableReason(int damaged, int unreadableLines)
     {

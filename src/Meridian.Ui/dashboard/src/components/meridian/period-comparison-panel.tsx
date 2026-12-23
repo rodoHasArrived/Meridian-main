@@ -1,3 +1,5 @@
+import { ReviewFacts } from "./review-facts";
+import { formatTimestamp } from "@/lib/format";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Button } from "@/components/ui/button";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
@@ -37,15 +39,24 @@ export function PeriodComparisonPanel({ title, state, onRetry, policy, workbench
 }) {
   const { loading, error, result } = state;
   const amount = (line: PeriodComparisonLine, value: string) => countKeys.includes(line.key) ? formatTaxDecimal(value, 0) : formatAmount(value);
+  const source = result?.notes.find(note => note.startsWith("Source:"));
+  const partial = [result?.current.isPartial && "Current", result?.baseline?.isPartial && "Prior"].filter(Boolean);
   return (
     <section aria-label={title} className="space-y-2" data-period-comparison={workbenchId}>
       <h3 className="text-sm font-semibold">{title}</h3>
       {loading ? <p role="status" className="text-sm text-muted-foreground">Loading the prior-period comparison…</p>
         : error ? <StatusBanner role="alert" tone="warning" title="Comparison unavailable" detail={<>{error}{onRetry ? <> <Button size="sm" variant="outline" onClick={onRetry}>Retry comparison</Button></> : null}</>} />
           : !result ? null
-            : result.status !== "Ready" ? <StatusBanner tone="warning" title="Comparison unavailable" detail={result.reason ?? "No prior figures could be established."} />
-              : <>
-                <p className="text-sm">{result.subject}{result.currency ? ` · ${result.currency}` : ""}. Current: {result.current.label}{result.current.start ? ` (${result.current.start} to ${result.current.end})` : ""}. Prior: {result.baseline?.label ?? "Unavailable"}{result.baseline?.start ? ` (${result.baseline.start} to ${result.baseline.end})` : ""}.</p>
+            : <>
+              <p className="text-sm" aria-live="polite">{result.subject}{result.currency ? ` · ${result.currency}` : ""}. Current: {result.current.label}{result.current.start ? ` (${result.current.start} to ${result.current.end})` : ""}. Prior: {result.baseline?.label ?? "Unavailable"}{result.baseline?.start ? ` (${result.baseline.start} to ${result.baseline.end})` : ""}.</p>
+              <ReviewFacts lifecycle={result.status}
+                freshness={result.generatedAt ? `Generated ${formatTimestamp(result.generatedAt)}` : "Generation time unavailable"}
+                completeness={result.status !== "Ready" || !result.baseline || !result.lines.length ? "Comparison unavailable"
+                  : partial.length ? `${partial.join(" and ")} period partial` : "Both periods supplied"}
+                source={source?.slice(7).trim() || undefined} />
+              {result.status !== "Ready" || !result.baseline ? <StatusBanner tone="warning"
+                title={result.status === "Incompatible" ? "Incompatible periods" : "Comparison unavailable"}
+                detail={result.reason ?? "No prior figures could be established."} /> :
                 <TableWorkbench<PeriodComparisonLine> workbenchId={workbenchId} sourceKey={`${result.subject}:${result.current.end}:${result.baseline?.end ?? ""}`}
                   sourceDescription={`${result.subject} · current ${result.current.label} · prior ${result.baseline?.label ?? "unavailable"}`}
                   exportContext={{ Subject: result.subject, Currency: result.currency ?? "Not stated", Current: result.current.label, Prior: result.baseline?.label ?? "Unavailable", Generated: result.generatedAt }}
@@ -61,8 +72,8 @@ export function PeriodComparisonPanel({ title, state, onRetry, policy, workbench
                       formatAmount: (value, line) => amount(line, value), formatPercent: (value) => `${formatTaxDecimal(roundDecimal(value, 2) ?? value, 2)}%`,
                       unit: result.currency ?? undefined, policy, assessRow: (line) => !countKeys.includes(line.key)
                     })
-                  ]} />
-                {result.notes.length > 0 ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">{result.notes.map((note) => <li key={note}>{note}</li>)}</ul> : null}
+                  ]} />}
+                {result.notes.some(note => note !== source) ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">{result.notes.filter(note => note !== source).map((note) => <li key={note}>{note}</li>)}</ul> : null}
               </>}
     </section>
   );

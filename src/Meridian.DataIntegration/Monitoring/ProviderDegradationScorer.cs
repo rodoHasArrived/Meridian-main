@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Meridian.Core.Logging;
 using Meridian.Contracts.RuleEvaluation;
+using Meridian.FSharp.Operations;
 using Serilog;
 
 namespace Meridian.DataIntegration.Monitoring;
@@ -13,11 +14,12 @@ namespace Meridian.DataIntegration.Monitoring;
 public sealed class ProviderDegradationScorer : IDisposable
 {
     internal const string DecisionSchemaVersion = "1.0.0";
-    internal const string KernelVersion = "provider-degradation-csharp-v1";
+    internal const string KernelVersion = "provider-degradation-fsharp-v1";
     private readonly ILogger _log = LoggingSetup.ForContext<ProviderDegradationScorer>();
     private readonly ConnectionHealthMonitor _healthMonitor;
     private readonly ProviderLatencyService _latencyService;
     private readonly ProviderDegradationConfig _config;
+    private readonly ProviderDegradationPolicy _policy;
     private readonly ConcurrentDictionary<string, ProviderErrorTracker> _errorTrackers = new();
     private readonly Timer _scoringTimer;
     private volatile bool _isDisposed;
@@ -42,6 +44,7 @@ public sealed class ProviderDegradationScorer : IDisposable
         _healthMonitor = healthMonitor ?? throw new ArgumentNullException(nameof(healthMonitor));
         _latencyService = latencyService ?? throw new ArgumentNullException(nameof(latencyService));
         _config = config ?? ProviderDegradationConfig.Default;
+        _policy = _config.ToPolicy();
 
         _scoringTimer = new Timer(
             EvaluateScores,
@@ -151,8 +154,7 @@ public sealed class ProviderDegradationScorer : IDisposable
     /// </summary>
     public bool IsDegraded(string providerName)
     {
-        var score = GetScore(providerName);
-        return score.CompositeScore >= _config.DegradationThreshold;
+        return GetScore(providerName).IsDegraded;
     }
 
     private ProviderDegradationScore ComputeScore(
@@ -161,92 +163,17 @@ public sealed class ProviderDegradationScorer : IDisposable
         ProviderLatencyHistogram? latencyHistogram,
         ProviderErrorTracker? errorTracker)
     {
-        // Component 1: Connection health (0.0 = healthy, 1.0 = disconnected)
-        double connectionScore = 0.0;
-        if (connectionStatus.HasValue)
-        {
-            var conn = connectionStatus.Value;
-            if (!conn.IsConnected)
-            {
-                connectionScore = 1.0;
-            }
-            else
-            {
-                // Missed heartbeats contribute to degradation
-                connectionScore = Math.Min(1.0, conn.MissedHeartbeats / (double)_config.MaxMissedHeartbeatsForFullDegradation);
-            }
-        }
-
-        // Component 2: Latency degradation (0.0 = within threshold, 1.0 = at/above max threshold)
-        double latencyScore = 0.0;
-        if (latencyHistogram != null)
-        {
-            var p95 = latencyHistogram.P95Ms;
-            if (p95 > _config.LatencyThresholdMs)
-            {
-                latencyScore = Math.Min(1.0,
-                    (p95 - _config.LatencyThresholdMs) / (_config.LatencyMaxMs - _config.LatencyThresholdMs));
-            }
-        }
-
-        // Component 3: Error rate (0.0 = no errors, 1.0 = at/above max error rate)
-        double errorScore = 0.0;
-        double errorRate = 0.0;
-        if (errorTracker != null)
-        {
-            errorRate = errorTracker.GetErrorRate();
-            if (errorRate > _config.ErrorRateThreshold)
-            {
-                errorScore = Math.Min(1.0,
-                    (errorRate - _config.ErrorRateThreshold) / (1.0 - _config.ErrorRateThreshold));
-            }
-        }
-
-        // Component 4: Reconnect frequency (0.0 = stable, 1.0 = unstable)
-        double reconnectScore = 0.0;
-        if (connectionStatus.HasValue && connectionStatus.Value.ReconnectCount > 0)
-        {
-            var uptimeHours = connectionStatus.Value.UptimeDuration.TotalHours;
-            if (uptimeHours > 0)
-            {
-                var reconnectsPerHour = connectionStatus.Value.ReconnectCount / uptimeHours;
-                reconnectScore = Math.Min(1.0, reconnectsPerHour / _config.MaxReconnectsPerHour);
-            }
-        }
-
-        var weights = ResolveEffectiveWeights(connectionStatus, latencyHistogram, errorTracker);
-        var connectionContribution = connectionScore * weights.ConnectionWeight;
-        var latencyContribution = latencyScore * weights.LatencyWeight;
-        var errorContribution = errorScore * weights.ErrorRateWeight;
-        var reconnectContribution = reconnectScore * weights.ReconnectWeight;
-
+        ProviderConnectionEvidence? connection = connectionStatus is { } status
+            ? new ProviderConnectionEvidence(
+                status.IsConnected, status.MissedHeartbeats, status.ReconnectCount, status.UptimeDuration.TotalHours)
+            : null;
+        var errorRate = errorTracker?.GetErrorRate();
+        var result = ProviderDegradationScoring.Evaluate(connection, latencyHistogram?.P95Ms, errorRate, _policy);
         var decisionReasons = BuildDecisionReasons(
-            providerName,
-            connectionStatus,
-            latencyHistogram,
-            errorRate,
-            connectionScore,
-            latencyScore,
-            errorScore,
-            reconnectScore,
-            connectionContribution,
-            latencyContribution,
-            errorContribution,
-            reconnectContribution,
-            weights);
+            providerName, connectionStatus, latencyHistogram?.P95Ms ?? 0, errorRate ?? 0, result);
 
-        // Weighted composite score. Request-only providers have no connection
-        // signal, so rebalance across the available latency/error evidence instead
-        // of capping severe secondary-provider failures below the threshold.
-        var composite =
-            connectionContribution +
-            latencyContribution +
-            errorContribution +
-            reconnectContribution;
-
-        composite = Math.Clamp(composite, 0.0, 1.0);
         var decision = new DecisionResult<double>(
-            Score: composite,
+            Score: result.Composite,
             Reasons: decisionReasons,
             Trace: new DecisionTrace(
                 SchemaVersion: DecisionSchemaVersion,
@@ -257,24 +184,24 @@ public sealed class ProviderDegradationScorer : IDisposable
                 {
                     ["kernel"] = "provider-degradation",
                     ["provider"] = providerName,
-                    ["scoring-mode"] = weights.ScoringMode
+                    ["scoring-mode"] = result.ScoringMode
                 }));
 
         var scoreReasons = BuildReasons(
-            connectionContribution,
-            latencyContribution,
-            errorContribution,
-            reconnectContribution);
+            result.Contributions.Connection,
+            result.Contributions.Latency,
+            result.Contributions.ErrorRate,
+            result.Contributions.Reconnect);
 
         return new ProviderDegradationScore(
             ProviderName: providerName,
             CompositeScore: decision.Score,
-            ConnectionScore: connectionScore,
-            LatencyScore: latencyScore,
-            ErrorRateScore: errorScore,
-            ReconnectScore: reconnectScore,
-            ErrorRate: errorRate,
-            IsDegraded: decision.Score >= _config.DegradationThreshold,
+            ConnectionScore: result.Scores.Connection,
+            LatencyScore: result.Scores.Latency,
+            ErrorRateScore: result.Scores.ErrorRate,
+            ReconnectScore: result.Scores.Reconnect,
+            ErrorRate: errorRate ?? 0,
+            IsDegraded: result.IsDegraded,
             P95LatencyMs: latencyHistogram?.P95Ms ?? 0,
             IsConnected: connectionStatus?.IsConnected ?? false,
             Reasons: scoreReasons,
@@ -282,70 +209,24 @@ public sealed class ProviderDegradationScorer : IDisposable
             Decision: decision);
     }
 
-    private EffectiveWeights ResolveEffectiveWeights(
-        ConnectionStatus? connectionStatus,
-        ProviderLatencyHistogram? latencyHistogram,
-        ProviderErrorTracker? errorTracker)
-    {
-        if (connectionStatus.HasValue)
-        {
-            return new EffectiveWeights(
-                _config.ConnectionWeight,
-                _config.LatencyWeight,
-                _config.ErrorRateWeight,
-                _config.ReconnectWeight,
-                "connection-aware");
-        }
-
-        var availableWeight = 0.0;
-        if (latencyHistogram is not null)
-        {
-            availableWeight += _config.LatencyWeight;
-        }
-
-        if (errorTracker is not null)
-        {
-            availableWeight += _config.ErrorRateWeight;
-        }
-
-        if (availableWeight <= 0)
-        {
-            return new EffectiveWeights(0, 0, 0, 0, "no-evidence");
-        }
-
-        return new EffectiveWeights(
-            ConnectionWeight: 0,
-            LatencyWeight: latencyHistogram is not null ? _config.LatencyWeight / availableWeight : 0,
-            ErrorRateWeight: errorTracker is not null ? _config.ErrorRateWeight / availableWeight : 0,
-            ReconnectWeight: 0,
-            ScoringMode: "request-only");
-    }
-
     private IReadOnlyList<DecisionReason> BuildDecisionReasons(
         string providerName,
         ConnectionStatus? connectionStatus,
-        ProviderLatencyHistogram? latencyHistogram,
+        double p95LatencyMs,
         double errorRate,
-        double connectionScore,
-        double latencyScore,
-        double errorScore,
-        double reconnectScore,
-        double connectionContribution,
-        double latencyContribution,
-        double errorContribution,
-        double reconnectContribution,
-        EffectiveWeights weights)
+        ProviderDegradationResult result)
     {
+        var (scores, weights, contributions) = (result.Scores, result.Weights, result.Contributions);
         var decisionReasons = new List<DecisionReason>(capacity: 4);
 
-        if (connectionScore > 0 && connectionStatus.HasValue)
+        if (scores.Connection > 0 && connectionStatus.HasValue)
         {
             var isDisconnected = !connectionStatus.Value.IsConnected;
             decisionReasons.Add(new DecisionReason(
                 RuleId: isDisconnected
                     ? "provider-degradation.connection-connectivity"
                     : "provider-degradation.connection-heartbeats",
-                Weight: connectionContribution,
+                Weight: contributions.Connection,
                 ReasonCode: isDisconnected ? "CONNECTION_DISCONNECTED" : "MISSED_HEARTBEATS",
                 HumanExplanation: isDisconnected
                     ? "Provider connection is disconnected."
@@ -354,35 +235,35 @@ public sealed class ProviderDegradationScorer : IDisposable
                 EvidenceRefs:
                 [
                     $"provider:{providerName}",
-                    $"component-score:{connectionScore:F4}",
-                    $"coefficient:{weights.ConnectionWeight:F4}",
-                    $"scoring-mode:{weights.ScoringMode}"
+                    $"component-score:{scores.Connection:F4}",
+                    $"coefficient:{weights.Connection:F4}",
+                    $"scoring-mode:{result.ScoringMode}"
                 ]));
         }
 
-        if (latencyScore > 0 && latencyHistogram is not null)
+        if (scores.Latency > 0)
         {
             decisionReasons.Add(new DecisionReason(
                 RuleId: "provider-degradation.latency-p95",
-                Weight: latencyContribution,
+                Weight: contributions.Latency,
                 ReasonCode: "LATENCY_P95_HIGH",
-                HumanExplanation: $"P95 latency {latencyHistogram.P95Ms:F1}ms exceeded threshold {_config.LatencyThresholdMs:F1}ms.",
+                HumanExplanation: $"P95 latency {p95LatencyMs:F1}ms exceeded threshold {_config.LatencyThresholdMs:F1}ms.",
                 Severity: DecisionSeverity.Warning,
                 EvidenceRefs:
                 [
                     $"provider:{providerName}",
-                    $"p95-latency-ms:{latencyHistogram.P95Ms:F1}",
-                    $"component-score:{latencyScore:F4}",
-                    $"coefficient:{weights.LatencyWeight:F4}",
-                    $"scoring-mode:{weights.ScoringMode}"
+                    $"p95-latency-ms:{p95LatencyMs:F1}",
+                    $"component-score:{scores.Latency:F4}",
+                    $"coefficient:{weights.Latency:F4}",
+                    $"scoring-mode:{result.ScoringMode}"
                 ]));
         }
 
-        if (errorScore > 0)
+        if (scores.ErrorRate > 0)
         {
             decisionReasons.Add(new DecisionReason(
                 RuleId: "provider-degradation.error-rate",
-                Weight: errorContribution,
+                Weight: contributions.ErrorRate,
                 ReasonCode: "ERROR_RATE_HIGH",
                 HumanExplanation: $"Error rate {errorRate:P1} exceeded threshold {_config.ErrorRateThreshold:P1}.",
                 Severity: DecisionSeverity.Error,
@@ -390,40 +271,32 @@ public sealed class ProviderDegradationScorer : IDisposable
                 [
                     $"provider:{providerName}",
                     $"error-rate:{errorRate:F4}",
-                    $"component-score:{errorScore:F4}",
-                    $"coefficient:{weights.ErrorRateWeight:F4}",
-                    $"scoring-mode:{weights.ScoringMode}"
+                    $"component-score:{scores.ErrorRate:F4}",
+                    $"coefficient:{weights.ErrorRate:F4}",
+                    $"scoring-mode:{result.ScoringMode}"
                 ]));
         }
 
-        if (reconnectScore > 0 && connectionStatus.HasValue)
+        if (scores.Reconnect > 0)
         {
-            var reconnectsPerHour = connectionStatus.Value.ReconnectCount / connectionStatus.Value.UptimeDuration.TotalHours;
             decisionReasons.Add(new DecisionReason(
                 RuleId: "provider-degradation.reconnect-frequency",
-                Weight: reconnectContribution,
+                Weight: contributions.Reconnect,
                 ReasonCode: "RECONNECT_RATE_HIGH",
-                HumanExplanation: $"Reconnect frequency {reconnectsPerHour:F2}/hr indicates unstable connectivity.",
+                HumanExplanation: $"Reconnect frequency {result.ReconnectsPerHour:F2}/hr indicates unstable connectivity.",
                 Severity: DecisionSeverity.Warning,
                 EvidenceRefs:
                 [
                     $"provider:{providerName}",
-                    $"reconnects-per-hour:{reconnectsPerHour:F2}",
-                    $"component-score:{reconnectScore:F4}",
-                    $"coefficient:{weights.ReconnectWeight:F4}",
-                    $"scoring-mode:{weights.ScoringMode}"
+                    $"reconnects-per-hour:{result.ReconnectsPerHour:F2}",
+                    $"component-score:{scores.Reconnect:F4}",
+                    $"coefficient:{weights.Reconnect:F4}",
+                    $"scoring-mode:{result.ScoringMode}"
                 ]));
         }
 
         return decisionReasons;
     }
-
-    private readonly record struct EffectiveWeights(
-        double ConnectionWeight,
-        double LatencyWeight,
-        double ErrorRateWeight,
-        double ReconnectWeight,
-        string ScoringMode);
 
     /// <summary>
     /// Computes score and reason-code deltas between two score snapshots.
