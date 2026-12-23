@@ -177,23 +177,48 @@ accounting-policy id and version, periods, close status and postings.
   is deferred until direct lending posts to more than one book.
 - **Period isolation.** Periods are per book. Closing or reopening one book's period does not lock,
   version or otherwise change another book's period.
+- **Corrections are read from retained evidence, once.** `LedgerCorrectionLineage` (in `Meridian.Storage.Ledger`)
+  links each correction to the journal it corrects within one book; coverage, the close gate and the
+  basis reconciliation all use it. A journal is a reversal when it carries the explicit
+  `reversal.of`/`reversalOfJournalEntryId` tag, **or** when it is an `Adjustment` whose
+  `SourceJournalEntryId` names a journal of the same book and its lines cancel that journal exactly on
+  every account. Governed workbench corrections retain only the second form. A predecessor link alone is
+  not a reversal, because a rebook has one too. Reversing a reversal reinstates the original.
+  Posting refuses to reverse or rebook a journal that an earlier reversal or rebook, still in effect, already took back
+  (`ledger-journal.already-reversed`; correct the earlier one instead), under the audit-head lock every append takes, so concurrent reversals
+  cannot both commit. Books that already hold two keep them, and the comparison shows the surplus. A correction belongs to
+  the event it corrects even though its command stamps its own draft id as source event, unless it is a
+  non-reversing adjustment that retained a different `sourceEventType`.
+  Manual journals stamp their own id, so two books' manual postings of one event are **not** matched. Their
+  `FundEventId` is deliberately not used instead: a capital call's investors and its later funding share one, so
+  grouping by it would hide a missing investor or receipt from the close gate. A finer shared key is open work.
 - **Cross-basis reconciliation.** `LedgerBasisReconciliation` and `LedgerBasisReconciliationService` (both in
   `Meridian.Storage.Ledger`, served at `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation?comparisonBookId=&asOf=`)
   compare two books of one entity at a cutoff. They are read-only and require the same fund profile,
   fund-structure node and functional currency; books of different entities are a consolidation
-  question and different currencies would need a translation policy, so both return `Incompatible`
+  question, a dedicated consolidation book holds eliminations rather than a basis of the entity, and
+  different currencies would need a translation policy, so all three return `Incompatible`
   instead of a number. Per account, the difference is attributed to economic events — resolved from the
   posting's fill, then source event, then fund event — as `Measurement` (both books posted the event to
-  the account at different amounts), `Classification` (both posted the event, to different accounts) or
-  `RecognitionOrTiming` (only one book has posted it by the cutoff; the ledger cannot tell timing from
-  permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
+  the account at different amounts), `Classification` (both posted the event, to different accounts), or
+  a one-sided kind when only one book still carries the event. The other book's retained event-recognition
+  declaration, for its policy in force on the event's date, settles which: `NotRecognized` (the declaration leaves
+  the event type out; an omission may be an oversight, so the browser asks for it to be confirmed), `AwaitingPosting` (it requires the type, so the posting is missing or was reversed), or
+  `RecognitionOrTiming` with an `UnsettledReason` when there is no declaration or no single retained event type,
+  so neither is assumed. A book's closing entries (and their reversals on reopen) are `PeriodClose`: they roll
+  temporary balances into equity and leave net assets unchanged, so closing one book before the other is no longer
+  reported as an unexplained residual. An entry must move income or expense into
+  equity, and touch nothing else, to qualify; whether it closed the right amount is not judged.
+  Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
   Each compared result also carries a statement-section `Bridge` (assets, liabilities, equity,
   revenue, expenses and net assets = assets less liabilities): per section,
-  `primary + measurement + classification + recognition-or-timing + unexplained residual = comparison`,
+  `primary + measurement + classification + recognition-or-timing + not-recognized + awaiting-posting + period-close + unexplained residual = comparison`,
   exactly, summed from the same per-account attributions. It is derived from the account lines the
-  content hash already binds, so the hash and methodology version are unchanged; `Incompatible` and
+  content hash already binds. The methodology is `ledger-basis-reconciliation-v2`; its hashes are not
+  comparable with v1. `EventsAwaitingPosting` counts missing postings separately, because an attributed difference can
+  still need action. `Incompatible` and
   `Unavailable` results carry no bridge. The browser Trial Balance screen offers **Compare with another
   book** (`accounting-basis-reconciliation.tsx`), limited to other books of the same fund profile and
   fund-structure node. It shows both books' basis, current policy and the policy versions the postings
@@ -212,21 +237,20 @@ accounting-policy id and version, periods, close status and postings.
   any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
   one book and failed in another stays visible instead of passing. Coverage compares which books
   posted, never amounts, so books in different functional currencies are covered without
-  translation. Only an *effective* posting counts (methodology `ledger-economic-event-coverage-v2`):
-  a reversal (a journal tagged `reversal.of`/`reversalOfJournalEntryId` naming a journal in the same
-  book's population) and the posting it fully reversed by the cutoff leave no effect, so a book whose
+  translation. Only an *effective* posting counts:
+  a reversal (as `LedgerCorrectionLineage` recognizes it) and the posting it fully reversed by the cutoff leave no effect, so a book whose
   postings for an event were all reversed is listed in `ReversedBookIds` and is missing when
   required; a later rebook or adjustment for the event restores coverage. The reversal is grouped
   with its original's event even when stamped with its own source event, and each posting carries
   `ReversalOfJournalEntryId`/`ReversedByJournalEntryId` so the chain stays visible. A reversal of a
-  journal outside the population is unattributed; two reversals of one journal are a source defect.
-  Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  journal outside the population is unattributed; two tagged reversals of one journal in effect together are a source defect.
+  Period-close `ClosingEntry` postings, and reversals of them on reopen, finalize one book's own period, so they are counted
   per book and never reported as an event another book missed. Dedicated consolidation books on the
   node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
   authorizes every book of the entity before reading and refuses the whole entity if any is
   inaccessible. Required books outside the entity are refused, a population that changes between the
   bracketed reads is `Unavailable`, and each result carries a deterministic content hash
-  (methodology `ledger-economic-event-coverage-v4`; each event's posted, missing and reversed books are
+  (methodology `ledger-economic-event-coverage-v5`; each event's posted, missing and reversed books are
   part of the hash, so results that differ only in which required book is missing never share one).
 - **Declared event recognition and the close gate.** Which source event types a book recognizes, and
   therefore must post, is declared once per book **and policy version**

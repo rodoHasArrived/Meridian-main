@@ -499,7 +499,9 @@ public sealed class ScriptRunnerTests
         try
         {
             var run = runner.RunAsync(
-                $"System.IO.File.WriteAllText(\"{sourcePath}\", System.Environment.ProcessId.ToString()); while (true) {{ }}",
+                // Renamed into place so the marker never exists before its process id has been written.
+                $"System.IO.File.WriteAllText(\"{sourcePath}.tmp\", System.Environment.ProcessId.ToString()); " +
+                $"System.IO.File.Move(\"{sourcePath}.tmp\", \"{sourcePath}\"); while (true) {{ }}",
                 NoParams,
                 cts.Token);
             await WaitForFileAsync(markerPath, TimeSpan.FromSeconds(10));
