@@ -384,6 +384,7 @@ public sealed class QualityEndpointContractTests
         var hour = await client.GetFromJsonAsync<SourceAgreementResponse>(route + "&utcHour=9", JsonOptions);
         hour!.Hours.Should().Equal(new SourceAgreementHour(9, 1, 0), new SourceAgreementHour(10, 250, 0));
         hour.AlertingDisagreementCount.Should().Be(251);
+        hour.Disagreements.Single().Inputs.Should().Be(new SourceAgreementInputs("South", early, early, "90", "100", "10", "0"));
         hour.Disagreements.Should().ContainSingle().Which.ObservedAt.Should().Be(early);
     }
 

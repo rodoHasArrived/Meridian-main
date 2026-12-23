@@ -416,6 +416,21 @@ public static partial class WorkstationEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        // How long the correction would govern (ADR-034), so its end date is seen before approval.
+        group.MapGet(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchCorrectionWindow), async (
+            Guid securityId,
+            Guid revisionId,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service) =>
+            service is null
+                ? WorkbenchServiceUnavailable()
+                : await ExecuteWorkbenchAsync(
+                    () => service.GetCorrectionWindowAsync(securityId, revisionId, context.RequestAborted), jsonOptions).ConfigureAwait(false))
+        .WithName("SecurityMasterWorkbenchCorrectionWindow").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<SecurityCorrectionWindowDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict);
+
         // Review inbox (review P5/D1): revisions awaiting action across every security, oldest first,
         // so a reviewer who is not the drafter can find and act on a colleague's submitted draft. With
         // securityId the list narrows to that security (the passport editor uses it to show which open
@@ -487,7 +502,12 @@ public static partial class WorkstationEndpoints
                 Math.Round((now - row.UpdatedAt).TotalHours, 1))
             {
                 ConflictId = isCandidateDraft ? conflictId : null,
-                ConflictCandidateSource = isCandidateDraft ? candidateSource : null
+                ConflictCandidateSource = isCandidateDraft ? candidateSource : null,
+                ProposedSummary = SecurityMasterSecurityCreation.Describe(row),
+                EffectiveFrom = row.FieldEffectiveFrom,
+                WorkflowId = row.WorkflowId,
+                DraftedBy = row.DraftedBy,
+                ImpactReceiptId = row.ReviewedImpactReceiptId
             };
         }
 
@@ -628,6 +648,14 @@ public static partial class WorkstationEndpoints
         catch (SecurityMasterImpactPreviewException ex)
         {
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: ex.Code, detail: ex.Message);
+        }
+        catch (SecurityCorrectionWindowException ex)
+        {
+            // The correction ends on a date the caller has not acknowledged; nothing was decided.
+            return Results.Json(
+                new { error = SecurityCorrectionWindowException.Code, message = ex.Message, window = ex.Window },
+                jsonOptions,
+                statusCode: StatusCodes.Status409Conflict);
         }
         catch (SecurityMasterConcurrencyException ex)
         {

@@ -22,6 +22,8 @@ namespace Meridian.Ui.Shared.Services;
 // Schema compatibility, change history and the event-payload readers behind them.
 public sealed partial class SecurityMasterWorkbenchQueryService
 {
+    private const int HistoryDisplayLimit = 50;
+
     private static SecurityMasterChangeHistoryItemDto MapHistoryToLifecycleEvent(SecurityMasterEventEnvelope item)
     {
         var changedFields = ExtractChangedFields(item.Payload);
@@ -115,23 +117,24 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 
         // ADR-034: each economic event asserts its full state from its valid-from (recorded metadata, or
         // the state's own effective-from on events written before ADR-034) until the next later
-        // valid-from; an equal valid-from recorded later supersedes it. Events whose payload does not
+        // valid-from; an equal valid-from recorded later supersedes it. An identifier or display change
+        // asserts no terms and shows no period. Events whose payload does not
         // decode carry no valid time rather than a guessed one.
-        var validTimeInputs = new List<(long StreamVersion, DateTimeOffset RecordedAt, DateTimeOffset ValidFrom)>();
+        var validTimeInputs = new List<SecurityTermsEvent>();
         var parsedRecords = new Dictionary<long, SecurityEconomicDefinitionRecord?>();
         foreach (var envelope in ordered)
         {
             var parsed = TryParseHistoryRecord(envelope.Payload);
             parsedRecords[envelope.StreamVersion] = parsed;
             var validFrom = SecurityTermsValidTime.ReadValidFrom(envelope.Metadata) ?? parsed?.EffectiveFrom;
-            if (validFrom is { } assertedFrom)
+            if (parsed is not null && validFrom is { } assertedFrom)
             {
-                validTimeInputs.Add((envelope.StreamVersion, envelope.EventTimestamp, assertedFrom));
+                validTimeInputs.Add(new SecurityTermsEvent(envelope.StreamVersion, envelope.EventTimestamp, assertedFrom, parsed));
             }
         }
 
-        var validTime = SecurityTermsValidTime.Assign(validTimeInputs)
-            .ToDictionary(static item => item.StreamVersion);
+        var validTime = SecurityTermsValidTime.Place(validTimeInputs)
+            .ToDictionary(static item => item.Event.StreamVersion);
 
         foreach (var envelope in ordered)
         {
@@ -159,7 +162,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 ? "No structured field diff available."
                 : string.Join(", ", changedFields);
 
-            var assertion = validTime.GetValueOrDefault(envelope.StreamVersion);
+            var placement = validTime.GetValueOrDefault(envelope.StreamVersion);
+            var assertion = placement?.Assertion;
             items.Add(new SecurityMasterChangeHistoryItemDto(
                 ChangeId: $"{envelope.StreamVersion}:{envelope.EventType}",
                 StreamVersion: envelope.StreamVersion,
@@ -177,7 +181,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             {
                 ValidFromUtc = assertion?.ValidFrom,
                 ValidToUtc = assertion?.ValidTo,
-                SupersededByStreamVersion = assertion?.SupersededByStreamVersion
+                SupersededByStreamVersion = assertion?.SupersededByStreamVersion,
+                AssertsTerms = placement is null ? null : placement.Kind != SecurityTermsEventKind.IdentityOnly
             });
 
             if (currentRecord is not null)

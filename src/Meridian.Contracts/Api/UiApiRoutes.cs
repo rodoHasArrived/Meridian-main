@@ -534,6 +534,8 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchApprove = "/api/security-master/{securityId:guid}/workbench/approve";
     public const string SecurityMasterWorkbenchDiscard = "/api/security-master/{securityId:guid}/workbench/discard";
     public const string SecurityMasterWorkbenchPublish = "/api/security-master/{securityId:guid}/workbench/publish";
+    public const string SecurityMasterRevisionImpactPreview = "/api/security-master/{securityId:guid}/revisions/{revisionId:guid}/impact-preview";
+    public const string SecurityMasterWorkbenchCorrectionWindow = "/api/security-master/{securityId:guid}/workbench/revisions/{revisionId:guid}/correction-window";
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";

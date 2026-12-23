@@ -371,7 +371,7 @@ public static partial class SecurityMasterEndpoints
         /// Retrieves the event history (audit trail) for a security, including all amendments and state changes.
         /// </summary>
         /// <remarks>
-        /// <para>Query parameter <c>take</c> limits results (default: 100). Events are returned in ascending order by sequence.</para>
+        /// <para>Query parameter <c>take</c> limits results (default: 100). The newest events are returned, newest first.</para>
         /// <para>Returns 404 if the security has no event history.</para>
         /// <para>Supported event types: SecurityCreated, TermsAmended, SecurityDeactivated, IdentifierAdded, CorporateActionRecorded.</para>
         /// </remarks>

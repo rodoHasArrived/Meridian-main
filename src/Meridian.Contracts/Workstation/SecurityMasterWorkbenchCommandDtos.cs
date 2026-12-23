@@ -164,6 +164,12 @@ public sealed record ApproveSecurityMasterRevisionRequest(
     string? CorrelationId = null)
 {
     public string? ImpactReceiptId { get; init; }
+
+    /// <summary>
+    /// The end date of a correction bounded by a later terms change, exactly as
+    /// <see cref="SecurityCorrectionWindowDto.GovernsUntil"/> reported it. Required when there is one.
+    /// </summary>
+    public DateTimeOffset? AcknowledgedGovernsUntil { get; init; }
 }
 
 /// <summary>
@@ -181,6 +187,12 @@ public sealed record PublishSecurityMasterRevisionRequest(
     string? CorrelationId = null)
 {
     public string? ImpactReceiptId { get; init; }
+
+    /// <summary>
+    /// The end date of a correction bounded by a later terms change, exactly as
+    /// <see cref="SecurityCorrectionWindowDto.GovernsUntil"/> reported it. Required when there is one.
+    /// </summary>
+    public DateTimeOffset? AcknowledgedGovernsUntil { get; init; }
 }
 
 /// <summary>Result of a field edit / submit transition.</summary>
@@ -310,4 +322,19 @@ public sealed record SecurityMasterPendingRevisionDto(
 
     /// <summary>The source whose value the "Use B" draft adopts; null for ordinary revisions.</summary>
     public string? ConflictCandidateSource { get; init; }
+
+    /// <summary>One line describing a proposed new security, whose <see cref="FieldValue"/> is a whole document.</summary>
+    public string? ProposedSummary { get; init; }
+
+    /// <summary>When the change takes effect, as the drafter stated it.</summary>
+    public DateTimeOffset? EffectiveFrom { get; init; }
+
+    /// <summary>The approval workflow the revision was submitted to; null for a Draft.</summary>
+    public Guid? WorkflowId { get; init; }
+
+    /// <summary>Who drafted the revision. The row's <see cref="Actor"/> is whoever last moved it.</summary>
+    public string? DraftedBy { get; init; }
+
+    /// <summary>The impact receipt retained with the approval, which publication must reuse.</summary>
+    public string? ImpactReceiptId { get; init; }
 }

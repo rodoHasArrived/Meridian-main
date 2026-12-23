@@ -54,7 +54,7 @@ function DossierComparison({ entry }: { entry: SecurityMasterEntry }) {
 
   return <Card><CardHeader>
     <h2 className="card-title font-semibold">Source agreement</h2>
-    <CardDescription>What each streaming provider recorded for this instrument, and where their simultaneous observations differed by more than tolerance. No source is ranked or treated as correct.</CardDescription>
+    <CardDescription>What each streaming provider recorded for this ticker and which differences exceeded tolerance. No source is ranked or treated as correct.</CardDescription>
   </CardHeader><CardContent className="space-y-4">
     <div className="grid gap-3 md:grid-cols-3">
       <div className="space-y-1 text-sm"><label htmlFor={dateId}>Date (UTC)</label>
