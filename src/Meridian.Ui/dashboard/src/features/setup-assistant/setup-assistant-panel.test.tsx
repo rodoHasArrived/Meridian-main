@@ -254,6 +254,24 @@ describe("SetupAssistantPanel", () => {
     expect(api.assessUpgrade).toHaveBeenCalledTimes(1);
   });
 
+  it("removes a capability the operator added, and offers no removal for the goal's own", async () => {
+    const added = plan({
+      additionalCapabilityIds: ["live-execution", "investment-accounting"],
+      capabilities: plan().capabilities.map((item) => ({ ...item, isSelected: true }))
+    });
+    const api = fakeApi(added);
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Remove Live trading from my setup" }));
+
+    expect(api.update).toHaveBeenCalledWith({
+      profileId: null, additionalCapabilityIds: ["investment-accounting"], deferredPrerequisiteIds: null
+    });
+    // The goal includes investment accounting, so dropping the extra entry would change nothing.
+    expect(screen.queryByRole("button", { name: "Remove Investment accounting from my setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Local workstation from my setup" })).not.toBeInTheDocument();
+  });
+
   it("keeps the previous plan when a progress update fails", async () => {
     const api = fakeApi(plan());
     api.update.mockRejectedValueOnce(new Error("Unknown setup profile"));
