@@ -209,6 +209,20 @@ export interface ProviderConnectionEntitlementReport {
   staleAfterMinutes?: number;
 }
 
+export type ProviderConnectionRuntimeState = "Serving" | "ConfiguredNotServed" | "NotConfirmed" | "NotApplicable";
+
+/**
+ * Whether the adapter the host is running for one path acts for the connection. `NotConfirmed` means
+ * nothing proves which connection the adapter acts for; it is never evidence that it is this one.
+ */
+export interface ProviderConnectionRuntimePath {
+  path: "MarketData" | "AccountSync" | "OrderRouting" | "AccountingImport" | "StatementDownload";
+  state: ProviderConnectionRuntimeState;
+  reason: string;
+  /** The environment the running adapter uses, when it is known. */
+  environment?: string | null;
+}
+
 export interface ProviderConnectionCertificationSummary {
   status: string;
   lastRunAt: string | null;
@@ -233,6 +247,8 @@ export interface ProviderConnectionCapabilityReport {
   certification: ProviderConnectionCertificationSummary | null;
   capabilities: ProviderConnectionCapabilityRow[];
   notes: string[];
+  /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
+  runtime?: ProviderConnectionRuntimePath[] | null;
 }
 
 /** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
@@ -265,6 +281,8 @@ export interface ProviderInstitutionConnection {
   credentialEnvironment: string | null;
   /** The label as stated on this connection; null when none is stated. */
   statedInstitution: string | null;
+  /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
+  runtime?: ProviderConnectionRuntimePath[] | null;
 }
 
 /** One external account at the institution in one environment, and the connections that reach it. */

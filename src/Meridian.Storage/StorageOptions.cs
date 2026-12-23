@@ -108,6 +108,18 @@ public sealed class StorageOptions
     public IReadOnlyList<string>? ActiveSinks { get; init; }
 
     /// <summary>
+    /// Days a compressed copy of a committed write-ahead log segment is kept. Zero or less, the
+    /// default, keeps copies regardless of age. Copies that hold damaged records are never deleted.
+    /// </summary>
+    public int WalArchiveRetentionDays { get; init; }
+
+    /// <summary>
+    /// Most bytes of those copies to keep per workload, oldest deleted first. Zero or less, the
+    /// default, sets no limit.
+    /// </summary>
+    public long WalArchiveMaxBytes { get; init; }
+
+    /// <summary>
     /// Partition strategy for multi-dimensional partitioning.
     /// </summary>
     public PartitionStrategy? PartitionStrategy { get; init; }

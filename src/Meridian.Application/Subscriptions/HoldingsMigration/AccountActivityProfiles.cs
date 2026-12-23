@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
@@ -18,6 +17,52 @@ public static class AccountActivityProfiles
     public static AccountActivityProfileRecord CanonicalRecord { get; } =
         new(Canonical, 1, Hash(Canonical), "system", DateTimeOffset.UnixEpoch);
 
+    /// <summary>
+    /// OFX/QFX statements. Only codes with one meaning are mapped: short sales, capital-gain
+    /// distributions and untyped bank credits or debits reject their rows until a saved profile maps them.
+    /// </summary>
+    public static readonly AccountActivityProfile Ofx = new(
+        AccountActivitySchema.OfxProfileId,
+        "ofx",
+        OfxActivityReader.Columns.ToDictionary(column => column, column => column, StringComparer.Ordinal),
+        ActivityCashSignConvention.InflowPositive,
+        ActivityTypeValues: new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["BUY"] = "buy",
+            ["BUY.BUYTOOPEN"] = "buy",
+            ["SELL"] = "sell",
+            ["SELL.SELLTOCLOSE"] = "sell",
+            ["INCOME.DIV"] = "dividend",
+            ["INCOME.INTEREST"] = "interest",
+            ["INVEXPENSE"] = "fee",
+            ["MARGININTEREST"] = "fee",
+            ["RETOFCAP"] = "corporate_action",
+            ["SPLIT"] = "corporate_action",
+            ["SPLIT.FRACCASH"] = "corporate_action",
+            ["TRANSFER.IN"] = "transfer_in",
+            ["TRANSFER.OUT"] = "transfer_out",
+            ["BANK.INT.IN"] = "interest",
+            ["BANK.FEE.OUT"] = "fee",
+            ["BANK.SRVCHG.OUT"] = "fee",
+            ["BANK.DEP.IN"] = "deposit",
+            ["BANK.DIRECTDEP.IN"] = "deposit",
+            ["BANK.XFER.IN"] = "deposit",
+            ["BANK.XFER.OUT"] = "withdrawal",
+            ["BANK.ATM.OUT"] = "withdrawal",
+            ["BANK.CASH.OUT"] = "withdrawal",
+            ["BANK.CHECK.OUT"] = "withdrawal",
+            ["BANK.DIRECTDEBIT.OUT"] = "withdrawal",
+            ["BANK.PAYMENT.OUT"] = "withdrawal",
+            ["BANK.POS.OUT"] = "withdrawal",
+            ["BANK.REPEATPMT.OUT"] = "withdrawal"
+        });
+
+    public static AccountActivityProfileRecord OfxRecord { get; } =
+        new(Ofx, 1, Hash(Ofx), "system", DateTimeOffset.UnixEpoch);
+
+    /// <summary>Profiles that exist in every scope and cannot be redefined.</summary>
+    public static IReadOnlyList<AccountActivityProfileRecord> BuiltIn { get; } = [CanonicalRecord, OfxRecord];
+
     /// <summary>Returns every structural problem; an empty list means the profile may be saved.</summary>
     public static IReadOnlyList<string> Validate(AccountActivityProfile profile)
     {
@@ -25,8 +70,8 @@ public static class AccountActivityProfiles
         var errors = new List<string>();
         if (!HoldingsMigrationProfiles.IsValidProfileId(profile.ProfileId))
             errors.Add("Profile id must be 1-64 lowercase letters, digits or hyphens.");
-        if (string.Equals(profile.ProfileId, AccountActivitySchema.CanonicalProfileId, StringComparison.Ordinal))
-            errors.Add("The canonical v1 profile is built in and cannot be redefined.");
+        if (BuiltIn.Any(record => record.Profile.ProfileId == profile.ProfileId))
+            errors.Add($"Profile '{profile.ProfileId}' is built in and cannot be redefined.");
         if (string.IsNullOrWhiteSpace(profile.SourceSystem) || profile.SourceSystem.Length > 64)
             errors.Add("A source-system namespace (1-64 characters) is required.");
         if (profile.CashSign is not { } cashSign || !Enum.IsDefined(cashSign))
@@ -37,16 +82,8 @@ public static class AccountActivityProfiles
             errors.Add("The delimiter cannot be a quote, line break or null character.");
         if (profile.DecimalConvention == HoldingsDecimalConvention.Comma && profile.Delimiter == ',')
             errors.Add("A comma decimal cannot be read from a comma-delimited file.");
-        try
-        {
-            _ = DateOnly.MinValue.ToString(profile.DateFormat, CultureInfo.InvariantCulture);
-            if (string.IsNullOrWhiteSpace(profile.DateFormat))
-                errors.Add("A date format is required.");
-        }
-        catch (FormatException)
-        {
-            errors.Add("The date format is not a valid .NET exact date format.");
-        }
+        if (ExchangeDateFormat.Problem(profile.DateFormat) is { } dateProblem)
+            errors.Add(dateProblem);
 
         var columns = profile.Columns ?? new Dictionary<string, string>();
         var constants = profile.Constants ?? new Dictionary<string, string>();

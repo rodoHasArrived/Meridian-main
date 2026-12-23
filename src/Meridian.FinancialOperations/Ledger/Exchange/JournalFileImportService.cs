@@ -7,6 +7,18 @@ using static Meridian.Contracts.Text.TextPrimitives;
 namespace Meridian.FinancialOperations.Ledger.Exchange;
 
 /// <summary>
+/// Facts about one source journal that a delimited file cannot carry: the resolved Security Master
+/// identity of its instrument, and links to the evidence the journal was derived from. They are
+/// written on the draft and never take part in the journal's content hash, so a security merged or
+/// re-resolved later is not mistaken for a correction by the source.
+/// </summary>
+public sealed record JournalFileDraftContext(
+    IReadOnlyList<string> EvidenceLinks,
+    Guid? SecurityId = null,
+    string? SecurityDisplayName = null,
+    IReadOnlySet<string>? SecurityAccounts = null);
+
+/// <summary>
 /// Brings journals from an external (or another Meridian installation's) general ledger into the
 /// manual journal workbench. Three separated steps:
 /// <list type="number">
@@ -32,17 +44,19 @@ public sealed class JournalFileImportService(
         IReadOnlyDictionary<string, StagedJournalFileJournal> Staged,
         int UnattributedRejectedRows);
 
-    public async Task<JournalFileImportPreviewDto> PreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct = default)
-        => (await BuildPreviewAsync(request, ct).ConfigureAwait(false)).Preview;
+    public async Task<JournalFileImportPreviewDto> PreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct = default,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts = null)
+        => (await BuildPreviewAsync(request, contexts, ct).ConfigureAwait(false)).Preview;
 
     public async Task<JournalFileImportReceiptDto> AcceptAsync(AcceptJournalFileImportRequestDto request, CancellationToken ct = default,
-        IReadOnlyList<string>? reportGroupPrincipalIds = null)
+        IReadOnlyList<string>? reportGroupPrincipalIds = null,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Preview);
         if (string.IsNullOrWhiteSpace(request.ExpectedPreviewFingerprint))
             throw new ArgumentException("Acceptance requires the fingerprint of the preview that was reviewed.");
-        var state = await BuildPreviewAsync(request.Preview, ct).ConfigureAwait(false);
+        var state = await BuildPreviewAsync(request.Preview, contexts, ct).ConfigureAwait(false);
         var preview = state.Preview;
         if (!string.Equals(preview.PreviewFingerprint, request.ExpectedPreviewFingerprint.Trim(), StringComparison.Ordinal))
             throw new InvalidOperationException(
@@ -71,7 +85,7 @@ public sealed class JournalFileImportService(
                 continue;
             }
             var draft = BuildDraft(source, state.Staged[journal.ExternalJournalId], journal.ProposedJournalEntryId,
-                preview.FileSha256, preview.ProfileFingerprint);
+                preview.FileSha256, preview.ProfileFingerprint, contexts?.GetValueOrDefault(journal.ExternalJournalId));
             // Ordinary (untrusted) workbench save: the same validation, scope, audit and version
             // rules as an operator-entered draft. Drafts are created one journal at a time, each
             // with a deterministic identity, so an interruption leaves whole journals and a resumed
@@ -106,7 +120,8 @@ public sealed class JournalFileImportService(
             CurrencyTotals: preview.CurrencyTotals);
     }
 
-    private async Task<PreviewState> BuildPreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct)
+    private async Task<PreviewState> BuildPreviewAsync(PreviewJournalFileImportRequestDto request,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Profile);
@@ -208,7 +223,8 @@ public sealed class JournalFileImportService(
                 disposition = JournalFileJournalDispositionDto.Invalid;
             else
             {
-                var draft = BuildDraft(request, staged, proposedId, stagingResult.FileSha256, profileFingerprint);
+                var draft = BuildDraft(request, staged, proposedId, stagingResult.FileSha256, profileFingerprint,
+                    contexts?.GetValueOrDefault(staged.ExternalJournalId));
                 var validated = await workbench.ValidateDraftAsync(new ValidateManualJournalEntryDraftRequest(
                     draft, request.Actor, LedgerBookId: request.LedgerBookId, TenantId: request.TenantId, CompanyId: request.CompanyId), ct).ConfigureAwait(false);
                 foreach (var issue in validated.ValidationIssues.Where(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical))
@@ -257,13 +273,15 @@ public sealed class JournalFileImportService(
     }
 
     private static ManualJournalEntryDraftDto BuildDraft(PreviewJournalFileImportRequestDto request,
-        StagedJournalFileJournal staged, Guid journalEntryId, string fileSha256, string profileFingerprint)
+        StagedJournalFileJournal staged, Guid journalEntryId, string fileSha256, string profileFingerprint,
+        JournalFileDraftContext? context)
     {
         var profile = request.Profile;
         var identity = JournalFileStaging.SourceIdentity(profile.SourceNamespace, staged.ExternalJournalId);
         var currency = staged.Currency ?? throw new InvalidOperationException("A staged journal without one currency cannot become a draft.");
         var date = staged.AccountingDate ?? throw new InvalidOperationException("A staged journal without an accounting date cannot become a draft.");
         var memo = staged.Memo ?? $"Imported journal {staged.ExternalJournalId} ({profile.SourceNamespace})";
+        bool OnSecurity(string account) => context?.SecurityId is not null && context.SecurityAccounts?.Contains(account) == true;
         var lines = staged.Lines.Select((line, index) => new ManualJournalEntryLineDto(
             LineId: $"{index + 1:D4}-row{line.RowNumber.ToString(CultureInfo.InvariantCulture)}",
             Side: line.Side,
@@ -271,6 +289,8 @@ public sealed class JournalFileImportService(
             Currency: currency,
             AccountPath: line.AccountPath ?? throw new InvalidOperationException("An unmapped line cannot become a draft line."),
             EntityId: request.EntityId,
+            SecurityId: OnSecurity(line.ExternalAccount) ? context!.SecurityId : null,
+            SecurityDisplayName: OnSecurity(line.ExternalAccount) ? context!.SecurityDisplayName : null,
             Description: line.Memo)).ToArray();
         var epoch = DateTimeOffset.UnixEpoch;
         return new ManualJournalEntryDraftDto(
@@ -291,7 +311,7 @@ public sealed class JournalFileImportService(
             Version: 0,
             Lines: lines,
             EvidenceLinks: [JournalFileStaging.EvidenceLink(profile.SourceNamespace, staged.ExternalJournalId,
-                staged.ContentSha256, fileSha256, profile, profileFingerprint)],
+                staged.ContentSha256, fileSha256, profile, profileFingerprint), .. context?.EvidenceLinks ?? []],
             ValidationIssues: [],
             TreasuryContext: new TreasuryLedgerContextDto(EffectiveDate: date, IdempotencyKey: identity),
             TenantId: request.TenantId,

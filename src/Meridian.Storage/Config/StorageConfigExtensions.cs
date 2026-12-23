@@ -23,7 +23,9 @@ public static class StorageConfigExtensions
             RetentionDays = config.RetentionDays,
             MaxTotalBytes = config.MaxTotalMegabytes is null ? null : config.MaxTotalMegabytes * 1024L * 1024L,
             EnableParquetSink = config.EnableParquetSink,
-            ActiveSinks = config.Sinks
+            ActiveSinks = config.Sinks,
+            WalArchiveRetentionDays = config.WalArchiveRetentionDays ?? 0,
+            WalArchiveMaxBytes = config.WalArchiveMaxMegabytes * 1024L * 1024L ?? 0
         };
 
         return StorageProfilePresets.ApplyProfile(config.Profile, options);

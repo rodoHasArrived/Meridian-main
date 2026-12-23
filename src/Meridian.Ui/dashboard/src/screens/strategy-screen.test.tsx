@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { eligiblePromotionEvaluation } from "@/test/promotion-evaluation";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
 import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
@@ -112,29 +113,6 @@ function buildRunReviewPacket(operatorAcceptanceCriteria: string[] = []): Strate
     brokerageSync: null,
     workItems: [],
     warnings: []
-  };
-}
-
-function buildPromotionRunReviewPacket(): StrategyRunReviewPacket {
-  const packet = buildRunReviewPacket(["Review the retained Backtest-to-Paper source."]);
-  return {
-    ...packet,
-    runId: "run-2",
-    run: {
-      ...packet.run,
-      summary: {
-        ...packet.run.summary,
-        runId: "run-2",
-        strategyId: "strat-2",
-        strategyName: "Index Momentum",
-        mode: "Backtest",
-        status: "Completed"
-      },
-      evidenceLoop: {
-        ...packet.run.evidenceLoop!,
-        retainedEvidenceReferences: ["evidence://evidence-vault/ev-0123456789abcdef01234567"]
-      }
-    }
   };
 }
 
@@ -1154,21 +1132,7 @@ describe("StrategyScreen", () => {
   });
 
   it("submits the governed Paper approval with canonical checklist and exact retained evidence", async () => {
-    vi.spyOn(api, "evaluatePromotion").mockResolvedValue({
-      runId: "run-2",
-      strategyId: "run-2",
-      strategyName: "Index Momentum",
-      sourceMode: "backtest",
-      targetMode: "paper",
-      isEligible: true,
-      sharpeRatio: 1.25,
-      maxDrawdownPercent: -0.04,
-      totalReturn: 0.08,
-      reason: "Promotion gates passed.",
-      found: true,
-      ready: true
-    });
-    vi.mocked(api.getRunReviewPacket).mockResolvedValue(buildPromotionRunReviewPacket());
+    vi.spyOn(api, "evaluatePromotion").mockResolvedValue(eligiblePromotionEvaluation());
     vi.spyOn(api, "approvePromotion").mockResolvedValue({
       success: true,
       promotionId: "promotion-1",
@@ -1184,23 +1148,23 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
     await user.click(screen.getByRole("button", { name: /promote to paper/i }));
 
-    const acknowledgement = await screen.findByRole("checkbox", {
-      name: "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source."
-    });
+    const checks = await screen.findAllByRole("checkbox", { name: /^Confirm / });
     let approveButton = screen.getByRole("button", { name: /Approve Paper promotion unavailable:/i });
     expect(approveButton).toBeDisabled();
     expect(approveButton).toHaveAttribute(
       "title",
-      "Acknowledge the canonical checklist and retained source evidence before approving Paper promotion."
+      expect.stringMatching(/^Confirm "/)
     );
 
-    await user.click(acknowledgement);
+    for (const check of checks) await user.click(check);
+    await user.type(screen.getByLabelText("Why this strategy should start paper trading"), "Holds up out of sample.");
     approveButton = screen.getByRole("button", { name: "Approve Paper promotion from selected strategy run" });
     await user.click(approveButton);
 
     await waitFor(() => {
       expect(api.approvePromotion).toHaveBeenCalledWith(expect.objectContaining({
         runId: "run-2",
+        approvalReason: "Holds up out of sample.",
         approvalChecklist: [
           "DK1_TRUST_PACKET_REVIEWED",
           "RUN_LINEAGE_REVIEWED",
@@ -1222,21 +1186,7 @@ describe("StrategyScreen", () => {
   });
 
   it("keeps governed promotion review visible and locked while approval is pending", async () => {
-    vi.spyOn(api, "evaluatePromotion").mockResolvedValue({
-      runId: "run-2",
-      strategyId: "run-2",
-      strategyName: "Index Momentum",
-      sourceMode: "backtest",
-      targetMode: "paper",
-      isEligible: true,
-      sharpeRatio: 1.25,
-      maxDrawdownPercent: -0.04,
-      totalReturn: 0.08,
-      reason: "Promotion gates passed.",
-      found: true,
-      ready: true
-    });
-    vi.mocked(api.getRunReviewPacket).mockResolvedValue(buildPromotionRunReviewPacket());
+    vi.spyOn(api, "evaluatePromotion").mockResolvedValue(eligiblePromotionEvaluation());
     const pendingDecision = createDeferred<Awaited<ReturnType<typeof api.approvePromotion>>>();
     vi.spyOn(api, "approvePromotion").mockReturnValue(pendingDecision.promise);
 
@@ -1246,27 +1196,16 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
     await user.click(screen.getByRole("button", { name: /promote to paper/i }));
 
-    const acknowledgement = await screen.findByRole("checkbox", {
-      name: "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source."
-    });
-    await user.click(acknowledgement);
+    const checks = await screen.findAllByRole("checkbox", { name: /^Confirm / });
+    for (const check of checks) await user.click(check);
+    await user.type(screen.getByLabelText("Why this strategy should start paper trading"), "Holds up out of sample.");
     await user.click(screen.getByRole("button", { name: "Approve Paper promotion from selected strategy run" }));
 
     await waitFor(() => {
       expect(api.approvePromotion).toHaveBeenCalledTimes(1);
     });
-    expect(acknowledgement).toBeDisabled();
-    expect(acknowledgement).toHaveAttribute(
-      "title",
-      "Promotion approval is already running; wait before changing acknowledgement."
-    );
-    expect(acknowledgement).toHaveAttribute(
-      "aria-describedby",
-      "promote-paper-approval-acknowledgement-disabled-reason"
-    );
-    expect(acknowledgement).toHaveAccessibleDescription(
-      "Promotion approval is already running; wait before changing acknowledgement."
-    );
+    for (const check of checks) expect(check).toBeDisabled();
+    expect(screen.getByLabelText("Why this strategy should start paper trading")).toBeDisabled();
     expect(screen.getByRole("button", { name: /Approve Paper promotion unavailable: Promotion approval is already running/i }))
       .toHaveTextContent("Approving Paper promotion...");
     expect(screen.getByRole("button", {

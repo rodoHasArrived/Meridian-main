@@ -183,6 +183,12 @@ The strategy warms up over the slow window, consumes one ordered observation per
 
 `GET /api/execution/strategy-parity?accountId=...&runId=...` compares an authorized run with its authorized retained parent. It requires matching strategy/version/parameters, bar input, data provenance, execution realism, initial capital, universe and full ended-run evidence. It compares normalized fill sequences and net P&L within one cent. Missing evidence is `not-comparable`; mismatches are `observed-differences`. Agreement grants no promotion or live authority. Actual paper fills may differ from a replay even when the decision implementation is shared.
 
+`fills` compares filled orders with the parent backtest when both used the same strategy and parameters:
+orders are paired by symbol and side, within a day, over the dates both runs cover. It reports matched
+and unmatched orders, fill delay, price effect and commission difference. A run that retained only a
+summary has no fills to compare and is reported as `unassessed`, never as agreement. The comparison does
+not change the parity verdict. A paper-to-live evaluation repeats differences as a warning to acknowledge.
+
 The same report carries a `cost` block when execution assumptions are retained for the parent
 run, or for the run itself when it has no parent with them. It sets the flat slippage the
 research assumed (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's

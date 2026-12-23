@@ -343,6 +343,12 @@
           "notes": "Capture the Run scripts screen from the registered WPF shell catalog."
         },
         {
+          "title": "Workspaces",
+          "pageTag": "PanelWorkspace",
+          "captureName": "wpf-panel-workspace",
+          "notes": "Capture the Workspaces screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Batch backtest",
           "pageTag": "BatchBacktest",
           "captureName": "wpf-batch-backtest",

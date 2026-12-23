@@ -18,6 +18,10 @@ public sealed record AccountActivityRegisterSnapshot(string HeadHash, IReadOnlyL
     public IReadOnlyDictionary<string, AccountActivityRegisterEntry> Latest()
         => Entries.GroupBy(e => e.SourceTransactionId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.MaxBy(e => e.Sequence)!, StringComparer.Ordinal);
+
+    /// <summary>The latest observation of each transaction the source has not cancelled.</summary>
+    public IReadOnlyList<AccountActivityRegisterEntry> Effective()
+        => Latest().Values.Where(e => e.Cancellation is null).OrderBy(e => e.Sequence).ToArray();
 }
 
 /// <summary>
@@ -30,6 +34,8 @@ public static class AccountActivityStager
 {
     public const int MaxRows = 200_000;
     private const int MaxRevision = 1_000_000;
+    private const decimal MaxSplitTerm = 1_000_000m;
+    private const decimal MinSplitTerm = 0.000001m;
 
     /// <summary>
     /// Largest accepted magnitude for any quantity, price or amount. Products of two such values and
@@ -79,8 +85,8 @@ public static class AccountActivityStager
                 fileBlocked = true;
                 diagnostics.Add(new(null, null, "EmptyPopulation", HoldingsDiagnosticSeverity.Blocking, "The file holds no interpretable activity rows."));
             }
-            var effective = rows.Where(r => r.Disposition == ActivityRowDisposition.Accepted
-                && r.Classification is not (ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale)).ToArray();
+            var effective = rows.Where(r => r.IsEffective).ToArray();
+            var notInFile = fileBlocked ? [] : FindRetainedNotInFile(rows, applicable, diagnostics);
             var excluded = rows.Any(r => r.Disposition == ActivityRowDisposition.Rejected || r.Classification == ActivityRegisterClassification.Conflict);
             var status = fileBlocked ? ActivityStageStatus.Blocked : excluded ? ActivityStageStatus.ReadyWithExclusions : ActivityStageStatus.Ready;
             // Classification must precede draft eligibility. Keep the original measurements even on review.
@@ -103,7 +109,10 @@ public static class AccountActivityStager
             var stageHash = Sha256Digest.ComputeUtf8(string.Join('\n', AccountActivitySchema.SchemaId,
                 AccountActivitySchema.SchemaVersion.ToString(CultureInfo.InvariantCulture), sourceHash, profile.ProfileId,
                 profileRecord.Revision.ToString(CultureInfo.InvariantCulture), profileRecord.ProfileHash, applicable.HeadHash)
-                + (rows.Any(r => r.JournalPreview is not null) ? "\nmeasured-activity-v1" : string.Empty));
+                // A file staged before these readings existed must not return its earlier, narrower preview.
+                + (rows.Any(r => r.JournalPreview is not null) ? "\nmeasured-activity-v1" : string.Empty)
+                + (rows.Any(r => r.ActivityType == AccountActivityType.CorporateAction) ? "\ncorporate-action-v1" : string.Empty)
+                + (notInFile.Count > 0 ? "\nnot-in-file-v1" : string.Empty));
             var stageId = Sha256Digest.ComputeUtf8(tenantId + "\n" + companyId + "\n" + stageHash)[..32];
             var tradeDates = effective.Where(r => r.TradeDate is not null).Select(r => r.TradeDate!.Value).ToArray();
             return new AccountActivityStage(
@@ -117,13 +126,22 @@ public static class AccountActivityStager
                 rows.Where(r => r.Classification is not null)
                     .GroupBy(r => r.Classification!.Value.ToString(), StringComparer.Ordinal)
                     .OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
-                ComputeControlTotals(effective));
+                ComputeControlTotals(effective))
+            { NotInFile = notInFile.Count == 0 ? null : notInFile };
         }
 
-        var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
-                .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision),
-            MaxRows, "Activity files");
+        var conventions = new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+            .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision);
+        var isOfx = OfxActivityReader.IsOfx(content);
+        if (isOfx && (profile.ActivityTypeValues is not { Count: > 0 } || cashSign != ActivityCashSignConvention.InflowPositive))
+        {
+            fileBlocked = true;
+            diagnostics.Add(new(null, null, "ProfileNotForOfx", HoldingsDiagnosticSeverity.Blocking,
+                $"The file is OFX. Use '{AccountActivitySchema.OfxProfileId}', or a profile that maps OFX transaction codes and states InflowPositive cash."));
+            return Finish();
+        }
+        var table = isOfx ? OfxActivityReader.Read(content, conventions, MaxRows)
+            : ExchangeTableReader.Read(content, profile.Delimiter, conventions, MaxRows, "Activity files");
         ExchangeTableReader.AddNotes(table, diagnostics);
         if (table.FileIssue is { } fileIssue)
         {
@@ -136,7 +154,7 @@ public static class AccountActivityStager
         var bindings = new Dictionary<string, string>(profile.Columns, StringComparer.Ordinal);
         if (profile.ProfileId == AccountActivitySchema.CanonicalProfileId)
         {
-            foreach (var field in AccountActivitySchema.ComponentFields.Keys)
+            foreach (var field in AccountActivitySchema.ComponentFields.Keys.Concat(AccountActivitySchema.SplitFields))
                 if (headers.Contains(field, StringComparer.OrdinalIgnoreCase))
                     bindings[field] = field;
         }
@@ -263,6 +281,22 @@ public static class AccountActivityStager
                 Warn(field, "FieldIgnored", $"'{field}' on a {typeCode} row is not imported ({reason}); it is retained only in the source evidence.");
         }
 
+        (decimal?, decimal?) SplitRatio()
+        {
+            var from = Number(AccountActivitySchema.SplitFrom, required: false);
+            var to = Number(AccountActivitySchema.SplitTo, required: false);
+            if (from is null && to is null)
+                return (null, null);
+            if (from is null || to is null)
+                Block(AccountActivitySchema.SplitFrom, "IncompleteSplitRatio", "State both split_from and split_to, or neither.");
+            else if (from is < MinSplitTerm or > MaxSplitTerm || to is < MinSplitTerm or > MaxSplitTerm || from == to)
+                Block(AccountActivitySchema.SplitFrom, "InvalidSplitRatio",
+                    $"A split ratio needs two different numbers from {MinSplitTerm.ToString(CultureInfo.InvariantCulture)} to {MaxSplitTerm.ToString("N0", CultureInfo.InvariantCulture)}.");
+            else
+                return (from, to);
+            return (null, null);
+        }
+
         var version = FromColumn(AccountActivitySchema.SchemaVersionField);
         if (version is not null && version != AccountActivitySchema.SchemaVersion.ToString(CultureInfo.InvariantCulture))
             Block(AccountActivitySchema.SchemaVersionField, "UnsupportedSchemaVersion",
@@ -309,7 +343,7 @@ public static class AccountActivityStager
         }
 
         string? idType = null, instrumentId = null;
-        decimal? quantity = null, price = null, gross = null, fees = null, net = null;
+        decimal? quantity = null, price = null, gross = null, fees = null, net = null, splitFrom = null, splitTo = null;
         var measured = type == AccountActivityType.LoanRepayment
             || AccountActivitySchema.ComponentFields.Keys.Any(field => FromColumn(field) is not null);
         if (type is { } t)
@@ -318,7 +352,8 @@ public static class AccountActivityStager
             var isTrade = t is AccountActivityType.Buy or AccountActivityType.Sell;
             var isTransfer = t is AccountActivityType.TransferIn or AccountActivityType.TransferOut;
             var isExternalCash = t is AccountActivityType.Deposit or AccountActivityType.Withdrawal;
-            var instrumentRequired = isTrade || isTransfer || t == AccountActivityType.Dividend;
+            var isCorporateAction = t == AccountActivityType.CorporateAction;
+            var instrumentRequired = isTrade || isTransfer || isCorporateAction || t == AccountActivityType.Dividend;
 
             if (isExternalCash)
             {
@@ -343,9 +378,36 @@ public static class AccountActivityStager
                 else if (signed is { } q)
                     quantity = Math.Abs(q);
             }
-            else
+            else if (!isCorporateAction)
             {
                 Ignored(AccountActivitySchema.Quantity, typeCode, "it is not a change in units held");
+            }
+
+            if (isCorporateAction)
+            {
+                quantity = Number(AccountActivitySchema.Quantity, required: false);
+                if (Number(AccountActivitySchema.NetCashAmount, required: false) is { } cash)
+                {
+                    if (cash != 0m && cashSign == ActivityCashSignConvention.UnsignedByActivityType)
+                        Block(AccountActivitySchema.NetCashAmount, "AmbiguousCashDirection",
+                            "A corporate action can pay or charge cash, so an unsigned amount does not state its direction. State the cash as its own row.");
+                    else
+                        net = Normalize(t, cash, cashSign, Block);
+                }
+                if (quantity is null or 0m && net is null or 0m)
+                    Block(AccountActivitySchema.Quantity, "EmptyCorporateAction",
+                        "A corporate action must state the signed change in units held, the cash it moved, or both.");
+                (splitFrom, splitTo) = SplitRatio();
+                if (splitFrom is not null && FromColumn(AccountActivitySchema.Quantity) is null)
+                    Block(AccountActivitySchema.Quantity, "SplitWithoutUnits",
+                        "A row that states a ratio must state the change in units it caused; write 0 when none were delivered. State cash in lieu as its own row, without a ratio.");
+                foreach (var field in new[] { AccountActivitySchema.Price, AccountActivitySchema.GrossAmount, AccountActivitySchema.Fees })
+                    Ignored(field, typeCode, "only the change in units and the net cash are read");
+            }
+            else
+            {
+                foreach (var field in AccountActivitySchema.SplitFields)
+                    Ignored(field, typeCode, "only a corporate_action states a ratio");
             }
 
             if (isTransfer)
@@ -353,7 +415,7 @@ public static class AccountActivityStager
                 foreach (var field in new[] { AccountActivitySchema.Price, AccountActivitySchema.GrossAmount, AccountActivitySchema.Fees, AccountActivitySchema.NetCashAmount })
                     NotApplicable(field, typeCode + " (a security transfer moves no cash; state any cash as its own row)");
             }
-            else
+            else if (!isCorporateAction)
             {
                 if (isTrade)
                 {
@@ -419,7 +481,7 @@ public static class AccountActivityStager
         var staged = new StagedActivityRow(rowNumber, rejected ? ActivityRowDisposition.Rejected : ActivityRowDisposition.Accepted, null,
             type, accountId, tradeDate, settlementDate, idType, instrumentId, quantity, price, gross, fees, net, currency,
             transactionId, revision, null, null, values.ToArray())
-        { JournalPreview = preview };
+        { JournalPreview = preview, SplitFrom = splitFrom, SplitTo = splitTo };
         return rejected ? staged : staged with { ContentHash = ContentHash(staged) };
     }
 
@@ -562,6 +624,19 @@ public static class AccountActivityStager
                 rows[i] = row with { Classification = ActivityRegisterClassification.New };
                 continue;
             }
+            if (retained.Cancellation is { } cancellation)
+            {
+                var raises = row.SourceRevision > retained.SourceRevision;
+                rows[i] = raises
+                    ? row with { Classification = ActivityRegisterClassification.Revision, SupersedesContentHash = retained.ContentHash }
+                    : row with { Classification = ActivityRegisterClassification.Cancelled };
+                diagnostics.Add(raises
+                    ? new(row.RowNumber, AccountActivitySchema.SourceRevision, "ReinstatesCancelledActivity", HoldingsDiagnosticSeverity.Warning,
+                        $"Revision {row.SourceRevision} of '{row.SourceTransactionId}' reinstates a transaction retained as cancelled ({cancellation.Reason}). Both records stay in the register.")
+                    : new(row.RowNumber, AccountActivitySchema.SourceRevision, "RetainedAsCancelled", HoldingsDiagnosticSeverity.Warning,
+                        $"'{row.SourceTransactionId}' is retained as cancelled ({cancellation.Reason}). It is not retained again; raise its source revision to reinstate it."));
+                continue;
+            }
             if (retained.ContentHash == row.ContentHash)
             {
                 // A higher revision with the same content still advances the acknowledged revision,
@@ -592,6 +667,37 @@ public static class AccountActivityStager
         }
     }
 
+    /// <summary>
+    /// Retained transactions the source leaves out of a file that covers their trade date. Absence is reported,
+    /// never interpreted: a filtered export leaves transactions out as well.
+    /// </summary>
+    private static IReadOnlyList<RetainedActivityNotInFile> FindRetainedNotInFile(
+        List<StagedActivityRow> rows, AccountActivityRegisterSnapshot register, List<HoldingsDiagnostic> diagnostics)
+    {
+        var dates = rows.Where(r => r.Disposition != ActivityRowDisposition.Rejected).Select(r => r.TradeDate!.Value).ToArray();
+        if (dates.Length == 0 || register.Entries.Count == 0)
+            return [];
+        var (first, last) = (dates.Min(), dates.Max());
+        // A rejected row still shows that the source lists its transaction.
+        var listed = rows.Select(r => r.SourceTransactionId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var missing = register.Effective().Where(e => e.Row.TradeDate >= first && e.Row.TradeDate <= last && !listed.Contains(e.SourceTransactionId))
+            .OrderBy(e => e.Row.TradeDate).ThenBy(e => e.SourceTransactionId, StringComparer.Ordinal)
+            .Select(e => new RetainedActivityNotInFile(e.SourceTransactionId, e.SourceRevision, e.ContentHash, e.Row.ActivityType!.Value, e.Row.TradeDate!.Value,
+                e.Row.InstrumentIdType, e.Row.InstrumentId, e.Row.Quantity, e.Row.NetCashAmount, e.Row.Currency!)).ToArray();
+        if (missing.Length == 0)
+            return [];
+        var unreadable = rows.Count(r => r.SourceTransactionId is null);
+        if (unreadable > 0)
+        {
+            diagnostics.Add(new(null, AccountActivitySchema.SourceTransactionId, "AbsenceNotChecked", HoldingsDiagnosticSeverity.Warning,
+                $"{unreadable} rows have no readable transaction id, so whether the file leaves out retained transactions cannot be told. Correct those rows and restage."));
+            return [];
+        }
+        diagnostics.Add(new(null, AccountActivitySchema.SourceTransactionId, "RetainedActivityNotInFile", HoldingsDiagnosticSeverity.Warning,
+            $"{missing.Length} retained transactions dated {first:yyyy-MM-dd} to {last:yyyy-MM-dd} are not in this file. The source may have cancelled them, or the file may be a filtered export. They stay in the register unless you cancel them."));
+        return missing;
+    }
+
     private static string Describe(StagedActivityRow before, StagedActivityRow after)
     {
         var changes = new List<string>();
@@ -612,6 +718,8 @@ public static class AccountActivityStager
         Compare(AccountActivitySchema.Fees, before.Fees, after.Fees);
         Compare(AccountActivitySchema.NetCashAmount, before.NetCashAmount, after.NetCashAmount);
         Compare(AccountActivitySchema.Currency, before.Currency, after.Currency);
+        Compare(AccountActivitySchema.SplitFrom, before.SplitFrom, after.SplitFrom);
+        Compare(AccountActivitySchema.SplitTo, before.SplitTo, after.SplitTo);
         foreach (var (field, id) in AccountActivitySchema.ComponentFields)
             Compare(field, before.JournalPreview?.Components.SingleOrDefault(c => c.ComponentId == id)?.Amount,
                 after.JournalPreview?.Components.SingleOrDefault(c => c.ComponentId == id)?.Amount);
@@ -632,6 +740,9 @@ public static class AccountActivityStager
             Canonical(row.NetCashAmount), Canonical(row.Currency));
         if (row.JournalPreview is { } preview)
             content += "\n" + string.Join("\n", preview.Components.Select(c => c.ComponentId + "=" + Canonical(c.Amount)));
+        // Appended only when stated, so every hash retained before ratios existed stays valid.
+        if (row.SplitFrom is not null)
+            content += $"\nsplit={Canonical(row.SplitFrom)}:{Canonical(row.SplitTo)}";
         return Sha256Digest.ComputeUtf8(content);
     }
 

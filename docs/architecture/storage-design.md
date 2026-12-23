@@ -173,6 +173,8 @@ Storage responsibilities are split into services that keep data organized, searc
 
 Storage sinks describe the destinations the pipeline writes to. `StorageSinkRegistry` discovers available sinks, `CompositeSink` fans each event to JSONL/Parquet writers, and `ParquetConversionService` keeps the Parquet tier consistent with the JSONL master copy. Additional sinks (archives, exports, diagnostics) plug into the same registry so new storage targets can be added without touching the core pipeline.
 
+When one sink fails while another accepts, the pipeline still commits and truncates its WAL. `CompositeSink` therefore records what the failing sink missed in `_wal/{workload}/undelivered/{sink}` before its flush succeeds, and delivers it once that sink accepts writes again or after a restart. If the record cannot be written, the flush fails and the WAL commit waits. Delivery is at least once, and redelivered events can land after newer ones.
+
 ---
 
 ## Naming Convention Improvements
@@ -741,7 +743,7 @@ tiers outside the root) and groups them by what the files hold, decided by locat
 | `MarketData` | JSONL (any compression) and Parquet outside system and record-store directories | Market-data retention, subject to holds and retained dependents |
 | `FinancialAndOperationalRecords` | `MarketDataRetentionScope.ProtectedTopLevelDirectories` (`ledger`, `execution`, `reconciliation`, `portfolios`, ...) | Their owning domains; never market-data retention |
 | `LifecycleEvidence` | `_lifecycle` (holds, receipts, working-set manifests) | Kept as evidence |
-| `WriteAheadLog` | `_wal`, `wal` | The storage pipeline |
+| `WriteAheadLog` | `_wal`, `wal`; archived segments and events undelivered to a sink are listed separately | The storage pipeline; archives by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes` |
 | `SystemState` | Other `_`/`.` directories (catalog, dedup, temp) | The storage pipeline |
 | `Unclassified` | Other files in the market-data area (sidecars, staging, locks) | — |
 

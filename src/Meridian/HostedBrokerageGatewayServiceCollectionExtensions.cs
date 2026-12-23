@@ -52,10 +52,7 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
 #if IBAPI
         // Only an official-vendor build wires a transport; non-vendor builds remain fail-closed.
         services.TryAddSingleton<EnhancedIBConnectionManager>(sp =>
-        {
-            var options = sp.GetService<Meridian.Core.Config.IBOptions>() ?? new Meridian.Core.Config.IBOptions();
-            return new EnhancedIBConnectionManager(new IBCallbackRouter(), options.Host, options.Port, options.ClientId);
-        });
+            sp.GetRequiredService<Meridian.Infrastructure.Adapters.Core.ProviderFactory>().CreateIbDataServicesConnection());
         services.TryAddSingleton<IBDataServices>(sp => new IBDataServices(
             sp.GetRequiredService<EnhancedIBConnectionManager>(),
             new IBDurableResultProjector(sp.GetRequiredService<IBDurableResultStore>())));
@@ -67,6 +64,8 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBrokerageAccountCatalog, IBBrokerageSyncAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBrokeragePortfolioSync, IBBrokerageSyncAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBrokerageActivitySync, IBBrokerageSyncAdapter>());
+
+        services.TryAddSingleton<Meridian.Application.ProviderRouting.IProviderRuntimeBindingSource, HostedProviderRuntimeBindingSource>();
 
         RegisterOptionalStockSharpGateway(services);
 
@@ -119,9 +118,17 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
     private sealed class AlpacaBrokerageSyncAdapter(AlpacaBrokerageGateway gateway) :
         IBrokerageAccountCatalog,
         IBrokeragePortfolioSync,
-        IBrokerageActivitySync, IBrokerageSyncEnvironment
+        IBrokerageActivitySync, IBrokerageSyncEnvironment, IBrokerageConnectionState, IBrokerageAccountIdentity
     {
         public string SyncEnvironment => ((IBrokerageSyncEnvironment)_portfolioSync).SyncEnvironment;
+
+        // Lets a reader see which account the shared gateway reached without reaching the gateway itself.
+        public long ConnectionGeneration => gateway.ConnectionGeneration;
+        public bool IsExecutionStreamHealthy => gateway.IsExecutionStreamHealthy;
+        public string? ScopeIdentity => gateway.ScopeIdentity;
+        public bool IsVerifiedPaperSession => ((IBrokerageConnectionState)gateway).IsVerifiedPaperSession;
+        public string? VerifiedDispatchAccountId => gateway.VerifiedDispatchAccountId;
+        public bool IdentifiesConnectedAccount(string externalAccountId) => gateway.IdentifiesConnectedAccount(externalAccountId);
 
         private readonly IBrokerageAccountCatalog _accountCatalog = gateway;
         private readonly IBrokeragePortfolioSync _portfolioSync = gateway;
@@ -157,9 +164,16 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
     private sealed class IBBrokerageSyncAdapter(IBBrokerageGateway gateway) :
         IBrokerageAccountCatalog,
         IBrokeragePortfolioSync,
-        IBrokerageActivitySync, IBrokerageSyncEnvironment
+        IBrokerageActivitySync, IBrokerageSyncEnvironment, IBrokerageConnectionState
     {
         public string SyncEnvironment => ((IBrokerageSyncEnvironment)_portfolioSync).SyncEnvironment;
+
+        // Lets a reader see which account the shared gateway reached without reaching the gateway itself.
+        public long ConnectionGeneration => gateway.ConnectionGeneration;
+        public bool IsExecutionStreamHealthy => gateway.IsExecutionStreamHealthy;
+        public string? ScopeIdentity => gateway.ScopeIdentity;
+        public bool IsVerifiedPaperSession => ((IBrokerageConnectionState)gateway).IsVerifiedPaperSession;
+        public string? VerifiedDispatchAccountId => gateway.VerifiedDispatchAccountId;
 
         private readonly IBrokerageAccountCatalog _accountCatalog = gateway;
         private readonly IBrokeragePortfolioSync _portfolioSync = gateway;

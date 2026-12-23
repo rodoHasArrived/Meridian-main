@@ -1,0 +1,4019 @@
+{
+  "description": "Shared by the browser (Vitest) and desktop (xUnit) panel workspace codecs and context resolvers. Expected results were reviewed by hand; change both implementations together.",
+  "decode": [
+    {
+      "name": "a complete workspace opens unchanged",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "text that is not JSON is refused",
+      "content": "{\"schemaVersion\":1,",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "malformed"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "a JSON list is refused",
+      "content": "[]",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "malformed"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "a missing version is refused",
+      "content": "{\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "unsupported-version"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "a fractional version is refused",
+      "content": "{\"schemaVersion\":1.5,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "unsupported-version"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "a newer version is refused and left alone",
+      "content": "{\"schemaVersion\":2,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "newer-version"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "a missing identity is refused",
+      "content": "{\"schemaVersion\":1,\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "malformed"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "oversized content is refused",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "rejected",
+        "issues": [
+          "too-large"
+        ],
+        "document": null
+      }
+    },
+    {
+      "name": "permissions, actions and order intent added to a layout are dropped",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"},\"orderIntent\":{\"side\":\"buy\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{},\"actions\":[{\"id\":\"buy\",\"kind\":\"execute\"}]},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false,\"permissions\":[\"ExecuteTrades\"]}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "unknown-field permissions",
+          "unknown-field groups[0].context.orderIntent",
+          "unknown-field panels[0].actions"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a panel type this build does not have keeps its place",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"credit-curve\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "missing-capability panels[1].type"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "credit-curve",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a repeated panel is left out once",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "duplicate-panel panels[3]"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a panel without an identity is left out",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}},{\"type\":\"price-history\"}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-panel panels[3]"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a missing group blocks the panel's context instead of falling back",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"asOf\":\"2025-06-30\"},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-z\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "unknown-group panels[1].groupId"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {
+            "asOf": "2025-06-30"
+          },
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": null,
+              "overrides": {},
+              "unresolved": [
+                "instrument",
+                "asOf"
+              ]
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an unreadable instrument identity is marked unresolved",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"CTSO\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context groups[0].context.instrument"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {},
+              "unresolved": [
+                "instrument"
+              ]
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an unreadable account at workspace level is marked unresolved",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"account\":{\"id\":\"not-a-guid\",\"label\":\"Main\"}},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context context.account"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "unresolved": [
+            "account"
+          ],
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an empty GUID is not an identity",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"account\":{\"id\":\"00000000-0000-0000-0000-000000000000\",\"label\":\"Main\"}},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context context.account"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "unresolved": [
+            "account"
+          ],
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an impossible calendar date is marked unresolved",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"asOf\":\"2025-02-30\"},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context context.asOf"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "unresolved": [
+            "asOf"
+          ],
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a reversed date range is marked unresolved",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"dateRange\":{\"from\":\"2025-03-01\",\"to\":\"2025-02-01\"}},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context context.dateRange"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "unresolved": [
+            "dateRange"
+          ],
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "context that is not an object blocks every dimension",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":\"all\"}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-context groups[0].context"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {},
+              "unresolved": [
+                "instrument",
+                "portfolio",
+                "account",
+                "strategy",
+                "dateRange",
+                "asOf",
+                "dataset"
+              ]
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an override the panel cannot use is left out",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{\"portfolio\":{\"id\":\"fund-1\",\"label\":\"Fund 1\"}}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "unsupported-context panels[1].overrides.portfolio"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "saved unresolved markers are kept",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}},\"unresolved\":[\"asOf\",\"colour\"]}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              },
+              "unresolved": [
+                "asOf"
+              ]
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "identities are stored in lower case",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{\"account\":{\"id\":\"22222222-2222-4222-8222-222222222222\",\"label\":\" Main \"}},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {
+            "account": {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "label": "Main"
+            }
+          },
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a missing arrangement is rebuilt with every panel",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-rebuilt layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "tabs",
+            "id": "tabs-1",
+            "panelIds": [
+              "finder",
+              "terms",
+              "prices"
+            ],
+            "activePanelId": "finder"
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an unknown arrangement node is rebuilt with every panel",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"floating\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-rebuilt layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "tabs",
+            "id": "tabs-1",
+            "panelIds": [
+              "finder",
+              "terms",
+              "prices"
+            ],
+            "activePanelId": "finder"
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an arrangement nested too deeply is rebuilt",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"}]}]}]}]}]}]}]}]}]},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-rebuilt layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "tabs",
+            "id": "tabs-1",
+            "panelIds": [
+              "finder",
+              "terms",
+              "prices"
+            ],
+            "activePanelId": "finder"
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "bad sizes become equal shares",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0,-1],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.5,
+              0.5
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "sizes are scaled to a whole",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[1,3],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.25,
+              0.75
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a pane too small to use is widened",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.001,0.999],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.0477,
+              0.9523
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a panel placed twice keeps its first place",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"finder\",\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an empty side of a split is closed",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"ghost\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired layout",
+          "orphan-panel layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "tabs",
+            "id": "right",
+            "panelIds": [
+              "terms",
+              "prices",
+              "finder"
+            ],
+            "activePanelId": "terms"
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a panel with no place joins the first group of tabs",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "orphan-panel layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder",
+                  "prices"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a missing active tab falls back to the first",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"ghost\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "repeated tab group names are made unique",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "tabs-1",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a collapsed group and inspector are kept",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\",\"collapsed\":true},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":true}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder",
+                "collapsed": true
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": true
+        }
+      }
+    },
+    {
+      "name": "a maximized panel that is gone is cleared",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":\"ghost\",\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired maximizedPanelId"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an unusable name is replaced",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"  \",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-name name"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Untitled workspace",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a name with control characters is replaced",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Re\\u0085search\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-name name"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Untitled workspace",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an unknown template cannot be used for reset",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":\"day-trading\",\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "unknown-template templateId"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "panels past the limit are left out",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"p-0\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-1\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-2\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-3\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-4\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-5\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-6\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-7\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-8\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-9\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-10\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-11\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-12\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-13\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-14\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-15\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-16\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-17\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-18\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-19\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-20\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-21\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-22\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-23\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-24\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}},{\"id\":\"p-25\",\"type\":\"risk-controls\",\"groupId\":null,\"overrides\":{}}],\"layout\":null,\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-panel panels[24]",
+          "invalid-panel panels[25]",
+          "layout-rebuilt layout"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "p-0",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-1",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-2",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-3",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-4",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-5",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-6",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-7",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-8",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-9",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-10",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-11",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-12",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-13",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-14",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-15",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-16",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-17",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-18",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-19",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-20",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-21",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-22",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "p-23",
+              "type": "risk-controls",
+              "groupId": null,
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "tabs",
+            "id": "tabs-1",
+            "panelIds": [
+              "p-0",
+              "p-1",
+              "p-2",
+              "p-3",
+              "p-4",
+              "p-5",
+              "p-6",
+              "p-7",
+              "p-8",
+              "p-9",
+              "p-10",
+              "p-11",
+              "p-12",
+              "p-13",
+              "p-14",
+              "p-15",
+              "p-16",
+              "p-17",
+              "p-18",
+              "p-19",
+              "p-20",
+              "p-21",
+              "p-22",
+              "p-23"
+            ],
+            "activePanelId": "p-0"
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "groups past the limit are left out",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"g-0\",\"name\":\"G0\",\"context\":{}},{\"id\":\"g-1\",\"name\":\"G1\",\"context\":{}},{\"id\":\"g-2\",\"name\":\"G2\",\"context\":{}},{\"id\":\"g-3\",\"name\":\"G3\",\"context\":{}},{\"id\":\"g-4\",\"name\":\"G4\",\"context\":{}},{\"id\":\"g-5\",\"name\":\"G5\",\"context\":{}},{\"id\":\"g-6\",\"name\":\"G6\",\"context\":{}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "invalid-group groups[6]",
+          "unknown-group panels[0].groupId",
+          "unknown-group panels[1].groupId",
+          "unknown-group panels[2].groupId"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "g-0",
+              "name": "G0",
+              "context": {}
+            },
+            {
+              "id": "g-1",
+              "name": "G1",
+              "context": {}
+            },
+            {
+              "id": "g-2",
+              "name": "G2",
+              "context": {}
+            },
+            {
+              "id": "g-3",
+              "name": "G3",
+              "context": {}
+            },
+            {
+              "id": "g-4",
+              "name": "G4",
+              "context": {}
+            },
+            {
+              "id": "g-5",
+              "name": "G5",
+              "context": {}
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": null,
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": null,
+              "overrides": {},
+              "unresolved": [
+                "instrument",
+                "asOf"
+              ]
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": null,
+              "overrides": {},
+              "unresolved": [
+                "instrument",
+                "dateRange",
+                "asOf"
+              ]
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "an empty workspace is allowed",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[],\"layout\":null,\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [],
+          "layout": null,
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a separate window keeps its place, size and inner arrangement",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"windows\":[{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"split\",\"orientation\":\"column\",\"sizes\":[0.5,0.5],\"children\":[{\"type\":\"tabs\",\"id\":\"tabs-1\",\"panelIds\":[\"prices\"],\"activePanelId\":\"prices\"},{\"type\":\"tabs\",\"id\":\"tabs-2\",\"panelIds\":[\"terms\"],\"activePanelId\":\"terms\"}]}}],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "windows": [
+            {
+              "left": -1200,
+              "top": 80,
+              "width": 640,
+              "height": 480,
+              "layout": {
+                "type": "split",
+                "orientation": "column",
+                "sizes": [
+                  0.5,
+                  0.5
+                ],
+                "children": [
+                  {
+                    "type": "tabs",
+                    "id": "tabs-1",
+                    "panelIds": [
+                      "prices"
+                    ],
+                    "activePanelId": "prices"
+                  },
+                  {
+                    "type": "tabs",
+                    "id": "tabs-2",
+                    "panelIds": [
+                      "terms"
+                    ],
+                    "activePanelId": "terms"
+                  }
+                ]
+              }
+            }
+          ],
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "window positions are stored as whole pixels",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"windows\":[{\"left\":-0.2,\"top\":10.5,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-1\",\"panelIds\":[\"prices\"],\"activePanelId\":\"prices\"}}],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "ok",
+        "issues": [],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "windows": [
+            {
+              "left": 0,
+              "top": 11,
+              "width": 640,
+              "height": 480,
+              "layout": {
+                "type": "tabs",
+                "id": "tabs-1",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              }
+            }
+          ],
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a window that cannot be read leaves its panels in the main window",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"windows\":[{\"left\":-1200,\"top\":80,\"width\":0,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-1\",\"panelIds\":[\"prices\"],\"activePanelId\":\"prices\"}},{\"left\":\"x\",\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-2\",\"panelIds\":[\"terms\"],\"activePanelId\":\"terms\"}},{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"grid\"}},{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-3\",\"panelIds\":[\"gone\"],\"activePanelId\":\"gone\"}},7],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired windows[0]",
+          "layout-repaired windows[1]",
+          "layout-repaired windows[2]",
+          "layout-repaired windows[3]",
+          "layout-repaired windows[4]"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "a panel is in one window only and its groups have their own names",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"windows\":[{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"prices\"],\"activePanelId\":\"prices\"}},{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-1\",\"panelIds\":[\"prices\",\"terms\"],\"activePanelId\":\"prices\"}}],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "layout-repaired windows[0]",
+          "layout-repaired windows[1]"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "windows": [
+            {
+              "left": -1200,
+              "top": 80,
+              "width": 640,
+              "height": 480,
+              "layout": {
+                "type": "tabs",
+                "id": "tabs-1",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              }
+            },
+            {
+              "left": -1200,
+              "top": 80,
+              "width": 640,
+              "height": 480,
+              "layout": {
+                "type": "tabs",
+                "id": "tabs-2",
+                "panelIds": [
+                  "terms"
+                ],
+                "activePanelId": "terms"
+              }
+            }
+          ],
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    },
+    {
+      "name": "actions added to a window are dropped",
+      "content": "{\"schemaVersion\":1,\"workspaceId\":\"ws-1\",\"name\":\"Research\",\"description\":null,\"templateId\":null,\"context\":{},\"groups\":[{\"id\":\"group-a\",\"name\":\"Group A\",\"context\":{\"instrument\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"label\":\"Contoso 4.5% 2031\",\"symbol\":\"CTSO\"}}}],\"panels\":[{\"id\":\"finder\",\"type\":\"instrument-finder\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"terms\",\"type\":\"contract-terms\",\"groupId\":\"group-a\",\"overrides\":{}},{\"id\":\"prices\",\"type\":\"price-history\",\"groupId\":\"group-a\",\"overrides\":{}}],\"layout\":{\"type\":\"split\",\"orientation\":\"row\",\"sizes\":[0.3,0.7],\"children\":[{\"type\":\"tabs\",\"id\":\"left\",\"panelIds\":[\"finder\"],\"activePanelId\":\"finder\"},{\"type\":\"tabs\",\"id\":\"right\",\"panelIds\":[\"terms\",\"prices\"],\"activePanelId\":\"terms\"}]},\"windows\":[{\"left\":-1200,\"top\":80,\"width\":640,\"height\":480,\"layout\":{\"type\":\"tabs\",\"id\":\"tabs-1\",\"panelIds\":[\"prices\"],\"activePanelId\":\"prices\"},\"onOpen\":\"submit-order\"}],\"maximizedPanelId\":null,\"inspectorCollapsed\":false}",
+      "expected": {
+        "status": "recovered",
+        "issues": [
+          "unknown-field windows[0].onOpen"
+        ],
+        "document": {
+          "schemaVersion": 1,
+          "workspaceId": "ws-1",
+          "name": "Research",
+          "description": null,
+          "templateId": null,
+          "context": {},
+          "groups": [
+            {
+              "id": "group-a",
+              "name": "Group A",
+              "context": {
+                "instrument": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "label": "Contoso 4.5% 2031",
+                  "symbol": "CTSO"
+                }
+              }
+            }
+          ],
+          "panels": [
+            {
+              "id": "finder",
+              "type": "instrument-finder",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "terms",
+              "type": "contract-terms",
+              "groupId": "group-a",
+              "overrides": {}
+            },
+            {
+              "id": "prices",
+              "type": "price-history",
+              "groupId": "group-a",
+              "overrides": {}
+            }
+          ],
+          "layout": {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.3,
+              0.7
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right",
+                "panelIds": [
+                  "terms",
+                  "prices"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          "windows": [
+            {
+              "left": -1200,
+              "top": 80,
+              "width": 640,
+              "height": 480,
+              "layout": {
+                "type": "tabs",
+                "id": "tabs-1",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              }
+            }
+          ],
+          "maximizedPanelId": null,
+          "inspectorCollapsed": false
+        }
+      }
+    }
+  ],
+  "resolve": [
+    {
+      "name": "a linked panel inherits from its group",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        },
+        "dimensions": [
+          "instrument inherited group"
+        ]
+      }
+    },
+    {
+      "name": "the group wins over the workspace",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "instrument": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Fabrikam"
+          },
+          "asOf": "2025-06-30"
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "asOf": "2025-06-30"
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "asOf inherited workspace"
+        ]
+      }
+    },
+    {
+      "name": "a panel override wins over its group",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {
+          "instrument": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Fabrikam"
+          }
+        }
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Fabrikam"
+          }
+        },
+        "dimensions": [
+          "instrument overridden panel"
+        ]
+      }
+    },
+    {
+      "name": "an independent panel ignores the group",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2025-06-30"
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": false,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {
+          "asOf": "2025-06-30"
+        },
+        "dimensions": [
+          "instrument unresolved none missing",
+          "asOf inherited workspace"
+        ]
+      }
+    },
+    {
+      "name": "a required value that is missing blocks loading",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {}
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {},
+        "dimensions": [
+          "instrument unresolved none missing"
+        ]
+      }
+    },
+    {
+      "name": "context a panel cannot apply is reported, not hidden",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2025-06-30",
+          "account": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "label": "Main"
+          }
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "account-positions",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "account": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "label": "Main"
+          }
+        },
+        "dimensions": [
+          "instrument unsupported group",
+          "account inherited workspace",
+          "asOf unsupported workspace"
+        ]
+      }
+    },
+    {
+      "name": "a lost group value blocks instead of using the workspace value",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "instrument": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "label": "Fabrikam"
+          }
+        }
+      },
+      "group": {
+        "context": {},
+        "unresolved": [
+          "instrument"
+        ]
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {},
+        "dimensions": [
+          "instrument unresolved group not-restored"
+        ]
+      }
+    },
+    {
+      "name": "a lost workspace value blocks an optional dimension",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {},
+        "unresolved": [
+          "account"
+        ]
+      },
+      "group": {
+        "context": {}
+      },
+      "panel": {
+        "type": "reconciliation-breaks",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {},
+        "dimensions": [
+          "account unresolved workspace not-restored"
+        ]
+      }
+    },
+    {
+      "name": "a lost value the panel does not use does not block it",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {},
+        "unresolved": [
+          "account"
+        ]
+      },
+      "group": {
+        "context": {}
+      },
+      "panel": {
+        "type": "instrument-finder",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {},
+        "dimensions": [
+          "account unsupported workspace"
+        ]
+      }
+    },
+    {
+      "name": "a lost panel value blocks even when the group has one",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "asOf": "2025-06-30"
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {},
+        "unresolved": [
+          "asOf"
+        ]
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "asOf unresolved panel not-restored"
+        ]
+      }
+    },
+    {
+      "name": "a stale instrument is unresolved",
+      "today": "2026-01-15",
+      "staleIdentities": [
+        "instrument:11111111-1111-4111-8111-111111111111"
+      ],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {},
+        "dimensions": [
+          "instrument unresolved group stale-identity"
+        ]
+      }
+    },
+    {
+      "name": "a stale run does not condemn its strategy's other runs",
+      "today": "2026-01-15",
+      "staleIdentities": [
+        "strategy:s-1|run-1"
+      ],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "strategy": {
+            "id": "s-1",
+            "label": "Carry",
+            "runId": "run-2"
+          }
+        }
+      },
+      "panel": {
+        "type": "run-performance",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "strategy": {
+            "id": "s-1",
+            "label": "Carry",
+            "runId": "run-2"
+          }
+        },
+        "dimensions": [
+          "strategy inherited group"
+        ]
+      }
+    },
+    {
+      "name": "an as-of date in the future is unresolved",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2026-01-16"
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "asOf unresolved workspace as-of-in-future"
+        ]
+      }
+    },
+    {
+      "name": "today is a valid as-of date",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2026-01-15"
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "contract-terms",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "asOf": "2026-01-15"
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "asOf inherited workspace"
+        ]
+      }
+    },
+    {
+      "name": "a range that starts after the as-of date is unresolved",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2025-06-30",
+          "dateRange": {
+            "from": "2025-07-01",
+            "to": "2025-12-31"
+          }
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "price-history",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "asOf": "2025-06-30"
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "dateRange unresolved workspace range-after-as-of",
+          "asOf inherited workspace"
+        ]
+      }
+    },
+    {
+      "name": "a range that crosses the as-of date still applies",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2025-06-30",
+          "dateRange": {
+            "from": "2025-01-01",
+            "to": "2025-12-31"
+          }
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "price-history",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "dateRange": {
+            "from": "2025-01-01",
+            "to": "2025-12-31"
+          },
+          "asOf": "2025-06-30"
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "dateRange inherited workspace",
+          "asOf inherited workspace"
+        ]
+      }
+    },
+    {
+      "name": "a range is not compared with an as-of date the panel ignores",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {
+          "asOf": "2025-06-30",
+          "dateRange": {
+            "from": "2025-07-01",
+            "to": "2025-12-31"
+          }
+        }
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "financial-events",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": true,
+        "values": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          },
+          "dateRange": {
+            "from": "2025-07-01",
+            "to": "2025-12-31"
+          }
+        },
+        "dimensions": [
+          "instrument inherited group",
+          "dateRange inherited workspace",
+          "asOf unsupported workspace"
+        ]
+      }
+    },
+    {
+      "name": "a missing capability never loads",
+      "today": "2026-01-15",
+      "staleIdentities": [],
+      "workspace": {
+        "context": {}
+      },
+      "group": {
+        "context": {
+          "instrument": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "label": "Contoso",
+            "symbol": "CTSO"
+          }
+        }
+      },
+      "panel": {
+        "type": "credit-curve",
+        "linked": true,
+        "overrides": {}
+      },
+      "expected": {
+        "canLoad": false,
+        "values": {},
+        "dimensions": [
+          "instrument unsupported group"
+        ]
+      }
+    }
+  ]
+}

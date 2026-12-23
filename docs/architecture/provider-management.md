@@ -562,6 +562,9 @@ Tracks per-provider latency with full percentile histograms:
 
 **Location:** `src/Meridian.DataIntegration/Monitoring/ProviderDegradationScorer.cs`
 
+**Scoring rules:** `src/Meridian.FSharp/Operations/ProviderDegradationScoring.fs` (pure F#; the C# class supplies
+telemetry and explanations)
+
 Computes a composite health/degradation score (0.0 = fully healthy, 1.0 = fully degraded) per provider by combining four weighted components:
 
 | Component | Weight | Score Inputs |
@@ -757,8 +760,8 @@ UI-side health monitoring service:
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/provider-routing/connections` | GET | Configured provider-routing connections with safe credential references and production-ready state |
-| `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. Configuration only; no institution is contacted |
-| `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Configuration only; no institution is contacted |
+| `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. `runtime` says whether this host's running market-data, sync and order adapters act for the connection. No institution is contacted |
+| `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
 | `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
@@ -770,6 +773,13 @@ for its primary; the router and the institution view both read it. Under `SameIn
 defers to `ProviderInstitutionIdentity`, which requires the same stated institution, the same
 external account, the same environment and the same owner, and never infers an institution.
 `SameInstitutionOnly` ranks between `HealthAwareFailover` and `NoAutomaticFailover` in strictness.
+
+`ProviderConnectionRuntimeService` answers whether the running host uses a connection. Adapters are
+created per provider family, so it reports each path on its own: market data from
+`ProviderRuntimeProvenance`, account sync from the host's runtime credential selection, and orders
+from `BrokerageConfiguration` and the account the gateway is connected to. The composing host
+supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
+evidence from the running adapter, never on configuration alone.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the

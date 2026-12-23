@@ -307,10 +307,6 @@ public sealed class DiagnosticBundleServiceTests : IDisposable
             "Flush error for JsonlWriter: password=shutdown-secret accountNumber=ACCT-919191"
         ],
         FlushableComponentCount: 2,
-        DisposableComponentCount: 1,
-        CallbackCount: 1,
-        DuplicateRequestCount: 0,
-        LastDuplicateRequestAtUtc: null,
         LastUpdatedAtUtc: DateTimeOffset.UtcNow);
 
     private static IReadOnlyCollection<ProviderConnectionDiagnosticSnapshot> CreateProviderConnectionDiagnosticsWithSecrets() =>

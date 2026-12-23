@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingClose;
@@ -26,6 +27,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
     private readonly IPrivateCapitalCloseCockpitService? _privateCapitalCloseCockpitService;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IAccountingCloseManagementService? _closeManagementService;
+    private readonly ISourceCoverageReader? _coverage;
     private readonly ICloseReadinessSubjectSource? _closeSubjectSource;
     private readonly IIntercompanyCloseAdvisorySource? _intercompanyAdvisories;
     private readonly Func<IBookOfRecordGuard?>? _bookOfRecordGuardFactory;
@@ -40,7 +42,8 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         ICloseReadinessSubjectSource? closeSubjectSource = null,
         IIntercompanyCloseAdvisorySource? intercompanyAdvisories = null,
         Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null,
-        IIntercompanyConfirmationCloseGate? confirmationCloseGate = null)
+        IIntercompanyConfirmationCloseGate? confirmationCloseGate = null,
+        ISourceCoverageReader? coverage = null)
     {
         _workflowService = workflowService ?? throw new ArgumentNullException(nameof(workflowService));
         _closeCalendarService = closeCalendarService;
@@ -51,6 +54,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         _intercompanyAdvisories = intercompanyAdvisories;
         _bookOfRecordGuardFactory = bookOfRecordGuardFactory;
         _confirmationCloseGate = confirmationCloseGate;
+        _coverage = coverage;
     }
 
     public async Task<FinancialOperationsCommandCenterDto> GetCommandCenterAsync(

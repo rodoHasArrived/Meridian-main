@@ -1,3 +1,5 @@
+import type { PromotionChecklistReview } from "@/types";
+
 export interface ApprovePromotionRequest {
   runId: string;
   /** Informational only; the server replaces this value with the authenticated actor. */
@@ -7,6 +9,10 @@ export interface ApprovePromotionRequest {
   evidenceReferences?: string[];
   reviewNotes?: string;
   manualOverrideId?: string;
+  /** One entry per checklist item. Leaving it out records that no item-level review was given. */
+  checklistReviews?: PromotionChecklistReview[];
+  /** Ids of the evaluation's disclosures the reviewer acknowledged. */
+  acknowledgedDisclosures?: string[];
   liveAuthorization?: {
     expectedStrategyArtifactId: string;
     allowedSymbols: string[];
@@ -15,13 +21,6 @@ export interface ApprovePromotionRequest {
     expiresAt: string;
   };
 }
-
-export const PAPER_PROMOTION_APPROVAL_CHECKLIST = [
-  "DK1_TRUST_PACKET_REVIEWED",
-  "RUN_LINEAGE_REVIEWED",
-  "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED",
-  "RISK_CONTROLS_REVIEWED"
-] as const;
 
 export interface RejectPromotionRequest {
   runId: string;

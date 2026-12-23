@@ -790,6 +790,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   tolerance profile by ID, version, statement date, and comparison fingerprint. The v4 comparison
   revision covers external transaction identity, date-window, ambiguity, and execution-price rules.
   Legacy v3 runs retain their original evidence and comparison fingerprint.
+  When a position's stated market value has no FX rate to the base currency, the paired evidence says
+  "Market value not compared" with the currency pair and date (`marketValueNotCompared`). The match
+  tier is unchanged. Runs retained before this was recorded still replay against their original bytes.
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by

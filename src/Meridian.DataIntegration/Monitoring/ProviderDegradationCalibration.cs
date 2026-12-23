@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Meridian.Core.IO;
+using Meridian.FSharp.Operations;
 
 namespace Meridian.DataIntegration.Monitoring;
 
@@ -258,16 +259,11 @@ public sealed class ProviderDegradationCalibrationRunner
         return metrics;
     }
 
-    private static double ComputeComposite(ProviderIncidentWindow window, ProviderDegradationConfig config)
-    {
-        var composite =
-            window.ConnectionScore * config.ConnectionWeight +
-            window.LatencyScore * config.LatencyWeight +
-            window.ErrorRateScore * config.ErrorRateWeight +
-            window.ReconnectScore * config.ReconnectWeight;
-
-        return Math.Clamp(composite, 0.0, 1.0);
-    }
+    private static double ComputeComposite(ProviderIncidentWindow window, ProviderDegradationConfig config) =>
+        ProviderDegradationScoring.Composite(
+            new ProviderDegradationWeights(
+                window.ConnectionScore, window.LatencyScore, window.ErrorRateScore, window.ReconnectScore),
+            config.ToPolicy().Weights);
 }
 
 /// <summary>Persists and retrieves provider kernel calibration snapshots beneath a guarded root directory.</summary>

@@ -266,7 +266,8 @@ public sealed class DirectLendingOutboxDispatcherTests
             "loan.mixed-payment-applied",
             """{"amount":100,"resolution":{"excessToPrincipal":99}}""");
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*would not balance*");
+        await act.Should().ThrowAsync<DirectLendingCommandException>()
+            .WithMessage("*would not balance*journal entry*source event*");
     }
 
     private static async Task<JournalEntryDto> ProcessSingleAsync(string eventType, string payloadJson)

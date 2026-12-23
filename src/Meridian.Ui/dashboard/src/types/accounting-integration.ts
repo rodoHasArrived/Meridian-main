@@ -37,7 +37,7 @@ export interface ThreeWayReconciliation {
 }
 
 export interface ThreeWayAdjustmentProposal {
-  checkId: string; status: "Ready" | "InsufficientEvidence"; description: string;
+  checkId: string; status: "Ready" | "ManualReview" | "InsufficientEvidence"; description: string;
   amount: string | number | null; currency: string; evidenceIds: string[]; evidenceHash: string;
 }
 

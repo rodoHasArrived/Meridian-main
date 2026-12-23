@@ -686,14 +686,31 @@ public sealed partial class ReportPackDeliveryService
     {
         lock (_gate)
         {
-            return _attempts
-                .OrderByDescending(static attempt => attempt.AttemptedAtUtc)
-                .ThenBy(static attempt => attempt.ReportId)
-                .ThenBy(static attempt => attempt.DistributionId, StringComparer.OrdinalIgnoreCase)
+            return OrderNewestFirst(_attempts)
                 .Take(Math.Clamp(limit, 1, 500))
                 .ToArray();
         }
     }
+
+    /// <summary>
+    /// Every retained attempt, newest first, across all tenants. Callers must apply an access filter
+    /// before any limit and must not return the result directly.
+    /// </summary>
+    internal IReadOnlyList<ReportPackDeliveryAttemptDto> ListAllAttempts()
+    {
+        lock (_gate)
+        {
+            return OrderNewestFirst(_attempts);
+        }
+    }
+
+    internal static IReadOnlyList<ReportPackDeliveryAttemptDto> OrderNewestFirst(
+        IEnumerable<ReportPackDeliveryAttemptDto> attempts) =>
+        attempts
+            .OrderByDescending(static attempt => attempt.AttemptedAtUtc)
+            .ThenBy(static attempt => attempt.ReportId)
+            .ThenBy(static attempt => attempt.DistributionId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     public IReadOnlyList<ReportPackDeliveryAttemptDto> GetHistory(Guid reportId, int limit = 100)
     {
@@ -798,41 +815,6 @@ public sealed partial class ReportPackDeliveryService
             request.EvidenceLinks,
             request.Formats,
             request.DeliveryMode);
-    }
-
-    public ReportPackDeliveryAttemptDto? DeliverLatestForTemplate(
-        string templateId,
-        ReportingScheduleDeliveryTargetDto target,
-        string fallbackActor)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(templateId);
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentException.ThrowIfNullOrWhiteSpace(target.DistributionId);
-
-        var normalizedTemplateId = templateId.Trim();
-        var record = _workflowService
-            .ListRecords(200)
-            .Where(static item => item.State is ReportPackWorkflowStateDto.Published or ReportPackWorkflowStateDto.Restated)
-            .Where(item => string.Equals(item.TemplateId.Name, normalizedTemplateId, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(static item => item.Publication?.SignedOffAt ?? item.UpdatedAt)
-            .ThenByDescending(static item => item.Version)
-            .ThenBy(static item => item.ReportId)
-            .FirstOrDefault();
-        if (record is null)
-        {
-            return null;
-        }
-
-        return Deliver(
-            record.ReportId,
-            new ReportPackDeliveryRequestDto(
-                target.DistributionId,
-                Actor: fallbackActor,
-                DeliveryReference: $"schedule:{normalizedTemplateId}:{record.ReportId:N}:{target.DistributionId}",
-                Note: NormalizeOptional(target.Note) ?? $"Scheduled delivery for {normalizedTemplateId}.",
-                Formats: target.Formats,
-                DeliveryMode: target.DeliveryMode),
-            fallbackActor);
     }
 
     public ReportPackDeliveryAttemptDto DeliverReportingRun(

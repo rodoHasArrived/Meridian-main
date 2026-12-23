@@ -916,6 +916,21 @@ public static class UiApiRoutes
     public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
     public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
 
+    // Retained activity as journal drafts: preview is read-only; accept creates workbench drafts and never approves or posts
+    public const string PortfolioActivityExchangeJournalsPreview = "/api/portfolio/activity-exchange/journals/preview";
+    public const string PortfolioActivityExchangeJournalsAccept = "/api/portfolio/activity-exchange/journals/accept";
+
+    // File-based open-lot exchange: stages are evidence; tie-out, comparison and export are read-only
+    public const string PortfolioLotExchangeProfiles = "/api/portfolio/lot-exchange/profiles";
+    public const string PortfolioLotExchangeProfile = "/api/portfolio/lot-exchange/profiles/{profileId}";
+    public const string PortfolioLotExchangeStages = "/api/portfolio/lot-exchange/stages";
+    public const string PortfolioLotExchangeStage = "/api/portfolio/lot-exchange/stages/{stageId}";
+    public const string PortfolioLotExchangeStageRejectionsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/rejections.csv";
+    public const string PortfolioLotExchangeStageLotsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/lots.csv";
+    public const string PortfolioLotExchangeStageLotsXlsx = "/api/portfolio/lot-exchange/stages/{stageId}/lots.xlsx";
+    public const string PortfolioLotExchangeTieOuts = "/api/portfolio/lot-exchange/tie-outs";
+    public const string PortfolioLotExchangeComparisons = "/api/portfolio/lot-exchange/comparisons";
+
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
@@ -1145,6 +1160,10 @@ public static class UiApiRoutes
     public const string ReconciliationStatementReconciliationReportResume = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/resume";
     public const string ReconciliationStatementReconciliationReportArtifact = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/artifacts/{artifactId}";
     public const string ReconciliationStatementFetchPreview = "/api/workstation/reconciliation/statement-imports/fetch-preview";
+    public const string ReconciliationSourceCoverage = "/api/workstation/reconciliation/source-coverage";
+    public const string ReconciliationSourceCoverageExpectations = "/api/workstation/reconciliation/source-coverage/expectations";
+    public const string ReconciliationSourceCoverageAccept = "/api/workstation/reconciliation/source-coverage/accept";
+    public const string ReconciliationSourceCoverageBackfill = "/api/workstation/reconciliation/source-coverage/backfill";
     public const string ReconciliationStatementFetchSchedules = "/api/workstation/reconciliation/statement-fetch-schedules";
     public const string ReconciliationStatementFetchScheduleById = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}";
     public const string ReconciliationStatementFetchScheduleRun = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}/run";

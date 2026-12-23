@@ -540,7 +540,12 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
             ActivityCursors: activityCursors,
             TaxLots: taxLots,
             BorrowPositions: borrowPositions)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            ReportedStart = snapshot.Activity?.Coverage?.FromInclusive is { } start ? DateOnly.FromDateTime(start.UtcDateTime) : null,
+            ReportedEnd = snapshot.Activity?.Coverage?.UntilExclusive is { } end && end > DateTimeOffset.MinValue
+                ? DateOnly.FromDateTime(end.UtcDateTime.AddTicks(-1)) : null
+        };
     }
 
     private static StatementCanonicalRecord MapRichActivity(

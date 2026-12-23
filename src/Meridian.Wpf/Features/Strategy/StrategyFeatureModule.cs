@@ -172,7 +172,12 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             return new FileOperationalCaseHistoryStore(configService.ConfiguredDataRoot);
         });
         services.AddSingleton<IStrategyRepository>(sp =>
-            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>()));
+            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
+                // Runs completed by any host under this data root point to an archived journal;
+                // without the archive their exact detail cannot be opened here.
+                new JsonlStrategyRunLedgerArchive(
+                    sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot,
+                    new Meridian.Storage.Archival.AtomicFileWriterAdapter())));
         services.AddSingleton<PromotionRecordStoreOptions>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
@@ -226,6 +231,8 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetService<IPromotionRecordStore>()));
         services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
         services.AddSingleton<PromotionService>();
+        services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
+        services.AddTransient<StrategyPromotionReviewViewModel>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
         services.AddSingleton<FundOperationsWorkspaceReadService>();

@@ -12,6 +12,7 @@ import { isApiError } from "@/lib/api-errors";
 
 export { getSignedInUsername } from "@/lib/api/auth.api";
 import {
+  SECURITY_MASTER_API_ENDPOINTS,
   securityMasterExceptionCaseAssignEndpoint,
   securityMasterExceptionCasesEndpoint,
   securityMasterExceptionCasesSyncEndpoint,
@@ -69,6 +70,11 @@ export interface SecurityMasterExceptionSyncResult {
   closed: number;
 }
 
+export type SecurityMasterQualityScanSummary = Pick<
+  import("@/types").SecurityMasterQualityReport,
+  "runAt" | "securitiesScanned" | "violationCount"
+>;
+
 export function listSecurityMasterHeldAmendments(
   filter: { securityId?: string | null; status?: SecurityMasterHeldAmendmentStatus | null } = {},
   signal?: AbortSignal
@@ -91,6 +97,11 @@ export function listSecurityMasterExceptionCases(
 /** Reconciles open cases with the current conflicts, identifier ambiguities and violations. */
 export function syncSecurityMasterExceptionCases(signal?: AbortSignal): Promise<SecurityMasterExceptionSyncResult> {
   return apiPostJson<SecurityMasterExceptionSyncResult>(securityMasterExceptionCasesSyncEndpoint(), {}, { signal });
+}
+
+/** Scans every active security now and retains the report. The server requires maintenance permission. */
+export function runSecurityMasterQualityScan(signal?: AbortSignal): Promise<SecurityMasterQualityScanSummary> {
+  return apiPostJson<SecurityMasterQualityScanSummary>(SECURITY_MASTER_API_ENDPOINTS.qualityReportRun, {}, { signal });
 }
 
 /** Assigns an open case. 204 on success; 409 when the case is no longer open. */

@@ -44,7 +44,7 @@ namespace Meridian.Application.Pipeline;
 /// replay; legacy version-1 entries are untrusted and their records are replayed, then upgraded.
 /// </para>
 /// </remarks>
-public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable, IFlushableQueueDiagnostics
+public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable
 {
     private readonly Channel<TracedMarketEvent> _channel;
     private readonly IStorageSink _sink;
@@ -355,9 +355,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// <summary>Gets the current number of events in the queue.</summary>
     public int CurrentQueueSize => _channel.Reader.Count;
 
-    /// <summary>Gets the approximate number of events pending flush during shutdown diagnostics.</summary>
-    public long PendingFlushItemCount => CurrentQueueSize;
-
     /// <summary>Gets the queue capacity utilization as a percentage (0-100).</summary>
     public double QueueUtilization => (double)CurrentQueueSize / _capacity * 100;
 
@@ -435,12 +432,16 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// closed when a record's identity is claimed by an in-flight reservation this recovery
     /// pass does not hold (recovery must complete before live ingestion starts). A replay
     /// interrupted before its durable boundary releases all pending identity claims so it can
-    /// be retried. If no WAL is configured, this method is a no-op.
+    /// be retried. A sink that records its own missed writes resumes them here as well. If no WAL
+    /// is configured, that is all this method does.
     /// </remarks>
     public async Task RecoverAsync(CancellationToken ct = default)
     {
         if (_wal == null)
+        {
+            await _sink.RecoverIfSupportedAsync(ct).ConfigureAwait(false);
             return;
+        }
 
         // [3.1] E2E trace propagation: wrap recovery in a dedicated activity so WAL replay
         // appears as a structured span in distributed traces and can be correlated to the
@@ -449,6 +450,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
         _logger.LogInformation("Initializing WAL for pipeline recovery");
         await _wal.InitializeAsync(ct).ConfigureAwait(false);
+
+        // After taking the WAL's owner lock, and before replay so a sink gets older events first.
+        await _sink.RecoverIfSupportedAsync(ct).ConfigureAwait(false);
 
         var recovered = 0;
         var skipped = 0;
