@@ -345,7 +345,7 @@ The counts below are generated from the [roadmap registry](docs/roadmap/README.m
 <!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 <!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
 
-Registry snapshot 2026-11-25: 87 roadmap items.
+Registry snapshot 2026-12-23: 87 roadmap items.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#7A6B52","pie4":"#986717","pie5":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
