@@ -20,13 +20,13 @@ export function buildSecurityMasterDrillInSearch(search: string, tabId: Security
   return serialized ? `?${serialized}` : "";
 }
 
-export const securityMasterViews = [
+export type SecurityMasterView = "attention" | "securities" | "tools";
+
+export const securityMasterViews: { id: SecurityMasterView; label: string; panelId: string }[] = [
   { id: "attention", label: "Needs attention", panelId: "security-master-attention-view" },
   { id: "securities", label: "Securities", panelId: "security-master-securities-view" },
   { id: "tools", label: "Bonds & curves", panelId: "security-master-tools-view" }
-] as const satisfies readonly { id: string; label: string; panelId: string }[];
-
-export type SecurityMasterView = (typeof securityMasterViews)[number]["id"];
+];
 
 export function isSecurityMasterView(value: string | null): value is SecurityMasterView {
   return securityMasterViews.some((view) => view.id === value);
