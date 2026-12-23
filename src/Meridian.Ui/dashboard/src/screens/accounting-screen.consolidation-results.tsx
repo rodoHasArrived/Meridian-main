@@ -8,8 +8,6 @@ import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { currencyMinorUnitPrecision, VALUE_STATE_LABELS } from "@/lib/format";
 import type { ConsolidationSource, ConsolidationView } from "@/types/consolidation";
 
-const cell = "border-b border-border/60 px-3 py-2 text-left align-top";
-const amountCell = `${cell} whitespace-nowrap text-right font-mono tabular-nums`;
 const money = (value: number, currency: string) => formatMoney(value, { parens: true, decimals: currencyMinorUnitPrecision(currency) });
 
 function SourceDetails({ sources, currency, label }: { sources: ConsolidationSource[]; currency: string; label: string }) {
@@ -72,42 +70,54 @@ export function ConsolidationResults({ view }: { view: ConsolidationView }) {
         <p className="my-2 text-xs leading-5 text-muted-foreground">
           Consolidated balances include posted eliminations only. Proposed eliminations and the resulting preview remain unposted until journal approval and posting.
         </p>
-        <div className="overflow-x-auto" role="region" aria-label="Group balance table" tabIndex={0}>
-          <table className="w-full text-xs">
-            <caption className="sr-only">Group balances in {view.currency}; proposed and posted eliminations are separate.</caption>
-            <thead><tr>{["Account", "Gross", "Proposed eliminations", "Posted eliminations", "Consolidated", "Preview if posted", "Source evidence"].map((label) => <th scope="col" className={cell} key={label}>{label}</th>)}</tr></thead>
-            <tbody>{view.balances.map((balance) => (
-              <tr key={`${balance.accountPath}:${balance.accountType}`}>
-                <th scope="row" className={cell}><span className="block">{balance.accountPath}</span><span className="font-normal text-muted-foreground">{balance.accountType}</span></th>
-                {[balance.grossBalance, balance.proposedEliminations, balance.postedEliminations, balance.consolidatedBalance, balance.previewBalance].map((value, index) => <td key={index} className={amountCell}>{money(value, view.currency)}</td>)}
-                <td className={`${cell} min-w-64`}><SourceDetails sources={balance.sources} currency={view.currency} label={`Sources for ${balance.accountPath}`} /></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        {view.balances.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No source balances in this perimeter and period.</p> : null}
+        <DenseDataTable
+          ariaLabel="Group balance table"
+          caption={`Group balances in ${view.currency}; proposed and posted eliminations are separate.`}
+          emptyText="No source balances in this perimeter and period."
+          maxVisibleRows={null}
+          rows={view.balances}
+          getRowId={(balance) => `${balance.accountPath}:${balance.accountType}`}
+          columns={[
+            { id: "account", label: "Account", rowHeader: true, render: (balance) => <><span className="block">{balance.accountPath}</span><span className="font-normal text-muted-foreground">{balance.accountType}</span></> },
+            { id: "gross", label: "Gross", numeric: true, className: "whitespace-nowrap font-mono", render: (balance) => money(balance.grossBalance, view.currency) },
+            { id: "proposed", label: "Proposed eliminations", numeric: true, className: "whitespace-nowrap font-mono", render: (balance) => money(balance.proposedEliminations, view.currency) },
+            { id: "posted", label: "Posted eliminations", numeric: true, className: "whitespace-nowrap font-mono", render: (balance) => money(balance.postedEliminations, view.currency) },
+            { id: "consolidated", label: "Consolidated", numeric: true, className: "whitespace-nowrap font-mono", render: (balance) => money(balance.consolidatedBalance, view.currency) },
+            { id: "preview", label: "Preview if posted", numeric: true, className: "whitespace-nowrap font-mono", render: (balance) => money(balance.previewBalance, view.currency) },
+            { id: "sources", label: "Source evidence", className: "min-w-64", render: (balance) => <SourceDetails sources={balance.sources} currency={view.currency} label={`Sources for ${balance.accountPath}`} /> }
+          ]}
+        />
       </div>
       <div>
         <h3 className="text-sm font-semibold">Reciprocal matches and unmatched differences</h3>
         <p className="my-2 text-xs leading-5 text-muted-foreground">Receivables match reciprocal payables; approved income treatments match revenue and expense by shared transaction reference. Source evidence separates the canonical legal version from the accounting mapping revision. Booking differences remain in group balances. Translation differences are disclosed separately.</p>
-        <div className="overflow-x-auto" role="region" aria-label="Reciprocal match table" tabIndex={0}>
-          <table className="w-full text-xs">
-            <caption className="sr-only">Reciprocal balances and retained unmatched differences in {view.currency}</caption>
-            <thead><tr>{["Posting entity → counterparty", incomeMatches ? "First-side balance" : "Receivable", incomeMatches ? "Reciprocal balance" : "Reciprocal payable", "Matched", incomeMatches ? "Unmatched first side" : "Unmatched receivable", incomeMatches ? "Unmatched second side" : "Unmatched payable", ...(governedMatches ? ["Accounting profile and transaction", "Original currency match", "Translation difference"] : []), "Source evidence"].map((label) => <th scope="col" className={cell} key={label}>{label}</th>)}</tr></thead>
-            <tbody>{view.matches.map((match) => (
-              <tr key={`${match.postingEntityId}:${match.counterpartyId}:${match.accountingArrangementId ?? "legacy"}:${match.treatment ?? "balance"}:${match.intercompanyTransactionId ?? "balance"}:${match.matchingCurrency ?? view.currency}`}>
-                <th scope="row" className={cell}><span title={match.postingEntityId}>{entityName(match.postingEntityId)}</span> → <span title={match.counterpartyId}>{entityName(match.counterpartyId)}</span></th>
-                {[match.receivable, match.payable, match.matchedAmount, match.unmatchedReceivable, match.unmatchedPayable].map((value, index) => <td key={index} className={amountCell}>{money(value, view.currency)}</td>)}
-                {governedMatches ? <><td className={cell}><p>{match.treatment === "consolidation.revenue-expense" ? "Revenue / expense" : "Receivable / payable"}</p>{match.intercompanyTransactionId ? <p className="mt-1">{match.intercompanyTransactionId}</p> : null}
-                  <TechnicalDetails className="mt-2" label="Accounting arrangement identity"><p className="break-all font-mono text-xs">{match.accountingArrangementId || "Legacy unassigned"}</p></TechnicalDetails></td>
-                  <td className={amountCell}>{match.matchedTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : `${money(match.matchedTransactionAmount, match.matchingCurrency ?? view.currency)} ${match.matchingCurrency ?? ""}`}<p className="mt-1 whitespace-normal text-xs">Unmatched {match.unmatchedFirstTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : money(match.unmatchedFirstTransactionAmount, match.matchingCurrency ?? view.currency)} / {match.unmatchedSecondTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : money(match.unmatchedSecondTransactionAmount, match.matchingCurrency ?? view.currency)} {match.matchingCurrency}</p></td>
-                  <td className={amountCell}>{match.translationDifference == null ? "Not applicable" : `${money(match.translationDifference, view.currency)} ${view.currency}`}</td></> : null}
-                <td className={`${cell} min-w-64`}><SourceDetails sources={match.sources} currency={view.currency} label={`Sources for ${entityName(match.postingEntityId)} to ${entityName(match.counterpartyId)}`} /></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        {view.matches.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No reciprocal intercompany balances found.</p> : null}
+        <DenseDataTable
+          ariaLabel="Reciprocal match table"
+          caption={`Reciprocal balances and retained unmatched differences in ${view.currency}`}
+          emptyText="No reciprocal intercompany balances found."
+          maxVisibleRows={null}
+          rows={view.matches}
+          getRowId={(match) => `${match.postingEntityId}:${match.counterpartyId}:${match.accountingArrangementId ?? "legacy"}:${match.treatment ?? "balance"}:${match.intercompanyTransactionId ?? "balance"}:${match.matchingCurrency ?? view.currency}`}
+          columns={[
+            { id: "pair", label: "Posting entity → counterparty", rowHeader: true, render: (match) => <><span title={match.postingEntityId}>{entityName(match.postingEntityId)}</span> → <span title={match.counterpartyId}>{entityName(match.counterpartyId)}</span></> },
+            { id: "first", label: incomeMatches ? "First-side balance" : "Receivable", numeric: true, className: "whitespace-nowrap font-mono", render: (match) => money(match.receivable, view.currency) },
+            { id: "second", label: incomeMatches ? "Reciprocal balance" : "Reciprocal payable", numeric: true, className: "whitespace-nowrap font-mono", render: (match) => money(match.payable, view.currency) },
+            { id: "matched", label: "Matched", numeric: true, className: "whitespace-nowrap font-mono", render: (match) => money(match.matchedAmount, view.currency) },
+            { id: "unmatchedFirst", label: incomeMatches ? "Unmatched first side" : "Unmatched receivable", numeric: true, className: "whitespace-nowrap font-mono", render: (match) => money(match.unmatchedReceivable, view.currency) },
+            { id: "unmatchedSecond", label: incomeMatches ? "Unmatched second side" : "Unmatched payable", numeric: true, className: "whitespace-nowrap font-mono", render: (match) => money(match.unmatchedPayable, view.currency) },
+            ...(governedMatches ? [
+              {
+                id: "profile", label: "Accounting profile and transaction", render: (match: (typeof view.matches)[number]) => <><p>{match.treatment === "consolidation.revenue-expense" ? "Revenue / expense" : "Receivable / payable"}</p>{match.intercompanyTransactionId ? <p className="mt-1">{match.intercompanyTransactionId}</p> : null}
+                  <TechnicalDetails className="mt-2" label="Accounting arrangement identity"><p className="break-all font-mono text-xs">{match.accountingArrangementId || "Legacy unassigned"}</p></TechnicalDetails></>
+              },
+              {
+                id: "original", label: "Original currency match", numeric: true, className: "whitespace-nowrap font-mono", render: (match: (typeof view.matches)[number]) => <>{match.matchedTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : `${money(match.matchedTransactionAmount, match.matchingCurrency ?? view.currency)} ${match.matchingCurrency ?? ""}`}<p className="mt-1 whitespace-normal text-xs">Unmatched {match.unmatchedFirstTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : money(match.unmatchedFirstTransactionAmount, match.matchingCurrency ?? view.currency)} / {match.unmatchedSecondTransactionAmount == null ? VALUE_STATE_LABELS.unavailable : money(match.unmatchedSecondTransactionAmount, match.matchingCurrency ?? view.currency)} {match.matchingCurrency}</p></>
+              },
+              { id: "translation", label: "Translation difference", numeric: true, className: "whitespace-nowrap font-mono", render: (match: (typeof view.matches)[number]) => match.translationDifference == null ? "Not applicable" : `${money(match.translationDifference, view.currency)} ${view.currency}` }
+            ] : []),
+            { id: "sources", label: "Source evidence", className: "min-w-64", render: (match) => <SourceDetails sources={match.sources} currency={view.currency} label={`Sources for ${entityName(match.postingEntityId)} to ${entityName(match.counterpartyId)}`} /> }
+          ]}
+        />
       </div>
       {view.translationReserve || view.translationDifferences || view.roundingDifferences ? <TranslationDifferences view={view} /> : null}
       <div>
