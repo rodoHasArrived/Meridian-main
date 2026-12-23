@@ -1300,6 +1300,20 @@
       ]
     },
     {
+      "id": "W05W",
+      "name": "web-strategy-workspaces",
+      "path": "/strategy/workspaces",
+      "docLabel": "Strategy — Panel workspaces",
+      "waitForText": "Start from a template",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy"
+      ],
+      "waitForTexts": [
+        "Instrument research"
+      ],
+      "variant": "default"
+    },
+    {
       "id": "W05D",
       "name": "web-strategy-designer",
       "path": "/strategy/designer",

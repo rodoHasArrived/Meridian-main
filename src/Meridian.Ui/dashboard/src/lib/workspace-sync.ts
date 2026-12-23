@@ -1,6 +1,6 @@
 // Local-first sync of the operator's saved layouts with their Meridian host. This file says how
 // layouts are stored on this browser; the revision protocol (outbox, checkpoints, conflict copies,
-// host binding) is `workspace-sync-engine.ts`, shared with the Strategy Builder's drafts.
+// host binding) is `workspace-sync-engine.ts`, shared with the Strategy Builder's drafts and panel workspaces.
 import {
   MAX_LAYOUT_DESCRIPTION_LENGTH,
   MAX_LAYOUT_NAME_LENGTH,
@@ -142,7 +142,8 @@ export function dismissConflictNotices(storage: Storage | null = browserLocalSto
 }
 
 /** Plain-language summary of a sync status for the layout switcher. */
-export function describeSyncStatus(status: WorkspaceSyncStatus): string {
+export function describeSyncStatus(status: WorkspaceSyncStatus, noun = "layouts"): string {
+  const Noun = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
   const host = status.boundEnvironment ? `${status.boundEnvironment} host` : "host";
   switch (status.mode) {
     case "synced":
@@ -157,18 +158,18 @@ export function describeSyncStatus(status: WorkspaceSyncStatus): string {
     case "offline":
       return status.pendingCount > 0
         ? `Host unreachable. ${status.pendingCount} change${status.pendingCount === 1 ? "" : "s"} saved on this browser will sync when it returns.`
-        : "Host unreachable. Layouts are saved on this browser.";
+        : `Host unreachable. ${Noun} are saved on this browser.`;
     case "host-changed":
-      return `This host is a different installation (${status.currentHost?.environmentClassification ?? "unclassified"}) from the one these layouts sync with. Nothing was sent.`;
+      return `This host is a different installation (${status.currentHost?.environmentClassification ?? "unclassified"}) from the one these ${noun} sync with. Nothing was sent.`;
     case "other-operator":
-      return "A different operator is signed in from the one these layouts sync for. Nothing was sent or received.";
+      return `A different operator is signed in from the one these ${noun} sync for. Nothing was sent or received.`;
     case "unsupported-host":
-      return "This host speaks a different workspace sync version. Layouts stay on this browser.";
+      return `This host speaks a different workspace sync version. ${Noun} stay on this browser.`;
     case "signed-out":
-      return "Your session has ended. Layouts stay on this browser until you sign in again.";
+      return `Your session has ended. ${Noun} stay on this browser until you sign in again.`;
     case "storage-full":
-      return "This browser has no room to finish a sync, so some layouts may differ from your other devices. Clear site data you no longer need.";
+      return `This browser has no room to finish a sync, so some ${noun} may differ from your other devices. Clear site data you no longer need.`;
     case "unavailable":
-      return "Layout sync is not available on this host. Layouts stay on this browser.";
+      return `Sync is not available for ${noun} on this host. ${Noun} stay on this browser.`;
   }
 }
