@@ -59,7 +59,11 @@ public interface IReconciliationGovernanceAuditStore
     Task AppendAsync(ReconciliationGateEvaluation evaluation, CancellationToken ct = default);
 }
 
-/// <summary>Appends reconciliation governance evaluations as serialized JSON Lines under a mutation lock.</summary>
+/// <summary>
+/// Appends reconciliation governance evaluations as serialized JSON Lines under a mutation lock.
+/// Concurrency posture: every append holds the cross-process lock-file lease taken through
+/// <see cref="ReconciliationMutationLease"/>, so writers in other instances and processes wait.
+/// </summary>
 public sealed class JsonlReconciliationGovernanceAuditStore : IReconciliationGovernanceAuditStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
