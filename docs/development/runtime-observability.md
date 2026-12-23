@@ -83,24 +83,20 @@ logging so account identifiers or credential-like query values are not exposed.
 
 Warn when startup or shutdown phases exceed their expected budget, when a background service fails to stop, when a provider cannot disconnect cleanly, or when a channel consumer does not exit before timeout.
 
-`GracefulShutdownService` emits the `runtime.shutdown.flush` operation when hosted buffers are
-flushed. Use its `CorrelationId` to connect the shutdown-request log, per-component flush timings,
-and the final outcome summary. The summary reports succeeded, failed, cancelled, and missing
-flushes plus a recovery action when buffered data may need verification.
+`RuntimeShutdownSequence` runs the registered `IRuntimeShutdownParticipant` instances after a
+shutdown request ([ADR-020](../adr/020-lifecycle-control-plane.md)). The host receipt carries the
+operation ID and records each participant's stage, outcome,
+duration and, on failure, the exception type.
 
-`GracefulShutdownHandler` emits the `runtime.shutdown.sequence` operation for process-signal and
-manual shutdown flows that coordinate callbacks, producer cancellation, flushes, and disposal. It
-uses one correlation ID across start, progress, flush, dispose, timeout, duplicate-request, and
-completion diagnostics. Operator-supplied shutdown messages and exception messages are sanitized
-before they are written to logs or returned in shutdown warnings, so credential-like values and
-account identifiers do not leak through lifecycle diagnostics.
-
-`ShutdownDiagnosticsService` keeps the latest in-process `runtime.shutdown.sequence` status for
-support use. The snapshot includes the last shutdown correlation ID, reason, terminal status,
-duration, incomplete flush count, warning count, sanitized warning summary, component counts, and
-duplicate-request count. It is exposed through the live `GET /api/diagnostics/metrics` `shutdown`
-block and through diagnostic bundles in `runtime-summary.json`. The warning summary must remain a
-short sanitized list; do not add raw exception text, account identifiers, provider payloads, or
+The live `GET /api/diagnostics/metrics` `shutdown` block and `runtime-summary.json` in diagnostic
+bundles show the same operation for support use, projected by `ShutdownSequenceDiagnosticSnapshot`
+from `IRuntimeLifecycleControlPlane`. It reports `Unavailable` until a shutdown is requested and is
+lost when the process exits; read the previous session's outcome from
+`GET /api/system/shutdown/receipts/latest`. `correlationId` is the shutdown operation ID.
+`flushableComponentCount` and `incompleteFlushCount` count participants in the draining and
+flushing stages; they and `flushTimeoutOccurred` are null, meaning not known, until the receipt is
+complete. The warning summary must remain a short sanitized list: do not add the
+caller-supplied request detail, raw exception text, account identifiers, provider payloads, or
 market/order details.
 
 ## Provider Health
@@ -156,9 +152,8 @@ Use the `runtime` block for support triage before enabling heavier tracing: proc
 process name, start time, uptime, thread count, handle count when available, working set, private
 memory, managed heap, processor count, runtime version, and OS description. These values are sampled
 only when the diagnostics endpoint is called and must stay out of market-data hot paths.
-Use the `shutdown` block to inspect the latest graceful shutdown sequence: last correlation ID,
-status, incomplete flush count, sanitized warning summary, duplicate request count, and component
-counts.
+Use the `shutdown` block to inspect a shutdown in progress: operation ID, status, incomplete flush
+count, and sanitized warning summary.
 Use the `providerConnections` block to inspect safe provider transport lifecycle state when a
 provider implements `IProviderConnectionDiagnosticsSource`: provider name, lifecycle state,
 WebSocket state, reconnect count, active/failed/recovering subscription counts, last heartbeat,
@@ -173,7 +168,7 @@ Support bundles may include:
 
 - Manifest with bundle ID, correlation ID, generation time, elapsed time, runtime version, OS version, and files collected.
 - `runtime-summary.json` with operation name, correlation ID, redaction policy, log-directory presence, safe process/runtime counters, and high-level metrics.
-- Latest sanitized shutdown-sequence status when `ShutdownDiagnosticsService` is registered.
+- Sanitized status of a shutdown in progress when the host registers `IRuntimeLifecycleControlPlane`.
 - Sanitized configuration summary.
 - Sanitized recent logs.
 - Metrics snapshot.

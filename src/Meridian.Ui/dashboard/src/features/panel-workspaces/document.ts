@@ -217,7 +217,7 @@ const ROOT_FIELDS = [
   "groups", "panels", "layout", "windows", "maximizedPanelId", "inspectorCollapsed"
 ];
 const GROUP_FIELDS = ["id", "name", "context", "unresolved"];
-const WINDOW_FIELDS = ["left", "top", "width", "height", "layout"];
+const WINDOW_FIELDS = ["left", "top", "width", "height", "maximized", "layout"];
 const PANEL_FIELDS = ["id", "type", "title", "groupId", "overrides", "unresolved"];
 
 type Report = (code: WorkspaceIssueCode, path: string, message: string) => void;
@@ -496,7 +496,7 @@ function readWindows(value: unknown, panels: PanelInstance[], layout: LayoutNode
     if (repaired) report("layout-repaired", path, "Part of a separate window was repaired.");
     placed.forEach((id) => free.delete(id));
     tabIdsOf(tree).forEach((id) => tabIds.add(id));
-    windows.push({ left, top, width, height, layout: tree });
+    windows.push({ left, top, width, height, ...(source.maximized === true ? { maximized: true } : {}), layout: tree });
   });
   return windows;
 }

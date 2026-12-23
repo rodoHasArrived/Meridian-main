@@ -47,7 +47,8 @@ public sealed record PanelSplitNode(bool Horizontal, IReadOnlyList<double> Sizes
 /// is where a client without windows shows them.
 /// </summary>
 /// <param name="Left">Position and size are in device-independent pixels.</param>
-public sealed record PanelFloatingWindow(int Left, int Top, int Width, int Height, PanelLayoutNode Layout);
+/// <param name="Maximized">Fills its screen. The position and size are then the ones it returns to.</param>
+public sealed record PanelFloatingWindow(int Left, int Top, int Width, int Height, PanelLayoutNode Layout, bool Maximized = false);
 
 /// <summary>
 /// A saved workspace: which panels, how they are arranged and which context they share. It never

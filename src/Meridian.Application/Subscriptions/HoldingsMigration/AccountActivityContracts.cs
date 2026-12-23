@@ -17,6 +17,7 @@ public static class AccountActivitySchema
     public const string SchemaId = "meridian.account-activity";
     public const int SchemaVersion = 1;
     public const string CanonicalProfileId = "meridian-account-activity-v1";
+    public const string OfxProfileId = "meridian-account-activity-ofx-v1";
     public const string HistoryClaim = "SuppliedActivityOnly";
 
     public const string SchemaVersionField = "schema_version";

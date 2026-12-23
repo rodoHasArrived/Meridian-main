@@ -96,6 +96,7 @@ public sealed class StartupSummary
         else if (config.DataSource == DataSourceKind.IB && config.IB != null)
         {
             sb.AppendLine($"    Host:         {config.IB.Host}:{config.IB.Port}");
+            sb.AppendLine($"    Client IDs:   {config.IB.ResolveClientIds()}");
             sb.AppendLine($"    Environment:  {(config.IB.UsePaperTrading ? "Paper Trading" : "Live")}");
         }
         else if (config.DataSource == DataSourceKind.Synthetic && config.Synthetic != null)

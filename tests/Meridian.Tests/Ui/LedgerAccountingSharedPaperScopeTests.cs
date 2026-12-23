@@ -154,7 +154,7 @@ public sealed class LedgerAccountingSharedPaperScopeTests
             OrderStatus = OrderStatus.Filled,
             FilledQuantity = 1m,
             FillPrice = 10m,
-            Timestamp = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero)
+            Timestamp = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero)
         }, isApplied: false);
         fixture.Sessions.LoadFillRecordsAsync("session-b", Arg.Any<CancellationToken>()).Returns(new[] { source });
 

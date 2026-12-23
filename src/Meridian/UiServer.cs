@@ -251,7 +251,9 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
                             sp.GetRequiredService<Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator>(),
                             sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                            sp.GetRequiredService<Meridian.Contracts.AssetOperations.IAssetOperationsQueryService>()));
+                            sp.GetRequiredService<Meridian.Contracts.AssetOperations.IAssetOperationsQueryService>(),
+                            sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                                ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,

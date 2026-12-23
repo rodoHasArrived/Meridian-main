@@ -861,6 +861,7 @@ public static class UiApiRoutes
     public const string ExecutionAccounts = "/api/execution/accounts";
     public const string ExecutionAccountById = "/api/execution/accounts/{accountId}";
     public const string ExecutionAccountPositions = "/api/execution/accounts/{accountId}/positions";
+    public const string ExecutionAccountReconciliationReports = "/api/execution/accounts/{accountId}/reconciliation-reports";
     public const string ExecutionPortfolioAggregate = "/api/execution/portfolio/aggregate";
 
     // Cross-strategy portfolio workstation endpoints
@@ -916,6 +917,10 @@ public static class UiApiRoutes
     public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
     public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
 
+    // Retained activity as journal drafts: preview is read-only; accept creates workbench drafts and never approves or posts
+    public const string PortfolioActivityExchangeJournalsPreview = "/api/portfolio/activity-exchange/journals/preview";
+    public const string PortfolioActivityExchangeJournalsAccept = "/api/portfolio/activity-exchange/journals/accept";
+
     // File-based open-lot exchange: stages are evidence; tie-out, comparison and export are read-only
     public const string PortfolioLotExchangeProfiles = "/api/portfolio/lot-exchange/profiles";
     public const string PortfolioLotExchangeProfile = "/api/portfolio/lot-exchange/profiles/{profileId}";
@@ -934,6 +939,7 @@ public static class UiApiRoutes
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
+    public const string PromotionWalkForwardReports = "/api/promotion/runs/{runId}/walk-forward-reports";
     public const string PromotionWalkForwardEvidence = "/api/promotion/runs/{runId}/walk-forward-evidence";
 
     // Workstation root and compatibility workspace endpoints

@@ -60,7 +60,7 @@ public sealed class PanelDockLayoutTests
             var arrangement = new PanelArrangement(
                 new PanelTabsNode("left", ["a"], "a"),
                 [
-                    new(-1200, 80, 640, 480, new PanelTabsNode("tabs-1", ["b", "c"], "c")),
+                    new(-1200, 80, 640, 480, new PanelTabsNode("tabs-1", ["b", "c"], "c"), Maximized: true),
                     new(40, 50, 800, 300, new PanelSplitNode(false, [0.25, 0.75], [new PanelTabsNode("tabs-2", ["d"], "d"), new PanelTabsNode("tabs-3", ["e"], "e")]))
                 ]);
             var panes = new Dictionary<ILayoutElement, string>();
@@ -81,7 +81,7 @@ public sealed class PanelDockLayoutTests
             var panes = new Dictionary<ILayoutElement, string>();
             var root = PanelDockLayout.Build(arrangement, Document, panes);
 
-            var window = PanelDockLayout.Capture(root, panes, arrangement, static _ => new System.Windows.Rect(double.NaN, double.NaN, 0, double.NaN)).Windows.Single();
+            var window = PanelDockLayout.Capture(root, panes, arrangement, static _ => (new System.Windows.Rect(double.NaN, double.NaN, 0, double.NaN), false)).Windows.Single();
 
             (window.Left, window.Top).Should().Be((0, 0));
             (window.Width, window.Height).Should().Be((480, 360));

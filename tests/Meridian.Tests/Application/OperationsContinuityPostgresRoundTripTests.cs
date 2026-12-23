@@ -9,6 +9,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage;
+using Meridian.Ui.Shared.Services;
 using NSubstitute;
 
 namespace Meridian.Tests.Application;
@@ -221,7 +222,70 @@ public sealed class OperationsContinuityPostgresRoundTripTests
         rejectedJournalEntries.Should().BeEmpty();
     }
 
-    private static OperationsContinuityWorkflowService CreateService(LedgerPostgresTestDatabase database)
+    [LedgerDatabaseFact]
+    public Task PostLedgerEntries_WhenUnknownAccountsAreRefused_AcceptsAccountsTheBooksChartCodes()
+        => PostToConfiguredAccountsUnderEnforcementAsync(coded: true);
+
+    [LedgerDatabaseFact]
+    public Task PostLedgerEntries_WhenUnknownAccountsAreRefused_RefusesUncodedChartAccounts()
+        => PostToConfiguredAccountsUnderEnforcementAsync(coded: false);
+
+    private static async Task PostToConfiguredAccountsUnderEnforcementAsync(bool coded)
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        database.Options.ChartEnforcement = LedgerChartEnforcementMode.Enforce;
+        var context = await CreateLedgerContextAsync(database, "chart", "Open");
+        var bookId = context.Book.LedgerBookId;
+        var configuration = new AccountingConfigurationService(
+            database.AccountingConfigurationStore, new InMemoryAccountingActionAuditStore());
+        var workspace = await configuration.GetWorkspaceAsync(context.Book.FundProfileId, bookId,
+            tenantId: "tenant-operations-continuity", companyId: "company-operations-continuity");
+        await database.AccountingConfigurationStore.SaveAsync(workspace with
+        {
+            Status = AccountingConfigurationStatusDto.Active,
+            ConfigurationVersion = "chart-v1",
+            ChartOfAccounts =
+            [
+                new ChartOfAccountsNodeDto("house-cash", "assets/house-cash", "House Cash", "Asset") { AccountCode = coded ? "9100" : null },
+                new ChartOfAccountsNodeDto("house-interest", "income/house-interest", "House Interest", "Revenue") { AccountCode = coded ? "9300" : null }
+            ]
+        });
+        var service = CreateService(database, configuration);
+        var workflow = await CreateLedgerValidatedWorkflowAsync(
+            service, Guid.NewGuid(), context.Period.PeriodId.ToString("D"), bookId);
+        var candidate = CreateJournalCandidate(
+            context.Period.PeriodId, workflow.FundAccountId, bookId, context.Period.Version, "configured-chart");
+        candidate = candidate with
+        {
+            Lines =
+            [
+                candidate.Lines[0] with { AccountName = "House Cash" },
+                candidate.Lines[1] with { AccountName = "House Interest" }
+            ]
+        };
+
+        var result = await service.PostLedgerEntriesAsync(workflow.WorkflowId, new OperationsLedgerPostRequestDto(
+            workflow.Version, "ops-user", LedgerBatchId: "ledger-batch-chart", PostingKind: "period-close", PeriodOpen: true,
+            Rationale: "Post to accounts from the book's own chart.", CorrelationId: "postgres-chart",
+            EvidenceLinks: EvidenceLinks(), JournalCandidate: candidate));
+
+        var journals = await database.JournalStore.GetByPeriodAsync(context.Period.PeriodId);
+        if (!coded)
+        {
+            result.Success.Should().BeFalse();
+            result.ErrorCode.Should().Be("LEDGER_JOURNAL_APPEND_REJECTED");
+            journals.Should().BeEmpty();
+            return;
+        }
+
+        result.Success.Should().BeTrue(DescribeFailure(result));
+        journals.Should().ContainSingle().Subject.Entry.Lines.Select(line => line.ChartAccount).Should().Equal(
+            new LedgerAccountChartReference("house-cash", "chart-v1", "9100"),
+            new LedgerAccountChartReference("house-interest", "chart-v1", "9300"));
+    }
+
+    private static OperationsContinuityWorkflowService CreateService(
+        LedgerPostgresTestDatabase database, IAccountingConfigurationService? configuration = null)
     {
         var securityMaster = Substitute.For<ISecurityMasterQueryService>();
         var emptyObject = JsonSerializer.SerializeToElement(new { });
@@ -244,9 +308,11 @@ public sealed class OperationsContinuityPostgresRoundTripTests
             database.OperationsStore,
             database.OperationsStore,
             database.StatusDerivation,
-            ledgerJournalStore: null,
+            ledgerJournalStore: configuration is null ? null : database.JournalStore,
             transactionalCommitStore: database.OperationsStore,
-            securityMasterQueryService: securityMaster);
+            securityMasterQueryService: securityMaster,
+            configurationService: configuration,
+            tenancyRegistry: configuration is null ? null : new PostgresFundProfileTenancyRegistry(database.Options));
     }
 
     private static async Task<OperationsContinuityWorkflowDto> CreateLedgerValidatedWorkflowAsync(

@@ -495,7 +495,7 @@ public sealed class StrategyDeploymentDraftTests : IDisposable
     // The comparison fixture carries no risk-adjusted figures or retained evidence; the promotion policy needs both.
     private static StrategyRunEntry Promotable(StrategyRunEntry run)
     {
-        var passing = run with
+        var passing = run.AsTestedRevision() with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             Metrics = run.Metrics! with { Metrics = run.Metrics.Metrics with { SharpeRatio = 1.5d } },

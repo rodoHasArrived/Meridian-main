@@ -85,10 +85,12 @@ public sealed partial class LiveTradingEngineTests
                 engine: "MeridianNative",
                 parameterSet: new Dictionary<string, string> { ["symbols"] = "AAPL" },
                 retainedEvidenceReferences: [CanonicalPromotionVaultReference]).Complete(BuildPassingResult());
+            var artifacts = new Meridian.Strategies.Artifacts.StrategyArtifactRegistry(dataRoot);
+            source = source.WithStrategyArtifact(await RetainCodeArtifactAsync(artifacts, source, strategy.GetType()));
             await store.RecordRunAsync(source);
 
             string promotedRunId;
-            await using (var engine = CreateEngine(store, hub, cache, oms, catalog, portfolio: portfolio))
+            await using (var engine = CreateEngine(store, hub, cache, oms, catalog, portfolio: portfolio, artifacts: artifacts))
             {
                 var promotions = new PromotionService(store, new BacktestToLivePromoter(),
                     new InMemoryPromotionRecordStore(), NullLogger<PromotionService>.Instance, runLauncher: engine);

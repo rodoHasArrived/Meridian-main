@@ -42,6 +42,12 @@ public static class SharedResiliencePolicies
     public static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
+    /// How long a circuit breaker stays open when no other duration is given. Tracked clients
+    /// always use this value, so status reporting can state when a pause ends.
+    /// </summary>
+    public static readonly TimeSpan DefaultBreakDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Adds standard resilience policies (retry with exponential backoff, circuit breaker)
     /// to an HttpClient builder.
     /// </summary>
@@ -103,7 +109,7 @@ public static class SharedResiliencePolicies
         string? breakerName = null,
         Action<string, string, string?>? onStateChanged = null)
     {
-        var duration = breakDuration ?? TimeSpan.FromSeconds(30);
+        var duration = breakDuration ?? DefaultBreakDuration;
         var name = breakerName ?? "HttpCircuitBreaker";
 
         return HttpPolicyExtensions

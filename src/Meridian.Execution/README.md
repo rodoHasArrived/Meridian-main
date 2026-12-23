@@ -844,7 +844,11 @@ returns, retains per-fill failure/reconciliation records, replays unacknowledged
 and acknowledges only after the required trade and commission journals exist. Postings still require
 a configured validation gate, resolved Security Master identity, non-blocked validation, and journal
 metadata that preserves the Security Master ID, fill ID, symbol, posting scope, and gate evidence for
-provenance. `UiServer` intentionally supplies no ledger consumer by default because its paper
+provenance. `AutomatedTradeFillAccountingService` dates postings by exchange trade date (`ExchangeTradeDate`):
+after-hours fills stay on the same trade date until 20:00 Eastern, then move to the next trading day.
+The paper-session completeness check uses the same date. The generic `LedgerPostingConsumer` route still
+dates postings by UTC day.
+`UiServer` intentionally supplies no ledger consumer by default because its paper
 portfolios may own session ledgers and the host has no safe global book/period scope. A book-owning
 deployment enables the production composition with
 `Execution:TradeFillLedgerPosting:Enabled=true` plus non-empty `AggregateId`, `PeriodId`, and
@@ -1062,6 +1066,11 @@ exact fractional quantities, cash, loans and carrying prices, and exposes missin
 and unknown-activity evidence. `CoverageIssues` explicitly identifies unavailable realized P&L or
 position-only provider evidence; a clean position report is not proof of complete accounting.
 No reconciliation check submits broker orders or automatic correcting entries.
+Each account's report is appended to `execution/reconciliation-reports/<account hash>/<UTC day>.jsonl`
+(`JsonlReconciliationReportStore`) and read newest first through
+`GET /api/execution/accounts/{accountId}/reconciliation-reports`, within the caller's account scope.
+Accounts without a fund-account id need administrator maintenance access. Unreadable lines are counted
+in the response. If every broker source fails for an account, no report is retained for that check.
 
 Alpaca activity intake continues through the existing `alpaca-activity` statement connector and
 governed durable statement import/recovery pipeline. Activity IDs remain external transaction IDs;

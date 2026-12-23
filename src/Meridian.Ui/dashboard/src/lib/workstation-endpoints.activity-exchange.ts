@@ -81,6 +81,14 @@ export function activityExchangeJournalPreviewEndpoint(
   return `${routeWithParam(route, "rowNumber", String(rowNumber))}${queryString({ fundProfileId: query.fundProfileId, ledgerBookId: query.ledgerBookId })}`;
 }
 
+export function activityExchangeDraftsPreviewEndpoint(): string {
+  return UI_API_ROUTES.PortfolioActivityExchangeJournalsPreview;
+}
+
+export function activityExchangeDraftsAcceptEndpoint(): string {
+  return UI_API_ROUTES.PortfolioActivityExchangeJournalsAccept;
+}
+
 export function activityExchangeRollForwardEndpoint(
   query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis; identityBasis?: ExchangeIdentityBasis } & RollForwardActivitySource
 ): string {

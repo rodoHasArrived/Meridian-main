@@ -35,9 +35,9 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 changedGate == "expired-trust"
                     ? PromotionTrustEvidenceStub.Passing(run) with { ValidUntil = DateTimeOffset.UtcNow.AddSeconds(-1) }
                     : PromotionTrustEvidenceStub.Passing(run)));
-        var run = StrategyRunEntry.Start("repair-trust", "Repair Trust", RunType.Paper)
+        var run = (StrategyRunEntry.Start("repair-trust", "Repair Trust", RunType.Paper)
             .Complete(BuildPassingResult()) with
-        { WalkForwardEvidence = PassingWalkForwardEvidence() };
+        { WalkForwardEvidence = PassingWalkForwardEvidence() }).AsTestedRevision();
         await store.RecordRunAsync(run);
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
             ExecutionManualOverrideKinds.AllowLivePromotion, "Live controls reviewed", "ops",
@@ -61,7 +61,10 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             EvidenceReferences: CreateLiveEvidenceReferences(manualOverride.OverrideId),
             AuditReference: "retained-approval-audit",
             ApprovedBy: "ops",
-            ManualOverrideId: manualOverride.OverrideId);
+            ManualOverrideId: manualOverride.OverrideId)
+        {
+            StrategyArtifactId = run.StrategyArtifactId
+        };
         await promotionStore.AppendAsync(record);
 
         if (changedGate == "replaced-override")
@@ -128,11 +131,11 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             },
             trustEvidenceProvider: trustProvider,
             includeTrustEvidence: evidenceState != "missing");
-        var run = StrategyRunEntry.Start("trust-source", "Trust Evidence Strategy", RunType.Paper)
+        var run = (StrategyRunEntry.Start("trust-source", "Trust Evidence Strategy", RunType.Paper)
             .Complete(BuildPassingResult()) with
         {
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
             Kind: ExecutionManualOverrideKinds.AllowLivePromotion,
@@ -179,13 +182,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = false
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -209,13 +212,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -257,13 +260,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = liveEnabled
             });
 
-        var run = StrategyRunEntry.Start("s-edge", "Strategy Edge", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-edge", "Strategy Edge", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         if (controls is not null)
@@ -327,13 +330,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             auditTrail,
             brokerageConfiguration);
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -417,13 +420,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -488,13 +491,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -564,13 +567,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -639,13 +642,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -716,13 +719,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -789,13 +792,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 LiveExecutionEnabled = true
             });
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -850,13 +853,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             },
             durableStore);
 
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var manualOverride = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
@@ -928,7 +931,8 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             brokerageConfiguration,
             trustEvidenceProvider: includeTrustEvidence
                 ? trustEvidenceProvider ?? new PromotionTrustEvidenceStub()
-                : null);
+                : null,
+            walkForwardReports: TestWalkForwardReportStore.Shared);
     }
 
     public static IEnumerable<object[]> LivePolicyScenarios()
