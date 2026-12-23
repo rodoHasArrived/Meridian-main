@@ -104,7 +104,16 @@ public sealed partial class SecurityMasterCashFlowService
         {
             formatBlocker = new("SecurityTermsUnreadable", exception.Message);
         }
-        var terms = formatBlocker is null ? StructuredCashFlowTermsResolver.Resolve(security) : StructuredCashFlowTerms.Empty;
+        var terms = StructuredCashFlowTerms.Empty;
+        try
+        {
+            if (formatBlocker is null)
+                terms = StructuredCashFlowTermsResolver.Resolve(security);
+        }
+        catch (SecurityScheduleValidationException exception)
+        {
+            formatBlocker = new("InvalidEconomicSchedule", exception.Message);
+        }
         var curves = new Dictionary<string, SecurityForwardCurve>(StringComparer.OrdinalIgnoreCase);
         StructuredCashFlowProjectionDto Blocked(string reason) => new(security.SecurityId, source.SourceKind,
             scenario, context.AsOf, [], SourceLastUpdatedUtc: source.LastUpdatedUtc, TermsUsed: terms, BlockedReason: reason);
@@ -221,8 +230,11 @@ public sealed partial class SecurityMasterCashFlowService
             };
         }
         catch (InvalidDataException exception) { return Refused(exception.Message); }
-        var terms = StructuredCashFlowTermsFactorObservations.Apply(
-            StructuredCashFlowTermsResolver.Resolve(replaySecurity), receipt.FactorObservations);
+        StructuredCashFlowTerms retainedTerms;
+        try
+        { retainedTerms = StructuredCashFlowTermsResolver.Resolve(replaySecurity); }
+        catch (SecurityScheduleValidationException exception) { return Refused(exception.Message); }
+        var terms = StructuredCashFlowTermsFactorObservations.Apply(retainedTerms, receipt.FactorObservations);
         if (receipt.ModelVersion == LegacyContextCalculationVersion && terms.Legs is not null)
             terms = terms with
             {

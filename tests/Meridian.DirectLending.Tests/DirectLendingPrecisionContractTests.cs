@@ -4,7 +4,7 @@ using Meridian.Contracts.DirectLending;
 
 namespace Meridian.DirectLending.Tests;
 
-public sealed class DirectLendingPrecisionContractTests
+public sealed partial class DirectLendingPrecisionContractTests
 {
     [Fact]
     public async Task Local_WorkflowReadsHonorCancellation()

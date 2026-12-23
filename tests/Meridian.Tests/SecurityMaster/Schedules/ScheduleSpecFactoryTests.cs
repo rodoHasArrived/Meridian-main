@@ -693,7 +693,7 @@ public sealed class ScheduleSpecFactoryTests
 
         foreach (var candidate in new[] { security, garbageCommon })
         {
-            foreach (var resolved in new[] { StructuredCashFlowTerms.Empty, StructuredCashFlowTermsResolver.Resolve(candidate) })
+            foreach (var resolved in new[] { StructuredCashFlowTerms.Empty, ReadableTerms(candidate) })
             {
                 foreach (var resolution in new[]
                          {
@@ -850,10 +850,24 @@ public sealed class ScheduleSpecFactoryTests
         => Resolve(security, Calendars);
 
     private static DeclaredScheduleResolution Resolve(SecurityDetailDto security, IBusinessDayCalendarSource? calendars)
-        => ScheduleSpecFactory.Resolve(security, StructuredCashFlowTermsResolver.Resolve(security), calendars);
+        => ScheduleSpecFactory.Resolve(security, ReadableTerms(security), calendars);
 
     private static DeclaredScheduleResolution Shape(SecurityDetailDto security)
-        => ScheduleSpecFactory.ResolveShape(security, StructuredCashFlowTermsResolver.Resolve(security));
+        => ScheduleSpecFactory.ResolveShape(security, ReadableTerms(security));
+
+    // The resolver refuses malformed legs; the factory must still answer for such a record.
+    private static StructuredCashFlowTerms ReadableTerms(SecurityDetailDto security)
+    {
+        try
+        {
+            return StructuredCashFlowTermsResolver.Resolve(security);
+        }
+        catch (SecurityScheduleValidationException exception)
+        {
+            exception.Diagnostics.Should().OnlyContain(item => item.Path.StartsWith("legs", StringComparison.Ordinal));
+            return StructuredCashFlowTermsResolver.ResolveRecordTerms(security);
+        }
+    }
 
     private static ScheduleSpec DeclaredSpec(DeclaredScheduleResolution resolution)
     {

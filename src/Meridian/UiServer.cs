@@ -441,7 +441,10 @@ public sealed class UiServer : IAsyncDisposable
             builder.Services.AddSingleton(
                 new Meridian.Audit.Compliance.ImmutableAuditLogService(
                     Path.Combine(resolvedDataRoot, "compliance", "audit", "audit-log.jsonl")));
-            builder.Services.AddSingleton<AccessReviewService>();
+            builder.Services.AddSingleton(sp => new AccessReviewService(
+                sp.GetRequiredService<IAccessRoleAssignmentStore>(),
+                sp.GetService<TimeProvider>(),
+                Path.Combine(resolvedDataRoot, "compliance", "access-reviews", "access-reviews.jsonl")));
 
             // Select the host portfolio and market-data trigger for the execution mode.
             // AddBrokerageExecution composes the corresponding gateway and its read-only view.
