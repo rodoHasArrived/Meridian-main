@@ -1,0 +1,178 @@
+<UserControl x:Class="Meridian.Wpf.Views.StrategyPromotionReviewControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.AutomationId="StrategyPromotionReview"
+             AutomationProperties.Name="Paper promotion review">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
+
+    <Border Style="{StaticResource SectionCardStyle}">
+        <StackPanel>
+            <TextBlock Text="{Binding Title}" Style="{StaticResource CardHeaderStyle}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding RunId, StringFormat=Run {0}}"
+                       Style="{StaticResource CardDescriptionStyle}" />
+            <TextBlock Text="{Binding StatusText}"
+                       Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="StrategyPromotionStatus" />
+            <TextBlock Text="{Binding MetricsText}"
+                       Margin="0,4,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+
+            <TextBlock Text="{Binding ErrorText}"
+                       Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource ErrorColorBrush}"
+                       Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.LiveSetting="Assertive"
+                       AutomationProperties.AutomationId="StrategyPromotionError" />
+
+            <ItemsControl ItemsSource="{Binding Blockers}"
+                          Margin="0,8,0,0"
+                          Visibility="{Binding HasBlockers, Converter={StaticResource BoolToVisibility}}"
+                          AutomationProperties.AutomationId="StrategyPromotionBlockers"
+                          AutomationProperties.Name="Why this run cannot be approved">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   Margin="0,0,0,4"
+                                   TextWrapping="Wrap"
+                                   Foreground="{StaticResource ErrorColorBrush}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="Open evidence for this run"
+                    Command="{Binding OpenEvidenceCommand}"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Left"
+                    Margin="0,4,0,0"
+                    Visibility="{Binding NeedsEvidence, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.AutomationId="StrategyPromotionOpenEvidence" />
+
+            <ItemsControl ItemsSource="{Binding Disclosures}"
+                          IsEnabled="{Binding CanEdit}"
+                          Focusable="False"
+                          Margin="0,12,0,0"
+                          AutomationProperties.AutomationId="StrategyPromotionDisclosures"
+                          AutomationProperties.Name="What to know before approving">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="{Binding Title}"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"
+                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                            <TextBlock Text="{Binding Detail}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <CheckBox Content="I have taken this into account"
+                                      Margin="0,4,0,0"
+                                      IsChecked="{Binding IsAcknowledged}"
+                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                                      Visibility="{Binding RequiresAcknowledgement, Converter={StaticResource BoolToVisibility}}"
+                                      AutomationProperties.Name="{Binding AcknowledgeName}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel IsEnabled="{Binding CanEdit}"
+                        Visibility="{Binding ShowForm, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Confirm each check"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                <ItemsControl ItemsSource="{Binding Items}"
+                              Focusable="False"
+                              AutomationProperties.AutomationId="StrategyPromotionChecklist"
+                              AutomationProperties.Name="Promotion checks">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.4*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox IsChecked="{Binding IsConfirmed}"
+                                          Margin="0,0,12,0"
+                                          AutomationProperties.Name="{Binding Label}"
+                                          AutomationProperties.HelpText="{Binding Question}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Label}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                                        <TextBlock Text="{Binding Question}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                                    </StackPanel>
+                                </CheckBox>
+                                <ComboBox Grid.Column="1"
+                                          Margin="0,0,12,0"
+                                          VerticalAlignment="Top"
+                                          ItemsSource="{Binding EvidenceOptions}"
+                                          SelectedItem="{Binding EvidenceReference}"
+                                          Style="{StaticResource FormComboBoxStyle}"
+                                          AutomationProperties.Name="{Binding EvidenceName}" />
+                                <TextBox Grid.Column="2"
+                                         VerticalAlignment="Top"
+                                         Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource FormTextBoxStyle}"
+                                         ToolTip="What you checked (optional)"
+                                         AutomationProperties.Name="{Binding NoteName}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Label Content="_Why this strategy should start paper trading"
+                       Target="{Binding ElementName=RationaleBox}"
+                       Margin="0,12,0,0"
+                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                <TextBox x:Name="RationaleBox"
+                         Text="{Binding Rationale, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource FormTextBoxStyle}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         MinHeight="64"
+                         AutomationProperties.AutomationId="StrategyPromotionRationale" />
+                <Label Content="_Other notes (optional)"
+                       Target="{Binding ElementName=NotesBox}"
+                       Margin="0,8,0,0"
+                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
+                <TextBox x:Name="NotesBox"
+                         Text="{Binding ReviewNotes, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource FormTextBoxStyle}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="StrategyPromotionNotes" />
+                <TextBlock Text="{Binding ApproveDisabledReason}"
+                           Margin="0,8,0,0"
+                           TextWrapping="Wrap"
+                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                           AutomationProperties.AutomationId="StrategyPromotionApproveDisabledReason" />
+            </StackPanel>
+
+            <WrapPanel Margin="0,12,0,0">
+                <Button Content="Approve paper promotion"
+                        Command="{Binding ApproveCommand}"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Margin="0,0,8,0"
+                        Visibility="{Binding ShowForm, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="StrategyPromotionApprove" />
+                <Button Content="Evaluate again"
+                        Command="{Binding EvaluateCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Margin="0,0,8,0"
+                        AutomationProperties.AutomationId="StrategyPromotionEvaluate" />
+                <Button Content="Close"
+                        Command="{Binding CloseCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        AutomationProperties.AutomationId="StrategyPromotionClose" />
+            </WrapPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

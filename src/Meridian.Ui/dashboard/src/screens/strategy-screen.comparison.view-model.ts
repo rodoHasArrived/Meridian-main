@@ -5,7 +5,8 @@ import { buildStrategyEquityPathCompareItem } from "./strategy-screen.equity-pat
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatText } from "@/screens/strategy-screen.formatters";
-import type { PromoteState, StrategyCommand, StrategyCommandState } from "@/screens/strategy-screen.view-model";
+import type { StrategyCommand, StrategyCommandState } from "@/screens/strategy-screen.view-model";
+import type { PromoteState } from "@/screens/strategy-screen.promotion-review";
 import type { EquityCurvePoint, RunComparisonRow, StrategyRunRecord } from "@/types";
 
 /** Compare holds at most this many runs. Diff stays two-run. */

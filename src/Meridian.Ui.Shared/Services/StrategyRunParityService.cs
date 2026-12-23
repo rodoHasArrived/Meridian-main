@@ -18,6 +18,9 @@ public sealed record StrategyRunParityReport(string RunId, string? BaselineRunId
 
     /// <summary>Present when the execution journal was read and a slippage assumption is retained for the run.</summary>
     public StrategyRunCostComparison? Cost { get; init; }
+
+    /// <summary>Which filled orders the parent backtest also produced, and how the pairs differ; null without a comparable parent.</summary>
+    public StrategyRunFillComparison? Fills { get; init; }
 }
 
 /// <summary>How <see cref="StrategyRunCostComparison"/> reads.</summary>
@@ -100,12 +103,24 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
             !comparable ? "Evidence is incomplete or represents different inputs; no parity claim is available."
                 : matched ? "Retained normalized fills and net P&L agree within one cent."
                 : "Observed fills or net P&L differ. Inspect the run assumptions and journal evidence."));
+        // Pairing needs the same strategy and parameters, not the same data or costs: those are
+        // among the reasons a pair can differ. Without them a pair would mean nothing.
+        var sameStrategy = checks.Any(check => check is { Code: "STRATEGY_INPUTS", Status: "passed" });
+        var fills = sameStrategy ? StrategyRunFillAttribution.Compare(baseline, run) : null;
+        checks.Add(fills is null
+            ? new("FILL_ATTRIBUTION", "unassessed", "Fill timing and prices are compared only with a parent run of the same strategy and parameters.")
+            : new("FILL_ATTRIBUTION", fills.Status switch
+            {
+                StrategyRunFillComparisonStatus.Agrees => "passed",
+                StrategyRunFillComparisonStatus.Differences => "warning",
+                _ => "unassessed"
+            }, fills.Detail));
         var cost = journal is null ? null : await CompareCostAsync(journal, journalScope, account, run, baseline, checks, ct).ConfigureAwait(false);
         return new(runId, baseline?.RunId, !comparable ? "not-comparable" : matched ? "controlled-evidence-agrees" : "observed-differences",
             run.ParameterSet?.GetValueOrDefault("inputMode") ?? "legacy/unspecified",
             baselineNetPnl, observedNetPnl, RetainedFills(baseline), RetainedFills(run),
             checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}")
-        { Cost = cost };
+        { Cost = cost, Fills = fills };
     }
 
     // A backtest applies its flat slippage to each fill off the bar price the strategy saw, so the

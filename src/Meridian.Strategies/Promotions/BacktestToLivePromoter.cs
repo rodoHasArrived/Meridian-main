@@ -128,4 +128,16 @@ public sealed record StrategyPromotionRecord(
     public string? StrategyArtifactId { get; init; }
     public StrategyLiveAuthorization? LiveAuthorization { get; init; }
     public StrategyLiveAuthorizationStatus? LiveAuthorizationStatus { get; init; }
+
+    /// <summary>What the reviewer confirmed item by item; null when the approval gave only the checklist.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Services.PromotionChecklistReview[]? ChecklistReviews { get; init; }
+
+    /// <summary>What the evaluation disclosed when the run was approved; null on earlier records.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Services.PromotionDisclosure[]? Disclosures { get; init; }
+
+    /// <summary>Ids of <see cref="Disclosures"/> the approver acknowledged; null when none was asked for.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AcknowledgedDisclosures { get; init; }
 }
