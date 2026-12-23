@@ -29,7 +29,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// trade is granted.
 /// </para>
 /// </remarks>
-public sealed class StrategyBuilderDiscoveryService(
+public sealed partial class StrategyBuilderDiscoveryService(
     string dataRoot,
     StrategyBuilderReferenceService? references = null,
     TimeProvider? clock = null,
@@ -109,7 +109,7 @@ public sealed class StrategyBuilderDiscoveryService(
                 var history = await LoadAsync(symbol, asOf, request.PriceBasis, request.BarSource, request.StaleAfterDays, token).ConfigureAwait(false);
                 var reported = neededFacts.Length == 0
                     ? null
-                    : await ReportedAsync(card, asOf, neededFacts, token).ConfigureAwait(false);
+                    : await ReportedAsync(card, history, asOf, request.StaleAfterDays, neededFacts, token).ConfigureAwait(false);
                 rows[index] = Evaluate(symbol, card, history, request, asOf, needed, reported);
             }).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
@@ -164,6 +164,8 @@ public sealed class StrategyBuilderDiscoveryService(
             return new StrategyBuilderDiscoveryCompareResponse(Error: $"The window must be between 2 and {StrategyBuilderDiscoveryMetrics.MaxWindow} bars.");
         if (!Enum.IsDefined(request.PriceBasis))
             return new StrategyBuilderDiscoveryCompareResponse(Error: "Unknown price basis.");
+        if (CompareFundamentalsError(request) is { } fundamentalsError)
+            return new StrategyBuilderDiscoveryCompareResponse(Error: fundamentalsError);
 
         var asOf = request.AsOf ?? Today;
         var loaded = new (string Symbol, StrategyBuilderInstrumentCard? Card, History History)[symbols.Count];
@@ -174,6 +176,8 @@ public sealed class StrategyBuilderDiscoveryService(
             var history = await LoadAsync(symbols[i], asOf, request.PriceBasis, request.BarSource, int.MaxValue, ct).ConfigureAwait(false);
             loaded[i] = (symbols[i], card, history);
         }
+
+        var fundamentals = await CompareFundamentalsAsync(request, loaded, asOf, ct).ConfigureAwait(false);
 
         var usable = loaded.Where(item => item.History.PriceProblem is null && item.History.Bars.Count > 0).ToArray();
         var common = new List<DateOnly>();
@@ -203,6 +207,8 @@ public sealed class StrategyBuilderDiscoveryService(
             ? "Growth uses as-traded closes: dividends are left out and a split shows as a fall."
             : "Growth uses adjusted closes, as adjusted by the provider when they were stored.");
 
+        warnings.AddRange(FundamentalPeriodWarnings(symbols, fundamentals));
+
         var commonSet = common.ToHashSet();
         var series = loaded.Select(item =>
         {
@@ -231,7 +237,7 @@ public sealed class StrategyBuilderDiscoveryService(
             return new StrategyBuilderDiscoveryCompareSeries(item.Symbol, key, item.Card?.Currency,
                 first > 0d ? [.. bars.Select(bar => 100d * bar.Close / first)] : null, metrics, item.History.Quality,
                 first > 0d ? null : "The first common close is not positive.");
-        }).ToArray();
+        }).Select((item, index) => fundamentals is null ? item : item with { Fundamentals = fundamentals[index] }).ToArray();
 
         return new StrategyBuilderDiscoveryCompareResponse(common.Count >= 2 ? common : [], series, warnings);
     }
@@ -313,8 +319,8 @@ public sealed class StrategyBuilderDiscoveryService(
 
     private static string? TermError(StrategyBuilderDiscoveryMetric metric, int window, string? currency, StrategyBuilderDiscoveryFact? fact)
     {
-        if (metric == StrategyBuilderDiscoveryMetric.ReportedFact)
-            return FactError(fact);
+        if (IsFundamentalMetric(metric))
+            return FactError(metric, fact);
         if (fact is not null)
             return $"{metric} is calculated from stored data and does not read a reported fact; remove the fact.";
         if (UsesWindow(metric) && window is < 1 or > StrategyBuilderDiscoveryMetrics.MaxWindow)
@@ -326,45 +332,16 @@ public sealed class StrategyBuilderDiscoveryService(
         return null;
     }
 
-    private static string? FactError(StrategyBuilderDiscoveryFact? fact)
-    {
-        if (fact is null)
-            return "a reported fact needs the concept, unit and period it reads.";
-        if (!ReportedTaxonomies.Contains((fact.Taxonomy ?? "").Trim(), StringComparer.Ordinal))
-            return $"the taxonomy must be one of {string.Join(", ", ReportedTaxonomies)}.";
-        if (!IsToken(fact.Concept, allowSlash: false))
-            return "the concept must be an XBRL concept name such as NetIncomeLoss.";
-        if (!IsToken(fact.Unit, allowSlash: true))
-            return "the unit must be a reported XBRL unit such as USD or USD/shares.";
-        if (!Enum.IsDefined(fact.Period))
-            return "unknown reporting period.";
-        if (fact.MaxPeriodAgeDays is < 1 or > 1100)
-            return "the maximum period age must be between 1 and 1100 days.";
-        return null;
-
-        static bool IsToken(string? value, bool allowSlash) =>
-            value is { Length: > 0 and <= 200 } && value.Trim() == value
-            && value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' or '.' || (allowSlash && ch == '/'));
-    }
-
-    private static StrategyBuilderDiscoveryFact? NormaliseFact(StrategyBuilderDiscoveryFact? fact) =>
-        fact is null
-            ? null
-            : fact with
-            {
-                Taxonomy = fact.Taxonomy.Trim(),
-                MaxPeriodAgeDays = fact.MaxPeriodAgeDays ?? (fact.Period == EdgarReportingPeriod.Annual ? 456 : 200)
-            };
-
     private static bool UsesWindow(StrategyBuilderDiscoveryMetric metric) =>
-        metric is not (StrategyBuilderDiscoveryMetric.LastClose or StrategyBuilderDiscoveryMetric.TrailingDividendYield
-            or StrategyBuilderDiscoveryMetric.ReportedFact);
+        metric is not (StrategyBuilderDiscoveryMetric.LastClose or StrategyBuilderDiscoveryMetric.TrailingDividendYield)
+        && !IsFundamentalMetric(metric);
 
     private static bool IsCurrencyMetric(StrategyBuilderDiscoveryMetric metric) =>
         metric is StrategyBuilderDiscoveryMetric.LastClose or StrategyBuilderDiscoveryMetric.MedianDollarVolume;
 
     private static bool IsLevelMetric(StrategyBuilderDiscoveryMetric metric) =>
-        metric is StrategyBuilderDiscoveryMetric.LastClose or StrategyBuilderDiscoveryMetric.TrailingDividendYield;
+        metric is StrategyBuilderDiscoveryMetric.LastClose or StrategyBuilderDiscoveryMetric.TrailingDividendYield
+            or StrategyBuilderDiscoveryMetric.EarningsYield;
 
     private static bool IsLiquidityMetric(StrategyBuilderDiscoveryMetric metric) =>
         metric is StrategyBuilderDiscoveryMetric.MedianDollarVolume or StrategyBuilderDiscoveryMetric.TradedDayShare;
@@ -373,78 +350,7 @@ public sealed class StrategyBuilderDiscoveryService(
 
     private static MetricKey Key(StrategyBuilderDiscoveryMetric metric, int window, string? currency, StrategyBuilderDiscoveryFact? fact = null) =>
         new(metric, UsesWindow(metric) ? window : null, IsCurrencyMetric(metric) ? currency!.Trim().ToUpperInvariant() : null,
-            metric == StrategyBuilderDiscoveryMetric.ReportedFact ? NormaliseFact(fact) : null);
-
-    /// <summary>
-    /// Each reported-fact term's value for one candidate, read from its issuer's retained EDGAR
-    /// research dataset as of the screen date. A missing link, dataset, filing or value leaves the
-    /// term unavailable with the reason; nothing is defaulted.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<MetricKey, StrategyBuilderDiscoveryMetricValue>> ReportedAsync(
-        StrategyBuilderInstrumentCard? card, DateOnly asOf, IReadOnlyList<MetricKey> keys, CancellationToken ct)
-    {
-        var source = await _facts.LoadAsync(card?.SecurityId, asOf, ct).ConfigureAwait(false);
-        var values = new Dictionary<MetricKey, StrategyBuilderDiscoveryMetricValue>();
-        foreach (var key in keys)
-        {
-            var fact = key.Fact!;
-            StrategyBuilderDiscoveryMetricValue Missing(string reason, StrategyBuilderDiscoveryReportedEvidence? evidence = null) =>
-                new(key.Metric, null, null, fact.Unit, Unavailable: reason) { Fact = fact, Reported = evidence };
-
-            if (source.Dataset is not { } dataset)
-            {
-                values[key] = Missing(source.Problem ?? "No reported facts are available.");
-                continue;
-            }
-
-            var observation = EdgarFundamentalSelection.SelectLatest(dataset, fact.Taxonomy, fact.Concept, fact.Unit, fact.Period, asOf);
-            var evidence = observation.Fact is { EndDate: { } end } read
-                ? new StrategyBuilderDiscoveryReportedEvidence(dataset.Filer.Cik, dataset.DatasetId, read.Form, read.AccessionNumber,
-                    read.FiledDate, read.StartDate, end, read.FiscalYear, read.FiscalPeriod)
-                : null;
-            if (observation.Status != EdgarFundamentalStatus.Available || observation.Fact?.NumericValue is not { } number)
-            {
-                values[key] = Missing($"{Words(observation.Status)}: {observation.Detail}", evidence);
-                continue;
-            }
-
-            var age = asOf.DayNumber - evidence!.PeriodEnd.DayNumber;
-            if (age > fact.MaxPeriodAgeDays)
-            {
-                values[key] = Missing(
-                    $"The latest reported period filed before {asOf:yyyy-MM-dd} ended {evidence.PeriodEnd:yyyy-MM-dd}, {age} days earlier, more than the {fact.MaxPeriodAgeDays} allowed: the value is stale.",
-                    evidence);
-                continue;
-            }
-
-            values[key] = new StrategyBuilderDiscoveryMetricValue(key.Metric, null, (double)number, fact.Unit, ReportedBasis(evidence))
-            {
-                Fact = fact,
-                Reported = evidence
-            };
-        }
-
-        return values;
-
-        static string Words(EdgarFundamentalStatus status) => status switch
-        {
-            EdgarFundamentalStatus.IncompleteCoverage => "Filing coverage is incomplete",
-            EdgarFundamentalStatus.NoAdmissibleFiling => "Not reported before the screen date",
-            EdgarFundamentalStatus.MissingValue => "Reported without a numeric value",
-            EdgarFundamentalStatus.ConflictingEvidence => "Conflicting filings",
-            _ => "Cannot be read"
-        };
-    }
-
-    private static string ReportedBasis(StrategyBuilderDiscoveryReportedEvidence evidence)
-    {
-        var period = evidence.PeriodStart is { } start
-            ? $"the period {start:yyyy-MM-dd} to {evidence.PeriodEnd:yyyy-MM-dd}"
-            : $"the balance at {evidence.PeriodEnd:yyyy-MM-dd}";
-        return $"Reported by CIK {evidence.Cik} in {evidence.Form ?? "a filing"} {evidence.AccessionNumber} filed {evidence.FiledDate:yyyy-MM-dd} for {period} (EDGAR dataset {Short(evidence.DatasetId)})";
-
-        static string Short(string id) => id.Length > 12 ? id[..12] : id;
-    }
+            IsFundamentalMetric(metric) ? NormaliseFact(fact) : null);
 
     private static StrategyBuilderDiscoveryRow Evaluate(
         string symbol, StrategyBuilderInstrumentCard? card, History history, StrategyBuilderDiscoveryRequest request, DateOnly asOf, IReadOnlyList<MetricKey> needed,
@@ -635,19 +541,20 @@ public sealed class StrategyBuilderDiscoveryService(
     {
         var limitations = new List<string>
         {
-            "Price metrics are calculated by Meridian from stored daily bars. Reported facts are read only from retained EDGAR filings; no valuation multiple (such as price to earnings) is calculated, and bonds are screened on their contractual terms in the bond workflow.",
+            "Price metrics are calculated by Meridian from stored daily bars. Reported facts are read only from retained EDGAR filings; the earnings yield is the only valuation ratio calculated, and bonds are screened on their contractual terms in the bond workflow.",
             "Stored bars carry no record of when they became known: a screen as of a past date reads them as stored now, including any later revision.",
             request.PriceBasis == StrategyBuilderDiscoveryPriceBasis.AsTraded
                 ? "On as-traded prices, returns are price returns: dividends are left out and a split inside a window shows as a loss."
                 : "On adjusted prices, returns carry the provider's adjustment as of when the bars were stored, and price levels are not offered."
         };
-        var criteriaAndRanking = (request.Criteria ?? []).Select(c => c.Metric).Concat((request.Ranking ?? []).Select(r => r.Metric));
-        if (criteriaAndRanking.Contains(StrategyBuilderDiscoveryMetric.ReportedFact))
+        var used = (request.Criteria ?? []).Select(c => c.Metric).Concat((request.Ranking ?? []).Select(r => r.Metric)).ToHashSet();
+        if (used.Any(IsFundamentalMetric))
         {
             limitations.Add("Reported facts are admitted by filing date: a filing counts only from the day after it was filed, and its exact public release time is not asserted. Values are as reported, in the reported unit, and are not converted.");
             limitations.Add("Reported facts belong to the issuer (by CIK), not to a share class: two classes of one issuer show the same facts, and per-share facts may describe another class.");
             if (!_facts.IsAvailable)
                 limitations.Add("No entity master or EDGAR store is configured, so every reported fact is unavailable.");
+            limitations.AddRange(FundamentalLimitations(used));
         }
 
         if (!_references.IsAvailable)
@@ -673,16 +580,8 @@ public sealed class StrategyBuilderDiscoveryService(
 
     private static string Subject(StrategyBuilderDiscoveryMetric metric, int window, string? currency, StrategyBuilderDiscoveryFact? fact = null)
     {
-        if (metric == StrategyBuilderDiscoveryMetric.ReportedFact && fact is not null)
-        {
-            var shape = fact.Period switch
-            {
-                EdgarReportingPeriod.Annual => "annual",
-                EdgarReportingPeriod.Quarterly => "quarterly",
-                _ => "latest balance of"
-            };
-            return $"Reported {shape} {fact.Taxonomy.Trim()}:{fact.Concept} ({fact.Unit})";
-        }
+        if (IsFundamentalMetric(metric) && fact is not null)
+            return FundamentalSubject(metric, fact);
 
         var name = UsesWindow(metric) ? $"{metric} over {window} bars" : metric.ToString();
         return IsCurrencyMetric(metric) ? $"{name} ({currency?.Trim().ToUpperInvariant()})" : name;

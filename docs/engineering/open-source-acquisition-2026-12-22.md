@@ -107,7 +107,8 @@ reset-date rule, the 1e-11 rate tolerance, and the wording that limits what agre
 
 ## Recommended next batches
 
-1. OP-ANA-05: turn proposed weights into cash-aware whole quantities.
+1. OP-ANA-05: turn proposed weights into cash-aware whole quantities. Implemented later the same day as
+   `WholeUnitAllocator`; see the [optimization module](../../src/Meridian.Optimization/README.md).
 2. Settle the forward-curve unit rule described above.
 3. Show both independent checks in WPF over the existing shared contract.
 4. VOP01: shrink mixed ledger histories with FsCheck.

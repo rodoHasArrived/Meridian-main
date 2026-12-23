@@ -1,5 +1,5 @@
 import { validateLedgerBasisReconciliation } from "./ledger-basis-reconciliation-api";
-import { measurementFixture } from "@/test/ledger-basis-reconciliation-fixtures";
+import { measurementFixture, settledFixture } from "@/test/ledger-basis-reconciliation-fixtures";
 
 const query = { bookId: "BOOK-A", comparisonBookId: "book-b", asOf: "2026-06-30T23:59:59Z" };
 
@@ -27,6 +27,15 @@ describe("validateLedgerBasisReconciliation", () => {
     line.attributions = [{ ...measurementFixture().lines[1].attributions[0], kind: "Unattributed" }];
     result.accountsWithUnexplainedResidual = 1;
     expect(() => validateLedgerBasisReconciliation(result, query)).toThrow("status");
+  });
+
+  it("accepts settled differences and refuses a wrong step or a wrong count of missing postings", () => {
+    expect(validateLedgerBasisReconciliation(settledFixture("NotRecognized"), query).bridge[0].notRecognized).toBe("10");
+    const result = settledFixture("AwaitingPosting");
+    expect(validateLedgerBasisReconciliation(result, query).eventsAwaitingPosting).toBe(1);
+    expect(() => validateLedgerBasisReconciliation({ ...result, eventsAwaitingPosting: 0 }, query)).toThrow("awaiting posting");
+    const moved = result.bridge.map((section) => ({ ...section, awaitingPosting: "0", periodClose: "10" }));
+    expect(() => validateLedgerBasisReconciliation({ ...result, bridge: moved }, query)).toThrow("bridge");
   });
 
   it("subtracts liabilities when checking net assets", () => {

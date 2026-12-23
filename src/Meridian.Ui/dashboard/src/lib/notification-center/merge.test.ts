@@ -77,6 +77,18 @@ describe("buildNotificationCenterModel", () => {
     expect(price.dismissible).toBe(false);
   });
 
+  it("adds alerts the host raised about itself, linked to the diagnostics page and dismissible", () => {
+    const alert = { id: "SLO-ST-001:1:raised", eventType: "Storage", severity: "Critical" as const, source: "Service objectives",
+      title: "Zero Write Errors is past its critical limit", message: "Reading 1.", timestamp: "2026-07-03T12:00:00Z", details: null };
+    const feeds = { inbox: [], systemEvents: [], priceTriggers: [], monitoringAlerts: [alert] };
+
+    const { notifications } = buildNotificationCenterModel({ ...feeds, readState: emptyNotificationReadState() });
+    expect(notifications).toMatchObject([{ id: `system:${alert.id}`, severity: "critical", title: alert.title, route: "/settings/diagnostics", dismissible: true }]);
+
+    const dismissed = { ...emptyNotificationReadState(), dismissedIds: [`system:${alert.id}`] };
+    expect(buildNotificationCenterModel({ ...feeds, readState: dismissed }).notifications).toEqual([]);
+  });
+
   it("orders unread first, then by severity, then newest", () => {
     const model = buildNotificationCenterModel({
       inbox: [

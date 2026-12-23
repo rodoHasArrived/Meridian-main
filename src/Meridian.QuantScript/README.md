@@ -160,8 +160,8 @@ of the active contract (byte values are decimal JSON numbers):
 ### Optimization (HiGHS)
 
 `MinimumVariance(constraints, series...)`, `MinimizeExpectedShortfall(request)`,
-`MatchCashFlows(request)`, `OptimizeLotRelief(request)` and `OptimizerAvailability()`
-call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
+`MatchCashFlows(request)`, `OptimizeLotRelief(request)`, `AllocateWholeUnits(request)` and
+`OptimizerAvailability()` call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
 carry an explicit `OptimizationStatus`; weights or holdings exist only when HiGHS reported optimality
 and Meridian's independent verifier accepted them. The older `PortfolioBuilder.EfficientFrontier`
 approximation is unchanged and still falls back to equal weights on infeasible inputs. The worker
@@ -173,6 +173,9 @@ declarations. The result includes a defensive input snapshot, loss-tail contribu
 decimal/currency constraint checks and native provenance. Failed, unavailable, cancelled or
 infeasible solves carry no usable allocation. No provider/account access or order/ledger authority
 is added, and existing Quant Lab activation/certification requirements remain in force.
+
+The [whole-unit example](../../docs/examples/quant-script/whole-unit-allocation.csx) turns target
+weights into tradable quantities that fit available cash. It places no order.
 
 ## Diagrams
 

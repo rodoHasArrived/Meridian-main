@@ -849,6 +849,20 @@ public sealed class RiskEndpointsTests
     }
 
     [Fact]
+    public async Task RiskHeadroom_HidesSymbolsFromAScopeLimitedOperatorOnly()
+    {
+        await using var limited = await CreateRedactionAppAsync(
+            new StubScopedAccessAssignmentService(throwOnQuery: false, AccessScopeKindDto.Account));
+        (await ReadRulesBodyAsync(limited, "/api/risk/headroom")).Should().Contain("\"symbolsHidden\":true")
+            .And.NotContain(RedactionLeakSymbol);
+
+        await using var unrestricted = await CreateRedactionAppAsync(
+            new StubScopedAccessAssignmentService(throwOnQuery: false, AccessScopeKindDto.Global));
+        var body = await ReadRulesBodyAsync(unrestricted, "/api/risk/headroom");
+        body.Should().Contain("\"symbolsHidden\":false").And.Contain("PositionLimit");
+    }
+
+    [Fact]
     public async Task RiskEndpoints_ScopeLimitedOperator_StillSeesRuleHealth()
     {
         await using var app = await CreateRedactionAppAsync(

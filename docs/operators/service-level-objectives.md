@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-02
+**Reviewed:** 2026-12-22
 
 This page is the canonical operator definition of Meridian's service level indicators (SLIs),
 service level objectives (SLOs), error budgets, and recovery objectives.
@@ -18,7 +18,7 @@ links to a runbook section that does not resolve.
 
 | Field | Meaning |
 | --- | --- |
-| Metric | The Prometheus series scraped from `/metrics`. This is the only measurement source. |
+| Metric | The Prometheus series scraped from `/metrics`. The in-process checks read the same observations. |
 | Target | The value the objective commits to. Crossing it consumes error budget. |
 | Critical | The value at which the objective is violated and the linked alert pages. |
 | Window | The measurement window the target applies over. |
@@ -38,6 +38,41 @@ anchors resolve. It does **not** compare the numeric target, critical threshold,
 window, or error budget in this table against the registry, so those values can drift without
 failing a build. Treat them as reviewed documentation, not machine-verified facts, and change both
 sides together.
+
+## Checks Meridian runs on itself
+
+The workstation host evaluates these objectives every 30 seconds, with or without Prometheus. When
+one stays at or past its critical value for the hold time below, the host raises one alert. It raises
+a second message when the objective recovers, or when it can no longer be measured. Losing the
+reading is not reported as a recovery.
+
+| Objective | Held for | Not measured when |
+| --- | --- | --- |
+| SLO-ING-001 | 5 minutes | Fewer than 30 latency samples in the last five minutes |
+| SLO-ING-002 | 5 minutes | No event has been processed since start |
+| SLO-DC-001 | 15 minutes | No event has been validated since start |
+| SLO-DC-002 | 1 minute | No live feed, or the market is closed |
+| SLO-AV-001 | Never | Always: a stopped service cannot report its own downtime. Use Prometheus. |
+| SLO-DF-001 | 5 minutes | No live feed, or the market is closed |
+| SLO-ST-001 | 1 minute | Always measured; it counts from start, so it stays violated until a restart |
+| SLO-PC-001 | 2 minutes | No live feed has delivered data since start |
+
+Hold times match the `for:` values in `deploy/monitoring/alert-rules.yml`. Change both together.
+SLO-DC-002 and SLO-DF-001 are judged here from the age of each monitored symbol's newest event. A symbol
+inside the allowance its liquidity profile gives it counts as on target, and time before the market
+opened is not counted. Their Prometheus rules use event counts and violating symbols instead, so the two
+can differ: one stalled symbol can raise an alert here while the others keep events flowing.
+
+Where to look:
+
+- **Browser:** alerts arrive in the notification center within about a minute. Settings → Diagnostics →
+  **Service objectives** lists every objective with its reading, or the reason there is none.
+- **Desktop:** alerts are listed on the System Health page.
+- **API:** `GET /api/health/objectives` and `GET /api/health/events?limit=50`. Both need `ViewDiagnostics`.
+
+Alerts are kept in memory (the latest 1,000) and the list starts empty after a restart. They are not
+sent by email, chat or pager; use Alertmanager for that. The provider registry's own warnings, such as
+a provider being disabled, now arrive in the same list.
 
 ## Recovery Objectives
 
