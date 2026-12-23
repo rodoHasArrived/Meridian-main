@@ -169,10 +169,12 @@ public partial class PanelWorkspaceDockHost : UserControl
         QueueCapture();
     }
 
-    /// <summary>WPF keeps the position and size a maximized window returns to in these properties.</summary>
+    /// <summary>For a maximized window, the position and size it returns to: its own Width and Height are the screen's.</summary>
     private (Rect Bounds, bool Maximized)? PlaceOf(LayoutFloatingWindow window)
         => DockManager.FloatingWindows.FirstOrDefault(control => control.Model == window) is LayoutFloatingWindowControl { Width: > 0, Height: > 0 } control
-            ? (new Rect(control.Left, control.Top, control.Width, control.Height), control.IsMaximized)
+            ? (control.WindowState == WindowState.Normal || control.RestoreBounds.IsEmpty
+                ? new Rect(control.Left, control.Top, control.Width, control.Height)
+                : control.RestoreBounds, control.IsMaximized)
             : null;
 
     /// <summary>Waits until AvalonDock has finished the whole change before reading it.</summary>

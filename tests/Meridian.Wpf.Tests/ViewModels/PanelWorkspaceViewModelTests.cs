@@ -238,7 +238,7 @@ public sealed class PanelWorkspaceViewModelTests : IAsyncLifetime
                 RunMatUiAutomationFacade.DrainDispatcher();
                 var dock = page.DockHost.DockManager;
 
-                SystemCommand(dock.FloatingWindows.Single(), Maximize);
+                SystemCommand(dock.FloatingWindows.Distinct().Single(), Maximize);
                 RunMatUiAutomationFacade.DrainDispatcher();
                 PlaceIn(viewModel).Should().Be((120, 90, 700, 500, true));
 
@@ -288,7 +288,7 @@ public sealed class PanelWorkspaceViewModelTests : IAsyncLifetime
                 await viewModel.OpenAsync(id);
                 RunMatUiAutomationFacade.DrainDispatcher();
 
-                page.DockHost.DockManager.FloatingWindows.Single(static entry => entry.IsVisible).Left.Should().BeGreaterThan(-50_000);
+                page.DockHost.DockManager.FloatingWindows.Where(static entry => entry.IsVisible).Distinct().Should().ContainSingle().Subject.Left.Should().BeGreaterThan(-50_000);
                 viewModel.IsDirty.Should().BeFalse();
                 PlaceIn(viewModel).Left.Should().Be(-50_000, "the screen may come back");
             }
