@@ -1,0 +1,249 @@
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Operations;
+using Meridian.Core.Config;
+using Meridian.DataIntegration.Credentials;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.ProviderSdk;
+
+namespace Meridian.Application.ProviderRouting;
+
+/// <summary>Whether a running adapter is connected to the account a connection names.</summary>
+public enum ProviderRuntimeAccountMatch : byte
+{
+    /// <summary>The adapter is not connected, or does not say which account it reached.</summary>
+    Unknown = 0,
+    Same = 1,
+    Different = 2
+}
+
+/// <summary>Where this host sends orders.</summary>
+public enum ProviderRuntimeOrderRoute : byte
+{
+    NotComposed = 0,
+    PaperSimulator = 1,
+    BrokerGateway = 2
+}
+
+/// <summary>What the running host says about one provider family's brokerage adapters.</summary>
+/// <param name="SyncEnvironment">The environment the sync adapter reads. Null when it does not say.</param>
+/// <param name="OrderGatewayId">The gateway configured for orders, whichever family it belongs to.</param>
+/// <param name="OrderEnvironment">The environment the order gateway uses. Null when it does not say.</param>
+public sealed record ProviderBrokerageRuntimeFacts(
+    bool SyncAdapterRegistered,
+    string? SyncEnvironment,
+    ProviderRuntimeAccountMatch SyncAccount,
+    ProviderRuntimeOrderRoute OrderRoute,
+    string? OrderGatewayId,
+    bool OrderGatewayRegistered,
+    string? OrderEnvironment,
+    ProviderRuntimeAccountMatch OrderAccount);
+
+/// <summary>
+/// Reads the brokerage adapters the host is running. Implemented by the host that composes them;
+/// a read connects to nothing and sends nothing.
+/// </summary>
+public interface IProviderRuntimeBindingSource
+{
+    /// <summary>Null when the running adapters could not be read.</summary>
+    ProviderBrokerageRuntimeFacts? ReadBrokerage(string providerFamilyId, string? externalAccountId);
+}
+
+/// <summary>
+/// Reports, for each path that could use a connection, whether this host's running adapter does.
+/// The host runs one adapter per provider family, so a second connection to a family can be saved
+/// and tested while nothing uses it. Each path chooses its adapter differently, so each is reported
+/// on its own: market data by the credential the instance was built from, account sync by the
+/// selected connection, and orders by the configured gateway and the account it is connected to.
+/// </summary>
+public sealed class ProviderConnectionRuntimeService(
+    ProviderRegistry? registry = null,
+    IProviderRuntimeBindingSource? source = null,
+    ProviderRuntimeCredentialApplicationTracker? applicationTracker = null)
+{
+    internal const string MarketData = "MarketData";
+    internal const string AccountSync = "AccountSync";
+    internal const string OrderRouting = "OrderRouting";
+
+    internal const string Serving = "Serving";
+    internal const string NotServed = "ConfiguredNotServed";
+    internal const string NotConfirmed = "NotConfirmed";
+    internal const string NotApplicable = "NotApplicable";
+
+    public IReadOnlyList<ProviderConnectionRuntimePathDto> Describe(AppConfig config, ProviderConnectionConfig connection)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(connection);
+
+        var family = ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId);
+        var paths = new List<ProviderConnectionRuntimePathDto>();
+        if (DescribeMarketData(connection, family) is { } marketData)
+            paths.Add(marketData);
+
+        if (connection.ConnectionType is ProviderConnectionType.Brokerage)
+        {
+            if (source is null)
+            {
+                paths.Add(new(AccountSync, NotApplicable, "This host runs no brokerage adapters."));
+                paths.Add(new(OrderRouting, NotApplicable, "This host runs no brokerage adapters."));
+            }
+            else if (source.ReadBrokerage(family, connection.ExternalAccountId) is { } facts)
+            {
+                paths.Add(DescribeAccountSync(config, connection, family, facts));
+                paths.Add(DescribeOrderRouting(connection, family, facts));
+            }
+            else
+            {
+                paths.Add(new(AccountSync, NotConfirmed, "The running brokerage adapters could not be read."));
+                paths.Add(new(OrderRouting, NotConfirmed, "The running brokerage adapters could not be read."));
+            }
+        }
+
+        return paths;
+    }
+
+    private ProviderConnectionRuntimePathDto? DescribeMarketData(ProviderConnectionConfig connection, string family)
+    {
+        var instances = (registry?.GetAllProviderMetadata() ?? [])
+            .Where(provider => string.Equals(
+                ProviderCredentialCatalog.NormalizeProviderId(provider.ProviderId), family, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (instances.Length == 0)
+        {
+            return connection.ConnectionType is ProviderConnectionType.DataVendor or ProviderConnectionType.Exchange
+                ? new(MarketData, NotServed, "No market-data adapter for this provider is running in this host.")
+                : null;
+        }
+
+        // The label was attached when the instance was built, so it stays true after the selection
+        // changes and until the instance is rebuilt.
+        var builtFrom = instances
+            .Select(instance => ProviderRuntimeProvenance.Find(instance)?.Id)
+            .Where(id => id is not null)
+            .ToArray();
+        var label = connection.TenantId is null
+            ? null
+            : ProviderProvenanceLabels.ConnectionId(family, connection.TenantId, connection.ConnectionId);
+        if (label is not null && builtFrom.Contains(label, StringComparer.Ordinal))
+        {
+            return new(MarketData, Serving, builtFrom.Length == instances.Length
+                    ? "The running market-data adapters were built with this connection's credentials."
+                    : "At least one running market-data adapter was built with this connection's credentials. Others do not record a connection.",
+                connection.CredentialEnvironment);
+        }
+
+        return builtFrom.Length == instances.Length
+            ? new(MarketData, NotServed, "The running market-data adapters were built with another connection's credentials.")
+            : new(MarketData, NotConfirmed,
+                "A market-data adapter for this provider is running, but it does not record which connection it was built from.");
+    }
+
+    // The same checks brokerage sync makes before it reads an account.
+    private ProviderConnectionRuntimePathDto DescribeAccountSync(
+        AppConfig config, ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
+    {
+        if (!facts.SyncAdapterRegistered)
+            return new(AccountSync, NotServed, "No account sync adapter for this provider is registered in this host.");
+        if (!connection.Enabled)
+            return new(AccountSync, NotServed, "The connection is disabled, so account sync refuses it.");
+
+        if (ProviderCredentialCatalog.Find(family) is null)
+        {
+            return new(AccountSync, NotConfirmed,
+                "This provider has no connection selection, so its one sync adapter is not tied to this connection.", facts.SyncEnvironment);
+        }
+
+        ProviderCredentialScope? selected;
+        try
+        {
+            selected = ProviderRuntimeCredentialService.ResolveScope(config, family);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            return new(AccountSync, NotServed,
+                "No valid connection is selected for this provider in this host. Account sync refuses every connection until one is.");
+        }
+
+        if (selected is null)
+        {
+            return new(AccountSync, NotConfirmed,
+                "This provider still uses provider-wide credentials, which are not tied to a connection.", facts.SyncEnvironment);
+        }
+
+        if (!string.Equals(selected.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another tenant's connection is never named.
+            var other = string.Equals(selected.TenantId, connection.TenantId, StringComparison.Ordinal)
+                ? (config.ProviderConnections?.Connections ?? []).FirstOrDefault(candidate =>
+                    string.Equals(candidate.ConnectionId, selected.ConnectionId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            return new(AccountSync, NotServed, other is null
+                ? "This host's one sync adapter for this provider is selected for another connection."
+                : $"This host's one sync adapter for this provider is selected for '{other.DisplayName}'.");
+        }
+
+        if (applicationTracker?.Get(family).PendingRestart == true)
+        {
+            return new(AccountSync, NotServed,
+                "This connection is selected, but the running adapter predates the selection. Account sync refuses it until the host restarts.");
+        }
+
+        if (!string.Equals(facts.SyncEnvironment, selected.Environment, StringComparison.Ordinal))
+        {
+            return new(AccountSync, NotServed, string.IsNullOrWhiteSpace(facts.SyncEnvironment)
+                ? "This connection is selected, but the running adapter does not say which environment it reads, so account sync refuses it."
+                : $"This connection is selected for '{selected.Environment}', but the running adapter reads '{facts.SyncEnvironment}'. Account sync refuses it.",
+                facts.SyncEnvironment);
+        }
+
+        return facts.SyncAccount switch
+        {
+            ProviderRuntimeAccountMatch.Same => new(AccountSync, Serving,
+                "This connection is selected and the running adapter is connected to its account.", facts.SyncEnvironment),
+            ProviderRuntimeAccountMatch.Different => new(AccountSync, NotServed,
+                "This connection is selected, but the running adapter is connected to a different account.", facts.SyncEnvironment),
+            _ => new(AccountSync, NotConfirmed,
+                "This connection is selected and account sync accepts it. The adapter loads its own keys, so which account they reach is not known until it connects.",
+                facts.SyncEnvironment)
+        };
+    }
+
+    // Orders do not consult the selected connection or whether it is enabled. The account the
+    // gateway is connected to is the only evidence of which connection it acts for.
+    private static ProviderConnectionRuntimePathDto DescribeOrderRouting(
+        ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
+    {
+        if (facts.OrderRoute is ProviderRuntimeOrderRoute.NotComposed)
+            return new(OrderRouting, NotApplicable, "This host does not route orders.");
+        if (facts.OrderRoute is ProviderRuntimeOrderRoute.PaperSimulator)
+            return new(OrderRouting, NotServed, "Orders go to Meridian's paper simulator, not to any broker connection.");
+        if (!facts.OrderGatewayRegistered)
+        {
+            return new(OrderRouting, NotServed,
+                $"Orders are configured for gateway '{facts.OrderGatewayId}', which is not registered in this host.");
+        }
+
+        if (!string.Equals(ProviderCredentialCatalog.NormalizeProviderId(facts.OrderGatewayId ?? string.Empty), family, StringComparison.OrdinalIgnoreCase))
+            return new(OrderRouting, NotServed, $"Orders go to gateway '{facts.OrderGatewayId}', a different provider.");
+
+        if (!string.IsNullOrWhiteSpace(facts.OrderEnvironment) && !string.IsNullOrWhiteSpace(connection.CredentialEnvironment)
+            && !string.Equals(facts.OrderEnvironment, connection.CredentialEnvironment, StringComparison.OrdinalIgnoreCase))
+        {
+            return new(OrderRouting, NotServed,
+                $"The running order gateway uses '{facts.OrderEnvironment}', and this connection is for '{connection.CredentialEnvironment}'.",
+                facts.OrderEnvironment);
+        }
+
+        return facts.OrderAccount switch
+        {
+            ProviderRuntimeAccountMatch.Same => new(OrderRouting, Serving, connection.Enabled
+                    ? "The running order gateway is connected to this connection's account. Order approvals and limits still apply."
+                    : "The running order gateway is connected to this connection's account. Disabling the connection does not stop it.",
+                facts.OrderEnvironment),
+            ProviderRuntimeAccountMatch.Different => new(OrderRouting, NotServed,
+                "The running order gateway is connected to a different account.", facts.OrderEnvironment),
+            _ => new(OrderRouting, NotConfirmed,
+                "Orders go to this provider's one gateway. It loads its own keys, not the selected connection's, so which account they reach is not known until it connects.",
+                facts.OrderEnvironment)
+        };
+    }
+}

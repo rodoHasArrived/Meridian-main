@@ -8,8 +8,9 @@ namespace Meridian.Application.ProviderRouting;
 /// <summary>
 /// Groups the connections a tenant owns by the institution each one states, and reports what the
 /// group is configured to do: which accounts are reached, which capability comes from which
-/// connection, and which listed backups the routing policy would actually use. It reads retained
-/// configuration and the adapter catalog only. It contacts no institution and reports no balance,
+/// connection, which listed backups the routing policy would actually use, and whether the running
+/// host uses each connection. It reads retained configuration, the adapter catalog and the adapters
+/// already running. It contacts no institution and reports no balance,
 /// holding, entitlement or health.
 /// </summary>
 public sealed class ProviderInstitutionRelationshipService
@@ -28,15 +29,18 @@ public sealed class ProviderInstitutionRelationshipService
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
+    private readonly ProviderConnectionRuntimeService? _runtime;
 
     public ProviderInstitutionRelationshipService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ProviderConnectionRuntimeService? runtime = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
+        _runtime = runtime;
     }
 
     /// <summary>Reports every institution relationship retained for the authorized tenant.</summary>
@@ -90,7 +94,8 @@ public sealed class ProviderInstitutionRelationshipService
             .Select(group =>
             {
                 ct.ThrowIfCancellationRequested();
-                return Build(group.Key, group.ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now);
+                return Build(group.Key, group.ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
+                    connection => _runtime?.Describe(cfg, connection));
             })
             // Stated institutions by name; the group that states none goes last.
             .OrderBy(relationship => relationship.InstitutionStated ? 0 : 1)
@@ -109,7 +114,8 @@ public sealed class ProviderInstitutionRelationshipService
         IReadOnlySet<ProviderCapabilityKind> configuredPolicies,
         IReadOnlyList<ProviderConnectionConfig> retired,
         Func<string, IProviderFamilyAdapter?> getAdapter,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Func<ProviderConnectionConfig, IReadOnlyList<ProviderConnectionRuntimePathDto>?> describeRuntime)
     {
         var stated = key is not null;
         members = members
@@ -135,7 +141,8 @@ public sealed class ProviderInstitutionRelationshipService
                 connection.ProductionReady,
                 NormalizeOptional(connection.ExternalAccountId),
                 NormalizeOptional(connection.CredentialEnvironment),
-                ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId)))
+                ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId),
+                describeRuntime(connection)))
             .ToArray();
 
         // Without a stated institution two equal account numbers are not known to be one account.
