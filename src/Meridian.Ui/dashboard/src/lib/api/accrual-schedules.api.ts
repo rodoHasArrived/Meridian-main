@@ -9,11 +9,13 @@ export interface AccrualScheduleInput extends RecurringJournalScope {
   amount: string; debitAccount: string; debitAccountType: AccrualAccountType;
   creditAccount: string; creditAccountType: AccrualAccountType; description: string;
   evidence: Array<Record<string, unknown>>; expectedScheduleVersion: number; expectedTemplateVersion: number;
+  /** Accrue on the last day of each target month instead of stepping from the first date. */
+  monthEnd: boolean;
 }
 export interface AccrualScheduleRegistry {
   canConfigure: boolean;
   schedules: Array<{ scheduleId: string; version: number; templateVersion: number; anchorDate: string;
-    endsOn: string | null; cadence: AccrualCadence; description: string | null; currency: string; fundAccountId?: string | null }>;
+    endsOn: string | null; monthEnd: boolean; cadence: AccrualCadence; description: string | null; currency: string; fundAccountId?: string | null }>;
 }
 export interface AccrualSchedulePreview {
   fingerprint: string; currency: string; fundAccountId?: string | null;
