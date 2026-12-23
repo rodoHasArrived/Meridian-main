@@ -494,8 +494,7 @@ data from the provider.
    Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
    Review **Differences by trigger hour** in the browser. The buttons count all retained
    differences for the UTC day before the row limit, grouped by the event that triggered
-   each check. One check can report several fields and a pair can recur. The monitor does
-   not supply both input timestamps. **Exception start** marks the hour containing the
+   each check. One check can report several fields and a pair can recur. **Exception start** marks the hour containing the
    start, even if the exception spans other hours.
 
    Select an hour to read its first 250 differences in priority order. The outcome,
@@ -503,6 +502,13 @@ data from the provider.
    makes another read. Both reads can change as the host processes events. Hour selection
    is temporary. Pair, field and alert filters persist during drill-down. Clear them to
    see all returned rows. Export is unavailable for a truncated selection.
+
+   To see exactly what was compared, choose **Inspect** in the **Event interval** column. It shows each
+   provider's own value and event time, how far apart the two events were, and which provider's
+   event triggered the check. This explains rows whose rounded values look identical. Filter by
+   same time, different times or a third-source trigger. The interval compares event times: it is not
+   network delay, and equal times do not prove that both rows describe the same trade. **Inputs
+   unavailable** means the original pair was not retained.
 
    The host keeps at most 1,000 differences per ticker and event type across dates.
    Older differences can disappear before comparison counts. The absence of retained alerts cannot

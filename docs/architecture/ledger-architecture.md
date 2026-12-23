@@ -398,12 +398,10 @@ receivable and credits coupon income. Discount accretion increases the carrying-
 credits coupon income. Premium amortization debits coupon income and credits the carrying-value
 asset, reducing interest income over the amortization period.
 
-Structured cash flow projections reach this projector through
-`StructuredCashFlowLedgerBridge` (see
-[Structured cash flow → ledger bridge](#structured-cash-flow--ledger-bridge)), which maps a fresh,
-base-scenario projection's per-period interest into coupon-accrual inputs. The bridge is the
-production caller for the coupon-accrual path; discount/premium amortization inputs remain available
-for callers that carry cost-basis evidence.
+Structured cash flow projections reach this projector only through
+`SecurityMasterAmortizationLedgerBridge`, on a scratch ledger, to prepare a recurring-journal draft
+(see [Structured cash flow → ledger bridge](#structured-cash-flow--ledger-bridge)). No projection posts
+directly to the books.
 
 ### `LedgerAccountTaxLotPolicyBook`
 
@@ -648,21 +646,21 @@ cash flow projection path now closes those gaps:
 - **Staleness as a gate.** Each projection carries a typed `StructuredCashFlowStaleness` status
   computed from the source's last-updated timestamp. The status is advisory for UI display (stale
   projections are still returned, but flagged) and a hard gate for posting.
-- **Ledger wiring.** `StructuredCashFlowLedgerBridge` converts a fresh, base-scenario projection's
-  per-period interest into `FixedIncomeAmortizationProjector` coupon-accrual inputs and returns
-  balanced `StructuredCashFlowLedgerPostingResult` journal postings (preview). The heavier
-  `SecurityMasterAmortizationLedgerBridge` posts one balanced accrual/amortization entry per period —
-  coupon accrual plus straight-line premium/discount when a position is supplied — and a separate
-  principal-paydown entry, into a live ledger. Both bridges consult a single
-  `StructuredCashFlowLedgerGate`, so neither the preview nor the posting path can route a stale source
-  or a rate-shocked what-if scenario to the general ledger. In order, the gate refuses a projection
+- **Ledger wiring.** One bridge remains. The recurring fixed-income accrual calculation
+  (`FixedIncomeAccrualCalculation`) runs `SecurityMasterAmortizationLedgerBridge` against a scratch
+  ledger and turns the result into a journal draft: coupon accrual, plus premium or discount
+  amortization when the position's lots are supplied. The draft then needs the ordinary approval and
+  posting steps. Principal paydowns are not drafted this way, because they arrive as cash activity.
+  The bridge first consults `StructuredCashFlowLedgerGate`, so a stale source or a rate-shocked
+  what-if scenario cannot reach a draft. In order, the gate refuses a projection
   that carries its own `BlockedReason`; one generated from declared schedule conventions (it
   carries `ScheduleEvidence`, ADR-025), until journal identity keys on schedule period identity and
   calendar evidence retention is decided, because journal ids key on payment dates, which a
   calendar change moves; a normalized per-100 schedule; a source whose freshness is unknown or
-  stale; and any scenario other than base. `ISecurityMasterCashFlowService.BuildLedgerPostingsAsync`
-  is the reachable preview entry point; both bridges are registered in the Security Master service
-  graph and are the production callers for the coupon-accrual projector path.
+  stale; and any scenario other than base.
+- **Retired path.** The earlier direct bridge, `StructuredCashFlowLedgerBridge`, and its
+  `BuildLedgerPostingsAsync` entry point were removed. `PostingCalculationConnectionTests` fails if
+  either returns, so do not build on references to them in older records.
 
 ## Operations continuity workflow
 

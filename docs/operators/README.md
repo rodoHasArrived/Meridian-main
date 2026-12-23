@@ -2,7 +2,7 @@
 title: Operator Documentation
 status: active
 owner: core-team
-reviewed: 2026-12-17
+reviewed: 2026-12-23
 audience: operators
 ---
 
@@ -78,6 +78,8 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Run a backtest that can be reproduced on the same data | [Backtests on a Frozen Dataset](research-working-sets.md) | seal, verify and retire in **Data › Storage**; choose the **Data basis** in the Strategy Builder backtest (browser); API steps included |
 | Keep unsaved strategy work through a reload, a host outage or a change of device | [Strategy Drafts and Host Outages](strategy-drafts-offline.md) | drafts, offline editing, what is hidden during an outage, changed revisions, conflict copies |
 | Export and verify trades and quotes | [Exact Parquet exports](research-working-sets.md#exact-parquet-market-data-exports) | Event selection, decimal limits, Python loading and diagnostics |
+| A setting seems to have no effect | [Where a setting is read from](../reference/environment-variables.md#where-a-setting-is-read-from) | environment, config file and host section paths; [settings the shipped host ignores](../reference/appsettings-schema.md#settings-the-shipped-host-ignores) |
+| Two data providers report different values | [Find out why two data providers disagree](../start/common-workflows.md#11-find-out-why-two-data-providers-disagree) | outcomes, exact inputs and event times, what agreement does not prove, in-memory retention |
 | Keep, preview or audit market-data deletion | [Market-Data Retention](market-data-retention.md) | what can delete data (including the 365-day fallback), preservation holds, disposition preview, dry run, receipts and interrupted runs |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
@@ -109,6 +111,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Task family | Procedures and references |
 | --- | --- |
 | Install, start, and package | [Browser installer](browser-workstation-installer.md), [preflight](preflight-checklist.md), [deployment/packaging](deployment-packaging.md), [lifecycle reference](../reference/lifecycle-control-plane.md) |
+| Study portfolio risk | [Worst days](holdings-loss-study.md), [past periods](holdings-period-replay.md), [chosen moves](holdings-scenario.md), [risk limit room](risk-limit-board.md), [whole quantities](whole-unit-allocation.md) |
 | Trade and sync accounts | [Brokerage and bank account sync](brokerage-account-sync.md), [execution evidence review](execution-evidence-review.md), [cash and collateral](cash-and-collateral.md) |
 | Configure providers | [Credentials](provider-credentials.md), [Alpaca](provider-onboarding-alpaca.md), [Interactive Brokers](provider-onboarding-interactive-brokers.md), [Plaid](plaid-provider-operations.md), [Reference rates (New York Fed, ECB)](reference-rate-sources.md), [Xero/NetSuite GL](external-gl-providers.md) |
 | Reconcile and report | [Reconciliation triage](reconciliation-operations.md), [statement-to-report](statement-reconciliation-report-operations.md), [governed reporting](governed-reporting-operations.md), [shadow-mode onboarding](shadow-mode-onboarding.md) |
