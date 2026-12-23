@@ -674,11 +674,13 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 125 includes 15 disclosure states and 12 additional linked views.
         # 127 includes holdings migration and the portfolio obligations agenda.
         # 128 after adding W02V (web-portfolio-account-activity) for /portfolio/account-activity.
-        # 131 after adding W05W (web-strategy-workspaces) for /strategy/workspaces.
-        self.assertEqual(131, len(captures))
+        # 131 after adding W02L (web-portfolio-tax-lots) for /portfolio/tax-lots.
+        # 132 after adding W05W (web-strategy-workspaces) for /strategy/workspaces.
+        self.assertEqual(132, len(captures))
         self.assertEqual("/strategy/workspaces", captures["W05W"].get("path"))
         self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
         self.assertEqual("/portfolio/account-activity", captures["W02V"].get("path"))
+        self.assertEqual("/portfolio/tax-lots", captures["W02L"].get("path"))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))

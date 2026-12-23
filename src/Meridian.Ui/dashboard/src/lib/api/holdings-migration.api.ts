@@ -11,8 +11,11 @@ import {
   holdingsMigrationStageHoldingsExportEndpoint,
   holdingsMigrationStageRejectionsCsvEndpoint,
   holdingsMigrationStageUploadEndpoint,
-  portfolioImportRunEndpoint
+  portfolioImportRunEndpoint,
+  type ExchangeIdentityBasis
 } from "@/lib/workstation-endpoints";
+
+export type { ExchangeIdentityBasis };
 
 /** The canonical v1 profile the server always provides; it maps the Meridian holdings-snapshot columns. */
 export const CANONICAL_HOLDINGS_PROFILE_ID = "meridian-holdings-snapshot-v1";
@@ -169,6 +172,23 @@ export interface HoldingsQuantityBreak {
   sourceQuantity: number | null;
   destinationQuantity: number | null;
   difference: number | null;
+  /** Present when instruments were matched through the Security Master. */
+  sourceKeys?: string[];
+  /** Why the quantities could not be compared. */
+  note?: string;
+}
+
+export type ExchangeIdentityStatus = "Resolved" | "AssumedFromCurrentRecord" | "Ambiguous" | "NotFound" | "Unsupported";
+
+/** How one source identifier was matched over the dates it was observed on. */
+export interface ExchangeIdentityLine {
+  identifierType: string;
+  identifier: string;
+  firstDate: string;
+  lastDate: string;
+  status: ExchangeIdentityStatus;
+  securityId: string | null;
+  candidateSecurityIds: string[];
 }
 
 export interface HoldingsMonetaryBreak {
@@ -191,6 +211,7 @@ export interface HoldingsReconciliationReport {
   quantityBreaks: HoldingsQuantityBreak[];
   monetaryBreaks: HoldingsMonetaryBreak[];
   notes: string[];
+  identities: ExchangeIdentityLine[];
 }
 
 const evidenceRead = { allowDevelopmentFallback: false } as const;
@@ -230,7 +251,7 @@ export function getPortfolioImportRun(runId: string, options: ApiRequestOptions 
 }
 
 export function reconcileHoldingsMigration(
-  query: { sourceStageId: string; destinationStageId?: string | null; destinationRunId?: string | null },
+  query: { sourceStageId: string; destinationStageId?: string | null; destinationRunId?: string | null; identityBasis?: ExchangeIdentityBasis },
   options: ApiRequestOptions = {}
 ) {
   return apiGetJson<HoldingsReconciliationReport>(holdingsMigrationReconciliationEndpoint(query), { ...options, ...evidenceRead });

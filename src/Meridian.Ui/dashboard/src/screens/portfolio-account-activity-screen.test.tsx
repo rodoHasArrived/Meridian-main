@@ -76,7 +76,7 @@ describe("PortfolioAccountActivityScreen", () => {
     expect(within(result).getByText("Breaks found")).toBeInTheDocument();
     expect(within(result).getByRole("table", { name: "Cash roll-forward" })).toHaveTextContent("-100.00 USD");
     expect(mocked.rollForwardAccountActivity).toHaveBeenCalledWith(
-      { openingStageId: OPENING_ID, closingStageId: CLOSING_ID, cashDateBasis: "TradeDate", activityStageId: STAGE_ID }, expect.anything());
+      { openingStageId: OPENING_ID, closingStageId: CLOSING_ID, cashDateBasis: "TradeDate", identityBasis: "SourceIdentifiers", activityStageId: STAGE_ID }, expect.anything());
     expect(mocked.retainAccountActivityStage).not.toHaveBeenCalled();
   });
 
@@ -94,6 +94,43 @@ describe("PortfolioAccountActivityScreen", () => {
     fireEvent.change(screen.getByLabelText("Closing snapshot"), { target: { value: OPENING_ID } });
     expect(await screen.findByText("The opening snapshot must be observed before the closing snapshot.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Roll-forward result" })).not.toBeInTheDocument();
+  });
+
+  it("records a dropped transaction as cancelled only when it is selected, explained and confirmed", async () => {
+    mocked.getAccountActivityStage.mockResolvedValue(activityStage({
+      status: "Ready", rows: [activityRow({ classification: "Unchanged" })],
+      notInFile: [{ sourceTransactionId: "R-9", sourceRevision: 1, activityType: "Buy", tradeDate: "2026-12-03", instrumentIdType: "TICKER", instrumentId: "AAPL", quantity: 2, netCashAmount: -20, currency: "USD" }]
+    }));
+    mocked.retainAccountActivityStage.mockResolvedValue(retentionReceipt({ newTransactions: 0, cancelled: 1 }));
+    renderScreen(`?stageId=${STAGE_ID}`);
+    expect(await screen.findByRole("table", { name: "Retained transactions not in this file" })).toHaveTextContent("-20.00 USD");
+    const review = screen.getByRole("button", { name: "Review retention" });
+    expect(review).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Record R-9 as cancelled"));
+    expect(review).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Why are they cancelled?"), { target: { value: " Bust notice " } });
+    fireEvent.click(review);
+    const confirm = screen.getByRole("group", { name: "Confirm retention" });
+    expect(confirm).toHaveTextContent("Recorded as cancelledR-9ReasonBust notice");
+    expect(screen.getByLabelText("Record R-9 as cancelled")).toBeDisabled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Confirm and retain" }));
+    await screen.findByLabelText("Retention receipt");
+    expect(mocked.retainAccountActivityStage).toHaveBeenCalledWith(STAGE_ID,
+      { expectedStageHash: "5ea1", retainWithExclusions: false, cancelTransactionIds: ["R-9"], cancellationReason: "Bust notice" });
+  });
+
+  it("re-reads the roll-forward through the Security Master and shows splits and matches", async () => {
+    mocked.rollForwardAccountActivity.mockResolvedValueOnce(rollForwardReport()).mockResolvedValueOnce(rollForwardReport({
+      identities: [{ identifierType: "TICKER", identifier: "OLDT", firstDate: "2026-11-30", lastDate: "2026-11-30", status: "AssumedFromCurrentRecord", securityId: "sec-1", candidateSecurityIds: ["sec-1"] }],
+      corporateActions: [{ instrumentKey: "SECURITY:sec-1:USD", sourceTransactionId: "S-1", tradeDate: "2026-12-05", unitsBefore: 100, splitFrom: 1, splitTo: 4, statedChange: 330, ratioChange: 300, status: "Break", note: "Activity before 2026-12-05 may be missing." }]
+    }));
+    renderScreen(`?stageId=${STAGE_ID}&openingStageId=${OPENING_ID}&closingStageId=${CLOSING_ID}&cashDateBasis=TradeDate`);
+    await screen.findByRole("region", { name: "Roll-forward result" });
+    expect(screen.queryByRole("table", { name: "Instrument matches" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Match instruments by"), { target: { value: "SecurityMasterAsOfOrCurrent" } });
+    expect(await screen.findByRole("table", { name: "Instrument matches" })).toHaveTextContent("Assumed from today's record");
+    expect(screen.getByRole("table", { name: "Corporate action ratios" })).toHaveTextContent("+330");
+    expect(mocked.rollForwardAccountActivity).toHaveBeenLastCalledWith(expect.objectContaining({ identityBasis: "SecurityMasterAsOfOrCurrent" }), expect.anything());
   });
 
   it("shows why a refused retention was refused and re-reads the state that now holds", async () => {

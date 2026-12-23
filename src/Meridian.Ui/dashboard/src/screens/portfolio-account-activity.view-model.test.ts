@@ -76,7 +76,28 @@ describe("stage review", () => {
   });
 });
 
+describe("corporate actions", () => {
+  it("shows the signed change and ratio, and never reads absent cash as unknown", () => {
+    const split = activityRow({ activityType: "CorporateAction", quantity: -67, grossAmount: null, netCashAmount: null, splitFrom: 3, splitTo: 1 });
+    const cash = activityRow({ activityType: "CorporateAction", quantity: null, grossAmount: null, netCashAmount: 3.33 });
+    const view = buildActivityStageView(activityStage({ rows: [split, cash, activityRow({ classification: "Cancelled" })] }));
+    expect(view.rows[0]).toMatchObject({ typeLabel: "Corporate action", quantityLabel: "-67 (3 to 1)", grossLabel: "n/a", feesLabel: "n/a", netCashLabel: "n/a" });
+    expect(view.rows[1]).toMatchObject({ quantityLabel: "n/a", netCashLabel: "+3.33 USD" });
+    expect(view).toMatchObject({ excluded: 1, excludedLabel: "0 rejected, 0 duplicate, 0 conflicting, 0 stale, 1 retained as cancelled" });
+  });
+});
+
 describe("roll-forward", () => {
+  it("counts an unexplained ratio as a line the activity does not explain, and labels merged identifiers", () => {
+    const report = rollForwardReport({ cash: [], corporateActions: [{
+      instrumentKey: "k", sourceTransactionId: "S", tradeDate: "2026-12-05", unitsBefore: 100, splitFrom: 1, splitTo: 4, statedChange: 330, ratioChange: 300, status: "Break", note: null
+    }] });
+    report.instruments[0].sourceKeys = ["ISIN:X:USD", "TICKER:AAPL:USD"];
+    const view = buildRollForwardView(report);
+    expect(view.summary).toBe("1 line the supplied activity does not explain.");
+    expect(view.instruments[0].label).toBe("ISIN:X:USD, TICKER:AAPL:USD");
+  });
+
   it("offers only ready snapshots of the same account, oldest first", () => {
     const closing = snapshot({ stageId: "later", asOfDate: "2026-12-09" });
     expect(eligibleSnapshots([closing, snapshot(), snapshot({ status: "Blocked" }), snapshot({ accountId: "OTHER" })], "ACCT-001").map((s) => s.asOfDate))
@@ -120,6 +141,7 @@ describe("errors and URL state", () => {
     const search = writeActivityUrlState(new URLSearchParams("keep=1"), { stageId: "s", cashDateBasis: "TradeDate", activitySource: "register" });
     expect(search.get("keep")).toBe("1");
     expect(readActivityUrlState(search)).toMatchObject({ stageId: "s", cashDateBasis: "TradeDate", activitySource: "register", openingStageId: null });
-    expect(readActivityUrlState(new URLSearchParams("cashDateBasis=Guess"))).toMatchObject({ cashDateBasis: null });
+    expect(readActivityUrlState(new URLSearchParams("cashDateBasis=Guess&identityBasis=Guess"))).toMatchObject({ cashDateBasis: null, identityBasis: null });
+    expect(readActivityUrlState(new URLSearchParams("identityBasis=SecurityMasterAsOf")).identityBasis).toBe("SecurityMasterAsOf");
   });
 });
