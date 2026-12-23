@@ -138,5 +138,23 @@ describe("SecurityMasterExceptionQueuePanel", () => {
     expect(await screen.findByText("No open cases.")).toBeInTheDocument();
     expect(screen.getByLabelText("Assign selected case to")).toHaveValue("");
   });
-});
 
+  it("runs the quality scan and says what it found", async () => {
+    const scan = vi.fn().mockResolvedValue({ runAt: "2026-12-23T15:00:00Z", securitiesScanned: 412, violationCount: 7 });
+    render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([])} scan={scan} loadSignedInUser={noSignedInUser} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run quality scan" }));
+
+    expect(await screen.findByText("Scan checked 412 active securities and found 7 violation(s). Sync cases to update the queue.")).toBeInTheDocument();
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the operator may not run the scan", async () => {
+    const scan = vi.fn().mockRejectedValue(new ApiError({ path: "/x", status: 403 }));
+    render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([])} scan={scan} loadSignedInUser={noSignedInUser} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run quality scan" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("You don't have permission to run the Security Master quality scan.");
+  });
+});
