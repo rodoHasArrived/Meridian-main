@@ -133,6 +133,9 @@ public sealed partial class BrokeragePortfolioSyncService
         var status = catalog is null
             ? BrokerageDiscoveryStatusDto.Unavailable
             : await ReadCatalogAsync(catalog, providerId, connectionId, runtime, links, tenantId, accounts, ct).ConfigureAwait(false);
+        // Unavailable also covers a changed link or scope, so the read itself records a broker failure.
+        if (catalog is null || status is not BrokerageDiscoveryStatusDto.Unavailable)
+            await RecordDiscoveryOutcomeAsync(runtime, tenantId, status, ct).ConfigureAwait(false);
         return (status, runtime.ConnectionId);
     }
 
@@ -231,6 +234,7 @@ public sealed partial class BrokeragePortfolioSyncService
         catch (Exception ex)
         {
             LogProviderFailure("Brokerage account discovery", providerId, ex);
+            await RecordDiscoveryOutcomeAsync(runtime, tenantId, BrokerageDiscoveryStatusDto.Unavailable, ct).ConfigureAwait(false);
             return BrokerageDiscoveryStatusDto.Unavailable;
         }
     }

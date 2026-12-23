@@ -477,6 +477,20 @@ the same credentials and report each connection on its own row, so one failed lo
 the others. An administrator's list also covers the tenant's connections that no fund account is
 linked to yet. Each listed account names its connection; give that connection when you link it.
 
+#### What a connection's health means
+
+The Provider Connection Center shows each connection's health from its own last credential test,
+account discovery and account sync, with how long ago that was. Another connection at the same broker
+never affects it. For example, `impaired: last sync failed (Unauthorized) · 3h ago` means the broker
+refused this login three hours ago.
+
+- A failure stays until the same check, or a deeper one, succeeds: a sync clears a failed sync,
+  discovery or test, but a passing test does not clear a failed sync. Fix the cause, then sync again.
+- **unknown** means nothing has been read with this login yet. It is not a failure.
+- Health does not expire. Read the age before relying on an old success.
+- While a connection is impaired, tenant routing prefers a healthy backup where the policy allows
+  one, and refuses the connection where the policy forbids failover. Syncing it still works.
+
 **In use** does not mean an order would be accepted: approvals, limits and readiness checks still
 apply. Reading the report connects to nothing.
 
