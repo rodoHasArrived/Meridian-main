@@ -62,6 +62,28 @@ internal static class StatementRunComparisonEvidence
                 : p.Value, StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// Projects a recomputed artifact to the shape written before skipped market-value checks were
+    /// recorded, so older retained bytes still verify. The retained artifact is never rewritten.
+    /// </summary>
+    internal static StatementRunMatchArtifact WithoutSkippedValueNotes(StatementRunMatchArtifact artifact)
+    {
+        return artifact with
+        {
+            CaseMatchEvidence = Strip(artifact.CaseMatchEvidence),
+            MatchGroupAllocations = Strip(artifact.MatchGroupAllocations)
+        };
+
+        static IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? Strip(
+            IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? rows) =>
+            rows?.ToDictionary(static p => p.Key,
+                static p => StatementMatchEvidenceBuilder.WithoutSkippedValueNote(p.Value), StringComparer.Ordinal);
+    }
+
+    internal static bool HasSkippedValueNotes(StatementRunMatchArtifact artifact) =>
+        (artifact.CaseMatchEvidence?.Values ?? []).Concat(artifact.MatchGroupAllocations?.Values ?? [])
+            .Any(static match => match.MarketValueNotCompared is not null);
+
     internal static async Task<BankReconciliationReview?> ReviewBankActivityAsync(StatementRunMatchArtifact? artifact,
         Func<Task<InternalReconciliationPopulations>> read, string? reportWorkflowId = null)
     {

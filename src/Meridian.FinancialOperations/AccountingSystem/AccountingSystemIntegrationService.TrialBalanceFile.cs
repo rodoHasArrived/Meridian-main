@@ -7,6 +7,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
 using Meridian.Ledger;
 using Meridian.Storage.Export;
+using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.FinancialOperations.AccountingSystem;
@@ -248,6 +249,16 @@ public sealed partial class AccountingSystemIntegrationService
             ? Array.Empty<TrialBalanceFileCurrencyTotalDto>()
             : [new TrialBalanceFileCurrencyTotalDto(book.BaseCurrency, rows.Count, rows.Sum(static r => r.Debit), rows.Sum(static r => r.Credit),
                 rows.Sum(static r => r.Debit) - rows.Sum(static r => r.Credit), rows.Sum(static r => r.Debit) == rows.Sum(static r => r.Credit))];
+        var fileName = $"trial-balance_{SanitizeId(fundProfileId)}_{book.LedgerBookId:N}_{request.PeriodEnd:yyyyMMdd}";
+        var parquet = request.IncludeParquet
+            ? await ExactDecimalParquetTable.WriteAsync(TrialBalanceFileSchema.CanonicalColumns, rows.Select(row => (IReadOnlyList<string>)
+                [
+                    TrialBalanceFileSchema.SchemaVersion.ToString(CultureInfo.InvariantCulture), row.AccountCode, row.AccountCode, row.AccountType, row.Currency,
+                    row.Debit.ToString(CultureInfo.InvariantCulture), row.Credit.ToString(CultureInfo.InvariantCulture),
+                    request.PeriodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), row.AccountCode, string.Empty
+                ]).ToArray(), new HashSet<string>(StringComparer.Ordinal) { "debit", "credit" },
+                new() { ["schemaId"] = TrialBalanceFileSchema.SchemaId, ["ledgerBookId"] = book.LedgerBookId.ToString("D"), ["balanceScope"] = request.BalanceScope.ToString() }, ct).ConfigureAwait(false)
+            : null;
         return new TrialBalanceFileExportDto(
             TrialBalanceFileSchema.SchemaId,
             TrialBalanceFileSchema.SchemaVersion,
@@ -257,12 +268,15 @@ public sealed partial class AccountingSystemIntegrationService
             request.PeriodEnd,
             request.BalanceScope,
             book.BaseCurrency,
-            $"trial-balance_{SanitizeId(fundProfileId)}_{book.LedgerBookId:N}_{request.PeriodEnd:yyyyMMdd}.csv",
+            fileName + ".csv",
             content,
             Sha256Digest.ComputeUtf8(content),
             rows.Count,
             currencyTotals,
-            limitations);
+            limitations)
+        {
+            Parquet = parquet is null ? null : new(fileName + ".parquet", Convert.ToBase64String(parquet), Sha256Digest.Compute(parquet))
+        };
     }
 
     private async Task<(TrialBalanceFilePreviewDto Preview, ParsedTrialBalanceFile Parsed)> StageTrialBalanceFileAsync(

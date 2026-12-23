@@ -464,6 +464,72 @@ public sealed class AlertRunbookRegistry
             }
         });
 
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationUnbookedFills",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Broker fills are missing from the ledger",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-unbooked-fills",
+            SloId = "SLO-RC-001",
+            ProbableCauses = new[]
+            {
+                "Fill-to-ledger posting stopped or failed",
+                "Fill missed while the broker stream was disconnected",
+                "Trade placed directly at the broker"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and open the MissingFillInLedger cases",
+                "Trace each case through its broker-activity, broker-order and order evidence ids",
+                "Replay the retained fill handoff; do not hand-post the trade",
+                "Rerun the comparison"
+            },
+            RollbackCriteria = "The latest comparison has no MissingFillInLedger break"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationDegraded",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Three-way reconciliation is blocked or overdue",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-degraded",
+            ProbableCauses = new[]
+            {
+                "Broker sync failing or stale",
+                "Accounting period rolled over without a schedule update",
+                "Incomplete ledger lot, OMS or currency evidence"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and read each source's coverage failures",
+                "Check the brokerage sync status and rerun the sync",
+                "Confirm the schedule names the current accounting period"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationBreaksOpen",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Ledger, position and broker records disagree",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-breaks-open",
+            ProbableCauses = new[]
+            {
+                "Unbooked corporate action or dividend",
+                "Missing broker fee",
+                "Fill price, quantity or commission difference"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and group the breaks by classification",
+                "Follow each case's recommended action and evidence ids",
+                "Submit any correction through journal approval, then rerun the comparison"
+            }
+        });
+
         _log.LogInformation("Registered {Count} alert-runbook entries", _entries.Count);
     }
 

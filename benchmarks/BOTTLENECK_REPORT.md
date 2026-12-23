@@ -11,7 +11,8 @@ posted-ledger position reconciliation and month-over-month attribution (2026-12-
 book receipt evidence journal and expectation lookups (2026-12-15);
 ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
-backtest retained input history (2026-12-23)
+backtest retained input history (2026-12-23);
+fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23)
 
 ---
 
@@ -1306,3 +1307,29 @@ were identical on five workloads. Building the text on read makes serializing ev
 
 **Still open, not changed here.** Durable ledger journals still store the full history on every close,
 so their size grows with the square of the fills held.
+
+---
+
+## Fund Unit Register and Symbol Profit-and-Loss (2026-12-23)
+
+**Scope:** `FundUnitRegisterState.View` and `BuildStatement`, behind every register read and command,
+and `GeneralLedgerSymbolPnlBuilder.Build`, which runs in every general-ledger export.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Register reads grew with activities × movements | Every reviewed activity and rebuilt statement re-validated the whole movement history | Normalized movements are kept for the life of one folded register |
+| Statements grew with entitlements × movements | Class holdings were added up again for every investor in every distribution | Holdings are worked out once per record date |
+| The symbol sheet grew with the square of the symbols | The price approval, which hashes every price, was checked once per symbol; populations were scanned per symbol | The approval is checked once per export; populations are looked up by key |
+
+| Benchmark | Size | Before | After |
+|---|---|---:|---:|
+| `FundUnitRegisterBenchmarks.View` | 250 investors, 60 months | 1,471 ms, 290.6 MB | 151 ms, 122.4 MB |
+| `FundUnitRegisterBenchmarks.Statement` | 250 investors, 60 months | 346 ms, 19.6 MB | 4.7 ms, 2.9 MB |
+| `GeneralLedgerSymbolPnlBenchmarks.Build` | 400 symbols | 815 ms, 606.9 MB | 10.6 ms, 7.0 MB |
+
+24,305 seeded outputs, including exceptions, were byte-identical before and after. Evidence, larger sizes,
+limits and the ranked opportunity list:
+[results/fund-register-and-symbol-pnl-2026-12-23](results/fund-register-and-symbol-pnl-2026-12-23/README.md).
+
+**Still open, not changed here.** Each reviewed activity still builds an input digest over the whole
+history that the review does not use.

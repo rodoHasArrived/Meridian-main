@@ -562,6 +562,9 @@ Tracks per-provider latency with full percentile histograms:
 
 **Location:** `src/Meridian.DataIntegration/Monitoring/ProviderDegradationScorer.cs`
 
+**Scoring rules:** `src/Meridian.FSharp/Operations/ProviderDegradationScoring.fs` (pure F#; the C# class supplies
+telemetry and explanations)
+
 Computes a composite health/degradation score (0.0 = fully healthy, 1.0 = fully degraded) per provider by combining four weighted components:
 
 | Component | Weight | Score Inputs |

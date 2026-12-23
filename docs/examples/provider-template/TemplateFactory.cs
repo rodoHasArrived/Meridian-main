@@ -7,16 +7,15 @@
 // Integration checklist — backfill / symbol search:
 //   1. Add the creation method(s) from TemplateProviderFactory into ProviderFactory at:
 //      src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
-//   2. Call the new method inside CreateBackfillProviders() and/or CreateSymbolSearchProviders().
+//   2. Reference the new method from a descriptor in ProviderCapabilityDescriptorCatalog
+//      (HistoricalFactory / SearchFactory). Composition registers every descriptor.
 //   3. Add `{YourProvider}Config? YourProvider = null` to BackfillProvidersConfig in BackfillConfig.cs.
-//   4. Wire the new config property in ProviderFactory.CreateBackfillProviders() and/or
-//      ProviderFactory.CreateSymbolSearchProviders() (follow the existing provider examples).
+//   4. Pass the new config property to the Create* method from that descriptor's factory
+//      (follow the existing provider descriptors).
 //
 // Integration checklist — real-time streaming:
-//   5. Register the streaming factory in ServiceCompositionRoot.RegisterStreamingFactories():
-//      registry.RegisterFactory(sp => new {YourProvider}MarketDataClient(
-//          sp.GetRequiredService<TradeDataCollector>(),
-//          sp.GetRequiredService<QuoteCollector>()));
+//   5. Add a Create{YourProvider}StreamingClient() method to ProviderFactory and name it as
+//      StreamingFactory, beside the Streaming type, in the same descriptor.
 //   6. Bind {YourProvider}Options in AppConfig and resolve credentials from the composition root.
 //
 // See docs/development/provider-implementation.md for the full step-by-step guide.

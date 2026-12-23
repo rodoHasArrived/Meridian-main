@@ -171,6 +171,8 @@ public sealed record StatementParseResult(
     // truncate parsing, so it must never qualify as a row-level quarantine.
     internal IReadOnlyList<int> CsvSourceLines { get; init; } = [];
     internal IReadOnlyDictionary<int, string?> CsvRejectedAccounts { get; init; } = new Dictionary<int, string?>();
+    public DateOnly? ReportedStart { get; init; }
+    public DateOnly? ReportedEnd { get; init; }
 
     public bool HasErrors => Issues.Any(static issue =>
         string.Equals(issue.Severity, StatementParseIssue.ErrorSeverity, StringComparison.OrdinalIgnoreCase));
@@ -221,6 +223,8 @@ public sealed record StatementCanonicalEvidenceArtifact(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public StatementChoiceDto? SelectedStatement { get; init; }
+    public DateOnly? ReportedStart { get; init; }
+    public DateOnly? ReportedEnd { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BankStatementPreviewDto? BankStatement { get; init; }
 }

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-17
+**Reviewed:** 2026-12-23
 
 This inventory describes the current `docs/` tree. It is deliberately compact: use it to decide
 which folder owns a document, whether the folder is canonical or supporting, and which remaining
@@ -15,7 +15,18 @@ historical documents; lifecycle warnings do not by themselves indicate inaccurat
 [dated review](engineering/documentation-review-2026-12-17.md) records the selected corrections and
 next high-priority work. The [2026-12-21 review](engineering/documentation-review-2026-12-21.md)
 found drift in hand-maintained maps and guides after new source projects and workflows were added. It
-added a module-map coverage check so that a new `src/` project cannot go unmapped.
+added a module-map coverage check so that a new `src/` project cannot go unmapped. The
+[2026-12-23 review](engineering/documentation-review-2026-12-23.md) found that the configuration
+references omitted settings that source reads, and added a coverage check for them.
+
+Earlier dated reviews are records of their own baselines:
+[December 8](engineering/documentation-review-2026-12-08.md),
+[December 10](engineering/documentation-review-2026-12-10.md),
+[December 13](engineering/documentation-review-2026-12-13.md)
+([API authorization](engineering/documentation-review-2026-12-13-api-authorization.md),
+[recovery and validation](engineering/documentation-review-2026-12-13-recovery-validation.md)) and
+[December 14](engineering/documentation-review-2026-12-14.md)
+([providers and retention](engineering/documentation-review-2026-12-14-providers-retention.md)).
 
 ## Classification Key
 

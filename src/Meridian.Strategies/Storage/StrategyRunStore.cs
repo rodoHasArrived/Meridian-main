@@ -6,6 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Serialization;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Strategies.Storage;
 
@@ -408,7 +409,7 @@ public sealed class StrategyRunStore : IStrategyRepository
     /// <inheritdoc/>
     public async Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
         StrategyRunRepositoryQuery query,
-        StrategyRunRepositoryScope? scope,
+        StrategyRunReadScope? scope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);

@@ -279,7 +279,8 @@ mapping profile, or uploaded file.
    the original certifier, time and note are kept. Margin Control treats evidence older than 72
    hours, or materially future-dated evidence, as stale and requires a fresh fetch before
    certification. The summary shows **EOD certification candidates** (snapshots awaiting
-   certification) beside **Ready to certify** (those the server would accept now).
+   certification) beside **Ready to certify** (those the server would accept now). A count reads
+   **Not available** until the snapshots have been read; **0** means none were found.
 6. The Windows desktop workstation has the same review and certification under
    `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
    detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
@@ -1035,7 +1036,9 @@ completed result using `GET /api/fund-accounts/{accountId}/brokerage-sync/three-
 with both `ledgerBookId` and `accountingPeriodId` query parameters.
 
 Every run retains independent operands, their source times, evidence references, comparison results
-and a recovery receipt. Quantity tolerance is zero; cash and cost-basis tolerance are USD 0.01.
+and a recovery receipt. Quantity tolerance is zero and cash and cost-basis tolerance are USD 0.01 by
+default; set `QuantityTolerance`, `CashTolerance` and `CostBasisTolerance` under
+`Reconciliation:ThreeWay` to change them.
 The default source-age limit is 30 minutes and pairwise timestamp drift is five minutes. Missing
 opening cash, canonical lot history, independent OMS scope, source identity, freshness or cost
 comparability produces `Blocked`, never a fabricated zero or a matched result. Decimal amounts are
@@ -1080,8 +1083,9 @@ When both the ledger and broker captures carry complete fill evidence for the pe
 also pairs each broker fill with a posted trade-fill journal. Pairing never crosses symbol or side:
 an exact broker activity id wins, then the client order id (partial fills pair by quantity, then
 time), then an economic match (same quantity, price within tolerance, execution within the drift
-window). Each fill check carries a classification and the exact `broker-activity:` and
-`journal-entry:` evidence ids it compared:
+window). Each fill check carries a classification and trace ids for what it compared: `broker-activity:`,
+`broker-order:`, `order:` (client order id), `fill:` (Meridian fill id) and `journal-entry:`. The queued
+case keeps the same ids:
 
 | Classification | Meaning | Status |
 |---|---|---|
@@ -1105,7 +1109,40 @@ Prometheus at `/metrics` exposes `mdc_reconciliation_runs_total{status}`,
 `mdc_reconciliation_checks_total{classification,status}`, `mdc_reconciliation_last_run_breaks{account}`,
 `mdc_reconciliation_last_completed_cutoff_timestamp_seconds{account}` and
 `mdc_reconciliation_health{account}` (0 healthy, 1 degraded: blocked or no run within 36 hours,
-2 unhealthy: open `MissingFillInLedger` breaks in the latest run). Alert on health above 0.
+2 unhealthy: open `MissingFillInLedger` breaks in the latest run). After a restart the latest retained
+run is republished, so an open break does not read healthy until the next run. The shipped rules in
+`deploy/monitoring/alert-rules.yml` raise `MeridianReconciliationUnbookedFills`,
+`MeridianReconciliationDegraded` and `MeridianReconciliationBreaksOpen`; the
+[operator runbook](./operator-runbook.md#reconciliation-unbooked-fills) has a section for each. Without Prometheus, unbooked fills still raise an in-app alert through objective
+[SLO-RC-001](./service-level-objectives.md#slo-rc-001).
+
+### Unbooked corporate actions
+
+Broker sync retains the splits, mergers, spin-offs, symbol changes, stock dividends, cash dividends and
+withholding the broker reports. Each one effective in the period is checked against the ledger:
+
+| Leg | Booked when | Otherwise |
+|---|---|---|
+| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal. | `UnbookedCorporateAction` break |
+| Shares | Ledger and broker share counts agree, or a lot restatement for the symbol is posted within the same days. | `UnbookedCorporateAction` break |
+
+A reversed journal never counts as booked. A journal without a symbol is not matched on amount alone,
+so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
+or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
+the check is `NotCompared` and is not queued. Existing accounts gain this evidence at their next
+successful broker sync.
+
+An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.
+It cannot be drafted or posted from the comparison; book it through its corporate-action case.
+
+### Intraday comparison
+
+Set `Reconciliation:ThreeWay:IntradayRunInterval` (for example `00:15:00`) to also compare each scheduled
+account during the day under `intraday:yyyy-MM-ddTHH:mm`. Each run syncs the broker first. While a fill
+newer than `MaximumSourceDrift` is on one side only, the run waits for the next minute rather than
+raising false cash and share breaks; once that fill is older than the window it is reported. A run that
+fails is logged and tried again in the next interval. The daily comparison is unaffected. Unset, only
+the daily comparison runs.
 
 ### Evidence-backed missing-fee draft
 

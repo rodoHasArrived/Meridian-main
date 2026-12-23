@@ -51,10 +51,10 @@ public sealed partial class PanelWorkspaceViewModel
     // --- Arranging ----------------------------------------------------------------------------
 
     /// <summary>Panels on screen, in reading order: the front tab of every group.</summary>
-    public IEnumerable<string> VisibleIds() => PanelWorkspaceEditor.ListTabs(VisibleLayout).Select(static tabs => tabs.ActivePanelId);
+    public IEnumerable<string> VisibleIds() => VisibleArrangement.Tabs.Select(static tabs => tabs.ActivePanelId);
 
     /// <summary>Takes what the user arranged with the mouse. Ignored while one panel is maximized.</summary>
-    public void ApplyArrangement(PanelLayoutNode? arrangement)
+    public void ApplyArrangement(PanelArrangement arrangement)
     {
         if (Document is { MaximizedPanelId: null })
             _session.Edit(document => PanelWorkspaceEditor.WithArrangement(document, arrangement));
@@ -65,7 +65,7 @@ public sealed partial class PanelWorkspaceViewModel
         if (!_panels.ContainsKey(panelId))
             return;
         FocusedPanelId = panelId;
-        if (Document is { MaximizedPanelId: null } document && PanelWorkspaceEditor.FindTabsOf(document.Layout, panelId)?.ActivePanelId != panelId)
+        if (Document is { MaximizedPanelId: null } && VisibleArrangement.FindTabsOf(panelId)?.ActivePanelId != panelId)
             _session.Edit(current => PanelWorkspaceEditor.Activate(current, panelId));
     }
 
@@ -105,9 +105,9 @@ public sealed partial class PanelWorkspaceViewModel
         if (Document is not { } document || PanelWorkspaceEditor.FindPanel(document, panelId) is null)
             return;
         var title = TitleOf(panelId);
-        var sibling = PanelWorkspaceEditor.FindTabsOf(document.Layout, panelId)?.PanelIds.FirstOrDefault(id => id != panelId);
+        var sibling = PanelWorkspaceEditor.ArrangementOf(document).FindTabsOf(panelId)?.PanelIds.FirstOrDefault(id => id != panelId);
         Change(current => PanelWorkspaceEditor.RemovePanel(current, panelId), $"{title} closed");
-        var next = sibling is null ? null : PanelWorkspaceEditor.FindTabsOf(Document?.Layout, sibling)?.ActivePanelId;
+        var next = sibling is null ? null : VisibleArrangement.FindTabsOf(sibling)?.ActivePanelId;
         FocusPanel(next ?? VisibleIds().FirstOrDefault(), announce: false);
     }
 
@@ -145,7 +145,8 @@ public sealed partial class PanelWorkspaceViewModel
         if (Document is not { } document || PanelWorkspaceEditor.FindPanel(document, panelId) is not { } panel)
             return [];
         var title = TitleOf(panelId);
-        var own = PanelWorkspaceEditor.FindTabsOf(document.Layout, panelId);
+        var docked = PanelWorkspaceEditor.ArrangementOf(document).Docked;
+        var own = PanelWorkspaceEditor.FindTabsOf(docked, panelId);
         var context = PanelContextResolver.Resolve(document, panel, Today, _session.StaleIdentities);
         List<PanelMenuEntry?> menu = [];
         foreach (var action in PanelWorkspaceCatalog.Current.FindPanel(panel.Type)?.Actions ?? [])
@@ -178,15 +179,21 @@ public sealed partial class PanelWorkspaceViewModel
                 $"{title} uses shared context")));
         }
 
+        if (own is null && document.MaximizedPanelId is null && PanelWorkspaceEditor.IsInWindow(document, panelId))
+        {
+            menu.Add(null);
+            menu.Add(new("Dock in the main window", () => Move(current => PanelWorkspaceEditor.Dock(current, panelId), panelId)));
+        }
+
         if (own is not null && document.MaximizedPanelId is null)
         {
             menu.Add(null);
             var alone = own.PanelIds.Count < 2;
             menu.AddRange(new[] { (PanelEdge.Left, "Split left"), (PanelEdge.Right, "Split right"), (PanelEdge.Top, "Split up"), (PanelEdge.Bottom, "Split down") }.Select(entry => new PanelMenuEntry(
                 entry.Item2, alone ? null : () => Move(current => PanelWorkspaceEditor.Split(current, panelId, own.Id, entry.Item1), panelId), alone ? "It is the only tab here." : null)));
-            menu.AddRange(PanelWorkspaceEditor.ListTabs(document.Layout).Where(tabs => tabs.Id != own.Id).Select(tabs => new PanelMenuEntry(
+            menu.AddRange(PanelWorkspaceEditor.ListTabs(docked).Where(tabs => tabs.Id != own.Id).Select(tabs => new PanelMenuEntry(
                 $"Move next to {TitleOf(tabs.ActivePanelId)}", () => Move(current => PanelWorkspaceEditor.MoveToTabs(current, panelId, tabs.Id), panelId))));
-            if (document.Layout is PanelSplitNode)
+            if (docked is PanelSplitNode)
             {
                 menu.Add(new("Make larger", () => Move(current => PanelWorkspaceEditor.Resize(current, panelId, ResizeStep), panelId)));
                 menu.Add(new("Make smaller", () => Move(current => PanelWorkspaceEditor.Resize(current, panelId, -ResizeStep), panelId)));

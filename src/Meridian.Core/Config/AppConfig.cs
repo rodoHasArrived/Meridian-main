@@ -179,13 +179,13 @@ public sealed record StorageConfig(
     List<string>? Sinks = null,
 
     // <summary>
-    // Days to keep compressed copies of committed write-ahead log segments (default 7).
-    // Zero keeps them regardless of age. Copies with damaged records are never deleted.
+    // Days to keep compressed copies of committed write-ahead log segments.
+    // Null or zero keeps them regardless of age. Copies with damaged records are never deleted.
     // </summary>
     int? WalArchiveRetentionDays = null,
 
     // <summary>
-    // Cap in megabytes on those copies per workload (default 10240). Zero sets no cap.
+    // Cap in megabytes on those copies per workload. Null or zero sets no cap.
     // </summary>
     long? WalArchiveMaxMegabytes = null
 );
