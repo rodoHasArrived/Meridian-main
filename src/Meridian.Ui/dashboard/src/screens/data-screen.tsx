@@ -66,6 +66,7 @@ import { CoverageGapsRegion, DataQualityRegion } from "@/screens/data-screen.dat
 import { DataOverviewHub, RouteFocusCard } from "@/screens/data-screen-navigation-panels";
 import { CanonicalSymbolRegistryRegion } from "@/screens/data-screen.canonical-symbols";
 import { ProviderAccountingRegion } from "@/screens/data-screen.provider-accounting";
+import { readHistoryLoadLink } from "@/screens/data-screen.history-load-link";
 import { FailoverRegion } from "@/screens/data-screen.failover";
 import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
 import { canTestProviderDraft } from "@/screens/data-screen.draft-verification";
@@ -281,6 +282,17 @@ function DataScreenContent({
   ]);
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
   const vm = useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence);
+  // Setup links here with the backfill form filled in. Nothing is fetched or stored until the
+  // operator previews and submits it. The parameters are dropped so a reload does not reopen it.
+  const { openSymbolBackfill, workstream } = vm;
+  const historyLoad = workstream === "backfills" && data ? readHistoryLoadLink(search) : null;
+  useEffect(() => {
+    if (!historyLoad) return;
+    openSymbolBackfill(historyLoad.symbols, historyLoad.provider);
+    navigate({ pathname, search: historyLoad.remainingSearch }, { replace: true });
+    // The link text identifies the request; the parsed object is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(historyLoad), search]);
   // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
   const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });
