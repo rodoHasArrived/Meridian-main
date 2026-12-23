@@ -15766,6 +15766,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostedLedgerJournalEntryResultDto"
     },
     {
@@ -15802,6 +15820,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleActivationStandingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
     },
     {
@@ -15809,6 +15833,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -16235,6 +16265,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviewedPostingRuleDto"
     },
     {
       "kind": "contract-set-member",
@@ -39040,6 +39076,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostedLedgerJournalEntryResultDto"
     },
     {
@@ -39076,6 +39130,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleActivationStandingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
     },
     {
@@ -39083,6 +39143,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -39509,6 +39575,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviewedPostingRuleDto"
     },
     {
       "kind": "contract-set-member",
@@ -60664,6 +60736,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostPostingRuleJournalCandidateRequestDto",
+      "target": "contract:Meridian.Contracts.Ledger.ReviewedPostingRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostPostingRuleJournalCandidateRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
     },
     {
@@ -60695,6 +60773,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto",
       "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "kind": "contract-reference",
@@ -60825,6 +60927,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleActivationStandingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostingRuleJournalCandidateIssueDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationSeverityDto"
     },
@@ -60947,6 +61067,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostingRuleJournalCandidateResultDto",
       "target": "contract:Meridian.Contracts.Ledger.PostingLineAccountBindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostingRuleJournalCandidateResultDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "kind": "contract-reference",
@@ -61589,6 +61715,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.RuleDryRunResultDto",
       "target": "contract:Meridian.Contracts.Ledger.GeneratedPostingLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.RuleDryRunResultDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "kind": "contract-reference",
@@ -105810,6 +105942,24 @@
       "label": "Meridian.Contracts.Ledger.PostedComparisonMeasureDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.PostedJournalRuleComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedJournalRuleComparisonDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedJournalRuleLineageDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.PostedJournalRuleLineageStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedJournalRuleLineageStateDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.PostedLedgerJournalEntryResultDto",
       "kind": "contract-type",
@@ -105846,6 +105996,12 @@
       "label": "Meridian.Contracts.Ledger.PostingLineAccountBindingDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.PostingRuleActivationStandingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostingRuleActivationStandingDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto",
       "kind": "contract-type",
@@ -105856,6 +106012,12 @@
       "id": "contract:Meridian.Contracts.Ledger.PostingRuleDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PostingRuleDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostingRuleEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostingRuleEvidenceDto"
     },
     {
       "classification": "dto",
@@ -106282,6 +106444,12 @@
       "id": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.ReviewedPostingRuleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ReviewedPostingRuleDto"
     },
     {
       "classification": "dto",
