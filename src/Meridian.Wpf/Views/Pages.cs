@@ -86,6 +86,7 @@ public partial class SecurityMasterPage : Page { }
 public partial class DirectLendingPage : Page { }
 public partial class ObligationAgendaPage : Page { }
 public partial class WholeUnitAllocationPage : Page { }
+public partial class BondOpportunityPage : Page { }
 
 // Accounting close workstation page
 public partial class AccountingClosePage : Page { }

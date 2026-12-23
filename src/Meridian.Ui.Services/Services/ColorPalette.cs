@@ -61,8 +61,8 @@ public static class ColorPalette
     /// <summary>Chart card background — ChartSurfaceColor #F8F7F3.</summary>
     public static readonly ArgbColor ChartBackground = new(255, 248, 247, 243);
 
-    /// <summary>Chart data well — ChartPlotAreaColor #FCFBF8.</summary>
-    public static readonly ArgbColor ChartDataBackground = new(255, 252, 251, 248);
+    /// <summary>Chart data well — ChartPlotAreaColor #F8F7F3.</summary>
+    public static readonly ArgbColor ChartDataBackground = new(255, 248, 247, 243);
 
     /// <summary>Chart grid rule — ChartGridLineColor #E2DED5.</summary>
     public static readonly ArgbColor ChartGrid = new(255, 226, 222, 213);
@@ -70,8 +70,8 @@ public static class ColorPalette
     /// <summary>Chart axis and tick-label ink — ChartAxisLabelColor #606870.</summary>
     public static readonly ArgbColor ChartAxis = new(255, 96, 104, 112);
 
-    /// <summary>Chart border rule — ChartBorderColor #D2CDC3.</summary>
-    public static readonly ArgbColor ChartBorder = new(255, 210, 205, 195);
+    /// <summary>Chart border rule — ChartBorderColor #AAA49A.</summary>
+    public static readonly ArgbColor ChartBorder = new(255, 170, 164, 154);
 
     /// <summary>Data quality excellent retains the success role.</summary>
     public static readonly ArgbColor QualityExcellent = Success;

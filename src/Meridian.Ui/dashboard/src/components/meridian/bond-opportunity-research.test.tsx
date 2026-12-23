@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render as renderBare, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BondComparisonRequest, BondScreeningPage, BondWorkflowRequest } from "@/types/bond-workflow.types";
 import { BondOpportunityResearch } from "./bond-opportunity-research";
+
+const render = (ui: ReactElement, at = "/accounting/security-master") => renderBare(<MemoryRouter initialEntries={[at]}>{ui}</MemoryRouter>);
 
 const primary = "b6a60a37-a6a3-4b1c-b31a-cb241386357c";
 const peer = "c55bc569-ab5c-4f97-9970-987533cecc03";
