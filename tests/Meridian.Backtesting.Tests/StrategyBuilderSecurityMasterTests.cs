@@ -191,6 +191,20 @@ public sealed class StrategyBuilderSecurityMasterTests
         validation.Instruments.Should().HaveCount(5);
     }
 
+    [Theory]
+    [InlineData("Bond", "A coded strategy on the native engine can replay it.")]
+    [InlineData("Option", "No other backtest can price it either.")]
+    public async Task Resolve_AnInstrumentADefinitionCannotSize_SaysWhetherAnotherBacktestCan(string assetClass, string expected)
+    {
+        var master = new FakeSecurityMaster();
+        master.Add("XYZ", assetClass: assetClass);
+
+        var result = await new StrategyBuilderReferenceService(master).ResolveAsync(Definition("close"), new DateOnly(2017, 1, 1));
+
+        result.Diagnostics.Should().ContainSingle(finding => finding.Severity == StrategyDiagnosticSeverity.Error)
+            .Which.Message.Should().Contain($"recorded as {assetClass}").And.EndWith(expected);
+    }
+
     [Fact]
     public async Task Resolve_WithoutASecurityMaster_DegradesToOneWarning()
     {
@@ -257,7 +271,7 @@ public sealed class StrategyBuilderSecurityMasterTests
     private static string Topic(string message) =>
         message.Contains("inactive") ? "inactive"
         : message.Contains("trades in") ? "currency"
-        : message.Contains("share positions only") ? "asset class"
+        : message.Contains("sizes orders as whole shares") ? "asset class"
         : message.Contains("cannot apply") ? "action"
         : message.Contains("not in the Security Master") ? "unknown"
         : message;

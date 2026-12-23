@@ -1,3 +1,5 @@
+using Meridian.Contracts.Backtesting;
+
 namespace Meridian.Contracts.Api;
 
 /// <summary>
@@ -15,11 +17,14 @@ public sealed record InstrumentCapabilityAvailabilityReportDto(
 
 /// <summary>
 /// One instrument type: one entry per data workflow, plus a one-line summary.
+/// <see cref="Backtesting"/> says which kinds of backtest can price the type once data is stored,
+/// from the rule the engine enforces; null when the type has no Security Master asset class.
 /// </summary>
 public sealed record InstrumentCapabilityAvailabilityDto(
     string InstrumentType,
     string Summary,
-    IReadOnlyList<InstrumentWorkflowAvailabilityDto> Workflows);
+    IReadOnlyList<InstrumentWorkflowAvailabilityDto> Workflows,
+    IReadOnlyList<BacktestPathSupportDto>? Backtesting = null);
 
 /// <summary>
 /// One data workflow (Streaming, Backfill, SymbolSearch, CorporateActions, OptionsChain) for an

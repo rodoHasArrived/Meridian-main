@@ -458,6 +458,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DirectLendingOperationsReadService>();
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
         services.TryAddSingleton(BrokerageConnectionOptions.RobinhoodFromConfiguration(configuration));
         services.TryAddSingleton<BrokerageConnectionService>();

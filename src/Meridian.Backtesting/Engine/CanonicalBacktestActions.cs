@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Meridian.Backtesting.Portfolio;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 
@@ -46,10 +47,8 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
             var security = await identities.GetByIdentifierAsync(
                 SecurityIdentifierKind.Ticker, symbol, null, ct, through).ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"Canonical replay requires a mastered security for '{symbol}'.");
-            if (security.SecurityId == Guid.Empty || security.Version <= 0 || security.Status != SecurityStatusDto.Active ||
-                !SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) || !descriptor.SupportsEquityClassification ||
-                !string.Equals(security.AssetClass, descriptor.AssetClass, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(security.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+            if (security.SecurityId == Guid.Empty || security.Version <= 0 ||
+                !BacktestInstrumentSupport.CanReplayCanonically(security.AssetClass, security.Currency, security.Status == SecurityStatusDto.Active))
                 throw new NotSupportedException($"Canonical replay requires an active USD cash equity: '{symbol}'.");
             if (!securities.Add(security.SecurityId))
                 throw new InvalidOperationException("Canonical replay cannot replay multiple aliases for the same security.");

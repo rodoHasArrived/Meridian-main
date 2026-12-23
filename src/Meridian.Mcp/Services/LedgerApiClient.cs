@@ -74,6 +74,7 @@ public sealed class LedgerApiClient
         "api/execution/health",
         "api/providers/capability-matrix",
         "api/providers/instrument-availability",
+        "api/workstation/strategy/backtest-support",
         "api/workstation/portfolio/multi-asset-coverage",
         "api/portfolio/aggregate",
         "api/portfolio/exposure",

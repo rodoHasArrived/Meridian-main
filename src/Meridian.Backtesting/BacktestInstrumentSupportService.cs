@@ -1,0 +1,102 @@
+using Meridian.Contracts.Backtesting;
+using Meridian.Contracts.SecurityMaster;
+using Microsoft.Extensions.Logging;
+
+namespace Meridian.Backtesting;
+
+/// <summary>
+/// Answers "can this be backtested?" for symbols, by reading what each one is from the Security
+/// Master and applying <see cref="BacktestInstrumentSupport"/>, the rule the engine refuses through.
+/// Read-only: it starts no run and reads no market data.
+/// </summary>
+public sealed class BacktestInstrumentSupportService(
+    ISecurityIdentityQueryService? identities = null,
+    ISecurityMasterQueryService? securityMaster = null,
+    TimeProvider? timeProvider = null,
+    ILogger<BacktestInstrumentSupportService>? logger = null)
+{
+    /// <summary>Most symbols one report assesses.</summary>
+    public const int MaxSymbols = 50;
+
+    private readonly ISecurityIdentityQueryService? _identities = identities ?? securityMaster;
+
+    /// <summary>False when no Security Master is configured, or it reports itself unavailable.</summary>
+    public bool IsSecurityMasterAvailable =>
+        _identities is not null and not ISecurityMasterRuntimeStatus { IsAvailable: false }
+        && securityMaster is not ISecurityMasterRuntimeStatus { IsAvailable: false };
+
+    /// <summary>Assesses the symbols and lists every asset class. <paramref name="asOf"/> defaults to now.</summary>
+    public async Task<BacktestInstrumentSupportReportDto> ReportAsync(
+        IReadOnlyList<string>? symbols, DateTimeOffset? asOf = null, CancellationToken ct = default)
+    {
+        var at = asOf ?? (timeProvider ?? TimeProvider.System).GetUtcNow();
+        return new BacktestInstrumentSupportReportDto(
+            at,
+            await AssessAsync(symbols ?? [], at, ct).ConfigureAwait(false),
+            BacktestInstrumentSupport.DescribeAssetClasses(),
+            BacktestInstrumentSupport.Limitations);
+    }
+
+    /// <summary>
+    /// Assesses each distinct symbol as of <paramref name="asOf"/>, in the order given. A lookup that
+    /// fails makes that symbol unknown rather than supported, and does not stop the others.
+    /// </summary>
+    public async Task<IReadOnlyList<BacktestSymbolSupportDto>> AssessAsync(
+        IEnumerable<string> symbols, DateTimeOffset asOf, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(symbols);
+        var results = new List<BacktestSymbolSupportDto>();
+        foreach (var symbol in Normalize(symbols))
+        {
+            ct.ThrowIfCancellationRequested();
+            results.Add(await AssessAsync(symbol, asOf, ct).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    /// <summary>Trims, upper-cases and de-duplicates symbols, dropping blanks and keeping order.</summary>
+    public static IReadOnlyList<string> Normalize(IEnumerable<string> symbols) =>
+    [
+        .. symbols
+            .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
+            .Select(static symbol => symbol.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+    ];
+
+    private async Task<BacktestSymbolSupportDto> AssessAsync(string symbol, DateTimeOffset asOf, CancellationToken ct)
+    {
+        if (!IsSecurityMasterAvailable)
+            return Unreadable(symbol);
+
+        SecurityDetailDto? detail;
+        try
+        {
+            detail = await _identities!
+                .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOf)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Backtest support for {Symbol} is unknown: the Security Master lookup failed.", symbol);
+            return Unreadable(symbol);
+        }
+
+        if (detail is null)
+            return new BacktestSymbolSupportDto(symbol, BacktestSymbolResolution.NotFound, BacktestInstrumentSupport.ForUnregisteredSymbol());
+
+        var active = detail.Status == SecurityStatusDto.Active;
+        return new BacktestSymbolSupportDto(
+            symbol,
+            BacktestSymbolResolution.Resolved,
+            BacktestInstrumentSupport.ForSecurity(detail.AssetClass, detail.AssetSpecificTerms, detail.Currency, active),
+            detail.SecurityId,
+            detail.DisplayName,
+            detail.AssetClass,
+            detail.Currency,
+            IsInactive: !active);
+    }
+
+    private static BacktestSymbolSupportDto Unreadable(string symbol) =>
+        new(symbol, BacktestSymbolResolution.Unavailable, BacktestInstrumentSupport.ForUnreadableSymbol());
+}
