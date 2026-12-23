@@ -70,16 +70,6 @@ public sealed record ProviderRoutingBindingChange(string BindingId, int? Priorit
 public sealed record BackfillRoutingProviderChange(string ProviderId, int? Priority = null, bool? Enabled = null);
 
 /// <summary>
-/// Request to run certification for a connection.
-/// </summary>
-public sealed record RunCertificationRequest(string ConnectionId);
-
-/// <summary>
-/// Request to activate a preset.
-/// </summary>
-public sealed record ApplyProviderPresetRequest(string PresetId);
-
-/// <summary>
 /// Provider connection DTO exposed to clients.
 /// </summary>
 public sealed record ProviderConnectionDto(

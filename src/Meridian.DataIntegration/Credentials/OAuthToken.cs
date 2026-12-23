@@ -66,47 +66,6 @@ public sealed record OAuthToken(
     }
 }
 
-/// <summary>
-/// OAuth provider configuration for providers that support OAuth 2.0.
-/// </summary>
-/// <param name="ProviderName">Name of the provider.</param>
-/// <param name="ClientId">OAuth client ID.</param>
-/// <param name="ClientSecret">OAuth client secret.</param>
-/// <param name="AuthorizationEndpoint">OAuth authorization endpoint URL.</param>
-/// <param name="TokenEndpoint">OAuth token endpoint URL.</param>
-/// <param name="Scopes">Required OAuth scopes.</param>
-/// <param name="RedirectUri">OAuth redirect URI for authorization code flow.</param>
-public sealed record OAuthProviderConfig(
-    string ProviderName,
-    string ClientId,
-    string? ClientSecret = null,
-    string? AuthorizationEndpoint = null,
-    string? TokenEndpoint = null,
-    string[]? Scopes = null,
-    string? RedirectUri = null
-);
-
-/// <summary>
-/// Result of an OAuth token refresh operation.
-/// </summary>
-/// <param name="Success">Whether the refresh was successful.</param>
-/// <param name="Token">The new token if successful.</param>
-/// <param name="Error">Error message if refresh failed.</param>
-/// <param name="RefreshedAt">When the refresh was performed.</param>
-/// <param name="NextRefreshAt">Suggested time for next refresh.</param>
-public sealed record OAuthRefreshResult(
-    bool Success,
-    OAuthToken? Token = null,
-    string? Error = null,
-    DateTimeOffset? RefreshedAt = null,
-    DateTimeOffset? NextRefreshAt = null,
-    /// <summary>
-    /// The replacement token is durable but its audit record could not be appended yet and is
-    /// journaled for replay. The refresh succeeded; callers must not retry the remote rotation.
-    /// </summary>
-    bool AuditDeferred = false
-);
-
 /// <summary>Data Integration-owned encrypted persistence for refreshable OAuth tokens.</summary>
 public interface IOAuthTokenVault
 {

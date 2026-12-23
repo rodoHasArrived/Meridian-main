@@ -162,12 +162,9 @@ documented scope-out, not a production path. This does not certify PRD-002.
 
 `IScopedOAuthTokenVault` isolates tokens by the same four ownership dimensions as provider secrets.
 Scoped token records retain and validate their provider and ownership context; legacy token enumeration
-cannot return scoped tokens. `OAuthTokenRefreshService` accepts trusted `ownershipScope` for loading,
-saving, refresh rotation and deletion. Scoped services never claim or erase an unassigned legacy OAuth
-sidecar or interrupted `.migrated` artifact, but do restrict both to owner-only access on Unix.
-Scoped startup propagates permission failures and verifies the resulting mode before continuing.
-Host callers must supply
-authorized scope; the default service remains a legacy compatibility path.
+cannot return scoped tokens. The vault never claims or erases an unassigned legacy OAuth sidecar or
+interrupted `.migrated` artifact. Callers must supply authorized scope. No production caller uses the
+OAuth token vault today; the token records, ownership transfer and ADR-023 rules remain in place.
 
 ## Credential migration recovery
 
@@ -187,8 +184,9 @@ Deletion replaces the recovery generation with the sanitized vault. Mutations sh
 
 Plaintext credential files from earlier releases (`provider-credentials.json`, `.mdc/oauth_tokens.json`
 and interrupted `.migrated` snapshots) are no longer imported or erased by provider setup or OAuth
-callers. `RetainedCredentialFileAccess` only restricts their Unix permissions to the owner and refuses
-a failed or unverified permission change. Operators re-enter those credentials through the vault and
+callers. Provider setup calls `RetainedCredentialFileAccess` for `provider-credentials.json` and its
+snapshot: it only restricts their Unix permissions to the owner and refuses a failed or unverified
+change. Nothing restricts `.mdc/oauth_tokens.json`, so check its permissions by hand. Operators re-enter those credentials through the vault and
 remove the retained files manually.
 
 ## Purpose

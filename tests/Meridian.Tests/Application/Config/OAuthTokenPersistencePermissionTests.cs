@@ -17,12 +17,10 @@ public sealed class OAuthTokenPersistencePermissionTests : IDisposable
     [Fact]
     public async Task StoreToken_RestartsFromEncryptedVaultWithoutPlaintextFiles()
     {
-        await using (var service = new OAuthTokenRefreshService(_root))
-            await service.StoreTokenAsync("custom-provider", SampleToken());
-        await using var reopened = new OAuthTokenRefreshService(_root);
-        await reopened.InitializeAsync();
-        reopened.GetToken("custom-provider")!.AccessToken.Should().Be("access-secret");
-        reopened.GetToken("custom-provider")!.RefreshToken.Should().Be("refresh-secret");
+        await new FileProviderCredentialStore(_root).SaveOAuthTokenAsync("custom-provider", SampleToken());
+        var reopened = (await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync())["custom-provider"];
+        reopened.AccessToken.Should().Be("access-secret");
+        reopened.RefreshToken.Should().Be("refresh-secret");
         File.Exists(TokenPath).Should().BeFalse();
         foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
             (await File.ReadAllTextAsync(file)).Should().NotContain("access-secret").And.NotContain("refresh-secret");
@@ -43,31 +41,20 @@ public sealed class OAuthTokenPersistencePermissionTests : IDisposable
             dimension == "environment" ? "live" : "paper");
         var vault = new FileProviderCredentialStore(_root);
         await vault.SaveOAuthTokenAsync("provider", SampleToken("legacy-access"));
-        await using (var firstService = new OAuthTokenRefreshService(_root, ownershipScope: first))
-        await using (var secondService = new OAuthTokenRefreshService(_root, ownershipScope: second))
-        {
-            await Task.WhenAll(firstService.InitializeAsync(), secondService.InitializeAsync());
-            firstService.GetToken("provider").Should().BeNull();
-            secondService.GetToken("provider").Should().BeNull();
-            await Task.WhenAll(firstService.StoreTokenAsync("provider", SampleToken("first-access")),
-                secondService.StoreTokenAsync("provider", SampleToken("second-access")));
-        }
-        await using (var firstService = new OAuthTokenRefreshService(_root, ownershipScope: first))
-        await using (var secondService = new OAuthTokenRefreshService(_root, ownershipScope: second))
-        {
-            await Task.WhenAll(firstService.InitializeAsync(), secondService.InitializeAsync());
-            firstService.GetToken("provider")!.AccessToken.Should().Be("first-access");
-            secondService.GetToken("provider")!.AccessToken.Should().Be("second-access");
-            await firstService.StoreTokenAsync("provider", SampleToken("rotated-access"));
-            (await vault.ReadScopedOAuthTokensAsync(first))["provider"].AccessToken.Should().Be("rotated-access");
-            await firstService.RemoveTokenAsync("provider");
-        }
+        (await vault.ReadScopedOAuthTokensAsync(first)).Should().BeEmpty();
+        (await vault.ReadScopedOAuthTokensAsync(second)).Should().BeEmpty();
+        await Task.WhenAll(
+            new FileProviderCredentialStore(_root).SaveScopedOAuthTokenAsync("provider", SampleToken("first-access"), first),
+            new FileProviderCredentialStore(_root).SaveScopedOAuthTokenAsync("provider", SampleToken("second-access"), second));
+        var reopened = new FileProviderCredentialStore(_root);
+        (await reopened.ReadScopedOAuthTokensAsync(first))["provider"].AccessToken.Should().Be("first-access");
+        (await reopened.ReadScopedOAuthTokensAsync(second))["provider"].AccessToken.Should().Be("second-access");
+        await reopened.SaveScopedOAuthTokenAsync("provider", SampleToken("rotated-access"), first);
+        (await vault.ReadScopedOAuthTokensAsync(first))["provider"].AccessToken.Should().Be("rotated-access");
+        await reopened.SaveScopedOAuthTokenAsync("provider", null, first);
         await File.WriteAllTextAsync(vault.VaultPath, "corrupt-primary-after-scoped-deletion");
-        await using var removed = new OAuthTokenRefreshService(_root, ownershipScope: first);
-        await using var retained = new OAuthTokenRefreshService(_root, ownershipScope: second);
-        await Task.WhenAll(removed.InitializeAsync(), retained.InitializeAsync());
-        removed.GetToken("provider").Should().BeNull();
-        retained.GetToken("provider")!.AccessToken.Should().Be("second-access");
+        (await vault.ReadScopedOAuthTokensAsync(first)).Should().BeEmpty();
+        (await vault.ReadScopedOAuthTokensAsync(second))["provider"].AccessToken.Should().Be("second-access");
         (await vault.ReadOAuthTokensAsync()).Should().ContainSingle().Which.Value.AccessToken.Should().Be("legacy-access");
         foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
             (await File.ReadAllTextAsync(file)).Should().NotContain("first-access").And.NotContain("second-access")
@@ -75,82 +62,52 @@ public sealed class OAuthTokenPersistencePermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task UnscopedService_RestrictsButDoesNotImportOrDestroyRetainedPlaintextTokens()
+    public async Task Vault_NeitherImportsNorErasesRetainedPlaintextTokens()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(TokenPath)!);
         var legacy = JsonSerializer.Serialize(new Dictionary<string, OAuthToken> { ["provider"] = SampleToken() });
         await File.WriteAllTextAsync(TokenPath, legacy);
         await File.WriteAllTextAsync(TokenPath + ".migrated", "interrupted-import-secret");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(TokenPath, UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-            File.SetUnixFileMode(TokenPath + ".migrated", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
-        }
-        await using var service = new OAuthTokenRefreshService(_root);
-        await service.InitializeAsync();
-        service.GetToken("provider").Should().BeNull();
+        var scope = new ProviderCredentialScope("tenant", "connection", "account", "paper");
+        var vault = new FileProviderCredentialStore(_root);
+
+        (await vault.ReadOAuthTokensAsync()).Should().BeEmpty();
+        (await vault.ReadScopedOAuthTokensAsync(scope)).Should().BeEmpty();
+        await vault.SaveScopedOAuthTokenAsync("provider", SampleToken("owned-access"), scope);
+
+        (await vault.ReadOAuthTokensAsync()).Should().BeEmpty("owned tokens never claim unassigned ones");
         (await File.ReadAllTextAsync(TokenPath)).Should().Be(legacy);
         (await File.ReadAllTextAsync(TokenPath + ".migrated")).Should().Be("interrupted-import-secret");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.GetUnixFileMode(TokenPath).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.GetUnixFileMode(TokenPath + ".migrated").Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        (await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync()).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ScopedService_RestrictsButDoesNotClaimOrDestroyUnassignedLegacyTokens()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(TokenPath)!);
-        var legacy = JsonSerializer.Serialize(new Dictionary<string, OAuthToken> { ["provider"] = SampleToken() });
-        await File.WriteAllTextAsync(TokenPath, legacy);
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(TokenPath, UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-        }
-        await using var scoped = new OAuthTokenRefreshService(_root,
-            ownershipScope: new ProviderCredentialScope("tenant", "connection", "account", "paper"));
-        await scoped.InitializeAsync();
-        scoped.GetToken("provider").Should().BeNull();
-        await scoped.StoreTokenAsync("provider", SampleToken("owned-access"));
-        (await File.ReadAllTextAsync(TokenPath)).Should().Be(legacy);
-        if (!OperatingSystem.IsWindows())
-            File.GetUnixFileMode(TokenPath).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        (await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync()).Should().BeEmpty();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ScopedService_RestrictsInterruptedMigrationWithoutClaimingOrErasingIt(bool retainOriginal)
+    public async Task RestrictAccess_MakesRetainedFilesOwnerOnlyWithoutChangingThem(bool retainOriginal)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(TokenPath)!);
-        const string cleanup = "unassigned-interrupted-migration-secret";
-        await File.WriteAllTextAsync(TokenPath + ".migrated", cleanup);
+        await File.WriteAllTextAsync(TokenPath + ".migrated", "interrupted-import-secret");
         if (retainOriginal)
-            await File.WriteAllTextAsync(TokenPath, "unassigned-original-secret");
+            await File.WriteAllTextAsync(TokenPath, "original-secret");
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(TokenPath + ".migrated", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
             if (retainOriginal)
                 File.SetUnixFileMode(TokenPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
         }
-        await using var scoped = new OAuthTokenRefreshService(_root,
-            ownershipScope: new ProviderCredentialScope("tenant", "connection", "account", "paper"));
-        await scoped.InitializeAsync();
-        (await File.ReadAllTextAsync(TokenPath + ".migrated")).Should().Be(cleanup);
+
+        RetainedCredentialFileAccess.RestrictAccess(TokenPath);
+
+        (await File.ReadAllTextAsync(TokenPath + ".migrated")).Should().Be("interrupted-import-secret");
+        File.Exists(TokenPath).Should().Be(retainOriginal);
         if (retainOriginal)
-            (await File.ReadAllTextAsync(TokenPath)).Should().Be("unassigned-original-secret");
+            (await File.ReadAllTextAsync(TokenPath)).Should().Be("original-secret");
         if (!OperatingSystem.IsWindows())
         {
             File.GetUnixFileMode(TokenPath + ".migrated").Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
             if (retainOriginal)
                 File.GetUnixFileMode(TokenPath).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
-        (await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync()).Should().BeEmpty();
     }
 
     [Fact]
@@ -171,65 +128,51 @@ public sealed class OAuthTokenPersistencePermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task SeparateServices_PreserveOtherProvidersAndDoNotResurrectDeletedTokensOnDispose()
+    public async Task SeparateStores_PreserveOtherProvidersAndDoNotResurrectDeletedTokens()
     {
-        var first = new OAuthTokenRefreshService(_root);
-        await using var second = new OAuthTokenRefreshService(_root);
-        await first.StoreTokenAsync("first", SampleToken());
-        await second.StoreTokenAsync("second", SampleToken());
-        await second.RemoveTokenAsync("first");
-        await first.DisposeAsync();
-        await using var reopened = new OAuthTokenRefreshService(_root);
-        await reopened.InitializeAsync();
-        reopened.GetToken("first").Should().BeNull();
-        reopened.GetToken("second").Should().NotBeNull();
+        var first = new FileProviderCredentialStore(_root);
+        var second = new FileProviderCredentialStore(_root);
+        await first.SaveOAuthTokenAsync("first", SampleToken());
+        await second.SaveOAuthTokenAsync("second", SampleToken());
+        await second.SaveOAuthTokenAsync("first", null);
+        await first.SaveOAuthTokenAsync("third", SampleToken());
+
+        var reopened = await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync();
+        reopened.Keys.Should().BeEquivalentTo("second", "third");
     }
 
-    [Fact]
-    public async Task AuditFailures_ReconcileCommittedStoreAndDeleteWithRunningCache()
-    {
-        await using var service = new OAuthTokenRefreshService(_root);
-        await service.InitializeAsync();
-        var auditPath = Path.Combine(_root, ".mdc", "provider-credentials.audit.jsonl");
-        Directory.CreateDirectory(auditPath);
-
-        var store = () => service.StoreTokenAsync("provider", SampleToken());
-        var storeFailure = await Record.ExceptionAsync(store);
-        (storeFailure is IOException or UnauthorizedAccessException).Should().BeTrue();
-        service.GetToken("provider")!.AccessToken.Should().Be("access-secret");
-
-        var remove = () => service.RemoveTokenAsync("provider");
-        var deleteFailure = await Record.ExceptionAsync(remove);
-        (deleteFailure is IOException or UnauthorizedAccessException).Should().BeTrue();
-        service.GetToken("provider").Should().BeNull();
-        // The recovery generation must also respect the committed deletion.
-        var vault = new FileProviderCredentialStore(_root);
-        await File.WriteAllTextAsync(vault.VaultPath, "corrupt-primary");
-        (await vault.ReadOAuthTokensAsync()).Should().NotContainKey("provider");
-    }
-
-    [Fact]
-    public async Task ScopedAuditFailure_ReconcilesOnlyTheOwnedCacheWithoutLegacyFallback()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuditFailures_ReportCommittedSaveAndDeleteAndPreserveOtherOwners(bool scoped)
     {
         var scope = new ProviderCredentialScope("tenant", "connection", "account", "paper");
         var other = new ProviderCredentialScope("other-tenant", "connection", "account", "paper");
         var vault = new FileProviderCredentialStore(_root);
-        await vault.SaveOAuthTokenAsync("provider", SampleToken("unassigned-access"));
+        await vault.SaveOAuthTokenAsync(scoped ? "provider" : "unrelated", SampleToken("unassigned-access"));
         await vault.SaveScopedOAuthTokenAsync("provider", SampleToken("other-tenant-access"), other);
-        await using var service = new OAuthTokenRefreshService(_root, ownershipScope: scope);
-        await service.InitializeAsync();
         var auditPath = Path.Combine(_root, ".mdc", "provider-credentials.audit.jsonl");
         File.Delete(auditPath);
         Directory.CreateDirectory(auditPath);
+        Task Save(OAuthToken? token) => scoped
+            ? vault.SaveScopedOAuthTokenAsync("provider", token, scope)
+            : vault.SaveOAuthTokenAsync("provider", token);
+        Task<IReadOnlyDictionary<string, OAuthToken>> Read() => scoped
+            ? vault.ReadScopedOAuthTokensAsync(scope)
+            : vault.ReadOAuthTokensAsync();
 
-        var storeFailure = await Record.ExceptionAsync(() => service.StoreTokenAsync("provider", SampleToken("owned-access")));
-        (storeFailure is IOException or UnauthorizedAccessException).Should().BeTrue();
-        service.GetToken("provider")!.AccessToken.Should().Be("owned-access");
-        var deleteFailure = await Record.ExceptionAsync(() => service.RemoveTokenAsync("provider"));
-        (deleteFailure is IOException or UnauthorizedAccessException).Should().BeTrue();
-        service.GetToken("provider").Should().BeNull();
+        var save = () => Save(SampleToken("owned-access"));
+        (await save.Should().ThrowAsync<ProviderCredentialAuditDeferredException>()).Which.VaultCommitted.Should().BeTrue();
+        (await Read())["provider"].AccessToken.Should().Be("owned-access");
+
+        var delete = () => Save(null);
+        (await delete.Should().ThrowAsync<ProviderCredentialAuditDeferredException>()).Which.VaultCommitted.Should().BeTrue();
+        (await Read()).Should().NotContainKey("provider");
+        // The recovery generation must also respect the committed deletion.
+        await File.WriteAllTextAsync(vault.VaultPath, "corrupt-primary");
+        (await Read()).Should().NotContainKey("provider");
         (await vault.ReadScopedOAuthTokensAsync(other))["provider"].AccessToken.Should().Be("other-tenant-access");
-        (await vault.ReadOAuthTokensAsync())["provider"].AccessToken.Should().Be("unassigned-access");
+        (await vault.ReadOAuthTokensAsync())[scoped ? "provider" : "unrelated"].AccessToken.Should().Be("unassigned-access");
     }
 
     [Theory]
@@ -242,10 +185,9 @@ public sealed class OAuthTokenPersistencePermissionTests : IDisposable
         await vault.SaveOAuthTokenAsync("later", SampleToken("later-access"));
         await File.WriteAllTextAsync(vault.VaultPath, truncated);
 
-        await using var service = new OAuthTokenRefreshService(_root);
-        await service.InitializeAsync();
-        service.GetToken("retained")!.AccessToken.Should().Be("access-secret");
-        await service.StoreTokenAsync("new", SampleToken("new-access"));
+        var reopened = new FileProviderCredentialStore(_root);
+        (await reopened.ReadOAuthTokensAsync())["retained"].AccessToken.Should().Be("access-secret");
+        await reopened.SaveOAuthTokenAsync("new", SampleToken("new-access"));
         await File.WriteAllTextAsync(vault.VaultPath, "corrupt-again");
 
         (await vault.ReadOAuthTokensAsync())["retained"].AccessToken.Should().Be("access-secret");
