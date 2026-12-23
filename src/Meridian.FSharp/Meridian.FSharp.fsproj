@@ -51,7 +51,6 @@
     <Compile Include="Calculations/Imbalance.fs" />
     <Compile Include="Calculations/Aggregations.fs" />
     <Compile Include="Calculations/SecurityCalculations.fs" />
-    <Compile Include="Calculations/CompletenessScoring.fs" />
 
     <!-- Canonicalization layer: rule-heavy mapping logic -->
     <Compile Include="Canonicalization/MappingRules.fs" />
