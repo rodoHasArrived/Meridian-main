@@ -63,6 +63,10 @@ public sealed class ClientGradeReportRenderer
                     header.Item().Text(model.Title).FontSize(12).SemiBold();
                     if (!string.IsNullOrWhiteSpace(model.Subtitle))
                         header.Item().Text(model.Subtitle).FontSize(9).FontColor("#627d98");
+                    // In the page header so it repeats on every page, including column-band pages.
+                    if (!string.IsNullOrWhiteSpace(model.Notice))
+                        header.Item().PaddingVertical(1).Border(1).BorderColor("#b45309").Background("#fef3c7")
+                            .PaddingHorizontal(6).PaddingVertical(3).Text(model.Notice).FontSize(10).Bold().FontColor("#7c2d12");
                     foreach (var field in model.HeaderFields)
                         header.Item().Text($"{field.Label}: {field.Value}").FontSize(8).FontColor("#627d98");
                     header.Item().PaddingTop(4).LineHorizontal(1).LineColor(accent);

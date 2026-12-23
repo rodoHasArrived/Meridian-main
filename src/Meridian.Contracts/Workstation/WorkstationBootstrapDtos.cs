@@ -815,7 +815,8 @@ public sealed record WorkstationReportingPayload(
     IReadOnlyList<ReportingStarterKitDto>? StarterKits = null,
     ReportingStarterKitStateDto? StarterKitState = null,
     ReportingDeploymentCapabilityDto? DeploymentCapability = null,
-    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null);
+    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null,
+    string? RecordLimitWarning = null);
 
 /// <summary>
 /// Canonical tenant/company reporting history over durable run and delivery authorities.
