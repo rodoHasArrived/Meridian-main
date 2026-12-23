@@ -89,6 +89,55 @@ public sealed class StatementRunMatcherGroupTests
             .Should().Equal(reversed.Breaks.Select(static item => item.Record.BreakId));
     }
 
+    [Theory]
+    [InlineData("EUR", "Market value not compared: no EUR\u2192USD rate for 2026-05-27.")]
+    [InlineData("", "Market value not compared: the statement row states no currency to convert to USD.")]
+    public void Match_ForeignPositionWithoutRate_StatesThatMarketValueWasNotCompared(string currency, string expected)
+    {
+        var (group, evidence) = MatchPosition(currency, IdentityReconciliationFxRateProvider.Instance);
+
+        // Evidence only: the quantity-only match keeps its tier until that behaviour is decided separately.
+        group.MatchTier.Should().Be("Exact");
+        evidence.MarketValueNotCompared.Should().Be(expected);
+        evidence.Explanation.Should().StartWith("Exact position match").And.EndWith(expected);
+        evidence.Residuals.Should().NotContain(item => item.Measure == "Market value");
+        StatementMatchEvidenceBuilder.WithoutSkippedValueNote(evidence).Explanation
+            .Should().Be("Exact position match on account, security, as-of date, quantity, and market value when provided.");
+    }
+
+    [Fact]
+    public void Match_ForeignPositionWithRate_ComparesMarketValueWithoutNote()
+    {
+        var (_, evidence) = MatchPosition("EUR", new TableReconciliationFxRateProvider([new("EUR", "USD", 1.10m, TradeDate)]));
+
+        evidence.MarketValueNotCompared.Should().BeNull();
+        evidence.Explanation.Should().NotContain("not compared");
+        evidence.Residuals.Should().ContainSingle(item => item.Measure == "Market value" && item.Unit == "USD");
+    }
+
+    [Fact]
+    public void Match_UnpairedForeignPositionWithoutRate_DoesNotClaimASkippedComparison()
+    {
+        var result = StatementRunMatcher.Match(Import(), [PositionRow("EUR")], new([], [], []),
+            StatementToleranceProfile.Default, IdentityReconciliationFxRateProvider.Instance, "USD", CreatedAt);
+
+        result.Breaks.Should().ContainSingle().Which.MatchEvidence.MarketValueNotCompared.Should().BeNull();
+    }
+
+    private static (StatementRunMatchGroupRecord Group, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence Evidence)
+        MatchPosition(string currency, IReconciliationFxRateProvider rates)
+    {
+        var result = StatementRunMatcher.Match(Import(), [PositionRow(currency)],
+            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, 10m, 1_100m, "internal:pos:sap")], [], []),
+            StatementToleranceProfile.Default, rates, "USD", CreatedAt);
+        result.Breaks.Should().BeEmpty();
+        var group = result.MatchGroups.Should().ContainSingle().Subject;
+        return (group, result.GroupAllocations[group.MatchGroupId]);
+    }
+
+    private static CanonicalStatementRow PositionRow(string currency)
+        => new("IMP-1", 1, "EXT-1", "SAP", 10m, 100m, 0m, "position", TradeDate, "raw-1") { Currency = currency };
+
     private static IEnumerable<string> ProjectGroups(StatementRunMatchResult result)
         => result.MatchGroups.Select(static group => string.Join(
             '|',
