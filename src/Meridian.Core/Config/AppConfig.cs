@@ -176,7 +176,18 @@ public sealed record StorageConfig(
     // Explicit list of storage sink plugin IDs to activate (e.g., ["jsonl", "parquet"]).
     // When non-empty, overrides EnableParquetSink and drives dynamic sink composition.
     // </summary>
-    List<string>? Sinks = null
+    List<string>? Sinks = null,
+
+    // <summary>
+    // Days to keep compressed copies of committed write-ahead log segments (default 7).
+    // Zero keeps them regardless of age. Copies with damaged records are never deleted.
+    // </summary>
+    int? WalArchiveRetentionDays = null,
+
+    // <summary>
+    // Cap in megabytes on those copies per workload (default 10240). Zero sets no cap.
+    // </summary>
+    long? WalArchiveMaxMegabytes = null
 );
 
 /// <summary>

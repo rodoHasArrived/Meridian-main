@@ -46,6 +46,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays,
                 MaxTotalBytes = options.MaxTotalBytes,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering,
                 Quotas = options.Quotas,
                 Policies = options.Policies,
@@ -68,6 +70,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays,
                 MaxTotalBytes = options.MaxTotalBytes,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering,
                 Quotas = options.Quotas,
                 Policies = options.Policies,
@@ -90,6 +94,8 @@ public static class StorageProfilePresets
                 FilePrefix = options.FilePrefix,
                 RetentionDays = options.RetentionDays ?? 3650,
                 MaxTotalBytes = options.MaxTotalBytes ?? 2L * 1024L * 1024L * 1024L * 1024L,
+                WalArchiveRetentionDays = options.WalArchiveRetentionDays,
+                WalArchiveMaxBytes = options.WalArchiveMaxBytes,
                 Tiering = options.Tiering ?? new TieringOptions
                 {
                     Enabled = true,
