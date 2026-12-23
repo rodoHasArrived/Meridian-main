@@ -116,13 +116,14 @@ public static class HoldingsMigrationEndpoints
         }).WithName("AcceptHoldingsMigrationStage").RequireFundScopedWriteTenant()
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        group.MapGet("/reconciliations", async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) =>
+        group.MapGet("/reconciliations", async (string sourceStageId, string? destinationStageId, Guid? destinationRunId,
+            ExchangeIdentityBasis? identityBasis, HttpContext context) =>
         {
             var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             if (destinationRunId is { } runId)
                 await VerifyRunAccountAsync(context, runId);
             var report = await Service(context).ReconcileAsync(scope.TenantId!, scope.CompanyId!, sourceStageId,
-                destinationStageId, destinationRunId, context.RequestAborted);
+                destinationStageId, destinationRunId, context.RequestAborted, identityBasis ?? ExchangeIdentityBasis.SourceIdentifiers);
             return Results.Json(report, HoldingsMigrationJsonContext.Default.HoldingsReconciliationReport);
         }).WithName("ReconcileHoldingsMigration");
 

@@ -2034,19 +2034,6 @@ export function holdingsMigrationStageAcceptEndpoint(stageId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageAccept, "stageId", stageId);
 }
 
-export function holdingsMigrationReconciliationEndpoint(query: {
-  sourceStageId: string;
-  destinationStageId?: string | null;
-  destinationRunId?: string | null;
-}): string {
-  pathSegment(query.sourceStageId, "sourceStageId");
-  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({
-    sourceStageId: query.sourceStageId,
-    destinationStageId: query.destinationStageId,
-    destinationRunId: query.destinationRunId
-  })}`;
-}
-
 export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format: "csv" | "xlsx"): string {
   const route = format === "xlsx"
     ? UI_API_ROUTES.PortfolioHoldingsMigrationRunHoldingsXlsx

@@ -147,11 +147,11 @@ public static class AccountActivityExchangeEndpoints
         }).WithName("ExportAccountActivityRegisterWorkbook");
 
         group.MapGet("/roll-forwards", async (string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis,
-            string? activityStageId, string? activitySourceSystem, HttpContext context) =>
+            string? activityStageId, string? activitySourceSystem, ExchangeIdentityBasis? identityBasis, HttpContext context) =>
         {
             var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var report = await Service(context).RollForwardAsync(scope.TenantId!, scope.CompanyId!, openingStageId, closingStageId,
-                cashDateBasis, activityStageId, activitySourceSystem, context.RequestAborted);
+                cashDateBasis, activityStageId, activitySourceSystem, context.RequestAborted, identityBasis ?? ExchangeIdentityBasis.SourceIdentifiers);
             return Results.Json(report, AccountActivityJsonContext.Default.AccountActivityRollForwardReport);
         }).WithName("RollForwardAccountActivity");
     }
