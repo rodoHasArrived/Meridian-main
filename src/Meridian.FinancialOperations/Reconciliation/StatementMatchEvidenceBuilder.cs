@@ -5,7 +5,7 @@ using Meridian.Domain.Reconciliation;
 namespace Meridian.FinancialOperations.Reconciliation;
 
 /// <summary>Captures the exact normalized records used by the matcher without choosing any additional pairs.</summary>
-internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
+internal sealed class StatementMatchEvidenceBuilder(string baseCurrency, bool retainFxConversion = true)
 {
     public RetainedStatementMatchEvidence Build(StatementMatchResult result)
     {
@@ -38,9 +38,10 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
         };
 
     public static RetainedStatementMatchEvidence AccruedInterest(StatementMatchResult result, CanonicalStatementRow row,
-        InternalPortfolioPosition ledger, decimal sourceAmount, string sourceCurrency, string baseCurrency, bool comparable)
+        InternalPortfolioPosition ledger, decimal sourceAmount, string sourceCurrency, string baseCurrency, bool comparable,
+        StatementFxConversion? conversion)
         => Build(result, "Accrued interest",
-            [new Operand(result.BrokerEvidenceReference!, result.BrokerEvidenceReference!, row.Symbol, row.TradeDate, null, null, sourceAmount, sourceCurrency)],
+            [new Operand(result.BrokerEvidenceReference!, result.BrokerEvidenceReference!, row.Symbol, row.TradeDate, null, null, sourceAmount, sourceCurrency, Fx: conversion)],
             [new Operand(ledger.PositionId, ledger.EvidenceReference, ledger.SecurityId, ledger.AsOfDate, null, null, ledger.AccruedInterest, baseCurrency)],
             comparable ? result.Variance.Amount : null);
 
@@ -75,7 +76,18 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
 
     private Operand[] Order(IReadOnlyList<IStatementMatchItem> records)
         => records.OrderBy(static item => item.EvidenceReference, StringComparer.Ordinal)
-            .ThenBy(static item => item.MatchId, StringComparer.Ordinal).Select(ToOperand).ToArray();
+            .ThenBy(static item => item.MatchId, StringComparer.Ordinal)
+            .Select(item => ToOperand(item) with { Fx = retainFxConversion ? ConversionOf(item) : null }).ToArray();
+
+    private static StatementFxConversion? ConversionOf(IStatementMatchItem item) => item switch
+    {
+        NormalizedStatementPosition row => row.FxConversion,
+        NormalizedStatementCashBalance row => row.FxConversion,
+        InternalCashBalance row => row.FxConversion,
+        NormalizedStatementTransaction row => row.FxConversion,
+        InternalLedgerTransaction row => row.FxConversion,
+        _ => null
+    };
 
     private Operand ToOperand(IStatementMatchItem item) => item switch
     {
@@ -98,10 +110,12 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
     private static string? Format(decimal? value) => value is { } number ? Exact(number) : null;
 
     private sealed record Operand(string Id, string Reference, string? Instrument, DateOnly Date, DateOnly? Settlement,
-        decimal? Quantity, decimal? Amount, string? Currency, decimal? Price = null, string? TransactionType = null, string? ExternalTransactionId = null)
+        decimal? Quantity, decimal? Amount, string? Currency, decimal? Price = null, string? TransactionType = null, string? ExternalTransactionId = null,
+        StatementFxConversion? Fx = null)
     {
         public StatementMatchAllocation ToAllocation() => new(Id, Reference, Instrument, Date, Settlement,
             Format(Quantity), Format(Amount), Amount is null && Price is null ? null : Currency,
-            Format(Price), TransactionType, ExternalTransactionId);
+            Format(Price), TransactionType, ExternalTransactionId)
+        { FxConversion = Fx };
     }
 }

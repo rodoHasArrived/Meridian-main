@@ -787,12 +787,14 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Reconciliation/StatementRunWorkflowService.cs` - statement-run workflow that imports canonical statements, matches rows against Meridian's internal book through the shared sided `StatementMatchingEngine`, and persists linked breaks and case materialization for shared UI consumers. Rows with no internal counterpart — and internal records missing from the statement — surface as genuine breaks instead of self-matches.
 - `Reconciliation/StatementMatchEvidenceBuilder.cs` retains signed normalized operands, rule evidence,
   and exact decimal residuals for candidates and accepted groups. The run retains the executed
-  tolerance profile by ID, version, statement date, and comparison fingerprint. The v4 comparison
-  revision covers external transaction identity, date-window, ambiguity, and execution-price rules.
-  Legacy v3 runs retain their original evidence and comparison fingerprint.
-  When a position's stated market value has no FX rate to the base currency, the paired evidence says
-  "Market value not compared" with the currency pair and date (`marketValueNotCompared`). The match
-  tier is unchanged. Runs retained before this was recorded still replay against their original bytes.
+  tolerance profile by ID, version, statement date, and comparison fingerprint. The v5 comparison
+  revision covers external transaction identity, date-window, ambiguity, execution-price, and
+  unconverted-position rules. Runs retained by v3 and v4 keep their original evidence and fingerprint,
+  and replay is verified under the rules that produced them. Clearing is not inferred across revisions.
+  Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
+  A position whose stated market value has no FX rate to the base currency is never accepted
+  automatically: it becomes a Candidate break, `POSITION_MARKET_VALUE_UNAVAILABLE`, whose evidence says
+  "Market value not compared" with the currency pair and date (`marketValueNotCompared`).
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by

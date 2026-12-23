@@ -110,6 +110,12 @@ function StatementAllocations({ heading, allocations, amountMeasure }: {
           {allocation.quantity !== null ? <CaseFact label="Quantity">{displayAmount(allocation.quantity, false, "units")} units</CaseFact> : null}
           <CaseFact label={amountMeasure ?? "Amount"}>{allocation.amount !== null ? `${displayAmount(allocation.amount, false, allocation.currency ?? undefined)} ${reconciliationUnitLabel(allocation.currency, "Value")}` : null}</CaseFact>
           {allocation.unitPrice != null ? <CaseFact label="Unit price">{displayAmount(allocation.unitPrice, false, allocation.currency ?? undefined)} {reconciliationUnitLabel(allocation.currency, "Value")}</CaseFact> : null}
+          {allocation.fxConversion ? <>
+            <CaseFact label="Before conversion">{displayAmount(allocation.fxConversion.sourceAmount, false, allocation.fxConversion.fromCurrency)} {allocation.fxConversion.fromCurrency}</CaseFact>
+            <CaseFact label="FX rate">{[`${allocation.fxConversion.rate} ${allocation.fxConversion.fromCurrency}→${allocation.fxConversion.toCurrency}`,
+              allocation.fxConversion.method, allocation.fxConversion.rateDate ? `quoted ${formatAccountingDate(allocation.fxConversion.rateDate)}` : "quote date not recorded"].filter(Boolean).join(" · ")}</CaseFact>
+            <CaseFact label="Rate source">{allocation.fxConversion.source ?? "Not recorded"}</CaseFact>
+          </> : null}
         </dl>
       </li>)}
     </ul>}
