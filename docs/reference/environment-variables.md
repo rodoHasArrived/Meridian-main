@@ -221,7 +221,7 @@ are environment-configurable:
 |----------|------------|-------------|----------|---------|
 | `MDC_IB_HOST` | `IB:Host` | TWS/Gateway host | No | `127.0.0.1` |
 | `MDC_IB_PORT` | `IB:Port` | TWS/Gateway socket port | No | `7497` (paper-safe) |
-| `MDC_IB_CLIENT_ID` | `IB:ClientId` | API client id; must be unique per concurrent connection | No | `1` |
+| `MDC_IB_CLIENT_ID` | `IB:ClientId` | Base API client id. Orders use it unchanged; market data, backfill and on-demand reads use the next three ids. Override each role with `IB:ClientIds` in the config file | No | `1` |
 | `MDC_IB_PAPER` | `IB:UsePaperTrading` | Use the paper-trading account (`true`/`false`) | No | `true` |
 | `MDC_IB_SUBSCRIBE_DEPTH` | `IB:SubscribeDepth` | Request Level 2 market depth (`true`/`false`) | No | `true` |
 | `MDC_IB_DEPTH_LEVELS` | `IB:DepthLevels` | Depth levels to request | No | `10` |
