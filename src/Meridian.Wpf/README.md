@@ -1363,6 +1363,11 @@ routing while preserving the existing button automation ID and run-detail naviga
 command, and promotion presentation state. Strategy shell page types, state providers, view models,
 page bases, automation IDs, and hero/workflow bindings use canonical `StrategyWorkspace*` and
 `Strategy*` names, while `ResearchShell` and `ResearchWorkspace` remain route aliases only.
+Promote to Paper opens `Views/StrategyPromotionReviewControl.xaml` in the shell. It evaluates and approves
+through the shared `/api/promotion` endpoints (`StrategyPromotionApiClient`), never through an in-process
+`PromotionService`. The reviewer confirms each item with its evidence, acknowledges warnings and writes the
+rationale; refusal reasons are shown as the server wrote them. An approval the server did not confirm must be
+evaluated again before it can be resent.
 Strategy shell fallback briefing summaries, deterministic workflow guidance, degraded-state recovery
 copy, and promotion notes also use canonical `Strategy` wording while retaining legacy research
 DTO/interface names for API compatibility. The desktop briefing client requests the canonical
