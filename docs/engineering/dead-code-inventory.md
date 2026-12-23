@@ -561,10 +561,10 @@ Checked and kept:
 
 ### 2026-12-23 pass: shadow types beside a live implementation
 
-Baseline `cac1f692a`. About 140 C# type names are declared in more than one namespace. This pass
+Baseline `fbe444006`. About 140 C# type names are declared in more than one namespace. This pass
 takes the ones where a second type looked like the owner of a job that another type does. Evidence:
 a whole-word search over C#, F#, XAML, TypeScript, JSON, YAML, scripts and docs; a read of every DI
-registration and resolution; and a check of the files in the 20 open pull requests. No route,
+registration and resolution; and a check of the open pull requests for new uses. No route,
 payload, stored record, ledger amount or shutdown step changes.
 
 | Area | Finding | Cleanup decision |
@@ -585,7 +585,7 @@ Checked and kept:
 | --- | --- | --- |
 | `Meridian.Ui.Shared.Services.ConfigStore` | Looks like a wrapper over the Application store, but adds the credential-ownership write policy and a save guard. | Retain. |
 | `SensitiveActionPolicyEngine` | Registered, and only a test calls it. It states who may release a payment or override an approval. | Retain; the owner decides whether to enforce it or retire it. |
-| `ShutdownDiagnosticsService` | The removed handler was its only writer and no host built that handler, so the `shutdown` block of `GET /api/diagnostics/metrics` has always read as unavailable. | Retain the service and the response shape. Recording `RuntimeShutdownSequence` into it is a behaviour change for its own PR. |
+| `ShutdownDiagnosticsService` | The removed handler was its only writer and no host built that handler, so the `shutdown` block of `GET /api/diagnostics/metrics` reads as unavailable. | Retain the service and the response shape. Recording `RuntimeShutdownSequence` into it is a behaviour change for its own PR. |
 | `BackfillJob.DependsOnJobIds` | A public Provider SDK member. The removed queue was the only code that dealt with job dependencies. | Retain; its comment now says the queue does not order by it. |
 | `GracefulShutdownTests` term in `build/scripts/ci/run-dotnet-ci-tests.py` | Names the removed test class. A filter term that matches nothing is harmless. | Retain until a CI governance change removes it. |
 | `Meridian.Wpf` `WorkspaceViewModelBase` pair, `IProviderCredentialStore` pair, `RateUnitNormalizer` pair, internal `ProductionSafeImplementationAttribute` copy | Both sides are in use and they differ in behaviour, in domain or because of project layering. | Retain. |

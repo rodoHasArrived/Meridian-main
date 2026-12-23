@@ -1,7 +1,6 @@
 using Meridian.Wpf.Copy;
 using Meridian.Wpf.Features.Portfolio.Shell;
 using Meridian.Wpf.Features.Reporting.Shell;
-using Meridian.Wpf.Features.Settings.Shell;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 using Meridian.Wpf.Views;
