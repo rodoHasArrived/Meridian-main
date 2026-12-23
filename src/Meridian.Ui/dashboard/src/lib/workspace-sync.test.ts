@@ -403,6 +403,54 @@ describe("saved layout sync", () => {
     expect(host.items.has("layout-b")).toBe(true);
   });
 
+  it.each(["put", "list"] as const)("keeps a newer save of the same layout made while the host answers a %s", async (slow) => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    upsertUserLayout(layout("layout-a", "First", "/strategy"), laptop.storage);
+    const slowHost: WorkspaceSyncRemote = {
+      getHostIdentity: () => host.getHostIdentity(),
+      list: async (since) => { const answer = await host.list(since); if (slow === "list") saveAgain(); return answer; },
+      put: async (itemId, change) => { const answer = await host.put(itemId, change); if (slow === "put") saveAgain(); return answer; }
+    };
+    let saved = false;
+    const saveAgain = () => {
+      if (saved) return;
+      saved = true;
+      upsertUserLayout(layout("layout-a", "Second", "/portfolio"), laptop.storage);
+    };
+
+    await syncSavedLayouts({ remote: slowHost, storage: laptop.storage, generateId: ids() });
+    expect(laptop.layouts().map((entry) => entry.name)).toEqual(["Second"]);
+    await laptop.sync();
+    expect(host.items.get("layout-a")?.name).toBe("Second");
+    expect(laptop.layouts()).toHaveLength(1);
+  });
+
+  it("keeps both versions when another device's change arrives over an edit made during the pass", async () => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    const desktop = device(host);
+    upsertUserLayout(layout("layout-a", "First", "/strategy"), laptop.storage);
+    await laptop.sync();
+    await desktop.sync();
+    upsertUserLayout(layout("layout-a", "From desktop", "/data"), desktop.storage);
+    await desktop.sync();
+    const slowHost: WorkspaceSyncRemote = {
+      getHostIdentity: () => host.getHostIdentity(),
+      list: async (since) => {
+        const answer = await host.list(since);
+        upsertUserLayout(layout("layout-a", "From laptop", "/portfolio"), laptop.storage);
+        return answer;
+      },
+      put: (itemId, change) => host.put(itemId, change)
+    };
+
+    await syncSavedLayouts({ remote: slowHost, storage: laptop.storage, generateId: ids() });
+    await laptop.sync();
+    expect(laptop.layouts().map((entry) => entry.name).sort()).toEqual(["From desktop", "From laptop (conflict copy)"]);
+    expect(host.items.get("layout-a")?.name).toBe("From desktop");
+  });
+
   it("does not delete a layout on the host when the local limit evicts it", async () => {
     // Review finding: only a deliberate delete reaches the host.
     const host = new SyntheticHost();

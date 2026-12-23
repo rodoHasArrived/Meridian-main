@@ -107,6 +107,24 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task PersonalWorkspace_StoresPanelWorkspacesUnreadAndRefusesUnknownKinds()
+    {
+        var (identity, store) = NewWorkspace(NewDataRoot());
+        var installationId = (await identity.GetAsync()).InstallationId;
+        // A workspace written by a newer client is stored as it is; the host has no opinion on it.
+        const string content = "{\"schemaVersion\":9,\"workspaceId\":\"ws\"}";
+        var change = Layout(installationId, "change-panel", null, "Research", content) with { Kind = PersonalWorkspaceItemKinds.PanelWorkspace };
+
+        var saved = await store.ApplyAsync(Operator, "ws", change);
+
+        saved.Outcome.Should().Be(PersonalWorkspaceChangeOutcomes.Applied);
+        saved.Item!.Content.Should().Be(content);
+        saved.Item.Kind.Should().Be(PersonalWorkspaceItemKinds.PanelWorkspace);
+        var act = () => store.ApplyAsync(Operator, "other", change with { ChangeId = "change-other", Kind = "order-ticket" });
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
     public async Task PersonalWorkspace_ConcurrentEditsFromTheSameRevisionConflictAndNothingIsOverwritten()
     {
         // Fixture B: two devices start from the same revision and both change the same saved layout.

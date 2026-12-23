@@ -1,0 +1,276 @@
+<Page x:Class="Meridian.Wpf.Views.PanelWorkspacePage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:converters="clr-namespace:Meridian.Wpf.Converters"
+      xmlns:views="clr-namespace:Meridian.Wpf.Views"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      Unloaded="OnPageUnloaded"
+      PreviewKeyDown="OnPagePreviewKeyDown"
+      AutomationProperties.Name="Workspaces">
+    <Page.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource ConsoleTextMutedBrush}" />
+            <Setter Property="Margin" Value="0,10,0,4" />
+        </Style>
+    </Page.Resources>
+    <Grid>
+        <!-- Start page: templates and saved workspaces -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32"
+                      Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel MaxWidth="1100">
+                <TextBlock Text="Workspaces" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+                <TextBlock Text="Arrange linked panels for research and review. A choice in one panel updates the others in its group."
+                           Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+                <Border Style="{StaticResource WarningBadgeStyle}" Margin="0,12,0,0" Padding="10"
+                        Visibility="{Binding RefusalText, Converter={StaticResource StringToVisibilityConverter}}">
+                    <TextBlock Text="{Binding RefusalText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                </Border>
+
+                <TextBlock Text="Start from a template" FontWeight="SemiBold" Margin="0,20,0,8" />
+                <ItemsControl ItemsSource="{Binding Templates}" IsTabStop="False" AutomationProperties.AutomationId="PanelWorkspaceTemplates">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource CardStyle}" Width="330" Margin="0,0,12,12" Padding="14">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Bottom" Content="Start" HorizontalAlignment="Left" Margin="0,10,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding DataContext.StartCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat=Start {0}}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        <TextBlock Text="{Binding Panels}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="Saved workspaces" FontWeight="SemiBold" Margin="0,12,0,4" />
+                <WrapPanel>
+                    <TextBlock Text="{Binding SyncText}" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,8,0"
+                               AutomationProperties.AutomationId="PanelWorkspaceSyncStatus" AutomationProperties.LiveSetting="Polite" />
+                    <Button Content="Use this host for workspaces" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding UseThisHostCommand}"
+                            Visibility="{Binding CanUseThisHost, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="Try again" Style="{StaticResource SubtleButtonStyle}" Command="{Binding SyncCommand}"
+                            Visibility="{Binding CanRetrySync, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </WrapPanel>
+                <Border Style="{StaticResource WarningBadgeStyle}" Margin="0,8,0,0" Padding="10"
+                        Visibility="{Binding SyncNotices, Converter={StaticResource StringToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SyncNotices}" TextWrapping="Wrap" />
+                        <Button Content="Dismiss" HorizontalAlignment="Left" Margin="0,6,0,0" Style="{StaticResource SubtleButtonStyle}" Command="{Binding DismissNoticesCommand}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Nothing saved yet." Margin="0,8,0,0" Visibility="{Binding HasNoWorkspaces, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <ItemsControl ItemsSource="{Binding Workspaces}" IsTabStop="False" Margin="0,8,0,0" AutomationProperties.AutomationId="PanelWorkspaceSavedList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,0,0,6" LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                            Visibility="{Binding ConfirmingDelete, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}">
+                                    <Button Content="Open" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Name, StringFormat=Open {0}}"
+                                            Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}" />
+                                    <Button Content="Delete" Margin="6,0,0,0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="{Binding Name, StringFormat=Delete {0}}"
+                                            Command="{Binding DataContext.AskDeleteCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}" />
+                                </StackPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                            Visibility="{Binding ConfirmingDelete, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="Delete on every device?" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <Button Content="Delete" Style="{StaticResource DangerButtonStyle}"
+                                            Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}" />
+                                    <Button Content="Keep" Margin="6,0,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding DataContext.KeepCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}" />
+                                </StackPanel>
+                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding State, Mode=OneWay}" />
+                                </TextBlock>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Shown before any panel loads, so nothing is read for a scope the user has not confirmed -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32"
+                      Visibility="{Binding IsReview, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                <TextBlock Text="{Binding ReviewTitle}" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,12" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock Text="{Binding ReviewAccountText}" TextWrapping="Wrap" Margin="0,0,0,12"
+                           Visibility="{Binding ReviewAccountText, Converter={StaticResource StringToVisibilityConverter}}" />
+                <TextBlock Text="{Binding ReviewIssuesText}" TextWrapping="Wrap" Margin="0,0,0,12"
+                           Visibility="{Binding ReviewIssuesText, Converter={StaticResource StringToVisibilityConverter}}" />
+                <WrapPanel>
+                    <Button Content="{Binding ReviewOpenLabel}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0" Command="{Binding AcceptReviewCommand}" />
+                    <Button Content="Open and choose an account" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding AcceptWithoutAccountCommand}"
+                            Visibility="{Binding ReviewHasOtherAccounts, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="Cancel" Style="{StaticResource SubtleButtonStyle}" Command="{Binding GoHomeCommand}" />
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Open workspace -->
+        <DockPanel Margin="12,8" Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibilityConverter}}">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock Text="Unsaved changes" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource WarningColorBrush}"
+                               Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="Add panel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Command="{Binding AddPanelCommand}" />
+                    <Button Content="Save" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0" Command="{Binding SaveCommand}" IsEnabled="{Binding IsDirty}" />
+                    <Button Content="All workspaces" Style="{StaticResource SubtleButtonStyle}" Margin="0,0,6,0" Command="{Binding GoHomeCommand}" />
+                    <Button x:Name="MoreButton" Content="More" Style="{StaticResource SubtleButtonStyle}" Click="OnMoreClick" AutomationProperties.Name="Workspace options">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="MoreMenu" Placement="Bottom">
+                                <MenuItem Header="Save a copy" Command="{Binding SaveCopyCommand}" />
+                                <MenuItem Header="Rename" Command="{Binding RenameCommand}" />
+                                <MenuItem Header="{Binding RevertLabel}" Command="{Binding RevertCommand}" IsEnabled="{Binding IsDirty}" />
+                                <MenuItem Header="Reset layout to template" Command="{Binding ResetCommand}" IsEnabled="{Binding HasTemplate}" ToolTip="Keeps the context you chose." />
+                                <MenuItem Header="Show details" IsCheckable="True" IsChecked="{Binding IsInspectorOpen, Mode=TwoWay}" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </WrapPanel>
+                <TextBlock Text="{Binding WorkspaceName}" Style="{StaticResource CardHeaderStyle}" Margin="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                <Button DockPanel.Dock="Right" Content="Set context" Padding="8,3" FontSize="11" Style="{StaticResource SubtleButtonStyle}" Command="{Binding SetWorkspaceContextCommand}" />
+                <TextBlock VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextMutedBrush}">
+                    <Run Text="Workspace context:" /> <Run Text="{Binding WorkspaceContextText, Mode=OneWay}" />
+                </TextBlock>
+            </DockPanel>
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBadgeStyle}" Padding="10" Margin="0,0,0,6"
+                    Visibility="{Binding DraftRiskText, Converter={StaticResource StringToVisibilityConverter}}">
+                <TextBlock Text="{Binding DraftRiskText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+            </Border>
+            <Border DockPanel.Dock="Top" Style="{StaticResource InfoBadgeStyle}" Padding="10" Margin="0,0,0,6"
+                    Visibility="{Binding Notice, Converter={StaticResource StringToVisibilityConverter}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Dismiss" Style="{StaticResource SubtleButtonStyle}" Command="{Binding DismissNoticeCommand}" />
+                    <Button DockPanel.Dock="Right" Content="Undo" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding UndoResetCommand}"
+                            Visibility="{Binding CanUndoReset, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBadgeStyle}" Padding="10" Margin="0,0,0,6"
+                    Visibility="{Binding ChangedElsewhere, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Replace it" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ReplaceCommand}" />
+                    <Button DockPanel.Dock="Right" Content="Save a copy" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0" Command="{Binding SaveCopyCommand}" />
+                    <TextBlock Text="The saved copy changed on another device. Nothing was saved. Keep both by saving a copy, or replace the other version."
+                               TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                </DockPanel>
+            </Border>
+            <TextBlock DockPanel.Dock="Bottom" FontSize="11" Margin="0,6,0,0" Foreground="{StaticResource ConsoleTextMutedBrush}" TextWrapping="Wrap"
+                       Text="F6 moves between panels. Alt+Shift+M maximizes one. Each panel's Options menu can move, split and resize it. A panel dragged into its own window reopens docked." />
+            <!-- Kept in the layout at zero opacity: a collapsed element is not announced. -->
+            <TextBlock DockPanel.Dock="Bottom" Height="1" Opacity="0" Text="{Binding Announcement}" AutomationProperties.Name="{Binding Announcement}"
+                       AutomationProperties.AutomationId="PanelWorkspaceAnnouncement" AutomationProperties.LiveSetting="Polite" />
+            <Expander DockPanel.Dock="Right" ExpandDirection="Left" IsExpanded="{Binding IsInspectorOpen, Mode=TwoWay}" Margin="6,0,0,0"
+                      Header="Details" AutomationProperties.AutomationId="PanelWorkspaceInspector">
+                <ScrollViewer Width="250" VerticalScrollBarVisibility="Auto" Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="{Binding InspectorTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding InspectorText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Expander>
+            <Grid>
+                <views:PanelWorkspaceDockHost x:Name="DockHost" AutomationProperties.AutomationId="PanelWorkspaceDockHost" />
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="This workspace has no panels." Margin="0,0,0,10" HorizontalAlignment="Center" />
+                    <Button Content="Add panel" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddPanelCommand}" />
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+
+        <!-- Add a panel, set context, or name a workspace -->
+        <Grid Background="{StaticResource DropTargetFillBrush}" Visibility="{Binding IsTaskOpen, Converter={StaticResource BoolToVisibilityConverter}}"
+              KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
+            <Border Style="{StaticResource CardStyle}" Width="440" MaxHeight="600" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="PanelWorkspaceTask" AutomationProperties.Name="{Binding TaskTitle}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding TaskTitle}" Style="{StaticResource CardHeaderStyle}" Margin="0" />
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                        <Button DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource SubtleButtonStyle}" Command="{Binding CancelTaskCommand}" />
+                        <Button DockPanel.Dock="Right" Content="{Binding TaskAction}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0" Command="{Binding CompleteTaskCommand}" IsDefault="{Binding IsTaskOpen}" />
+                        <Button Content="Clear this value" Style="{StaticResource SubtleButtonStyle}" Command="{Binding ClearContextCommand}"
+                                Visibility="{Binding IsChoosingContext, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </DockPanel>
+                    <Grid>
+                        <StackPanel Visibility="{Binding IsNaming, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Name" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="WorkspaceNameBox" MaxLength="80" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Workspace name" />
+                        </StackPanel>
+
+                        <DockPanel Visibility="{Binding IsAddingPanel, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock DockPanel.Dock="Top" Text="Find a panel" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="PanelSearch" DockPanel.Dock="Top" Text="{Binding PanelQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Find a panel" />
+                            <ComboBox x:Name="PanelLink" DockPanel.Dock="Bottom" ItemsSource="{Binding GroupOptions}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}" DisplayMemberPath="Label" AutomationProperties.Name="Link the new panel" />
+                            <TextBlock DockPanel.Dock="Bottom" Text="Link" Style="{StaticResource FieldLabelStyle}" />
+                            <ListBox Margin="0,8,0,0" MinHeight="120" ItemsSource="{Binding PanelTypes}" SelectedItem="{Binding SelectedPanelType, Mode=TwoWay}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" TextSearch.TextPath="Title" AutomationProperties.Name="Panels">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                                        <Setter Property="AutomationProperties.HelpText" Value="{Binding Description}" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,2">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="11" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+
+                        <DockPanel Visibility="{Binding IsChoosingContext, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock DockPanel.Dock="Top" Text="Context" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="ContextDimension" DockPanel.Dock="Top" ItemsSource="{Binding DimensionOptions}" SelectedItem="{Binding SelectedDimension, Mode=TwoWay}" DisplayMemberPath="Label" AutomationProperties.Name="Context" />
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedDimension.Description}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" />
+                            <TextBlock DockPanel.Dock="Top" Text="Use it for" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="ContextTarget" DockPanel.Dock="Top" ItemsSource="{Binding TargetOptions}" SelectedItem="{Binding SelectedTarget, Mode=TwoWay}" DisplayMemberPath="Label" AutomationProperties.Name="Use it for" />
+                            <Grid>
+                                <DockPanel Visibility="{Binding IsRecordDimension, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock DockPanel.Dock="Top" Text="Find" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox DockPanel.Dock="Top" Text="{Binding OptionQuery, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Find a record" />
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding OptionsText}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
+                                    <ListBox Margin="0,6,0,0" MinHeight="120" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption, Mode=TwoWay}" DisplayMemberPath="Label" AutomationProperties.Name="Matching records" />
+                                </DockPanel>
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRecordDimension}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="Day (the end of that day, UTC)" Style="{StaticResource FieldLabelStyle}" Visibility="{Binding IsDateDimension, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <TextBlock Text="First day" Style="{StaticResource FieldLabelStyle}" Visibility="{Binding IsRangeDimension, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <DatePicker x:Name="DateFromPicker" SelectedDate="{Binding DateFrom, Mode=TwoWay}" AutomationProperties.Name="Day, or first day of the range" />
+                                    <StackPanel Visibility="{Binding IsRangeDimension, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="Last day" Style="{StaticResource FieldLabelStyle}" />
+                                        <DatePicker x:Name="DateToPicker" SelectedDate="{Binding DateTo, Mode=TwoWay}" AutomationProperties.Name="Last day of the range" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding DateProblem}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{StaticResource WarningColorBrush}" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

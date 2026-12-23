@@ -63,7 +63,13 @@ public static class PersonalWorkspaceItemKinds
     /// <summary>A saved browser workstation layout (route, operating scope, density, companion panes).</summary>
     public const string SavedLayout = "saved-layout";
 
-    public static IReadOnlyList<string> All { get; } = [SavedLayout];
+    /// <summary>
+    /// A saved panel workspace (which panels, their arrangement, and the context they share). The
+    /// document grants nothing: every panel's figures are read under the operator's own permissions.
+    /// </summary>
+    public const string PanelWorkspace = "panel-workspace";
+
+    public static IReadOnlyList<string> All { get; } = [SavedLayout, PanelWorkspace];
 }
 
 /// <summary>Outcomes of a personal workspace change. Conflicts are an expected outcome, not an error.</summary>

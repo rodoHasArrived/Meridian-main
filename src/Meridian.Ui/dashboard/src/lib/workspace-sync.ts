@@ -1,4 +1,5 @@
-// Local-first sync of the operator's saved layouts with their Meridian host.
+// Local-first sync of the operator's saved layouts, and other personal collections such as panel
+// workspaces, with their Meridian host. Each collection keeps its own outbox and watermark.
 //
 // Layouts are personal workspace state: the operator's own presentation context, never financial
 // records. They are edited locally (offline included) and exchanged with the host by the revision
@@ -115,6 +116,30 @@ export interface WorkspaceSyncStatus {
   hiddenRemoteCount: number;
 }
 
+/** One named item of a synced collection. */
+export interface SyncedItem {
+  id: string;
+  name: string;
+}
+
+/** How one kind of personal workspace item is stored on this browser and written to the host. */
+export interface WorkspaceSyncCollection<T extends SyncedItem> {
+  kind: string;
+  stateKey: string;
+  lockName: string;
+  /** Plural noun for status messages, e.g. "layouts". */
+  noun: string;
+  idPrefix: string;
+  limit: number;
+  maxNameLength: number;
+  read(storage: Storage | null): T[];
+  write(items: T[], storage: Storage | null): void;
+  readDeletions(storage: Storage | null): string[];
+  clearDeletions(ids: string[], storage: Storage | null): void;
+  toContent(item: T): string | null;
+  fromItem(item: PersonalWorkspaceItem): T | null;
+}
+
 export interface WorkspaceSyncDeps {
   remote: WorkspaceSyncRemote;
   storage?: Storage | null;
@@ -124,9 +149,13 @@ export interface WorkspaceSyncDeps {
 
 // --- State ------------------------------------------------------------------
 
-export function readSyncState(storage: Storage | null, generateId: (prefix: string) => string = defaultId): WorkspaceSyncState {
+export function readSyncState(
+  storage: Storage | null,
+  generateId: (prefix: string) => string = defaultId,
+  stateKey: string = WORKSPACE_SYNC_STORAGE_KEY
+): WorkspaceSyncState {
   try {
-    const raw = storage?.getItem(WORKSPACE_SYNC_STORAGE_KEY);
+    const raw = storage?.getItem(stateKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceSyncState>;
       if (parsed && parsed.v === 1 && typeof parsed.deviceId === "string") {
@@ -161,9 +190,9 @@ export function readSyncState(storage: Storage | null, generateId: (prefix: stri
   };
 }
 
-function writeSyncState(state: WorkspaceSyncState, storage: Storage | null): void {
+function writeSyncState(state: WorkspaceSyncState, storage: Storage | null, stateKey: string): void {
   try {
-    storage?.setItem(WORKSPACE_SYNC_STORAGE_KEY, JSON.stringify(state));
+    storage?.setItem(stateKey, JSON.stringify(state));
   } catch {
     // Best effort when browser storage is blocked; the next sync rebuilds from the layouts.
   }
@@ -209,6 +238,22 @@ export function layoutFromItem(item: PersonalWorkspaceItem): SavedLayout | null 
   }
 }
 
+export const SAVED_LAYOUT_COLLECTION: WorkspaceSyncCollection<SavedLayout> = {
+  kind: SAVED_LAYOUT_KIND,
+  stateKey: WORKSPACE_SYNC_STORAGE_KEY,
+  lockName: "meridian-workspace-sync",
+  noun: "layouts",
+  idPrefix: "layout",
+  limit: MAX_SAVED_LAYOUTS,
+  maxNameLength: MAX_LAYOUT_NAME_LENGTH,
+  read: readUserLayouts,
+  write: writeUserLayouts,
+  readDeletions: readLayoutDeletions,
+  clearDeletions: clearLayoutDeletions,
+  toContent: layoutContent,
+  fromItem: layoutFromItem
+};
+
 // --- Capture local edits -------------------------------------------------------
 
 /**
@@ -220,6 +265,16 @@ export function captureLocalChanges(
   layouts: SavedLayout[],
   generateId: (prefix: string) => string = defaultId,
   deletedIds: ReadonlySet<string> = new Set()
+): WorkspaceSyncState {
+  return captureCollectionChanges(SAVED_LAYOUT_COLLECTION, state, layouts, generateId, deletedIds);
+}
+
+function captureCollectionChanges<T extends SyncedItem>(
+  collection: WorkspaceSyncCollection<T>,
+  state: WorkspaceSyncState,
+  layouts: T[],
+  generateId: (prefix: string) => string,
+  deletedIds: ReadonlySet<string>
 ): WorkspaceSyncState {
   const items = { ...state.items };
   const outbox = state.outbox.map((entry) => ({ ...entry }));
@@ -250,7 +305,7 @@ export function captureLocalChanges(
 
   const localIds = new Set<string>();
   for (const layout of layouts) {
-    const content = layoutContent(layout);
+    const content = collection.toContent(layout);
     if (!content) {
       continue;
     }
@@ -286,18 +341,24 @@ export function captureLocalChanges(
 
 // --- Sync ---------------------------------------------------------------------
 
-type LayoutOp = { type: "place"; layout: SavedLayout } | { type: "remove"; id: string };
+type ItemOp<T extends SyncedItem> = ({ type: "place"; layout: T } | { type: "remove"; id: string }) & {
+  /** What was known about the item before this pass took the host's version. Absent when nothing was taken. */
+  before?: { known: KnownItem | null };
+};
 
-interface SyncContext {
+interface SyncContext<T extends SyncedItem> {
+  collection: WorkspaceSyncCollection<T>;
   state: WorkspaceSyncState;
-  layouts: SavedLayout[];
-  /** Layout changes this pass made, re-applied over a fresh read at each checkpoint. */
-  ops: LayoutOp[];
+  layouts: T[];
+  /** Item changes this pass made, re-applied over a fresh read at each checkpoint. */
+  ops: ItemOp<T>[];
+  /** The collection as this pass last read or wrote it, to notice edits made while it waited. */
+  baseline: T[];
   storage: Storage | null;
   generateId: (prefix: string) => string;
 }
 
-function applyOps(layouts: SavedLayout[], ops: LayoutOp[]): SavedLayout[] {
+function applyOps<T extends SyncedItem>(layouts: T[], ops: ItemOp<T>[]): T[] {
   let next = layouts;
   for (const op of ops) {
     if (op.type === "remove") {
@@ -314,43 +375,67 @@ function applyOps(layouts: SavedLayout[], ops: LayoutOp[]): SavedLayout[] {
 /**
  * Checkpoint. The layouts are re-read and only this pass's own changes are applied on top, so a
  * layout saved or deleted while the pass awaited the host (this tab or another) is never
- * overwritten by the pass's older copy.
+ * overwritten by the pass's older copy. When the item itself was edited meanwhile, the local edit
+ * stays and is sent next, from the revision it was really made on.
  */
-function persist(context: SyncContext): void {
+function persist<T extends SyncedItem>(context: SyncContext<T>): void {
   if (context.ops.length > 0) {
-    context.layouts = applyOps(readUserLayouts(context.storage), context.ops);
+    const current = context.collection.read(context.storage);
+    const version = (layouts: T[], id: string) => {
+      const layout = layouts.find((entry) => entry.id === id);
+      return layout ? itemKey(layout.name, context.collection.toContent(layout), false) : null;
+    };
+    const items = { ...context.state.items };
+    const apply: ItemOp<T>[] = [];
+    for (const op of context.ops) {
+      const id = op.type === "place" ? op.layout.id : op.id;
+      if (version(current, id) === version(context.baseline, id)) {
+        apply.push(op);
+      } else if (op.before?.known) {
+        // The host's version was not taken, so the next push must meet it as a conflict.
+        items[id] = op.before.known;
+      } else if (op.before) {
+        delete items[id];
+      }
+    }
+    context.state = { ...context.state, items };
+    context.layouts = applyOps(current, apply);
+    context.baseline = context.layouts;
     context.ops = [];
-    writeUserLayouts(context.layouts, context.storage);
+    context.collection.write(context.layouts, context.storage);
   }
-  writeSyncState(context.state, context.storage);
+  writeSyncState(context.state, context.storage, context.collection.stateKey);
 }
 
-function placeLayout(context: SyncContext, layout: SavedLayout): boolean {
+function placeLayout<T extends SyncedItem>(context: SyncContext<T>, layout: T, before?: ItemOp<T>["before"]): boolean {
   const index = context.layouts.findIndex((entry) => entry.id === layout.id);
-  if (index < 0 && context.layouts.length >= MAX_SAVED_LAYOUTS) {
+  if (index < 0 && context.layouts.length >= context.collection.limit) {
     return false;
   }
   context.layouts = applyOps(context.layouts, [{ type: "place", layout }]);
-  context.ops.push({ type: "place", layout });
+  context.ops.push({ type: "place", layout, before });
   return true;
 }
 
-function removeLayout(context: SyncContext, itemId: string): void {
+function removeLayout<T extends SyncedItem>(context: SyncContext<T>, itemId: string, before?: ItemOp<T>["before"]): void {
   context.layouts = context.layouts.filter((entry) => entry.id !== itemId);
-  context.ops.push({ type: "remove", id: itemId });
+  context.ops.push({ type: "remove", id: itemId, before });
 }
 
-function acknowledge(context: SyncContext, item: PersonalWorkspaceItem): void {
+/** @param sent The change this answers, when the host now holds exactly what this browser sent. */
+function acknowledge<T extends SyncedItem>(context: SyncContext<T>, item: PersonalWorkspaceItem, sent?: OutboxEntry): void {
   const items = { ...context.state.items };
+  const landed = sent !== undefined && sent.deleted === item.deleted && (sent.deleted || (sent.name === item.name && sent.content === item.content));
+  const before = landed ? undefined : { known: items[item.itemId] ?? null };
   if (item.deleted) {
     delete items[item.itemId];
-    removeLayout(context, item.itemId);
+    removeLayout(context, item.itemId, before);
   } else {
-    const layout = layoutFromItem(item);
-    const held = layout ? placeLayout(context, layout) : false;
+    const layout = context.collection.fromItem(item);
+    const held = layout ? placeLayout(context, layout, before) : false;
     // Record the version as this build represents it. A build that drops a field it does not know
     // must not see its own rebuild as a local edit and push the narrower layout over the host's.
-    const content = layout ? layoutContent(layout) : null;
+    const content = layout ? context.collection.toContent(layout) : null;
     items[item.itemId] = {
       revision: item.revision,
       key: layout && content ? itemKey(layout.name, content, false) : itemKey(item.name, item.content, false),
@@ -360,13 +445,13 @@ function acknowledge(context: SyncContext, item: PersonalWorkspaceItem): void {
   context.state = { ...context.state, items };
 }
 
-function addNotice(context: SyncContext, notice: ConflictNotice): void {
+function addNotice<T extends SyncedItem>(context: SyncContext<T>, notice: ConflictNotice): void {
   context.state = { ...context.state, conflicts: [notice, ...context.state.conflicts].slice(0, MAX_CONFLICT_NOTICES) };
 }
 
 type PushResult = "done" | "offline" | "host-changed" | "unavailable";
 
-async function push(context: SyncContext, remote: WorkspaceSyncRemote): Promise<PushResult> {
+async function push<T extends SyncedItem>(context: SyncContext<T>, remote: WorkspaceSyncRemote): Promise<PushResult> {
   while (context.state.outbox.length > 0) {
     const entry = { ...context.state.outbox[0] };
     if (!entry.attempted) {
@@ -374,14 +459,14 @@ async function push(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
       entry.baseRevision = context.state.items[entry.itemId]?.revision ?? 0;
       entry.attempted = true;
       context.state = { ...context.state, outbox: [entry, ...context.state.outbox.slice(1)] };
-      writeSyncState(context.state, context.storage);
+      writeSyncState(context.state, context.storage, context.collection.stateKey);
     }
 
     let result: PersonalWorkspaceChangeResult;
     try {
       result = await remote.put(entry.itemId, {
         changeId: entry.changeId,
-        kind: SAVED_LAYOUT_KIND,
+        kind: context.collection.kind,
         baseRevision: entry.baseRevision,
         deleted: entry.deleted,
         name: entry.name,
@@ -395,7 +480,7 @@ async function push(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
         // The host will never accept this change; drop it rather than retry forever, and say so.
         context.state = { ...context.state, outbox: context.state.outbox.slice(1) };
         addNotice(context, { itemId: entry.itemId, name: entry.name ?? entry.itemId, copyId: null, kind: "rejected" });
-        writeSyncState(context.state, context.storage);
+        writeSyncState(context.state, context.storage, context.collection.stateKey);
         continue;
       }
       // Unknown outcome (network, host restart, lost response): keep the entry; the retry is idempotent.
@@ -410,7 +495,7 @@ async function push(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
     if (result.outcome === "conflict") {
       resolveConflict(context, entry, result.item ?? null);
     } else if (result.item) {
-      acknowledge(context, result.item);
+      acknowledge(context, result.item, entry);
     } else {
       // Deleting something the host never held.
       const items = { ...context.state.items };
@@ -428,7 +513,7 @@ async function push(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
  * version is kept as a separate "(conflict copy)" layout so nothing is lost and nothing is
  * overwritten. The copy is an ordinary new layout and syncs like one.
  */
-function resolveConflict(context: SyncContext, entry: OutboxEntry, current: PersonalWorkspaceItem | null): void {
+function resolveConflict<T extends SyncedItem>(context: SyncContext<T>, entry: OutboxEntry, current: PersonalWorkspaceItem | null): void {
   const localVersion = context.layouts.find((layout) => layout.id === entry.itemId) ?? null;
   if (current) {
     acknowledge(context, current);
@@ -446,9 +531,9 @@ function resolveConflict(context: SyncContext, entry: OutboxEntry, current: Pers
   }
 
   const source = localVersion
-    ?? (entry.content ? layoutFromItem({
+    ?? (entry.content ? context.collection.fromItem({
       itemId: entry.itemId,
-      kind: SAVED_LAYOUT_KIND,
+      kind: context.collection.kind,
       revision: 0,
       deleted: false,
       name: entry.name,
@@ -458,8 +543,8 @@ function resolveConflict(context: SyncContext, entry: OutboxEntry, current: Pers
     }) : null);
   let copyId: string | null = null;
   if (source) {
-    const name = `${source.name.slice(0, MAX_LAYOUT_NAME_LENGTH - CONFLICT_COPY_SUFFIX.length)}${CONFLICT_COPY_SUFFIX}`;
-    const copy: SavedLayout = { ...source, id: context.generateId("layout"), name };
+    const name = `${source.name.slice(0, context.collection.maxNameLength - CONFLICT_COPY_SUFFIX.length)}${CONFLICT_COPY_SUFFIX}`;
+    const copy: T = { ...source, id: context.generateId(context.collection.idPrefix), name };
     if (!placeLayout(context, copy) && current && !current.deleted) {
       // At the local layout limit: this browser keeps its own version (as the copy) in the slot, and
       // the host's version stays on the host, hidden here. Neither version is lost.
@@ -482,7 +567,7 @@ function resolveConflict(context: SyncContext, entry: OutboxEntry, current: Pers
   });
 }
 
-async function pull(context: SyncContext, remote: WorkspaceSyncRemote): Promise<PushResult> {
+async function pull<T extends SyncedItem>(context: SyncContext<T>, remote: WorkspaceSyncRemote): Promise<PushResult> {
   let snapshot: PersonalWorkspaceSnapshot;
   try {
     snapshot = await remote.list(context.state.watermark);
@@ -494,15 +579,22 @@ async function pull(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
     return "host-changed";
   }
 
-  const pendingIds = new Set(context.state.outbox.map((entry) => entry.itemId));
+  // Changes queued for the host, and edits made since they were queued. Both are settled by a push.
+  const pendingIds = new Set([...context.state.outbox.map((entry) => entry.itemId), ...context.collection.readDeletions(context.storage)]);
+  for (const layout of context.layouts) {
+    const known = context.state.items[layout.id];
+    if (known && known.key !== itemKey(layout.name, context.collection.toContent(layout), false)) {
+      pendingIds.add(layout.id);
+    }
+  }
   const seen = new Set<string>();
   for (const item of [...snapshot.items].sort((left, right) => left.revision - right.revision)) {
     seen.add(item.itemId);
-    if (item.kind !== SAVED_LAYOUT_KIND || pendingIds.has(item.itemId)) {
+    if (item.kind !== context.collection.kind || pendingIds.has(item.itemId)) {
       // A pending local change for this item resolves through the revision check on push.
       continue;
     }
-    if (!item.deleted && !layoutFromItem(item)) {
+    if (!item.deleted && !context.collection.fromItem(item)) {
       continue;
     }
     acknowledge(context, item);
@@ -514,8 +606,9 @@ async function pull(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
     const items = { ...context.state.items };
     for (const itemId of Object.keys(items)) {
       if (!seen.has(itemId) && !pendingIds.has(itemId)) {
+        const known = items[itemId];
         delete items[itemId];
-        removeLayout(context, itemId);
+        removeLayout(context, itemId, { known });
       }
     }
     context.state = { ...context.state, items };
@@ -528,11 +621,11 @@ async function pull(context: SyncContext, remote: WorkspaceSyncRemote): Promise<
 }
 
 /** Queue local edits and deliberate deletions; a deletion is forgotten only once it is queued. */
-function captureNow(context: SyncContext): void {
-  const deletions = readLayoutDeletions(context.storage);
-  context.state = captureLocalChanges(context.state, context.layouts, context.generateId, new Set(deletions));
-  writeSyncState(context.state, context.storage);
-  clearLayoutDeletions(deletions, context.storage);
+function captureNow<T extends SyncedItem>(context: SyncContext<T>): void {
+  const deletions = context.collection.readDeletions(context.storage);
+  context.state = captureCollectionChanges(context.collection, context.state, context.layouts, context.generateId, new Set(deletions));
+  writeSyncState(context.state, context.storage, context.collection.stateKey);
+  context.collection.clearDeletions(deletions, context.storage);
 }
 
 /**
@@ -540,27 +633,41 @@ function captureNow(context: SyncContext): void {
  * conflict copies the pass created. Never throws; the returned status says what happened.
  */
 export function syncSavedLayouts(deps: WorkspaceSyncDeps): Promise<WorkspaceSyncStatus> {
-  return withCrossTabLock(() => syncSavedLayoutsLocked(deps));
+  return syncCollection(SAVED_LAYOUT_COLLECTION, deps);
+}
+
+/** One sync pass over any personal collection. See {@link syncSavedLayouts}. */
+export function syncCollection<T extends SyncedItem>(
+  collection: WorkspaceSyncCollection<T>,
+  deps: WorkspaceSyncDeps
+): Promise<WorkspaceSyncStatus> {
+  return withCrossTabLock(collection.lockName, () => syncCollectionLocked(collection, deps));
 }
 
 /** Serialise sync passes across tabs of this browser where the Web Locks API exists. */
-function withCrossTabLock<T>(run: () => Promise<T>): Promise<T> {
+function withCrossTabLock<T>(lockName: string, run: () => Promise<T>): Promise<T> {
   type LockManagerLike = { request?: (name: string, callback: () => Promise<unknown>) => Promise<unknown> };
   const locks = typeof navigator !== "undefined"
     ? (navigator as unknown as { locks?: LockManagerLike }).locks
     : undefined;
   return typeof locks?.request === "function"
-    ? (locks.request("meridian-workspace-sync", run) as Promise<T>)
+    ? (locks.request(lockName, run) as Promise<T>)
     : run();
 }
 
-async function syncSavedLayoutsLocked(deps: WorkspaceSyncDeps): Promise<WorkspaceSyncStatus> {
+async function syncCollectionLocked<T extends SyncedItem>(
+  collection: WorkspaceSyncCollection<T>,
+  deps: WorkspaceSyncDeps
+): Promise<WorkspaceSyncStatus> {
   const storage = deps.storage === undefined ? safeLocalStorage() : deps.storage;
   const generateId = deps.generateId ?? defaultId;
   const now = deps.now ?? (() => new Date());
-  const context: SyncContext = {
-    state: readSyncState(storage, generateId),
-    layouts: readUserLayouts(storage),
+  const layouts = collection.read(storage);
+  const context: SyncContext<T> = {
+    collection,
+    state: readSyncState(storage, generateId, collection.stateKey),
+    layouts,
+    baseline: layouts,
     ops: [],
     storage,
     generateId
@@ -584,7 +691,7 @@ async function syncSavedLayoutsLocked(deps: WorkspaceSyncDeps): Promise<Workspac
       boundEnvironment: host.environmentClassification,
       boundOperator: host.operatorWorkspaceFingerprint ?? null
     };
-    writeSyncState(context.state, storage);
+    writeSyncState(context.state, storage, collection.stateKey);
   } else if (
     context.state.boundInstallationId !== host.installationId
     // A reclassified host (or a copy answering at the same data-root path under another
@@ -616,7 +723,7 @@ async function syncSavedLayoutsLocked(deps: WorkspaceSyncDeps): Promise<Workspac
   }
 
   context.state = { ...context.state, lastSyncedAt: now().toISOString() };
-  writeSyncState(context.state, storage);
+  writeSyncState(context.state, storage, collection.stateKey);
   return buildStatus(context.state, context.state.outbox.length > 0 ? "pending" : "synced", null);
 }
 
@@ -628,9 +735,10 @@ async function syncSavedLayoutsLocked(deps: WorkspaceSyncDeps): Promise<Workspac
 export function rebindToHost(
   host: HostIdentity,
   storage: Storage | null = safeLocalStorage(),
-  generateId: (prefix: string) => string = defaultId
+  generateId: (prefix: string) => string = defaultId,
+  stateKey: string = WORKSPACE_SYNC_STORAGE_KEY
 ): void {
-  const state = readSyncState(storage, generateId);
+  const state = readSyncState(storage, generateId, stateKey);
   writeSyncState({
     ...state,
     boundInstallationId: host.installationId,
@@ -640,17 +748,23 @@ export function rebindToHost(
     items: {},
     outbox: [],
     lastSyncedAt: null
-  }, storage);
+  }, storage, stateKey);
 }
 
-export function dismissConflictNotices(storage: Storage | null = safeLocalStorage()): void {
-  const state = readSyncState(storage);
-  writeSyncState({ ...state, conflicts: [] }, storage);
+export function dismissConflictNotices(
+  storage: Storage | null = safeLocalStorage(),
+  stateKey: string = WORKSPACE_SYNC_STORAGE_KEY
+): void {
+  const state = readSyncState(storage, defaultId, stateKey);
+  writeSyncState({ ...state, conflicts: [] }, storage, stateKey);
 }
 
 /** Current status from local state alone (no host call), e.g. for first render. */
-export function readLocalSyncStatus(storage: Storage | null = safeLocalStorage()): WorkspaceSyncStatus {
-  const state = readSyncState(storage);
+export function readLocalSyncStatus(
+  storage: Storage | null = safeLocalStorage(),
+  stateKey: string = WORKSPACE_SYNC_STORAGE_KEY
+): WorkspaceSyncStatus {
+  const state = readSyncState(storage, defaultId, stateKey);
   return buildStatus(state, state.outbox.length > 0 ? "pending" : state.lastSyncedAt ? "synced" : "offline", null);
 }
 
@@ -668,7 +782,8 @@ function buildStatus(state: WorkspaceSyncState, mode: WorkspaceSyncMode, current
 }
 
 /** Plain-language summary of a sync status for the layout switcher. */
-export function describeSyncStatus(status: WorkspaceSyncStatus): string {
+export function describeSyncStatus(status: WorkspaceSyncStatus, noun = "layouts"): string {
+  const Noun = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
   const host = status.boundEnvironment ? `${status.boundEnvironment} host` : "host";
   switch (status.mode) {
     case "synced":
@@ -680,15 +795,15 @@ export function describeSyncStatus(status: WorkspaceSyncStatus): string {
     case "offline":
       return status.pendingCount > 0
         ? `Host unreachable. ${status.pendingCount} change${status.pendingCount === 1 ? "" : "s"} saved on this browser will sync when it returns.`
-        : "Host unreachable. Layouts are saved on this browser.";
+        : `Host unreachable. ${Noun} are saved on this browser.`;
     case "host-changed":
-      return `This host is a different installation (${status.currentHost?.environmentClassification ?? "unclassified"}) from the one these layouts sync with. Nothing was sent.`;
+      return `This host is a different installation (${status.currentHost?.environmentClassification ?? "unclassified"}) from the one these ${noun} sync with. Nothing was sent.`;
     case "other-operator":
-      return "A different operator is signed in from the one these layouts sync for. Nothing was sent or received.";
+      return `A different operator is signed in from the one these ${noun} sync for. Nothing was sent or received.`;
     case "unsupported-host":
-      return "This host speaks a different workspace sync version. Layouts stay on this browser.";
+      return `This host speaks a different workspace sync version. ${Noun} stay on this browser.`;
     case "unavailable":
-      return "Layout sync is not available on this host. Layouts stay on this browser.";
+      return `Sync is not available for ${noun} on this host. ${Noun} stay on this browser.`;
   }
 }
 

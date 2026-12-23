@@ -75,6 +75,7 @@ export const WORKSTATION_MOUNTED_ROUTE_PATTERNS: readonly string[] = [
   "/strategy/formula-workbench",
   "/strategy/quant-lab",
   "/strategy/run-ledger",
+  "/strategy/workspaces",
   ...STRATEGY_WORKSTATION_SCREEN_ROUTES,
   "/data/import/start",
   "/data/quotes",
