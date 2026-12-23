@@ -5,7 +5,7 @@
 **Reviewed:** 2026-12-23
 
 This contract moves one external account's transaction history (trades, income, fees, external
-cash movements, security transfers and corporate actions) into or out of Meridian as CSV or an Excel workbook. Use it to:
+cash movements, security transfers and corporate actions) into or out of Meridian as CSV or an Excel workbook. It also reads OFX and QFX statements. Use it to:
 
 - bring a broker's, custodian's or legacy portfolio system's transaction export into Meridian
   without a custom script,
@@ -15,7 +15,8 @@ cash movements, security transfers and corporate actions) into or out of Meridia
   activity after it, and a check that the two together explain an independent closing snapshot.
 
 It carries only the activity a file supplies (`historyClaim: SuppliedActivityOnly`). It never claims
-that an account's history is complete, and nothing in it posts to a ledger.
+that an account's history is complete. Staging and retaining a file change no ledger. Retained activity can
+then be turned into [journal drafts](#journal-drafts-from-retained-activity), which post only after approval.
 
 Source: `src/Meridian.Application/Subscriptions/HoldingsMigration/AccountActivity*.cs`.
 Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
@@ -33,7 +34,10 @@ The page runs the whole contract. It needs the Admin maintenance or Manage fund 
    receipt is read back from the register, so it is still there after a restart.
    If the file leaves out transactions you retained earlier, they are listed here; select only those the
    source has cancelled and say why.
-5. **Check against holdings snapshots.** Pick an opening and a closing snapshot of the same account from
+5. **Draft journals** from everything retained for the account. Choose the book, entity, accounting date and
+   accounts, review the preview, and create the drafts. This also needs a ledger permission. See
+   [Journal drafts from retained activity](#journal-drafts-from-retained-activity).
+6. **Check against holdings snapshots.** Pick an opening and a closing snapshot of the same account from
    the staged [holdings files](holdings-snapshot-exchange.md) and state the cash date. If the files name
    instruments differently, choose how to match them. The link keeps these choices and re-runs the check. Opening a link never retains anything.
 
@@ -172,6 +176,34 @@ quantities, amounts and identities always come from the source, and no expressio
 Saving an identical profile returns the existing revision; any change creates the next revision.
 The built-in profile `meridian-account-activity-v1` reads the canonical columns directly.
 
+## OFX and QFX statements
+
+Choose the built-in profile `meridian-account-activity-ofx-v1` (source system `ofx`) for an OFX 1.x or 2.x bank
+or investment statement in UTF-8. The file is recognised from its content. Everything after reading (checks,
+rejections, register, corrections) is the same as for a CSV.
+
+The built-in profile maps only codes with one meaning. Any other code rejects its row and names the code.
+Copy the profile and map the code yourself when you know what your broker means by it.
+
+| OFX | Read as |
+| --- | --- |
+| `BUY*`, `SELL*` | `buy`, `sell`. The gross amount is the total less (or plus) the stated `COMMISSION`, `TAXES`, `FEES` and `LOAD`. With none stated, fees are unknown. |
+| `BUYTOCOVER`, `SELLSHORT`, `BUYTOCLOSE`, `SELLTOOPEN` | Not mapped (`BUY.BUYTOCOVER`, `SELL.SELLSHORT`, and so on). |
+| `INCOME` `DIV`, `INTEREST` | `dividend`, `interest`. `CGLONG`, `CGSHORT` and `MISC` are not mapped. |
+| `REINVEST` | Two rows, `<FITID>:income` and `<FITID>:buy`, that together move no cash. |
+| `SPLIT` | `corporate_action` with the ratio and change in units. Fractional cash is its own row, `<FITID>:fraction`. |
+| `RETOFCAP` | `corporate_action` with cash. |
+| `TRANSFER` | `transfer_in` or `transfer_out`. |
+| `INVEXPENSE`, `MARGININTEREST` | `fee`. |
+| Bank transactions | `BANK.<TRNTYPE>.IN` or `.OUT` by sign. Fees, interest received, deposits, transfers and payments are mapped; `CREDIT`, `DEBIT` and `OTHER` are not. |
+| `JRNLFUND`, `JRNLSEC`, `CLOSUREOPT` | Rejected, so the row is visible. |
+| Balances and positions | Not activity. They are counted in a warning. |
+
+A transaction is rejected, with the reason, when the contract cannot carry part of it: a currency conversion
+rate, accrued interest, withholding, a penalty, or a correction of another transaction (`CORRECTFITID`).
+
+A saved profile for OFX must map OFX codes and state `InflowPositive` cash (`ProfileNotForOfx` otherwise).
+
 ## Identity, repeats and corrections
 
 Each source system and account has an **activity register**: an append-only, hash-chained record of
@@ -278,8 +310,73 @@ A reconciled roll-forward (`historyClaim: ActivityBetweenSnapshots`) shows that 
 explains the change between two observations. It does not establish any history before the opening
 snapshot.
 
+## Journal drafts from retained activity
+
+| Step | Route |
+| --- | --- |
+| Preview | `POST /api/portfolio/activity-exchange/journals/preview` (read-only) |
+| Accept | `POST /api/portfolio/activity-exchange/journals/accept` |
+
+Both need an activity permission (Admin maintenance or Manage fund structure), a ledger permission (Manage
+direct lending or Manage ledger reports) and access to the fund. Accepting also needs a human operator.
+
+Each retained transaction becomes one draft in the manual journal workbench. **Nothing is approved or posted
+here.** The request states the book, entity, accounting basis, accounting date (`TradeDate` or
+`SettlementDate`, no default) and a chart path for each role below. A missing path makes only the journals
+that need it invalid.
+
+| Activity | Debit | Credit |
+| --- | --- | --- |
+| `buy` | `securities` (gross), `trading-costs` (fees) | `cash` |
+| `sell` | `cash`, `trading-costs` (fees) | `sale-proceeds-clearing` (gross) |
+| `dividend`, `interest` | `cash`, `income-charges` (fees) | `dividend-income` or `interest-income` (gross) |
+| `fee` | `account-fees` | `cash` |
+| `deposit` / `withdrawal` | `cash` / `withdrawals` | `contributions` / `cash` |
+| Measured bond purchase or loan repayment | The [measured components](#measured-activity-preview), using `securities`, `loan-principal`, `accrued-interest`, `interest-income`, `withholding-tax`, `trading-costs` and `account-fees` | |
+
+- **Your mapping is the policy.** Map `trading-costs` to the securities account to add commissions to cost, or
+  to an expense account to expense them.
+- **A sale leaves a balance in clearing.** The file states no cost, so the gain is not computed. Relieve the
+  lots and clear the balance separately.
+
+### What is held
+
+A held transaction gets no draft. The preview lists it with a reason and in `exclusionsCsv`.
+
+| Code | Why |
+| --- | --- |
+| `ChargesNotStated` | Gross and net differ and the source states no fees. |
+| `CostBasisNotStated` | A security transfer states units but not their cost. |
+| `SettlementDateNotStated` | Settlement date was chosen and the row has none. |
+| `CashNotStated`, `AmountsNotStated`, `NoAmount`, `AmountsDoNotBalance`, `MeasurementsNeedReview` | The row does not state a complete, balanced set of amounts. |
+| `InstrumentNotResolved` | The Security Master has no single security for the identifier on that date. |
+| `CorporateActionCaseOwnsPosting` | A corporate-action case in the same book already accounts for this dividend. |
+| `CorporateActionCasesIncomplete` | The security has too many cases to check that none of them covers this dividend. |
+| `CorporateActionCaseRequired` | A split or other action matches a Security Master record. Post it through its [case](../domain/corporate-action-case.md). |
+| `CorporateActionTermsDiffer` | The stated ratio is not the recorded one. |
+| `CorporateActionNotRecorded`, `CorporateActionAmbiguous`, `CorporateActionNotChecked` | There is no single recorded action to compare with. |
+
+A row matches a recorded action when its trade or settlement date falls from the ex-date to ten days after the
+pay date (or ex-date). A matched dividend with no case in the book is drafted, with the action linked as evidence.
+
+### Control totals
+
+Every retained observation is counted once: superseded, cancelled, outside the dates, held, new, already
+drafted, corrected or invalid. Net cash is totalled per currency at each stage, and drafted cash is read back
+from the journals' own cash lines. If anything is unaccounted for, no draft is created.
+
+Accepting needs the preview's fingerprint. A change to the register, instruments, corporate actions, accounts
+or drafts makes it outdated. If transactions are left out, `acceptExclusions` must be true.
+
+### Repeats, corrections and interruptions
+
+- Previewing again reports drafted transactions as `AlreadyDrafted`. If accepting is interrupted, preview and
+  accept again: only the missing drafts are created.
+- A corrected transaction with an existing draft is a `Correction`. The draft is not changed; fix it in the workbench.
+- `draftsToReview` lists drafts whose transaction was later cancelled or is now held.
+- One preview covers at most 2,000 new or drafted journals. Use `from` and `to` for a longer history.
+
 ## Not covered
 
-Posting retained activity to a ledger, lot-level cost relief, the cost-basis effect of corporate actions,
-comparison of stated corporate actions with the Security Master's own, calculation of contract multipliers or accrued interest from terms, FX conversion, multi-account files,
+Automatic approval or posting, lot-level cost relief, the cost-basis effect of corporate actions, reading activity directly from a broker API, calculation of contract multipliers or accrued interest from terms, FX conversion, multi-account files,
 tombstone rows from the source, and workbook sheets other than the first visible one.

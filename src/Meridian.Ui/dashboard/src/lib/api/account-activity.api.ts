@@ -4,6 +4,8 @@
 import { apiGetBlob, apiGetJson, apiPostFileBody, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import type { ExchangeIdentityLine, HoldingsDiagnostic, HoldingsReconciliationStatus, HoldingsStageStatus } from "@/lib/api/holdings-migration.api";
 import {
+  activityExchangeDraftsAcceptEndpoint,
+  activityExchangeDraftsPreviewEndpoint,
   activityExchangeJournalPreviewEndpoint,
   activityExchangeProfileEndpoint,
   activityExchangeProfilesEndpoint,
@@ -21,11 +23,14 @@ import {
   type ExchangeIdentityBasis,
   type RollForwardActivitySource
 } from "@/lib/workstation-endpoints";
+import type { AccountingBasisKind } from "@/types";
 
 export type { ActivityCashDateBasis, ActivityStageExport, ExchangeIdentityBasis, RollForwardActivitySource };
 
 /** The canonical v1 profile the server always provides; it reads files already in Meridian's activity format. */
 export const CANONICAL_ACTIVITY_PROFILE_ID = "meridian-account-activity-v1";
+/** The built-in profile for OFX and QFX statements. */
+export const OFX_ACTIVITY_PROFILE_ID = "meridian-account-activity-ofx-v1";
 
 export type ActivityCashSign = "InflowPositive" | "OutflowPositive" | "UnsignedByActivityType";
 
@@ -313,6 +318,77 @@ export function previewAccountActivityJournal(
   stageId: string, rowNumber: number, query: { fundProfileId: string; ledgerBookId?: string | null }, options: ApiRequestOptions = {}
 ) {
   return apiPostJson<ActivityJournalPreview>(activityExchangeJournalPreviewEndpoint(stageId, rowNumber, query), undefined, options);
+}
+
+export interface ActivityDraftRequest {
+  sourceSystem: string;
+  accountId: string;
+  fundProfileId: string;
+  ledgerBookId: string;
+  entityId: string;
+  accountingBasis: AccountingBasisKind;
+  dateBasis: ActivityCashDateBasis;
+  identityBasis: ExchangeIdentityBasis;
+  /** Chart path for each accounting role the journals use. */
+  accountPaths: Record<string, string>;
+  from: string | null;
+  to: string | null;
+}
+
+export type ActivityDraftState = "New" | "AlreadyDrafted" | "Correction" | "Invalid" | "Held";
+
+export interface ActivityDraftRow {
+  sourceTransactionId: string;
+  sourceRevision: number;
+  accountingDate: string | null;
+  currency: string;
+  netCashAmount: number | null;
+  instrumentId: string | null;
+  securityId: string | null;
+  corporateActionId: string | null;
+  state: ActivityDraftState;
+  findings: { code: string; message: string }[];
+}
+
+/** Every retained observation, by where it ended up. Cash is inflow-positive. */
+export interface ActivityDraftControl {
+  observations: number;
+  superseded: number;
+  cancelled: number;
+  outsideWindow: number;
+  held: number;
+  new: number;
+  alreadyDrafted: number;
+  correction: number;
+  invalid: number;
+  unaccounted: number;
+  excluded: number;
+  isBalanced: boolean;
+  currencies: {
+    currency: string; effective: number; outsideWindow: number; held: number; new: number; alreadyDrafted: number; correction: number; invalid: number; unaccounted: number;
+  }[];
+}
+
+export interface ActivityDraftPreview {
+  fingerprint: string;
+  control: ActivityDraftControl;
+  rows: ActivityDraftRow[];
+  draftsToReview: { sourceTransactionId: string; journalEntryId: string; draftStatus: string; reason: string }[];
+  unmappedAccounts: string[];
+  exclusionsCsv: string;
+}
+
+/** Proposes one journal per retained transaction. Read-only. */
+export function previewActivityJournalDrafts(request: ActivityDraftRequest, options: ApiRequestOptions = {}) {
+  return apiPostJson<ActivityDraftPreview>(activityExchangeDraftsPreviewEndpoint(), request, options);
+}
+
+/** Creates the drafts of exactly the reviewed preview. They still need approval; nothing is posted. */
+export function acceptActivityJournalDrafts(
+  command: { preview: ActivityDraftRequest; expectedFingerprint: string; acceptExclusions: boolean }, options: ApiRequestOptions = {}
+) {
+  return apiPostJson<{ fingerprint: string; control: ActivityDraftControl; drafts: { createdDrafts: { externalJournalId: string }[] } }>(
+    activityExchangeDraftsAcceptEndpoint(), command, options);
 }
 
 export function rollForwardAccountActivity(

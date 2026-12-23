@@ -8,7 +8,8 @@
  *   4. Retain the new transactions and corrections in the account's activity register, after a
  *      confirmation step. A retained transaction the file leaves out can be recorded as cancelled,
  *      by name and with a reason. The register is evidence: no position, balance or journal changes.
- *   5. Check that opening holdings plus the activity explain a closing holdings snapshot.
+ *   5. Draft journals from the register for one ledger book. Drafts wait for approval elsewhere.
+ *   6. Check that opening holdings plus the activity explain a closing holdings snapshot.
  *
  * The URL keeps identifiers and read parameters. Restoring the page re-reads those records and the
  * server's retention state; it never retains anything.
@@ -40,6 +41,7 @@ import {
   type AccountActivityStageRetention
 } from "@/lib/api/account-activity.api";
 import { formatCount, formatTimestamp } from "@/lib/format";
+import { JournalDraftSection } from "@/screens/portfolio-account-activity-drafts";
 import { MeasuredJournalSection } from "@/screens/portfolio-account-activity-journal";
 import { ActivityProfileSection } from "@/screens/portfolio-account-activity-profile";
 import { RollForwardSection } from "@/screens/portfolio-account-activity-roll-forward";
@@ -223,7 +225,7 @@ export function PortfolioAccountActivityScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <FileUpload label="Activity file" multiple={false} accept=".csv,.txt,.xlsx" disabled={stageBusy}
+          <FileUpload label="Activity file" multiple={false} accept=".csv,.txt,.xlsx,.ofx,.qfx" disabled={stageBusy}
             onFilesSelected={(files) => { setFile(files[0] ?? null); setFileError(null); }} />
           {fileError ? <p role="alert" className="text-sm text-danger">{fileError}</p> : null}
           <div>
@@ -264,6 +266,9 @@ export function PortfolioAccountActivityScreen() {
             onDownloadRegister={(format) => void download(() => downloadAccountActivityRegister(currentStage.sourceSystem, currentStage.accountId ?? "", format),
               `activity-register-${currentStage.accountId}.${format}`)}
           />
+          {currentStage.accountId && retention.state === "ready" && retention.data.registerEntries > 0 ? (
+            <JournalDraftSection key={`drafts-${currentStage.sourceSystem}-${currentStage.accountId}`} sourceSystem={currentStage.sourceSystem} accountId={currentStage.accountId} />
+          ) : null}
           {currentStage.status === "Blocked" ? null : (
             <RollForwardSection
               key={`roll-${currentStage.stageId}`}
