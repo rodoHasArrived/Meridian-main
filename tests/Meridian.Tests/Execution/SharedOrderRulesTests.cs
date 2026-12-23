@@ -6,8 +6,9 @@ using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
 namespace Meridian.Tests.Execution;
 
 /// <summary>
-/// Pins the two order rules that the OMS, the kill-switch sweep, margin, TCA and the exposure
-/// read models all take from <see cref="OrderStatusFacts"/> and <see cref="ContractSizing"/>.
+/// Pins the order rules that the OMS, the kill-switch sweep, margin, TCA and the
+/// exposure read models all take from <see cref="OrderStatusFacts"/>,
+/// <see cref="ContractSizing"/> and <see cref="OrderQuantities"/>.
 /// Expected values are written out by hand, never computed from the production helpers.
 /// </summary>
 public sealed class SharedOrderRulesTests
@@ -84,6 +85,38 @@ public sealed class SharedOrderRulesTests
             ContractMultiplier: D(multiplier));
 
         evt.GrossValue.Should().Be(D(expected));
+    }
+
+    [Theory]
+    // Nothing filled yet: the whole order is left.
+    [InlineData("100", "0", "100")]
+    // 40 of 100 filled: 60 left.
+    [InlineData("100", "40", "60")]
+    // Fractional shares: 2.5 ordered, 0.75 filled, 1.75 left.
+    [InlineData("2.5", "0.75", "1.75")]
+    // Fully filled: nothing left.
+    [InlineData("100", "100", "0")]
+    // The broker reports 110 filled on an order for 100: nothing is left, and never -10.
+    [InlineData("100", "110", "0")]
+    // An order amended down to 30 after 40 had filled has nothing left either.
+    [InlineData("30", "40", "0")]
+    // A zero-quantity row has nothing to fill.
+    [InlineData("0", "0", "0")]
+    public void Unfilled_IsTheOrderedQuantityNotYetFilled_AndNeverNegative(
+        string quantity, string filled, string expected)
+    {
+        OrderQuantities.Unfilled(D(quantity), D(filled)).Should().Be(D(expected));
+    }
+
+    [Fact]
+    public void Unfilled_OnAFullyFilledOrder_IsAPlainZeroWhateverScaleTheQuantitiesCarry()
+    {
+        // Retained and serialized values keep a decimal's scale, so the zero's spelling is part of
+        // the rule: every caller gets "0", never "0.00".
+        OrderQuantities.Unfilled(100.00m, 100.00m).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be("0");
+        OrderQuantities.Unfilled(100.00m, 40.00m).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be("60.00");
     }
 
     private static decimal D(string value) =>

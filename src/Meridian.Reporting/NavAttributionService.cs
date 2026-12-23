@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Microsoft.Extensions.Logging;
@@ -88,7 +89,7 @@ public sealed class NavAttributionService
             ct.ThrowIfCancellationRequested();
 
             var security = await SecurityMasterReportingLookup
-                .TryGetByTickerAsync(_securityMaster, _log, account.Symbol, ct)
+                .TryGetForAccountAsync(_securityMaster, _log, account, ct)
                 .ConfigureAwait(false);
 
             components.Add(new NavComponent(
@@ -97,7 +98,8 @@ public sealed class NavAttributionService
                 Symbol: account.Symbol,
                 AssetClass: security?.AssetClass,
                 DisplayName: security?.DisplayName,
-                Balance: balance));
+                Balance: balance,
+                SecurityId: account.SecurityId));
         }
 
         // NAV is assets net of liabilities. Equity, revenue, and expense balances are the
@@ -141,7 +143,8 @@ public sealed record NavComponent(
     string? Symbol,
     string? AssetClass,
     string? DisplayName,
-    decimal Balance);
+    decimal Balance,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SecurityId = null);
 
 /// <summary>NAV summary for one dimension (consolidated, entity, sleeve, or vehicle).</summary>
 public sealed record NavBreakdown(

@@ -95,7 +95,7 @@ public sealed class PanelWorkspaceEditorTests
     [Fact]
     public void AnArrangementFromTheDockingControl_KeepsPanelsItDoesNotPlace()
     {
-        var document = PanelWorkspaceEditor.WithArrangement(Research(), new PanelTabsNode("left", ["finder", "terms"], "terms"));
+        var document = PanelWorkspaceEditor.WithArrangement(Research(), new(new PanelTabsNode("left", ["finder", "terms"], "terms"), []));
         PanelWorkspaceEditor.FindTabsOf(document.Layout, "evidence").Should().NotBeNull();
         ShouldReopenUnchanged(document);
     }
@@ -117,6 +117,68 @@ public sealed class PanelWorkspaceEditorTests
         for (var index = 0; index < 30; index++)
             document = PanelWorkspaceEditor.AddPanel(document, "risk-controls", null).Document;
         document.Panels.Should().HaveCount(PanelWorkspaceCodec.MaxPanels);
+        ShouldReopenUnchanged(document);
+    }
+
+    private static PanelFloatingWindow Window(string tabsId, params string[] panelIds)
+        => new(-900, 40, 640, 480, new PanelTabsNode(tabsId, panelIds, panelIds[0]));
+
+    /// <summary>The user drags these panels out of the page and nothing else changes.</summary>
+    private static PanelWorkspaceDocument DragOut(PanelWorkspaceDocument document, params string[] panelIds)
+        => PanelWorkspaceEditor.WithArrangement(document, new(
+            PanelWorkspaceEditor.ArrangementOf(panelIds.Aggregate(document, PanelWorkspaceEditor.RemovePanel)).Docked, [Window("tabs-9", panelIds)]));
+
+    [Fact]
+    public void APanelInItsOwnWindow_ReopensThere_AndKeepsADockedPlaceForTheBrowser()
+    {
+        var document = DragOut(Research(), "terms");
+        var reopened = PanelWorkspaceCodec.Decode(PanelWorkspaceCodec.Encode(document)).Document!;
+
+        var arrangement = PanelWorkspaceEditor.ArrangementOf(reopened);
+        PanelWorkspaceEditor.FindTabsOf(arrangement.Docked, "terms").Should().BeNull();
+        arrangement.Windows.Should().ContainSingle().Which.Should().BeEquivalentTo(Window("tabs-9", "terms"), static options => options.PreferringRuntimeMemberTypes());
+        PanelWorkspaceEditor.FindTabsOf(reopened.Layout, "terms").Should().NotBeNull();
+        ShouldReopenUnchanged(document);
+    }
+
+    [Fact]
+    public void DraggingATabOut_LeavesTheOtherTabInFront_AndRemembersItsPlace()
+    {
+        var start = PanelWorkspaceEditor.MoveToTabs(Research(), "terms", "left", 0);
+        var document = DragOut(start, "terms");
+        document = PanelWorkspaceEditor.Activate(document, "terms");
+
+        var home = PanelWorkspaceEditor.FindTabsOf(document.Layout, "terms")!;
+        home.PanelIds.Should().Equal("terms", "finder");
+        home.ActivePanelId.Should().Be("finder", "bringing a separate window forward does not change the page");
+        PanelWorkspaceEditor.FindTabsOf(PanelWorkspaceEditor.Dock(document, "terms").Layout, "terms")!.ActivePanelId.Should().Be("terms");
+        PanelWorkspaceEditor.Dock(document, "terms").Windows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void EveryPanelCanBeInAWindow_AndTheirDockedPlacesAreKept()
+    {
+        var start = Research();
+        var document = PanelWorkspaceEditor.WithArrangement(start, new(null, [Window("tabs-9", [.. start.Panels.Select(static panel => panel.Id)])]));
+
+        PanelWorkspaceEditor.ArrangementOf(document).Docked.Should().BeNull();
+        document.Layout.Should().BeSameAs(start.Layout);
+        ShouldReopenUnchanged(document);
+    }
+
+    [Fact]
+    public void MovingClosingOrResetting_TakesAPanelOutOfItsWindow()
+    {
+        var document = DragOut(Research(), "terms", "issuer");
+        PanelWorkspaceEditor.IsInWindow(PanelWorkspaceEditor.MoveToTabs(document, "terms", "left"), "terms").Should().BeFalse();
+        PanelWorkspaceEditor.IsInWindow(PanelWorkspaceEditor.Split(document, "terms", "left", PanelEdge.Right), "terms").Should().BeFalse();
+        PanelWorkspaceEditor.ResetToTemplate(document).Windows.Should().BeEmpty();
+
+        document = PanelWorkspaceEditor.RemovePanel(document, "terms");
+        document.Windows.Should().ContainSingle();
+        ShouldReopenUnchanged(document);
+        document = PanelWorkspaceEditor.RemovePanel(document, "issuer");
+        document.Windows.Should().BeEmpty();
         ShouldReopenUnchanged(document);
     }
 }

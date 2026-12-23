@@ -224,7 +224,7 @@ public sealed class StrategyVersionDiffTests
     internal sealed class Fixture : IDisposable
     {
         public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("meridian-version-diff-");
-        public StrategyRunRepositoryScope Scope { get; } = new(ReadScope.TenantId, ReadScope.CompanyId);
+        public StrategyRunReadScope Scope { get; } = new(ReadScope.TenantId, ReadScope.CompanyId);
         public BacktestRequest Request { get; } = new(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 5),
             Symbols: ["SPY"], SlippageBasisPoints: 0m, AdjustForCorporateActions: false, FillTiming: FillTiming.NextBar);
         public ExecutionRealismDescriptor Realism => Request.ToRealismDescriptor();

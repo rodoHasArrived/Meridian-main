@@ -70,7 +70,7 @@ describe("connection capabilities panel", () => {
   it("shows which paths of the running host use the connection, apart from what is set up", async () => {
     const load = vi.fn().mockResolvedValue([report({ runtime: [
       { path: "AccountSync", state: "ConfiguredNotServed", reason: "This host's one sync adapter for this provider is selected for 'Fund 1'." },
-      { path: "OrderRouting", state: "NotConfirmed", reason: "It loads its own keys.", environment: "paper" }] })]);
+      { path: "OrderRouting", state: "NotConfirmed", reason: "Not known until it connects.", environment: "paper" }] })]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
     open();
 

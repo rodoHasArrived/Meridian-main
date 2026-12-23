@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using FluentAssertions;
 using Meridian.Application.ProviderRouting;
+using Meridian.Application.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Api;
 using Meridian.Core.Config;
@@ -53,8 +54,8 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         PathOf(reports, "fund-2", "OrderRouting").State.Should().Be("ConfiguredNotServed");
     }
 
-    // Selecting a connection does not give the gateway its keys. Here the selection says fund-2 and
-    // the gateway's own keys reach fund-1's account: sync must not read as served, and orders
+    // The selection and the running gateway can disagree, for example when the stored keys belong to
+    // another account. Here the selection says fund-2 and the gateway's keys reach fund-1's account: sync must not read as served, and orders
     // really do go to fund-1.
     [Fact]
     public async Task Host_SelectionAndGatewayKeysDisagree_OrdersFollowTheAccountTheGatewayReached()
@@ -253,6 +254,63 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
             connection.Runtime.Should().Equal(reports.Single(report => report.ConnectionId == connection.ConnectionId).Runtime);
     }
 
+    // ---- Where the hosted gateways get their keys ----
+
+    /// <summary>
+    /// Composes provider services before the hosted gateways, as UiServer does. The gateway built by
+    /// ProviderFactory then wins, so sync and orders send the selected connection's keys.
+    /// </summary>
+    [Theory]
+    [InlineData("fund-1")]
+    [InlineData("fund-2")]
+    public async Task ComposedHost_AlpacaSyncAndOrders_SendTheSelectedConnectionsKeys(string selected)
+    {
+        var store = await SaveAsync(selected, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        var broker = new BrokerStub("PA-1");
+        await using var host = await ComposedHostAsync(store, broker, "alpaca", "KeyId", "SecretKey");
+
+        var reports = await ReportAsync(store, host);
+        PathOf(reports, selected, "AccountSync").Reason.Should().Contain("started with the selected connection's keys");
+        PathOf(reports, selected, "OrderRouting").Reason.Should().Contain("takes its keys from the connection selected");
+
+        await host.GetServices<IBrokerageAccountCatalog>().Single(catalog => catalog.ProviderId == "alpaca").GetAccountsAsync();
+        var afterSync = broker.Keys.Count;
+        await host.GetRequiredKeyedService<IBrokerageGateway>("alpaca").GetAccountInfoAsync();
+
+        afterSync.Should().BePositive();
+        broker.Keys.Count.Should().BeGreaterThan(afterSync);
+        broker.Keys.Should().OnlyContain(key => key == selected + "-KeyId");
+    }
+
+    [Fact]
+    public async Task ComposedHost_RobinhoodGateway_SendsTheSelectedConnectionsToken()
+    {
+        var store = await SaveAsync("fund-2", Alpaca("fund-1", "R-1") with { ProviderFamilyId = "robinhood" },
+            Alpaca("fund-2", "R-2") with { ProviderFamilyId = "robinhood" });
+        var broker = new BrokerStub("R-2");
+        await using var host = await ComposedHostAsync(store, broker, "robinhood", "AccessToken");
+
+        try
+        {
+            await host.GetRequiredKeyedService<IBrokerageGateway>("robinhood").ConnectAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The stub speaks no Robinhood; only the token that was sent matters.
+        }
+
+        broker.Keys.Should().NotBeEmpty().And.OnlyContain(key => key == "fund-2-AccessToken");
+    }
+
+    [Fact]
+    public async Task Host_InteractiveBrokersNotConnected_DoesNotSayItUsesTheSelectedKeys()
+    {
+        var store = await SaveAsync(selected: null, Alpaca("desk", "U-1") with { ProviderFamilyId = "ibkr", CredentialEnvironment = null });
+        await using var host = Host(accountNumber: "PA-1", LiveOrdersTo("ibkr"));
+
+        PathOf(await ReportAsync(store, host), "desk", "OrderRouting").Reason.Should().Contain("does not take its access from the selected connection");
+    }
+
     // ---- Helpers ----
 
     private static ProviderConnectionRuntimePathDto PathOf(
@@ -290,6 +348,28 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         return services.BuildServiceProvider();
     }
 
+    private async Task<ServiceProvider> ComposedHostAsync(ConfigStore store, BrokerStub broker, string family, params string[] fields)
+    {
+        var vault = new FileProviderCredentialStore(_root);
+        var config = store.LoadRequired();
+        foreach (var connection in config.ProviderConnections!.Connections!)
+        {
+            await vault.SaveScopedAsync(
+                new(family, fields.ToDictionary(field => field, field => (string?)$"{connection.ConnectionId}-{field}"), connection.CredentialEnvironment),
+                new(Tenant, connection.ConnectionId, connection.ExternalAccountId!, connection.CredentialEnvironment!));
+        }
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IProviderCredentialResolver>(
+            new StoredProviderCredentialResolver(vault, new EnvironmentCredentialResolver(), store, new(true)));
+        services.AddSingleton(LiveOrdersTo(family));
+        services.AddProviderServices(config, _ => store.LoadRequired());
+        services.AddHostedBrokerageGateways();
+        services.AddSingleton<IHttpClientFactory>(broker);
+        return services.BuildServiceProvider();
+    }
+
     private async Task<ConfigStore> SaveAsync(string? selected, params ProviderConnectionConfig[] connections)
     {
         var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
@@ -298,7 +378,7 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         {
             // A separate service, so the selection reads as made before this host started.
             await new ProviderRuntimeCredentialService(store, new FileProviderCredentialStore(_root))
-                .BindAsync("alpaca", selected, connections.Single(connection => connection.ConnectionId == selected).TenantId!);
+                .BindAsync(connections[0].ProviderFamilyId, selected, connections.Single(connection => connection.ConnectionId == selected).TenantId!);
         }
 
         return store;
@@ -322,10 +402,15 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
 
     private sealed class BrokerStub(string accountNumber) : HttpMessageHandler, IHttpClientFactory
     {
+        /// <summary>The Alpaca key or bearer token each request carried.</summary>
+        public List<string?> Keys { get; } = [];
+
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(request.RequestUri!.AbsolutePath == "/v2/account"
+        {
+            Keys.Add(request.Headers.TryGetValues("APCA-API-KEY-ID", out var keys) ? keys.Single() : request.Headers.Authorization?.Parameter);
+            return Task.FromResult(request.RequestUri!.AbsolutePath == "/v2/account"
                 ? new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
@@ -333,5 +418,6 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
                         Encoding.UTF8, "application/json")
                 }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 }

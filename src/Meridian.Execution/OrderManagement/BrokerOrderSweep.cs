@@ -142,7 +142,7 @@ internal sealed class BrokerOrderSweep(
         ExecutionReport? report = null;
         try
         {
-            report = await CancelAtGatewayAsync(
+            report = await _gateway.CancelByIdentifierAsync(
                 new OrderCancellationIdentifier(
                     order.OrderId,
                     OrderCancellationIdentifierKind.BrokerOrderId),
@@ -216,13 +216,6 @@ internal sealed class BrokerOrderSweep(
             return (Array.Empty<BrokerOrder>(), exception.Message);
         }
     }
-
-    private Task<ExecutionReport> CancelAtGatewayAsync(
-        OrderCancellationIdentifier identifier,
-        CancellationToken ct) =>
-        _gateway is IExplicitOrderCancellationGateway explicitCancellationGateway
-            ? explicitCancellationGateway.CancelOrderAsync(identifier, ct)
-            : _gateway.CancelOrderAsync(identifier.Value, ct);
 }
 
 internal sealed record BrokerOrderCancellationEvidence(KillSwitchSweepFailure? Failure, ExecutionReport? Report);

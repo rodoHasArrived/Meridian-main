@@ -43,10 +43,17 @@ public sealed record PanelTabsNode(string Id, IReadOnlyList<string> PanelIds, st
 public sealed record PanelSplitNode(bool Horizontal, IReadOnlyList<double> Sizes, IReadOnlyList<PanelLayoutNode> Children) : PanelLayoutNode;
 
 /// <summary>
+/// A window the desktop shows some panels in. Its panels also keep a place in the main layout, which
+/// is where a client without windows shows them.
+/// </summary>
+/// <param name="Left">Position and size are in device-independent pixels.</param>
+public sealed record PanelFloatingWindow(int Left, int Top, int Width, int Height, PanelLayoutNode Layout);
+
+/// <summary>
 /// A saved workspace: which panels, how they are arranged and which context they share. It never
 /// holds figures, permissions or actions.
 /// </summary>
-/// <param name="Layout">Null only when there are no panels.</param>
+/// <param name="Layout">Places every panel. Null only when there are no panels.</param>
 public sealed record PanelWorkspaceDocument(
     int SchemaVersion,
     string WorkspaceId,
@@ -58,4 +65,8 @@ public sealed record PanelWorkspaceDocument(
     IReadOnlyList<PanelInstance> Panels,
     PanelLayoutNode? Layout,
     string? MaximizedPanelId,
-    bool InspectorCollapsed);
+    bool InspectorCollapsed)
+{
+    /// <summary>Panels shown in their own windows on the desktop. A panel is in at most one.</summary>
+    public IReadOnlyList<PanelFloatingWindow> Windows { get; init; } = [];
+}

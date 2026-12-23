@@ -1,6 +1,7 @@
 using Meridian.Contracts.FixedIncome;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -73,20 +74,89 @@ public sealed partial class SecurityMasterFactorAccrualProjectionTests
 
     [Theory]
     [InlineData("InterestOnly", "A-1")]
-    [InlineData("PrincipalOnly", "A-1")]
-    [InlineData("InverseInterestOnly", "A-1")]
     [InlineData(null, "A-IO")]
-    [InlineData(null, "PO")]
-    public async Task AStrip_ProjectsNothing(string? kind, string tranche)
+    public async Task AnInterestOnlyStrip_ReceivesTheCouponOnTheNotional_AndNoPrincipal(string? kind, string tranche)
     {
-        var terms = MonthlyPool();
-        terms["structuredCreditKind"] = kind;
-        terms["tranche"] = tranche;
+        var projection = await ProjectAsync(Strip(kind, tranche, coupon: 6m));
+
+        projection.BlockedReason.Should().BeNull();
+        projection.StripKind.Should().Be(StructuredCreditStripKind.InterestOnly);
+        projection.Schedule.Should().HaveCount(12)
+            .And.OnlyContain(row => row.InterestAmount == 4_000m && row.PrincipalAmount == 0m);
+        StructuredCashFlowLedgerGate.EvaluateBlockReason(projection).Should().Be(SecurityStructuredCreditSupport.StripReason);
+    }
+
+    [Fact]
+    public async Task AnInterestOnlyStrip_LosesInterestWhenTheNotionalFalls()
+    {
+        var terms = Strip("InterestOnly", "A-1", coupon: 6m);
+        terms["factorScheduleEntries"] = new[]
+        {
+            new { asOfDate = "2026-01-01", factor = .8m },
+            new { asOfDate = "2026-01-16", factor = .6m }
+        };
 
         var projection = await ProjectAsync(terms);
 
-        projection.Schedule.Should().BeEmpty("a strip never receives both legs");
+        projection.Schedule.Select(row => row.InterestAmount).Take(2).Should().Equal(3_500m, 3_000m);
+        projection.Schedule.Should().OnlyContain(row => row.PrincipalAmount == 0m);
+    }
+
+    [Theory]
+    [InlineData("PrincipalOnly", "A-1", StructuredCashFlowScenario.Base)]
+    [InlineData(null, "PO", StructuredCashFlowScenario.Up100)]
+    public async Task APrincipalOnlyStrip_ReceivesThePrincipal_AndNoInterestInAnyScenario(
+        string? kind, string tranche, StructuredCashFlowScenario scenario)
+    {
+        var projection = await ProjectAsync(Strip(kind, tranche, coupon: null), scenario: scenario);
+
+        projection.BlockedReason.Should().BeNull();
+        projection.Scenario.Should().Be(scenario);
+        projection.StripKind.Should().Be(StructuredCreditStripKind.PrincipalOnly);
+        var payment = projection.Schedule.Should().ContainSingle().Subject;
+        payment.PrincipalAmount.Should().Be(800_000m);
+        payment.InterestAmount.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("InverseInterestOnly", "A-1", 6, "rate formula")]
+    [InlineData("InterestOnly", "A-1", null, "positive coupon rate")]
+    [InlineData("PrincipalOnly", "A-1", 6, "states a coupon rate")]
+    [InlineData(null, "IO/PO", 6, "does not say")]
+    public async Task AStripTheRecordCannotSupport_IsRefusedWithTheReason(string? kind, string tranche, int? coupon, string reason)
+    {
+        var projection = await ProjectAsync(Strip(kind, tranche, coupon));
+
+        projection.Schedule.Should().BeEmpty();
         projection.Blocker!.Code.Should().Be(SecurityStructuredCreditSupport.StripUnsupportedCode);
+        projection.BlockedReason.Should().Contain(reason);
+    }
+
+    [Theory]
+    [InlineData("InterestOnly", 6)]
+    [InlineData("PrincipalOnly", null)]
+    public async Task AStripReceipt_ReplaysTheStripAndNotThePool(string kind, int? coupon)
+    {
+        var security = Security(Strip(kind, "A-1", coupon));
+        SecurityCashFlowCalculationReceipt? retained = null;
+        var receipts = Substitute.For<ISecurityCashFlowReceiptStore>();
+        receipts.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => retained);
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        store.GetSourceAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(
+            new SecurityCashFlowSourceDto(security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
+                new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), false, null, null));
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        var service = new SecurityMasterCashFlowService(store, [], query,
+            NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts);
+
+        retained = await service.CaptureProjectionAsync(security.SecurityId, StructuredCashFlowScenario.Base,
+            new BondCalculationContext(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        var replayed = await service.ReplayProjectionAsync(retained!.ContentSha256);
+
+        replayed!.BlockedReason.Should().BeNull();
+        replayed.Schedule.Should().NotBeEmpty()
+            .And.BeEquivalentTo(retained.Projection.Schedule, options => options.WithStrictOrdering());
     }
 
     [Theory]
@@ -137,6 +207,18 @@ public sealed partial class SecurityMasterFactorAccrualProjectionTests
         replayed.Schedule.Should().BeEquivalentTo(retained.Projection.Schedule, options => options.WithStrictOrdering());
         replayed.Schedule.First(row => row.InterestAmount > 0m).InterestAmount.Should().NotBe(4_000m,
             "the retained calculation keeps the actual/365 it was made with");
+    }
+
+    private static Dictionary<string, object?> Strip(string? kind, string tranche, decimal? coupon)
+    {
+        var terms = MonthlyPool();
+        terms["structuredCreditKind"] = kind;
+        terms["tranche"] = tranche;
+        if (coupon is null)
+            terms.Remove("fixedCouponRate");
+        else
+            terms["fixedCouponRate"] = coupon;
+        return terms;
     }
 
     private static Dictionary<string, object?> MonthlyPool() => new()

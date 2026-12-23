@@ -686,14 +686,31 @@ public sealed partial class ReportPackDeliveryService
     {
         lock (_gate)
         {
-            return _attempts
-                .OrderByDescending(static attempt => attempt.AttemptedAtUtc)
-                .ThenBy(static attempt => attempt.ReportId)
-                .ThenBy(static attempt => attempt.DistributionId, StringComparer.OrdinalIgnoreCase)
+            return OrderNewestFirst(_attempts)
                 .Take(Math.Clamp(limit, 1, 500))
                 .ToArray();
         }
     }
+
+    /// <summary>
+    /// Every retained attempt, newest first, across all tenants. Callers must apply an access filter
+    /// before any limit and must not return the result directly.
+    /// </summary>
+    internal IReadOnlyList<ReportPackDeliveryAttemptDto> ListAllAttempts()
+    {
+        lock (_gate)
+        {
+            return OrderNewestFirst(_attempts);
+        }
+    }
+
+    internal static IReadOnlyList<ReportPackDeliveryAttemptDto> OrderNewestFirst(
+        IEnumerable<ReportPackDeliveryAttemptDto> attempts) =>
+        attempts
+            .OrderByDescending(static attempt => attempt.AttemptedAtUtc)
+            .ThenBy(static attempt => attempt.ReportId)
+            .ThenBy(static attempt => attempt.DistributionId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     public IReadOnlyList<ReportPackDeliveryAttemptDto> GetHistory(Guid reportId, int limit = 100)
     {
