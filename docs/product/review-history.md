@@ -10,6 +10,8 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
+- [Which observations were compared? (2026-12-21)](reviews/observation-inputs/README.md) covers provider evidence, cross-domain journeys, product priorities and acceptance checks.
+
 - [Retained strategy run losses and evidence across the workstation (2026-12-13)](reviews/run-window-investigation-2026-12-13.md) covers the shared-window research comparison, financial interpretation and remaining product opportunities.
 - [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer
@@ -55,6 +57,7 @@ for commit anchors, qualifications, and later addenda; recheck current source be
 finding into implementation work.
 
 - [Recurring Opportunity Review (2026-12-23)](reviews/recurring-opportunity-review-2026-12-23.md) checks the 2026-12-03 recommendations against current code, ranks four new findings from rarely changed projects led by the live-promotion gate accepting untraceable walk-forward evidence, and repeats the shared decision-record proposal with new evidence. Changes no roadmap status.
+- [Replaying a past period on current holdings (2026-12-23)](reviews/holdings-period-replay-2026-12-23.md) compares the three loss studies, ranks 26 opportunities and records why the period replay was built. Changes no roadmap status.
 - [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.
 - [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.

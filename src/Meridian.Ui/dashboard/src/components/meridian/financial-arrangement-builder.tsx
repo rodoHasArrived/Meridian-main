@@ -1,11 +1,24 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { FinancialArrangementBreakEvenPanel } from "@/components/meridian/financial-arrangement-break-even-panel";
-import { ArrangementCommitmentTable, type ArrangementDelayedDrawDraft, ArrangementDrawFields } from "@/components/meridian/financial-arrangement-delayed-draw";
+import { ArrangementCommitmentTable, ArrangementDrawFields } from "@/components/meridian/financial-arrangement-delayed-draw";
+import {
+  ARRANGEMENT_FREQUENCIES,
+  type ArrangementDraft,
+  type ArrangementInstallmentDraft,
+  ignoredTerms,
+  initialDraft,
+  readArrangementDefinition,
+  toArrangementDefinition
+} from "@/components/meridian/financial-arrangement-draft";
 import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
+import { FinancialArrangementFinancialsPanel } from "@/components/meridian/financial-arrangement-financials-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
+import { FinancialArrangementOpenDefinition } from "@/components/meridian/financial-arrangement-open-definition";
 import { FinancialArrangementPrepaymentPanel } from "@/components/meridian/financial-arrangement-prepayment-panel";
+import { ArrangementFeeRows, feeChargeOptions } from "@/components/meridian/financial-arrangement-fee-rows";
+import { ArrangementExerciseRows, ArrangementRateRevisionRows, ArrangementRateRows } from "@/components/meridian/financial-arrangement-rate-rows";
 import { FinancialArrangementSensitivityPanel } from "@/components/meridian/financial-arrangement-sensitivity-panel";
 import { FinancialArrangementRevisionPanel } from "@/components/meridian/financial-arrangement-revision-panel";
 import type {
@@ -26,7 +39,6 @@ import {
 } from "@/lib/api/financial-arrangement.api";
 import {
   ARRANGEMENT_DAY_COUNTS,
-  type ArrangementFee,
   type ArrangementFloorCapBasis,
   type ArrangementPerspective,
   type ArrangementRateUnit,
@@ -38,153 +50,11 @@ import {
   type FinancialArrangementTemplate
 } from "@/types/financial-arrangement.types";
 
-/** One editable explicit principal repayment row; values stay as typed until the server validates them. */
-export interface ArrangementInstallmentDraft { paymentDate: string; amount: string }
-
-export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
-  templateId: string;
-  name: string;
-  currency: string;
-  startDate: string;
-  maturityDate: string;
-  /** End of a short first period; blank means every period is regular from the start date. */
-  firstRegularDate?: string;
-  principal: string;
-  paymentMonths: string;
-  dayCount: string;
-  rateUnit: ArrangementRateUnit;
-  fixedRate: string;
-  indexName: string;
-  spread: string;
-  floor: string;
-  cap: string;
-  /** What the floor and cap bound; optional so drafts saved before the choice existed stay assignable (all-in). */
-  floorCapBasis?: ArrangementFloorCapBasis;
-  fixingDate: string;
-  fixingRate: string;
-  fixingSource: string;
-  repayment: ArrangementRepaymentKind;
-  interestOnlyPeriods: string;
-  /** Optional so drafts built before explicit schedules existed stay assignable (no rows). */
-  installments?: ArrangementInstallmentDraft[];
-  upfrontFee: string;
-  firstCallDate: string;
-  callPrice: string;
-  /** Optional so drafts saved before puts existed stay assignable. */
-  firstPutDate?: string;
-  putPrice?: string;
-  /** One optional contractual spread step (for example a margin step-up) from an accrual period start. */
-  spreadStepDate?: string;
-  spreadStepRate?: string;
-  spreadStepReason?: string;
-  chargeOpeningBalanceFee: boolean;
-  openingBalanceFeeId: string;
-  openingBalanceFeeRate: string;
-  prepaymentPermitted: boolean;
-  prepaymentFeeRate: string;
-  /** Optional so drafts saved before payment-in-kind terms existed stay valid. */
-  pikSharePercent?: string;
-  perspective: ArrangementPerspective;
-}
-
-const initialDraft: ArrangementDraft = {
-  templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", firstRegularDate: "", principal: "",
-  paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
-  floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "",
-  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
-  chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
-  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender", commitmentTerminationDate: "", draws: [], reductions: [], commitmentFeeRate: ""
-};
+export { toArrangementDefinition } from "@/components/meridian/financial-arrangement-draft";
+export type { ArrangementDraft, ArrangementInstallmentDraft } from "@/components/meridian/financial-arrangement-draft";
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
-
-/** Builds the portable definition exactly as entered; the server validates every component. */
-export function toArrangementDefinition(draft: ArrangementDraft, template: FinancialArrangementTemplate | undefined): FinancialArrangementDefinition {
-  const floating = template?.floatingRate ?? false;
-  const fees: ArrangementFee[] = [];
-  if (optional(draft.upfrontFee)) {
-    fees.push({ feeId: "upfront", kind: "Upfront", basis: template?.usesDelayedDraw ? "PercentOfCommitment" : "PercentOfOriginalPrincipal", amount: draft.upfrontFee.trim() });
-  }
-  if (template?.usesDelayedDraw && optional(draft.commitmentFeeRate ?? "")) {
-    fees.push({ feeId: "commitment", kind: "Commitment", basis: "AnnualRateOnUndrawnCommitment", amount: (draft.commitmentFeeRate ?? "").trim() });
-  }
-  if (draft.chargeOpeningBalanceFee && template?.calculableFees.includes("AnnualOpeningBalance")) {
-    fees.push({
-      feeId: draft.openingBalanceFeeId.trim(),
-      kind: "AnnualOpeningBalance",
-      basis: "AnnualRateOnLoanAccrualPeriods",
-      amount: draft.openingBalanceFeeRate.trim()
-    });
-  }
-  return {
-    templateId: draft.templateId,
-    name: draft.name.trim(),
-    currency: draft.currency.trim().toUpperCase(),
-    startDate: draft.startDate,
-    maturityDate: draft.maturityDate,
-    principal: draft.principal.trim(),
-    paymentMonths: Number.parseInt(draft.paymentMonths, 10),
-    dayCount: draft.dayCount,
-    rateUnit: draft.rateUnit,
-    repayment: {
-      kind: draft.repayment,
-      interestOnlyPeriods: draft.repayment === "InterestOnlyThenEqualPrincipal" ? Number.parseInt(draft.interestOnlyPeriods, 10) : null,
-      // Stated only for explicit schedules, so other definitions keep their portable JSON and hash.
-      ...(draft.repayment === "ExplicitSchedule"
-        ? { schedule: (draft.installments ?? []).map((row) => ({ paymentDate: row.paymentDate, amount: row.amount.trim() })) }
-        : {})
-    },
-    fixedRate: floating ? null : optional(draft.fixedRate),
-    floating: floating
-      ? {
-        indexName: draft.indexName.trim(),
-        spread: draft.spread.trim(),
-        floor: optional(draft.floor),
-        cap: optional(draft.cap),
-        floorCapBasis: draft.floorCapBasis ?? "AllInRate",
-        fixings: draft.fixingDate && optional(draft.fixingRate)
-          ? [{ resetDate: draft.fixingDate, rate: draft.fixingRate.trim(), source: draft.fixingSource.trim() }]
-          : null,
-        // Stated only when entered, so definitions without a step keep their portable JSON and hash.
-        ...(draft.spreadStepDate && optional(draft.spreadStepRate ?? "")
-          ? { spreadSteps: [{ effectiveDate: draft.spreadStepDate, spread: (draft.spreadStepRate ?? "").trim(), reason: (draft.spreadStepReason ?? "").trim() }] }
-          : {})
-      }
-      : null,
-    fees: fees.length ? fees : null,
-    calls: template?.allowsCalls && draft.firstCallDate && optional(draft.callPrice)
-      ? [{ firstCallDate: draft.firstCallDate, cleanPricePercentOfPar: draft.callPrice.trim() }]
-      : null,
-    // Puts and prepayment are only stated when chosen, so definitions without them keep their portable JSON and hash.
-    ...(template?.allowsPuts && draft.firstPutDate && optional(draft.putPrice ?? "")
-      ? { puts: [{ firstPutDate: draft.firstPutDate, cleanPricePercentOfPar: (draft.putPrice ?? "").trim() }] }
-      : {}),
-    ...(template?.allowsPrepayment && draft.prepaymentPermitted
-      ? { prepayment: { feeRate: optional(draft.prepaymentFeeRate) } }
-      : {}),
-    // Likewise only stated when entered: a blank share means all interest is paid in cash.
-    ...(template?.allowsCapitalizedInterest && draft.repayment === "Bullet" && optional(draft.pikSharePercent ?? "")
-      ? { capitalizedInterest: { capitalizedSharePercent: (draft.pikSharePercent ?? "").trim() } }
-      : {}),
-    ...(template?.usesDelayedDraw
-      ? { delayedDraw: {
-        commitmentTerminationDate: draft.commitmentTerminationDate ?? "",
-        draws: (draft.draws ?? []).map((row) => ({ date: row.date, amount: row.amount.trim() })),
-        ...(draft.reductions?.length
-          ? { reductions: draft.reductions.map((row) => ({ date: row.date, amount: row.amount.trim(), reason: row.reason.trim() })) }
-          : {})
-      } }
-      : {}),
-    ...(draft.firstRegularDate
-      ? { conventions: {
-        businessDayConvention: null, accrualAdjusted: null, paymentCalendars: [], paymentLagBusinessDays: null, rollConvention: null, endOfMonthRule: null,
-        firstRegularDate: draft.firstRegularDate, lastRegularDate: null, direction: null, stubPolicy: null, couponRateUnit: null, couponCashBasis: null
-      } }
-      : {}),
-    perspective: draft.perspective,
-    schemaVersion: 1
-  };
-}
+const hasOpeningBalanceFee = (definition: FinancialArrangementDefinition) => definition.fees?.some((fee) => fee.kind === "AnnualOpeningBalance") ?? false;
 
 const levelTone: Record<string, string> = {
   Supported: "text-emerald-600", Partial: "text-amber-600", Unsupported: "text-red-600", NotApplicable: "text-muted-foreground"
@@ -198,15 +68,17 @@ const levelTone: Record<string, string> = {
 export function FinancialArrangementBuilder() {
   const [templates, setTemplates] = useState<FinancialArrangementTemplate[]>([]);
   const [draft, setDraft] = useState<ArrangementDraft>(initialDraft);
-  const [submitted, setSubmitted] = useState<{ definition: FinancialArrangementDefinition; result: FinancialArrangementPreview } | null>(null);
+  const [submitted, setSubmitted] = useState<{ definition: FinancialArrangementDefinition; result: FinancialArrangementPreview; asSaved?: boolean } | null>(null);
   const preview = submitted?.result;
   const previewRequest = useMemo<FinancialArrangementPreviewRequest | null>(() =>
-    submitted?.result.isCalculated && !draft.chargeOpeningBalanceFee ? { definition: submitted.definition } : null,
-  [submitted, draft.chargeOpeningBalanceFee]);
+    submitted?.result.isCalculated && !hasOpeningBalanceFee(submitted.definition) ? { definition: submitted.definition } : null,
+  [submitted]);
   const [alternatives, setAlternatives] = useState<FinancialArrangementDefinition[]>([]);
   const [discountRate, setDiscountRate] = useState("");
   const [comparison, setComparison] = useState<FinancialArrangementComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [busy, setBusy] = useState<"preview" | "compare" | null>(null);
   const inFlight = useRef<AbortController | null>(null);
   const [retainedCalls, setRetainedCalls] = useState<ArrangementEvidenceCallSelection | null>(null);
@@ -228,12 +100,19 @@ export function FinancialArrangementBuilder() {
   }, []);
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
-  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
+  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setCopied(null); setDraft((current) => ({ ...current, ...change })); };
   const explicitSchedule = draft.repayment === "ExplicitSchedule";
   const installments = draft.installments ?? [];
+  const rateRevisions = template?.floatingRate ? [] : draft.rateRevisions ?? [];
+  const exerciseRows = [...(template?.allowsCalls ? draft.moreCalls ?? [] : []), ...(template?.allowsPuts ? draft.morePuts ?? [] : [])];
+  const termRowsIncomplete = (draft.otherFees ?? []).some((row) => !row.feeId.trim() || !row.amount.trim())
+    || rateRevisions.some((row) => !row.date || !row.rate.trim() || !row.reason.trim())
+    || exerciseRows.some((row) => !row.date || !row.price.trim());
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.spreadStepRate ?? "", draft.fixingRate, draft.upfrontFee, draft.callPrice, draft.putPrice ?? "",
     draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? "", ...(explicitSchedule ? installments.map((row) => row.amount) : []),
-    ...(template?.usesDelayedDraw ? [draft.commitmentFeeRate ?? "", ...(draft.draws ?? []).map((row) => row.amount), ...(draft.reductions ?? []).map((row) => row.amount)] : [])]
+    ...(template?.floatingRate ? [...(draft.moreFixings ?? []).map((row) => row.rate), ...(draft.moreSpreadSteps ?? []).map((row) => row.spread)] : []),
+    ...(draft.otherFees ?? []).map((row) => row.amount), ...rateRevisions.map((row) => row.rate), ...exerciseRows.map((row) => row.price),
+    ...(template?.usesDelayedDraw ? [draft.commitmentFeeRate ?? "", draft.drawFeeRate ?? "", draft.cancellationFeeRate ?? "", ...(draft.draws ?? []).map((row) => row.amount), ...(draft.reductions ?? []).map((row) => row.amount)] : [])]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
   const installmentsIncomplete = explicitSchedule
     && (installments.length === 0 || installments.some((row) => row.paymentDate === "" || row.amount.trim() === ""));
@@ -241,6 +120,10 @@ export function FinancialArrangementBuilder() {
     && (!draft.commitmentTerminationDate || !draft.draws?.length || draft.draws.some((row) => row.date === "" || row.amount.trim() === ""));
   const reductionsIncomplete = Boolean(template?.usesDelayedDraw)
     && (draft.reductions ?? []).some((row) => row.date === "" || row.amount.trim() === "" || row.reason.trim() === "");
+  const rateRowsIncomplete = Boolean(template?.floatingRate)
+    && ((draft.moreFixings ?? []).some((row) => !row.date || !row.rate.trim() || !row.source.trim())
+      || (draft.moreSpreadSteps ?? []).some((row) => !row.date || !row.spread.trim() || !row.reason.trim()));
+  const previewUnit = submitted?.definition.rateUnit ?? draft.rateUnit;
   const interestOnlyMissing = draft.repayment === "InterestOnlyThenEqualPrincipal" && !/^[1-9]\d*$/.test(draft.interestOnlyPeriods.trim());
   const updateInstallment = (index: number, change: Partial<ArrangementInstallmentDraft>) =>
     update({ installments: installments.map((row, i) => (i === index ? { ...row, ...change } : row)) });
@@ -251,7 +134,23 @@ export function FinancialArrangementBuilder() {
     if (installmentsIncomplete) { setError("Give every principal repayment a date and an amount, or choose another repayment structure."); return; }
     if (drawsIncomplete) { setError("Give the commitment a termination date and at least one draw, each with a date and an amount."); return; }
     if (reductionsIncomplete) { setError("Give every commitment reduction a date, an amount and a reason, or remove it."); return; }
+    if (rateRowsIncomplete) { setError("Give every added fixing a date, a rate and a source, and every added spread step a date, a spread and a reason."); return; }
     if (interestOnlyMissing) { setError("State how many interest-only periods come before the first equal repayment, as a whole number of at least one."); return; }
+    if (termRowsIncomplete) { setError("Complete every added row: a fee needs an identifier and an amount, a rate change a date, a rate and a reason, and a call or put a date and a price."); return; }
+    await calculate(toArrangementDefinition(draft, template));
+  }
+
+  /** Copies terms already on this page into the form, under the same exact-rebuild rule as a saved file. */
+  function editCopy(definition: FinancialArrangementDefinition, kept: string) {
+    const opened = readArrangementDefinition(JSON.stringify(definition), templates);
+    if (!opened.draft) { setError(`The form cannot hold every term of “${definition.name}”, so it is unchanged. Not editable here: ${opened.unmapped.join(", ")}.`); return; }
+    setError(null);
+    update(opened.draft);
+    setCopied(`Copied the terms of “${definition.name}” into the form. ${kept}`);
+    formRef.current?.scrollIntoView?.({ block: "start" });
+  }
+
+  async function calculate(definition: FinancialArrangementDefinition, asSaved = false) {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -259,9 +158,11 @@ export function FinancialArrangementBuilder() {
     setError(null);
     setSubmitted(null);
     try {
-      const definition = toArrangementDefinition(draft, template);
       const result = await previewFinancialArrangement({ definition }, { signal: controller.signal });
-      if (inFlight.current === controller && !controller.signal.aborted) setSubmitted({ definition, result });
+      if (inFlight.current !== controller || controller.signal.aborted) return;
+      const ignored = asSaved ? ignoredTerms(definition, result.definition) : [];
+      if (ignored.length > 0) setError(`The server does not know these saved terms, so no result is shown: ${ignored.join(", ")}.`);
+      else setSubmitted({ definition, result, asSaved });
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, "The arrangement could not be calculated.").summary);
     } finally {
@@ -301,11 +202,17 @@ export function FinancialArrangementBuilder() {
         </p>
       </div>
 
-      <form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void submit(e)} aria-label="Arrangement terms">
+      <FinancialArrangementOpenDefinition templates={templates} disabled={busy !== null}
+        onEdit={(opened) => { setError(null); setDiscountRate(""); setComparison(null); update(opened); }} onPreviewAsSaved={(definition) => void calculate(definition, true)} />
+
+      {copied ? <p role="status" aria-label="Copied terms">{copied}</p> : null}
+
+      <form ref={formRef} className="grid gap-2 md:grid-cols-4" onSubmit={(e) => void submit(e)} aria-label="Arrangement terms">
         <label className="grid gap-1 font-medium text-muted-foreground md:col-span-2">Template
           <Select aria-label="Template" value={draft.templateId} onChange={(e) => {
             const next = templates.find((t) => t.templateId === e.target.value);
-            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false });
+            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false,
+              otherFees: (draft.otherFees ?? []).filter((fee) => feeChargeOptions(next).some((option) => option.kind === fee.kind && option.basis === fee.basis)) });
           }}>
             {templates.map((t) => <option key={t.templateId} value={t.templateId}>{t.title}</option>)}
           </Select>
@@ -318,8 +225,7 @@ export function FinancialArrangementBuilder() {
         {text(template?.usesDelayedDraw ? "Total commitment" : "Principal", "principal", { placeholder: "100000" })}
         <label className="grid gap-1 font-medium text-muted-foreground">Payment frequency
           <Select aria-label="Payment frequency" value={draft.paymentMonths} onChange={(e) => update({ paymentMonths: e.target.value })}>
-            <option value="1">Monthly</option><option value="3">Quarterly</option><option value="6">Semi-annual</option>
-            <option value="12">Annual</option><option value="0">Single period</option>
+            {ARRANGEMENT_FREQUENCIES.map(([months, label]) => <option key={months} value={months}>{label}</option>)}
           </Select>
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Day count
@@ -351,8 +257,12 @@ export function FinancialArrangementBuilder() {
             {text("Fixing date", "fixingDate", { type: "date" })}
             {text("Fixing rate", "fixingRate")}
             {text("Fixing source", "fixingSource")}
+            <ArrangementRateRows fixings={draft.moreFixings ?? []} steps={draft.moreSpreadSteps ?? []} onChange={update} />
           </>
         ) : text("Fixed rate", "fixedRate")}
+        {template && !template.floatingRate ? (
+          <ArrangementRateRevisionRows rows={draft.rateRevisions ?? []} onChange={(rows) => update({ rateRevisions: rows })} />
+        ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Repayment
           <Select aria-label="Repayment" value={draft.repayment} onChange={(e) => update({ repayment: e.target.value as ArrangementRepaymentKind })}>
             {(template?.repayments ?? []).map((r) => <option key={r} value={r}>{r === "ExplicitSchedule" ? "Explicit principal schedule" : r === "InterestOnlyThenEqualPrincipal" ? "Interest-only, then equal principal" : r}</option>)}
@@ -392,6 +302,10 @@ export function FinancialArrangementBuilder() {
           <ArrangementDrawFields draft={draft} currency={draft.currency} rateUnit={draft.rateUnit} onChange={update} />
         )}
         {text(template?.usesDelayedDraw ? "Upfront fee (rate unit, of commitment)" : "Upfront fee (rate unit, of principal)", "upfrontFee")}
+        {template ? (
+          <ArrangementFeeRows rows={draft.otherFees ?? []} options={feeChargeOptions(template)} currency={draft.currency} rateUnit={draft.rateUnit}
+            onChange={(otherFees) => update({ otherFees })} />
+        ) : null}
         {template?.allowsCalls ? (
           <>
             {text("First call date (optional)", "firstCallDate", { type: "date" })}
@@ -403,6 +317,9 @@ export function FinancialArrangementBuilder() {
             {text("First holder put date (optional)", "firstPutDate", { type: "date" })}
             {text("Put price (% of par)", "putPrice", { placeholder: "100" })}
           </>
+        ) : null}
+        {template?.allowsCalls || template?.allowsPuts ? (
+          <ArrangementExerciseRows calls={template.allowsCalls ? draft.moreCalls ?? [] : undefined} puts={template.allowsPuts ? draft.morePuts ?? [] : undefined} onChange={update} />
         ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Perspective
           <Select aria-label="Perspective" value={draft.perspective} onChange={(e) => update({ perspective: e.target.value as ArrangementPerspective })}>
@@ -461,6 +378,7 @@ export function FinancialArrangementBuilder() {
 
       {preview ? (
         <div className="grid gap-2" aria-label="Arrangement preview">
+          {submitted?.asSaved ? <p role="status">Showing the saved definition “{submitted.definition.name}”, not the terms in the form.</p> : null}
           {preview.diagnostics.length > 0 ? (
             <ul className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2" aria-label="Arrangement diagnostics">
               {preview.diagnostics.map((d) => (
@@ -503,16 +421,17 @@ export function FinancialArrangementBuilder() {
             ))}
           </ul>
           {submitted && preview.isCalculated ? (
-            <FinancialArrangementContingencyPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} onRetainableCallsChange={setRetainedCalls} />
+            <FinancialArrangementContingencyPanel definition={submitted.definition} discountRateUnit={previewUnit} onRetainableCallsChange={setRetainedCalls} />
           ) : null}
           {submitted && preview.isCalculated ? (
-            <FinancialArrangementPrepaymentPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} onRetainableChange={setRetainedPrepayment} />
+            <FinancialArrangementPrepaymentPanel definition={submitted.definition} discountRateUnit={previewUnit} onRetainableChange={setRetainedPrepayment} />
           ) : null}
           {/* Mounted for uncalculated floaters too: a forward curve pinned here can complete what the preview could not. */}
           {submitted ? (
-            <FinancialArrangementSensitivityPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
+            <FinancialArrangementSensitivityPanel definition={submitted.definition} discountRateUnit={previewUnit} />
           ) : null}
           {submitted && preview.isCalculated ? <FinancialArrangementRevisionPanel definition={submitted.definition} /> : null}
+          {submitted && preview.isCalculated ? <FinancialArrangementFinancialsPanel definition={submitted.definition} others={alternatives} /> : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
             Hypothetical · not postable · no transaction authority · definition {preview.definitionHash}
             {preview.engineResult ? ` · engine output (principal and interest) ${preview.engineResult.evidence.outputHash}` : ""}
@@ -531,6 +450,12 @@ export function FinancialArrangementBuilder() {
               {busy === "compare" ? "Comparing…" : "Compare"}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { setAlternatives([]); setComparison(null); }}>Clear</Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {alternatives.map((alternative, index) => (
+              <Button key={index} type="button" size="sm" variant="ghost" aria-label={`Edit a copy of arrangement ${index + 1}: ${alternative.name}`}
+                onClick={() => editCopy(alternative, "The comparison keeps the original.")}>Edit a copy of {alternative.name}</Button>
+            ))}
           </div>
           {comparison ? (
             <>
@@ -557,10 +482,11 @@ export function FinancialArrangementBuilder() {
             onAddSolved={(definition) => { setAlternatives((list) => (list.length >= 10 ? list : [...list, definition])); setComparison(null); }} />
         </div>
       ) : null}
-      {preview?.isCalculated && draft.chargeOpeningBalanceFee && (
+      {submitted?.result.isCalculated && hasOpeningBalanceFee(submitted.definition) && (
         <p role="status">Portable evidence does not yet support annual opening-balance fees. Retain the complete preview.</p>
       )}
-      <FinancialArrangementEvidencePanel request={previewRequest} scenarios={previewRequest ? evidenceScenarios : null} />
+      <FinancialArrangementEvidencePanel request={previewRequest} scenarios={previewRequest ? evidenceScenarios : null}
+        onEditTerms={(definition) => editCopy(definition, "Its as-of date, forward curves and saved scenarios were not copied, and the evidence file is unchanged.")} />
     </section>
   );
 }

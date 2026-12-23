@@ -45,6 +45,27 @@ public sealed class SecurityRecurringAccrualPolicyTests
     }
 
     [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("dayCount", "null", "StructuredCreditConventionsMissing")]
+    [InlineData("paymentFrequency", "null", "StructuredCreditConventionsMissing")]
+    [InlineData("structuredCreditKind", "\"InterestOnly\"", "StructuredCreditStripUnsupported")]
+    public void StructuredCredit_AccruesOnlyOnStatedConventions(string? key, string? value, string? code)
+    {
+        var terms = JsonNode.Parse("""
+            {"schemaVersion":1,"assetClassTermsVersion":7,"termsFormat":"flat","tranche":"A-1","collateralType":"MBS",
+             "originalFace":1000000,"couponOrIndex":"6%","maturity":"2055-01-15","currentFactor":0.8,
+             "issueDate":"2025-01-15","paymentFrequency":"Monthly","dayCount":"30/360"}
+            """)!.AsObject();
+        if (key is not null)
+            terms[key] = JsonNode.Parse(value!);
+        var security = Security() with { AssetClass = "StructuredCredit", AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+
+        var policy = SecurityRecurringAccrualPolicies.ExistingFixedIncome;
+        SecurityRecurringAccrualPolicies.EvaluateTerms(security, policy)?.Code.Should().Be(code);
+        (SecurityRecurringAccrualPolicies.EvaluateTerms(security, policy) is null).Should().Be(code is null);
+    }
+
+    [Theory]
     [InlineData(100, BondAmortizationMethod.NoAmortization, true)]
     [InlineData(99, BondAmortizationMethod.NoAmortization, false)]
     [InlineData(101, BondAmortizationMethod.NoAmortization, false)]

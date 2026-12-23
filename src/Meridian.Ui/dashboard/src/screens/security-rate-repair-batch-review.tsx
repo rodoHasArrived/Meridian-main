@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { AsOfText } from "@/components/ui/as-of-text";
 import { TimeText } from "@/components/ui/time-text";
 import type { RateRepairBatch, RateRepairCommand, RateRepairCommandName, RateRepairItem } from "@/lib/api/security-rate-repair.api";
 
@@ -30,6 +31,10 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
   const [inspectionError, setInspectionError] = useState("");
   const [inspected, setInspected] = useState<string[]>([]);
   const requiredReceipts = batch.items.filter(item => ["submitted", "approved"].includes(item.state.toLowerCase()));
+  // A later recorded change can end a repair early; each such date is confirmed and sent with the decision (ADR-034).
+  const ending = requiredReceipts.filter(item => item.governsUntil);
+  const [endsSeen, setEndsSeen] = useState(false);
+  const acknowledgedGovernsUntil = Object.fromEntries(ending.map(item => [item.securityId, item.governsUntil!]));
   const allInspected = requiredReceipts.length > 0 && requiredReceipts.every(item => item.impactReceiptId && inspected.includes(item.impactReceiptId));
   const published = batch.items.length > 0 && batch.items.every(item => item.state.toLowerCase() === "published");
   const counts = [...new Set(batch.items.map(item => item.state))].map(state => `${batch.items.filter(item => item.state === state).length} ${state.toLowerCase()}`);
@@ -41,6 +46,7 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
     if (name === "submit" && !reviewer.trim()) return "Name the independent reviewer before submitting.";
     if ((name === "approve" || name === "publish") && !allInspected) return "Inspect the current retained impact for every submitted or approved record.";
     if ((name === "approve" || name === "publish") && !confirmed) return "Confirm that you reviewed the frozen unit, evidence, scope and each current impact.";
+    if ((name === "approve" || name === "publish") && ending.length > 0 && !endsSeen) return "Confirm that you have seen when each repair stops applying.";
     if (name === "approve" && !rationale.trim()) return "Enter the approval rationale.";
     return null;
   }
@@ -50,6 +56,7 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
     { id: "state", label: "Per-record outcome", render: item => <><strong>{item.state}</strong>{item.error ? <span className="block text-xs text-danger">{item.errorCode ? `${item.errorCode}: ` : ""}{item.error}</span> : null}</> },
     { id: "draft", label: "Draft / workflow", render: item => <span className="block max-w-64 break-all font-mono text-xs">{item.revisionId ?? "Not staged"}{item.workflowId ? <span className="mt-1 block">Workflow: {item.workflowId}</span> : null}</span> },
     { id: "impact", label: "Review impact", render: item => item.impactReceiptId ? <><Button size="sm" variant="outline" disabled={busy !== null} onClick={() => { setInspectionError(""); setReceiptId(item.impactReceiptId); }}>Inspect impact for {item.displayName}</Button><span className="mt-1 block text-xs">{item.state.toLowerCase() === "published" ? "Retained impact evidence" : inspected.includes(item.impactReceiptId) ? "Current retained impact inspected" : "Inspection required"}</span></> : "No impact receipt retained" },
+    { id: "ends", label: "Applies until", render: item => item.governsUntil ? <AsOfText value={item.governsUntil} /> : "No recorded end" },
     { id: "approval", label: "Approval receipt", render: item => <span className="block max-w-56 break-all font-mono text-xs">{item.approvalReceiptId ?? "Not approved"}</span> }
   ];
   return <section aria-labelledby={`${id}-title`} className="space-y-4 border-t border-border pt-4">
@@ -85,12 +92,15 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
       </div>
       <Checkbox checked={confirmed} onCheckedChange={setConfirmed} label="I reviewed the frozen unit declaration, evidence, accounting scope and each current impact."
         hint="The server enforces maker/submitter separation, current approvals, period authority and publication. A batch never approves itself." />
+      {ending.length > 0 ? <Checkbox checked={endsSeen} onCheckedChange={setEndsSeen}
+        label={`I have seen that ${ending.length} of these repairs stop applying on the dates shown, when a later recorded change takes over.`} /> : null}
     </fieldset>
     <div className="grid gap-3 lg:grid-cols-2">
       {commands.map(command => { const disabledReason = reason(command.name); return <div key={command.name} className="space-y-1">
         <Button variant={command.name === "publish" ? "default" : "outline"} disabled={Boolean(disabledReason)} disabledReason={disabledReason}
           busy={busy === command.name} onClick={() => onCommand(command.name, { expectedVersion: batch.version,
-            reviewer: command.name === "submit" ? reviewer.trim() : null, rationale: rationale.trim() || null })}>{command.label}</Button>
+            reviewer: command.name === "submit" ? reviewer.trim() : null, rationale: rationale.trim() || null,
+            ...((command.name === "approve" || command.name === "publish") && ending.length > 0 ? { acknowledgedGovernsUntil } : {}) })}>{command.label}</Button>
         {disabledReason ? <p className="text-xs text-muted-foreground">{disabledReason}</p> : null}
       </div>; })}
     </div>

@@ -334,6 +334,63 @@ public sealed class SecurityPassportEditorViewModelTests
     }
 
     [Fact]
+    public async Task Approve_SendsTheImpactReceiptAndTheEndDateTheReviewerSaw()
+    {
+        var revisionId = Guid.NewGuid();
+        var until = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        var receiptId = new string('a', 64);
+        ApproveSecurityMasterRevisionRequest? sent = null;
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetCorrectionWindowAsync(SecurityId, revisionId, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityCorrectionWindowDto>.Ok(new SecurityCorrectionWindowDto(
+                SecurityId, revisionId, "assetSpecificTerms.couponRate", new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero),
+                until, 4, "5.5", "6", ["callSchedule"])));
+        client.CreateImpactPreviewAsync(SecurityId, revisionId, Arg.Any<CreateSecurityMasterImpactPreviewRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterImpactPreviewReceipt>.Ok(new SecurityMasterImpactPreviewReceipt(
+                "1", new SecurityMasterImpactScope("tenant", "company"), SecurityId, revisionId, 7, "r", "t", null!, null!,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+                new SecurityAffectedLedgerBooksResult(SecurityImpactCompleteness.Complete, [], "basis", []), [],
+                new SecurityReleasedReportImpact(SecurityImpactCompleteness.Complete, [], "f", []), null, null, [], "d", receiptId)));
+        client.ApproveRevisionAsync(SecurityId, Arg.Do<ApproveSecurityMasterRevisionRequest>(request => sent = request), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Fail("stop here", 422));
+
+        var viewModel = new SecurityPassportEditorViewModel(client)
+        {
+            Parameter = new SecurityPassportEditorParameter(
+                SecurityId, Version: 7, RevisionId: revisionId, RevisionState: SecurityMasterRevisionStateDto.Submitted)
+        };
+        await viewModel.LoadCorrectionWindowAsync();
+
+        viewModel.CorrectionWindowText.Should().Contain("until 2026-07-01").And.Contain("version 4").And.Contain("callSchedule");
+        viewModel.ApproveCommand.CanExecute(null).Should().BeFalse("the end date has not been acknowledged");
+
+        await viewModel.CreateImpactEvidenceCommand.ExecuteAsync(null);
+        viewModel.CorrectionEndSeen = true;
+        await viewModel.ApproveCommand.ExecuteAsync(null);
+
+        sent.Should().NotBeNull();
+        sent!.ImpactReceiptId.Should().Be(receiptId);
+        sent.AcknowledgedGovernsUntil.Should().Be(until);
+    }
+
+    [Fact]
+    public void ProposedSecurity_CanBeSubmittedButNotFieldEdited()
+    {
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
+        {
+            Parameter = new SecurityPassportEditorParameter(
+                SecurityId, Version: 0, Symbol: "Bond: Example", RevisionId: Guid.NewGuid(),
+                RevisionState: SecurityMasterRevisionStateDto.Draft, IsNewSecurity: true),
+            FieldPath = "EconomicDefinition.Coupon",
+            Justification = "typed by mistake"
+        };
+
+        viewModel.SubmitCommand.CanExecute(null).Should().BeTrue();
+        viewModel.SaveDraftCommand.CanExecute(null).Should().BeFalse("there is no record to edit yet");
+        viewModel.CreateImpactEvidenceCommand.CanExecute(null).Should().BeFalse("there are no canonical terms to compare");
+    }
+
+    [Fact]
     public async Task Publish_ClearsCompletedSession_SoItIsNotPreservedOnReuse()
     {
         var client = Substitute.For<IWorkstationSecurityMasterApiClient>();

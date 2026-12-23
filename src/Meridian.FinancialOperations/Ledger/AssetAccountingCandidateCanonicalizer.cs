@@ -76,7 +76,7 @@ internal static class AssetAccountingCandidateCanonicalizer
             JournalEntryId = journalId,
             PostingCommand = canonicalWrite.PostingCommand
         };
-        return new AccountingPostingCandidateWriteResult(canonicalCandidate, canonicalWrite);
+        return result with { Candidate = canonicalCandidate, Write = canonicalWrite };
     }
 
     private static string RewriteLineDimensionTag(string key, IReadOnlyDictionary<Guid, Guid> idMap)

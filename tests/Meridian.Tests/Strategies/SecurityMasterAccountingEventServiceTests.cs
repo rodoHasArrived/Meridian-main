@@ -460,6 +460,47 @@ public sealed class SecurityMasterAccountingEventServiceTests
     }
 
     [Fact]
+    public void Generate_InterestOnlyOrPrincipalOnlyStrip_GeneratesNothingAndSaysWhy()
+    {
+        // The terms are otherwise complete, so without the refusal the strip would be given both a
+        // coupon and a paydown.
+        var request = CreateRequest(
+            security: new SecurityMasterAccountingSecurity(
+                BondSecurityId,
+                "SCIO1",
+                "MortgageBackedSecurity",
+                "USD",
+                new SecurityFixedIncomeTerms(
+                    CouponRate: 6m,
+                    CouponType: "Fixed",
+                    DayCountConvention: "30/360",
+                    PaymentFrequencyPerYear: 12,
+                    CurrentFactor: 0.97m,
+                    OriginalFace: 100_000m,
+                    CurrentFace: 97_000m)
+                { IsStrip = true },
+                new SecurityAccountingRule("AvailableForSale", "GAAP")),
+            factorSchedule:
+            [
+                new SecurityFactorObservation(
+                    BondSecurityId,
+                    new DateOnly(2026, 1, 20),
+                    PriorFactor: 1.00m,
+                    CurrentFactor: 0.97m,
+                    Source: "trustee-report",
+                    EvidenceLink: "evidence://factor/scio-2026-01",
+                    SourceContentHash: "sha256:scio-factor-2026-01")
+            ]);
+
+        var result = new SecurityMasterAccountingEventService().Generate(request);
+
+        result.ExpectedEvents.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue =>
+            issue.Code == SecurityMasterAccountingEventService.StructuredCreditStripUnsupportedCode &&
+            issue.Severity == ReconciliationBreakSeverity.High);
+    }
+
+    [Fact]
     public void Generate_MissingAccountingRule_ShouldKeepFactorPaydownEventWithoutPreview()
     {
         // Valid factor evidence with NO accounting rule: the expected principal event still

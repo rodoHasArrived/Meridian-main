@@ -186,7 +186,7 @@ public sealed class SecurityMasterStructuredCreditReclassificationServiceTests
             "structured_credit_tranche_required",
             "structured_credit_collateral_type_required");
         candidate.Blockers[0].Message.Should().Be(
-            "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; " +
+            "The bond declares scheduleConventions, which reclassification does not carry; " +
             "repair the declared schedule before reclassification.");
 
         var derived = candidate.DerivedAssetSpecificTerms;
@@ -269,7 +269,7 @@ public sealed class SecurityMasterStructuredCreditReclassificationServiceTests
             "structured_credit_tranche_required",
             "structured_credit_collateral_type_required");
         candidate.Blockers[0].Message.Should().Be(
-            "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; " +
+            "The bond declares scheduleConventions, which reclassification does not carry; " +
             "repair the declared schedule before reclassification.");
 
         var derived = candidate.DerivedAssetSpecificTerms;

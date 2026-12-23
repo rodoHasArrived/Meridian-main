@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Ledger;
@@ -50,18 +51,36 @@ public static class SecurityTradePositionEvidence
                     break;
             }
         }
-        var tags = new Dictionary<string, string>(metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase)
-        {
-            [VersionTag] = "1",
-            [ReversalSignTag] = "1",
-            [Prefix + "unit"] = unit.ToString(),
-            [Prefix + "multiplier"] = Number(multiplier),
-            [Prefix + "longQuantity"] = Number(longQuantity),
-            [Prefix + "shortQuantity"] = Number(shortQuantity),
-            [Prefix + "longBasis"] = Number(longBasis),
-            [Prefix + "shortBasis"] = Number(shortBasis)
-        };
-        return metadata with { Tags = tags };
+        const int evidenceTagCount = 8;
+        var tags = JournalTags.Copy(metadata.Tags, evidenceTagCount, out var inputHistory);
+        tags[VersionTag] = "1";
+        tags[ReversalSignTag] = "1";
+        tags[Prefix + "unit"] = unit.ToString();
+        tags[Prefix + "multiplier"] = Number(multiplier);
+        tags[Prefix + "longQuantity"] = Number(longQuantity);
+        tags[Prefix + "shortQuantity"] = Number(shortQuantity);
+        tags[Prefix + "longBasis"] = Number(longBasis);
+        tags[Prefix + "shortBasis"] = Number(shortBasis);
+        return metadata with { Tags = JournalTags.Freeze(tags, inputHistory) };
+    }
+
+    /// <summary>
+    /// Records that a closing trade depends on every market input its position has used, not only
+    /// on the inputs of the closing fill. The tag text is built from <paramref name="history"/>
+    /// when it is read, so each close adds a fixed amount of memory however long the position has
+    /// been traded.
+    /// </summary>
+    public static JournalEntryMetadata WithPositionInputHistory(JournalEntryMetadata metadata,
+        MarketDataInputEvidenceSnapshot history)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(history);
+        const int historyTagCount = 3;
+        var tags = JournalTags.Copy(metadata.Tags, historyTagCount, out _);
+        tags[MarketDataInputEvidenceTags.VersionTag] = "1";
+        tags[MarketDataInputEvidenceTags.InputsTag] = string.Empty; // Freeze supplies the value
+        tags["marketData.coverage"] = "conservative-position-history";
+        return metadata with { Tags = JournalTags.Freeze(tags, history) };
     }
 
     public static bool TryRead(JournalEntry journal, out SecurityTradePositionEffect? effect, out string? failure,

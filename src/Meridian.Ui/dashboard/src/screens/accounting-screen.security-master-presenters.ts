@@ -311,10 +311,14 @@ export interface SecurityChangeHistoryViewState {
  * still governs, or a dash for entries without valid time (staged edits, lifecycle actions).
  */
 export function describeSecurityChangeValidTo(
-  item: Pick<SecurityMasterChangeHistoryItem, "validFromUtc" | "validToUtc" | "supersededByStreamVersion">
+  item: Pick<SecurityMasterChangeHistoryItem, "validFromUtc" | "validToUtc" | "supersededByStreamVersion" | "assertsTerms">
 ): { label: string; validity: SecurityChangeHistoryValidity } {
   if (item.supersededByStreamVersion !== null && item.supersededByStreamVersion !== undefined) {
     return { label: `superseded by v${item.supersededByStreamVersion}`, validity: "superseded" };
+  }
+
+  if (item.assertsTerms === false) {
+    return { label: "identity only", validity: "none" };
   }
 
   if (item.validToUtc) {

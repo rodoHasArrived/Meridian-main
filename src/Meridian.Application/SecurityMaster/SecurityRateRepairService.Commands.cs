@@ -55,6 +55,7 @@ public sealed partial class SecurityRateRepairService
                     SecurityMasterConcurrencyException => "StaleRecord",
                     SecurityRateRepairConflictException => "RepairConflict",
                     SecurityMasterImpactPreviewException impact => impact.Code,
+                    SecurityCorrectionWindowException => SecurityCorrectionWindowException.Code,
                     ArgumentException => "RepairValidation",
                     SecurityMasterRevisionStateException => "RevisionStateConflict",
                     _ => "RepairItemFailed"
@@ -130,12 +131,18 @@ public sealed partial class SecurityRateRepairService
                 ?? throw new InvalidOperationException("The assigned approval workflow is unavailable.");
             await workbench.ApproveRevisionAsync(new(frozen.SecurityId, revision.RevisionId, progress.WorkflowId,
                 workflow.Version, actor.Actor, actor.Actor, request.Rationale!, subjectReference)
-            { ImpactReceiptId = progress.ImpactReceiptId }, ct).ConfigureAwait(false);
+            {
+                ImpactReceiptId = progress.ImpactReceiptId,
+                AcknowledgedGovernsUntil = AcknowledgedEnd(request, frozen.SecurityId)
+            }, ct).ConfigureAwait(false);
         }
         else if (command == "Publish" && revision.State == SecurityMasterRevisionStateDto.Approved)
         {
             await workbench.PublishRevisionAsync(new(frozen.SecurityId, revision.RevisionId, actor.Actor, revision.Actor)
-            { ImpactReceiptId = progress.ImpactReceiptId }, ct).ConfigureAwait(false);
+            {
+                ImpactReceiptId = progress.ImpactReceiptId,
+                AcknowledgedGovernsUntil = AcknowledgedEnd(request, frozen.SecurityId)
+            }, ct).ConfigureAwait(false);
         }
         else
         {
@@ -150,4 +157,7 @@ public sealed partial class SecurityRateRepairService
                 .LastOrDefault(static approval => approval.Status == OperationsApprovalStateDto.Approved)?.ApprovalId : progress.ApprovalReceiptId;
         return progress with { State = revision.State.ToString(), ApprovalReceiptId = decided, Error = null, ErrorCode = null };
     }
+
+    private static DateTimeOffset? AcknowledgedEnd(SecurityRateRepairBatchCommandRequest request, Guid securityId)
+        => request.AcknowledgedGovernsUntil is { } ends && ends.TryGetValue(securityId, out var until) ? until : null;
 }

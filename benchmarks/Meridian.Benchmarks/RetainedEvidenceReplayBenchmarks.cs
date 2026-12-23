@@ -133,6 +133,23 @@ public class RetainedMarketInputTagBenchmarks
         return characters;
     }
 
+    /// <summary>What <c>SimulatedPortfolio</c> does: each close keeps an immutable point in the history.</summary>
+    [Benchmark]
+    public MarketDataInputEvidenceSnapshot[] RetainSnapshotPerClose()
+    {
+        var retained = new MarketDataInputEvidenceHistory(_fillInputs[0]);
+        var closes = new MarketDataInputEvidenceSnapshot[(_fillInputs.Length - 1) / 3];
+        for (var fill = 1; fill < _fillInputs.Length; fill++)
+        {
+            retained.Append(_fillInputs[fill]);
+            if (fill % 3 == 0)
+                closes[(fill / 3) - 1] = retained.Snapshot();
+        }
+
+        return closes;
+    }
+
+    /// <summary>The cost when every close's tag text is also read, as a durable journal log does.</summary>
     [Benchmark]
     public int AppendToHistory()
     {

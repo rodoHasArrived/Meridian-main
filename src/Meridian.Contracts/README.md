@@ -97,6 +97,9 @@ repair and range-bound quality facts through fills and journal tags. Versioned t
 source-generated JSON; missing or invalid assertions remain unassessed. Run warnings count logical
 fills, including acquisition inputs, without inventing a monetary P&L attribution. Optional
 `BackfillBatchReceipt.InputEvidence` travels with the existing sealed receipt and content hash.
+A backtest close retains every input its position has used as a `MarketDataInputEvidenceSnapshot`,
+which builds the tag text each time the tag is read. Read that tag once and keep the result; to
+look for other tags, filter on `Tags.Keys` before reading values.
 
 Strategy position reconciliation carries signed native quantity, unit/multiplier, retained monetary
 basis, functional currency and canonical security identity separately. Incompatible comparisons

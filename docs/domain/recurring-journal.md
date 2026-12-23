@@ -112,7 +112,9 @@ Rules that keep an amount from being drafted twice:
 - **Month-end schedules stay on month end.** A schedule with `MonthEnd` runs on the last day of each
   target month. Without it, dates step from the anchor, so 30 November leads to 30 December.
   Depreciation schedules always set it; it is omitted from retained content when false, so
-  existing definitions keep their hashes and dates. Accrual schedules do not set it yet.
+  existing definitions keep their hashes and dates. The accrual form offers it when the first date is a
+  month end, on by default, and then requires a last date on a month end too, because 30 January would
+  drop the 31 January accrual. Accrual schedules retained without it keep stepping from their first date.
 - **Registration refuses what would block the book.** The register accepts only the book's currency and
   a time-based method. Operator steps are in [Fixed assets](../operators/fixed-assets.md).
   Assets are registered through `/api/ledger/fixed-assets`. A registered asset's cost,

@@ -5,6 +5,7 @@ import type {
   DepreciationCadence, DepreciationPreviewRun, DepreciationRun, FixedAssetBookScope, FixedAssetPosition, RegisterFixedAssetRequest
 } from "@/lib/api/fixed-assets.api";
 import { formatCurrencyAmount } from "@/lib/format";
+import { isMonthEnd } from "@/lib/local-date";
 
 export const METHOD_LABELS = { StraightLine: "Straight line", DecliningBalance: "Declining balance", UnitsOfProduction: "Units of production" } as const;
 export const CADENCE_LABELS: Record<DepreciationCadence, string> = { Monthly: "Every month", Quarterly: "Every three months", SemiAnnually: "Every six months", Annually: "Every year" };
@@ -29,11 +30,6 @@ export const EMPTY_ASSET_FORM: AssetForm = {
 };
 
 const MONEY = /^\d{1,13}(\.\d{1,2})?$/;
-
-export function isMonthEnd(date: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  return match !== null && Number(match[3]) === new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate();
-}
 
 function dayBefore(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);

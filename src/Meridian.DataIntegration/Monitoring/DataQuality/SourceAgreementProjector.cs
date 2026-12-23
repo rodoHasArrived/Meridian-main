@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Api.Quality;
 using Meridian.Core.Config;
 
@@ -163,7 +164,24 @@ public static class SourceAgreementProjector
             TolerancePercent: resolution is { } r ? ToleranceFor(discrepancy.Field, r.Tolerances) : null,
             AssetClass: resolution?.AssetClass,
             Severity: discrepancy.Severity.ToString(),
-            Informational: discrepancy.IsInformational);
+            Informational: discrepancy.IsInformational)
+        {
+            Inputs = discrepancy.Inputs is { } pair ? ProjectInputs(pair) : null
+        };
+    }
+
+    private static SourceAgreementInputs ProjectInputs(ComparisonInputs pair)
+    {
+        var interval = (pair.FirstAt - pair.SecondAt).Duration();
+        var milliseconds = interval.Ticks / (decimal)TimeSpan.TicksPerMillisecond;
+        return new SourceAgreementInputs(
+            pair.TriggerProvider,
+            pair.FirstAt.ToUniversalTime(),
+            pair.SecondAt.ToUniversalTime(),
+            pair.FirstValue.ToString(CultureInfo.InvariantCulture),
+            pair.SecondValue.ToString(CultureInfo.InvariantCulture),
+            Math.Abs(pair.FirstValue - pair.SecondValue).ToString(CultureInfo.InvariantCulture),
+            milliseconds.ToString(CultureInfo.InvariantCulture));
     }
 
     private static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch

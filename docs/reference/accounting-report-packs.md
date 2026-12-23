@@ -495,6 +495,21 @@ and public due-schedule routes return `410 Gone`. Selected legacy report-pack re
 local/development historical-compatibility composition and are tenant-filtered; production returns
 `410` because the file repository is not registered.
 
+### Report-pack record limit
+
+The compatibility report-pack reads behind the Reporting page and the built-in report-writer dataset
+sources use the 200 most recently updated packs **the caller can access**; the access filter runs
+before the limit. When accessible packs are left out, `recordLimitWarning` on the reporting payload
+drives a page banner, and uncertified runs keep the same text in each grid's `warnings`. Certified
+tenant-bound runs read ledger rows and are not subject to this limit.
+
+The limit stays at 200 until the warning shows up in real use. If it does, raise the limit for dataset
+sources rather than paging them: a grid totals its whole dataset, so a page of records would give a
+partial total.
+
+Report-writer grid PDFs show the first 28 rows. A longer grid carries a "PARTIAL REPORT" notice at the
+top of every page that points to the XLSX and CSV downloads.
+
 ## Implementation anchors
 
 - Domain contracts and lifecycle: `src/Meridian.Reporting/`

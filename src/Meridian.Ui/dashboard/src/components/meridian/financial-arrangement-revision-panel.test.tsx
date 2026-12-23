@@ -112,4 +112,68 @@ describe("FinancialArrangementRevisionPanel", () => {
     act(() => { fireEvent.change(screen.getByLabelText("Terms as recorded on"), { target: { value: "2026-06-30" } }); });
     expect(screen.queryByRole("table", { name: "Arrangement revisions" })).not.toBeInTheDocument();
   });
+
+  it("sends a new spread with its as-of date for a floating arrangement, and no fixed rate", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    render(<FinancialArrangementRevisionPanel definition={{ ...bullet, fixedRate: null, floating: { indexName: "SYNTH", spread: "2" } }} />);
+    expect(screen.queryByLabelText("Revision 1 new rate")).toBeNull();
+    expect(screen.queryByLabelText("Revision 1 cancelled commitment")).toBeNull();
+    for (const [label, value] of [["Original recorded on", "2025-12-15"], ["Revision history as-of date", "2026-07-01"], ["Revision 1 recorded on", "2026-06-15"],
+      ["Revision 1 effective date", "2026-07-01"], ["Revision 1 new spread", " 1 "], ["Revision 1 reason", "Repriced"]])
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Add curve pin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    expect(await screen.findByText(/Complete each curve pin/)).toBeInTheDocument();
+    expect(api.reconstructFinancialArrangementRevisions).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    await screen.findByLabelText("Revision history result");
+    const request = api.reconstructFinancialArrangementRevisions.mock.calls[0][0];
+    expect(request.asOfDate).toBe("2026-07-01");
+    expect("curvePins" in request).toBe(false);
+    expect(request.amendments?.[0].amendment).toEqual({ effectiveDate: "2026-07-01", reason: "Repriced", newRate: null, newMaturityDate: null, newSpread: "1" });
+  });
+
+  it("sends a cancellation of undrawn commitment for a delayed-draw arrangement", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    render(<FinancialArrangementRevisionPanel definition={{ ...bullet, delayedDraw: { commitmentTerminationDate: "2027-07-01", draws: [{ date: "2026-01-01", amount: "40000" }] } }} />);
+    for (const [label, value] of [["Original recorded on", "2025-12-15"], ["Revision 1 recorded on", "2026-09-20"], ["Revision 1 effective date", "2026-10-01"],
+      ["Revision 1 cancelled commitment", "20000.50"], ["Revision 1 reason", "Notice"]])
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    await screen.findByLabelText("Revision history result");
+    expect(api.reconstructFinancialArrangementRevisions.mock.calls[0][0].amendments?.[0].amendment)
+      .toEqual({ effectiveDate: "2026-10-01", reason: "Notice", newRate: null, newMaturityDate: null, cancelCommitment: "20000.50" });
+  });
+
+  it("sends fee, floor, cap and repayment changes, and never guesses how principal is repaid", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    const loan: FinancialArrangementDefinition = {
+      ...bullet, fixedRate: null, floating: { indexName: "SYNTH", spread: "2" }, repayment: { kind: "EqualPrincipal" },
+      fees: [{ feeId: "upfront", kind: "Upfront", basis: "FixedAmount", amount: "5" }, { feeId: "agency", kind: "PeriodicFixed", basis: "FixedAmount", amount: "100" }]
+    };
+    render(<FinancialArrangementRevisionPanel definition={loan} />);
+    const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    for (const [label, value] of [["Original recorded on", "2025-12-15"], ["Revision 1 recorded on", "2026-12-01"], ["Revision 1 effective date", "2027-01-01"], ["Revision 1 reason", "Amend and extend"], ["Revision 1 new maturity", "2031-01-01"]]) set(label, value);
+    const run = () => fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    run();
+    expect(await screen.findByText(/how remaining principal is repaid/)).toBeInTheDocument();
+    set("Revision 1 remaining principal", "StateInstallments");
+    set("Revision 1 installments", "2028-01-01 10000.50\nsoon 5");
+    run();
+    expect(await screen.findByText(/one installment per line/)).toBeInTheDocument();
+    expect(api.reconstructFinancialArrangementRevisions).not.toHaveBeenCalled();
+    set("Revision 1 installments", "2028-01-01 10000.50\n");
+    expect(screen.queryByRole("option", { name: "upfront" })).toBeNull();
+    set("Revision 1 fee", "agency");
+    set("Revision 1 new fee", "150");
+    fireEvent.click(screen.getByLabelText("Revision 1 replace floor and cap"));
+    set("Revision 1 new floor", "1");
+    run();
+    await screen.findByLabelText("Revision history result");
+    expect(api.reconstructFinancialArrangementRevisions.mock.calls[0][0].amendments?.[0].amendment).toEqual({
+      effectiveDate: "2027-01-01", reason: "Amend and extend", newRate: null, newMaturityDate: "2031-01-01", newFee: { feeId: "agency", amount: "150" }, newBounds: { floor: "1", cap: null },
+      reamortization: { election: "StateInstallments", installments: [{ paymentDate: "2028-01-01", amount: "10000.50" }] }
+    });
+  });
 });

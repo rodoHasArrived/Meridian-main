@@ -2,6 +2,8 @@ using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.FinancialOperations.Ledger;
+using Meridian.Instruments.FixedIncome;
 
 namespace Meridian.Application.SecurityMaster.CashFlow;
 
@@ -11,8 +13,8 @@ public interface IFinancialArrangementWorkbenchService
     IReadOnlyList<FinancialArrangementTemplateDescriptor> ListTemplates();
     Task<FinancialArrangementPreview> PreviewAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
-    FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
-    FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request);
+    Task<FinancialArrangementAmendmentPreview> PreviewAmendmentAsync(FinancialArrangementAmendmentRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementRevisionHistory> ReconstructRevisionsAsync(FinancialArrangementRevisionHistoryRequest request, CancellationToken ct = default);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
@@ -24,6 +26,9 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
     FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
+    Task<ArrangementValuation> ValueAsync(ArrangementValuationRequest request, CancellationToken ct = default);
+    Task<ArrangementPortfolioRisk> RiskAsync(ArrangementRiskRequest request, CancellationToken ct = default);
+    ArrangementAccountingPreview PreviewAccounting(ArrangementAccountingRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -89,12 +94,31 @@ public sealed class FinancialArrangementWorkbenchService(
         return issues.Count == 0 ? ladder : ladder with { Diagnostics = [.. issues, .. ladder.Diagnostics] };
     }
 
-    public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
-        => FinancialArrangementAnalysis.PreviewAmendment(request, calendars);
+    /// <summary>One amendment beside the unchanged original, with curves resolved exactly as the preview resolves them; nothing is applied.</summary>
+    public async Task<FinancialArrangementAmendmentPreview> PreviewAmendmentAsync(FinancialArrangementAmendmentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Original);
+        ct.ThrowIfCancellationRequested();
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Original.Currency, request.AsOfDate ?? request.Original.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var preview = FinancialArrangementAnalysis.PreviewAmendment(request, calendars, curves);
+        return issues.Count == 0 ? preview : preview with { Diagnostics = [.. issues, .. preview.Diagnostics] };
+    }
 
-    /// <summary>Recorded amendments applied in order against the installed calendars; nothing is stored or applied.</summary>
-    public FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request)
-        => FinancialArrangementRevisions.Reconstruct(request, calendars);
+    /// <summary>Recorded amendments applied in order against the installed calendars and one set of resolved curves; nothing is stored or applied.</summary>
+    public async Task<FinancialArrangementRevisionHistory> ReconstructRevisionsAsync(FinancialArrangementRevisionHistoryRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Original);
+        ct.ThrowIfCancellationRequested();
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Original.Currency, request.AsOfDate ?? request.Original.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var history = FinancialArrangementRevisions.Reconstruct(request, calendars, curves);
+        return issues.Count == 0 ? history : history with { Diagnostics = [.. issues, .. history.Diagnostics] };
+    }
 
     /// <summary>
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence
@@ -228,6 +252,40 @@ public sealed class FinancialArrangementWorkbenchService(
         return issues.Count == 0 ? grid : grid with { Diagnostics = [.. issues, .. grid.Diagnostics] };
     }
 
+    /// <summary>
+    /// A discounted value and its sensitivities on pinned curves, resolved under the preview's as-of and
+    /// knowledge-cutoff rules. Nothing is marked, approved or posted.
+    /// </summary>
+    public async Task<ArrangementValuation> ValueAsync(ArrangementValuationRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ArgumentNullException.ThrowIfNull(request.Basis);
+        ct.ThrowIfCancellationRequested();
+        var pins = (request.CurvePins ?? []).Append(request.Basis.DiscountCurve).ToArray();
+        var (curves, issues) = await ResolveCurvesAsync(pins, request.Definition.Currency, request.ValuationDate, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var valuation = ArrangementValuationEngine.Value(request, calendars, curves);
+        return issues.Count == 0 ? valuation : valuation with { Diagnostics = [.. issues, .. valuation.Diagnostics] };
+    }
+
+    /// <summary>Each arrangement valued on its own basis, then added by currency. Nothing is netted across currencies.</summary>
+    public async Task<ArrangementPortfolioRisk> RiskAsync(ArrangementRiskRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var items = new List<(ArrangementPerspective, ArrangementValuation)>();
+        foreach (var item in (request.Arrangements ?? []).Take(ArrangementValuationEngine.MaxArrangements + 1))
+            items.Add((item.Definition.Perspective, await ValueAsync(item, ct).ConfigureAwait(false)));
+        return ArrangementValuationEngine.Portfolio(items);
+    }
+
+    /// <summary>An amortized-cost schedule under the caller's stated elections. No policy is resolved and nothing is posted.</summary>
+    public ArrangementAccountingPreview PreviewAccounting(ArrangementAccountingRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ArrangementAmortizedCostPreview.Build(request, calendars);
+    }
+
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(
         IReadOnlyList<CashFlowCurvePin>? pins, string? currency, DateOnly asOf, DateTimeOffset? cutoff, CancellationToken ct)
     {
@@ -240,7 +298,7 @@ public sealed class FinancialArrangementWorkbenchService(
             issues.Add(new("CurveStoreUnavailable", ArrangementDiagnosticSeverity.Error, "curvePins", "No curve store is configured, so pinned curves cannot be resolved."));
             return (curves, issues);
         }
-        var knowledgeCutoff = cutoff ?? new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddTicks(-1);
+        var knowledgeCutoff = cutoff ?? new DateTimeOffset(asOf.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         foreach (var pin in pins)
         {
             if (pin is null || pin.CurveId == Guid.Empty || pin.CurveVersionId == Guid.Empty)
