@@ -20,8 +20,8 @@ namespace Meridian.Storage.Ledger;
 /// </para>
 /// <para>
 /// A journal is <b>in effect</b> unless a reversal of it is itself in effect. Reversing a reversal
-/// therefore reinstates the original. Two untagged corrections can each cancel one journal (nothing
-/// prevents a second reviewed correction); the journal is then still reversed and the surplus stays a
+/// therefore reinstates the original. Posting refuses to take one journal back twice
+/// (<see cref="AlreadyReversedCode"/>), but books may hold two from before; the journal is then still reversed and the surplus stays a
 /// visible balance, rather than making the whole book, and other books' closes, unreadable.
 /// </para>
 /// <para>
@@ -32,6 +32,9 @@ namespace Meridian.Storage.Ledger;
 /// </remarks>
 internal sealed class LedgerCorrectionLineage
 {
+    /// <summary>Code of the refusal to take back a journal that a reversal or rebook has already taken back.</summary>
+    public const string AlreadyReversedCode = "ledger-journal.already-reversed";
+
     private static readonly string[] ReversalTags = [LedgerJournalReversal.ReversalOfTag, "reversalOfJournalEntryId"];
 
     private readonly IReadOnlyDictionary<Guid, LedgerJournalEntryRecord> _journals;
@@ -51,8 +54,7 @@ internal sealed class LedgerCorrectionLineage
             var tagged = TaggedReversalTarget(record);
             if (tagged is not null)
                 _tagged.Add(id);
-            var target = tagged ?? (record.PostingKind == LedgerPostingKindDto.Adjustment ? record.SourceJournalEntryId : null);
-            if (target is not { } predecessorId || predecessorId == Guid.Empty || predecessorId == id)
+            if (CorrectionTarget(record) is not { } predecessorId)
                 continue;
             if (!journals.TryGetValue(predecessorId, out var predecessor))
             {
@@ -63,7 +65,7 @@ internal sealed class LedgerCorrectionLineage
                 continue;
             }
 
-            if (tagged is not null || CancelsExactly(record.Entry, predecessor.Entry))
+            if (Reverses(record, predecessor))
                 _reversalOf[id] = _corrects[id] = predecessorId;
             else if (SourceEventType(record) is not { } type
                 || string.Equals(type, SourceEventType(predecessor), StringComparison.OrdinalIgnoreCase))
@@ -97,6 +99,42 @@ internal sealed class LedgerCorrectionLineage
     {
         ArgumentNullException.ThrowIfNull(journals);
         return new LedgerCorrectionLineage(ledgerBookId, journals);
+    }
+
+    /// <summary>The journal the record says it corrects, or null when it is not a correction.</summary>
+    public static Guid? CorrectionTarget(LedgerJournalEntryRecord record)
+    {
+        var target = TaggedReversalTarget(record)
+            ?? (record.PostingKind == LedgerPostingKindDto.Adjustment ? record.SourceJournalEntryId : null);
+        return target is { } id && id != Guid.Empty && id != record.Entry.JournalEntryId ? id : null;
+    }
+
+    /// <summary>Whether <paramref name="correction"/> reverses <paramref name="original"/>, rather than rebooking or adjusting it.</summary>
+    public static bool Reverses(LedgerJournalEntryRecord correction, LedgerJournalEntryRecord original)
+        => CorrectionTarget(correction) == original.Entry.JournalEntryId
+            && (TaggedReversalTarget(correction) is not null || CancelsExactly(correction.Entry, original.Entry));
+
+    /// <summary>
+    /// Whether <paramref name="correction"/> takes the whole of <paramref name="original"/> back: a reversal, or a
+    /// rebook, which posts the full inverse and its replacement as one journal.
+    /// </summary>
+    public static bool TakesBack(LedgerJournalEntryRecord correction, LedgerJournalEntryRecord original)
+    {
+        if (CorrectionTarget(correction) != original.Entry.JournalEntryId)
+            return false;
+        if (Reverses(correction, original))
+            return true;
+        var unmatched = correction.Entry.Lines.ToList();
+        foreach (var line in original.Entry.Lines)
+        {
+            var index = unmatched.FindIndex(candidate => candidate.Account == line.Account
+                && LedgerRetainedValueComparison.AmountsMatch(candidate.Debit, line.Credit)
+                && LedgerRetainedValueComparison.AmountsMatch(candidate.Credit, line.Debit));
+            if (index < 0)
+                return false;
+            unmatched.RemoveAt(index);
+        }
+        return true;
     }
 
     /// <summary>The journal in this population that <paramref name="journalId"/> reverses, or null.</summary>
@@ -179,7 +217,7 @@ internal sealed class LedgerCorrectionLineage
             return IntercompanyJournalCorrectionEvidence.IsExactInverse(correction, original);
         var correctionNet = Net(correction);
         return correctionNet.Count == originalNet.Count
-            && originalNet.All(pair => correctionNet.TryGetValue(pair.Key, out var amount) && amount == -pair.Value);
+            && originalNet.All(pair => correctionNet.TryGetValue(pair.Key, out var amount) && LedgerRetainedValueComparison.AmountsMatch(amount, -pair.Value));
     }
 
     private static Dictionary<LedgerAccount, decimal> Net(JournalEntry entry)

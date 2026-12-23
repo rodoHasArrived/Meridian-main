@@ -502,6 +502,70 @@ public sealed class MultiBookLedgerPostgresTests
         (await service.ClosePeriodAsync(fixture.PrimaryPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
     }
 
+    // One journal is taken back once at a time. A replay is harmless, a second reversal or a rebook is refused,
+    // and reversing the reversal makes the original correctable again.
+    [LedgerDatabaseFact]
+    public async Task SecondReversalOfAJournal_IsRefused_UntilTheFirstIsItselfReversed()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m);
+        await fixture.Store.AppendAsync(original);
+        var first = fixture.Correct(original.Entry);
+        await fixture.Store.AppendAsync(first);
+        await fixture.Store.AppendAsync(first);
+
+        var again = () => fixture.Store.AppendAsync(fixture.Correct(original.Entry));
+        await again.Should().ThrowAsync<LedgerValidationException>()
+            .WithMessage($"ledger-journal.already-reversed*{original.Entry.JournalEntryId:D}*{first.Entry.JournalEntryId:D}*");
+        var rebook = () => fixture.Store.AppendAsync(fixture.Correct(original.Entry, replacement: 105m));
+        await rebook.Should().ThrowAsync<LedgerValidationException>().WithMessage("ledger-journal.already-reversed*");
+        (await fixture.Store.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().HaveCount(2, "a refused correction retains nothing");
+
+        await fixture.Store.AppendAsync(fixture.Correct(first.Entry));
+        await fixture.Store.AppendAsync(fixture.Correct(original.Entry));
+    }
+
+    // A rebook already contains the full inverse (100 back, 105 posted). Reversing the original as well would
+    // leave 5 - 100 = -95 in the book; the rebook is what must be corrected.
+    [LedgerDatabaseFact]
+    public async Task ReversalOfARebookedJournal_IsRefused_AndTheRebookCanBeCorrected()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m);
+        await fixture.Store.AppendAsync(original);
+        var rebook = fixture.Correct(original.Entry, replacement: 105m);
+        await fixture.Store.AppendAsync(rebook);
+
+        var reverseOriginal = () => fixture.Store.AppendAsync(fixture.Correct(original.Entry));
+        await reverseOriginal.Should().ThrowAsync<LedgerValidationException>().WithMessage($"ledger-journal.already-reversed*{rebook.Entry.JournalEntryId:D}*");
+
+        await fixture.Store.AppendAsync(fixture.Correct(rebook.Entry));
+        await fixture.Store.AppendAsync(fixture.Correct(original.Entry));
+        var net = (await fixture.Store.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).SelectMany(record => record.Entry.Lines)
+            .Where(line => line.Account == Fixture.Investments).Sum(line => line.Debit - line.Credit);
+        net.Should().Be(0m);
+    }
+
+    [LedgerDatabaseFact]
+    public async Task ConcurrentReversalsOfAJournal_CommitExactlyOnce()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m);
+        await fixture.Store.AppendAsync(original);
+
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            try
+            { await fixture.Store.AppendAsync(fixture.Correct(original.Entry)); return true; }
+            catch (LedgerValidationException) { return false; }
+            // A loser that began before the winner committed fails serialization; its retry meets the refusal.
+            catch (Npgsql.PostgresException exception) when (exception.SqlState == Npgsql.PostgresErrorCodes.SerializationFailure) { return false; }
+        })));
+
+        attempts.Count(static committed => committed).Should().Be(1);
+        (await fixture.Store.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().HaveCount(2);
+    }
+
     // While a close holds the entity's postings, an append to any of its books is refused (not queued),
     // so nothing the required-event check read can change before the period transition commits.
     [LedgerDatabaseFact]
@@ -742,6 +806,30 @@ public sealed class MultiBookLedgerPostgresTests
             return new(journal, book.LedgerBookId, period.PeriodId, AccountingBasis: book.AccountingBasis,
                 AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: policyVersion,
                 SourceEventId: sourceEvent, LedgerBookId: book.LedgerBookId);
+        }
+
+        /// <summary>
+        /// A governed correction in the GAAP book: the inverse of <paramref name="corrects"/> and, for a rebook,
+        /// a replacement of <paramref name="replacement"/> between the same accounts. It carries no reversal tag.
+        /// </summary>
+        public LedgerJournalEntryWrite Correct(JournalEntry corrects, decimal? replacement = null)
+        {
+            var id = Guid.NewGuid();
+            var at = corrects.Timestamp.AddDays(1);
+            const string description = "Synthetic governed correction";
+            var lines = corrects.Lines.Select(line => new LedgerEntry(Guid.NewGuid(), id, at, line.Account, line.Credit, line.Debit,
+                description, line.Dimensions)).ToList();
+            if (replacement is { } amount)
+            {
+                lines.AddRange(corrects.Lines.Select(line => new LedgerEntry(Guid.NewGuid(), id, at, line.Account,
+                    line.Debit > 0m ? amount : 0m, line.Credit > 0m ? amount : 0m, description, line.Dimensions)));
+            }
+
+            return new(new JournalEntry(id, at, description, lines, new JournalEntryMetadata
+            { EffectiveDate = DateOnly.FromDateTime(at.UtcDateTime), IdempotencyKey = $"correction:{id:D}" }),
+                Gaap.LedgerBookId, GaapPeriod.PeriodId, AccountingBasis: Gaap.AccountingBasis, AccountingPolicyId: Gaap.AccountingPolicyId,
+                AccountingPolicyVersion: "synthetic-v1", SourceEventId: id, SourceJournalEntryId: corrects.JournalEntryId,
+                PostingKind: LedgerPostingKindDto.Adjustment, LedgerBookId: Gaap.LedgerBookId);
         }
 
         /// <summary>An authorized synthetic, forward-only policy revision.</summary>

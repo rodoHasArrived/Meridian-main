@@ -30,7 +30,7 @@ const SECTION_LABELS: Record<LedgerBasisBridgeSectionKind, string> = {
 
 const KIND_LABELS: Record<LedgerBasisDifferenceKind, string> = {
   Measurement: "Measurement", Classification: "Classification", RecognitionOrTiming: "Recognition/timing",
-  NotRecognized: "Not recognized", AwaitingPosting: "Awaiting posting", PeriodClose: "Period close", Unattributed: "Unexplained"
+  NotRecognized: "Not in declared policy", AwaitingPosting: "Awaiting posting", PeriodClose: "Period close", Unattributed: "Unexplained"
 };
 
 function basisLabel(basis: string): string {
@@ -100,6 +100,8 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
   const result = current?.result;
   const currency = result?.functionalCurrency ?? "";
   const awaiting = useMemo(() => result ? basisEventsAwaitingPosting(result) : [], [result]);
+  const outsidePolicy = useMemo(() => [...new Set((result?.lines ?? []).flatMap((line) => line.attributions)
+    .filter((attribution) => attribution.kind === "NotRecognized").map((attribution) => attribution.eventType ?? "Event"))].sort(), [result]);
 
   return (
     <section aria-label="Cross-basis reconciliation" className="min-w-0 max-w-full space-y-3 [contain:inline-size]">
@@ -147,6 +149,8 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                     </li>)}
                   </ul>
                 </>} /> : null}
+              {outsidePolicy.length > 0 ? <StatusBanner tone="info" title="Confirm events left out of a book's policy"
+                detail={`${outsidePolicy.join(", ")}: posted in one book, and not named in the other book's policy declaration. Confirm the omission is intended; if it is not, that book is missing a posting.`} /> : null}
               <DenseDataTable<LedgerBasisBridgeSection> rows={result.bridge} getRowId={(section) => section.section} maxVisibleRows={null}
                 ariaLabel="Cross-basis statement bridge"
                 caption={`${basisLabel(result.primary.accountingBasis)} to ${basisLabel(result.comparison.accountingBasis)} bridge · ${currency} · as of ${result.asOf}`}
@@ -157,15 +161,15 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                   { id: "measurement", label: "Measurement", numeric: true, render: (section) => amount(section.measurement) },
                   { id: "classification", label: "Classification", numeric: true, render: (section) => amount(section.classification) },
                   { id: "timing", label: "Recognition or timing", numeric: true, render: (section) => amount(section.recognitionOrTiming) },
-                  { id: "not-recognized", label: "Not recognized", numeric: true, render: (section) => amount(section.notRecognized) },
+                  { id: "not-recognized", label: "Not in declared policy", numeric: true, render: (section) => amount(section.notRecognized) },
                   { id: "awaiting", label: "Awaiting posting", numeric: true, render: (section) => amount(section.awaitingPosting) },
                   { id: "period-close", label: "Period close", numeric: true, render: (section) => amount(section.periodClose) },
                   { id: "residual", label: "Unexplained", numeric: true, render: (section) => amount(section.unexplainedResidual) },
                   { id: "comparison", label: "Comparison book", numeric: true, render: (section) => amount(section.comparisonTotal) }
                 ]} />
               <p className="text-xs text-muted-foreground">
-                When only one book carries an event, the other book's declared policy decides the column: not recognized if
-                its policy leaves the event out, awaiting posting if its policy requires it. Recognition or timing means there is
+                When only one book carries an event, the other book's declared policy decides the column: not in declared policy
+                if its policy leaves the event out, awaiting posting if its policy requires it. Recognition or timing means there is
                 no declaration that settles it, so neither is assumed. Period close is one book's closing entries moving income
                 into equity; it never changes net assets.
               </p>

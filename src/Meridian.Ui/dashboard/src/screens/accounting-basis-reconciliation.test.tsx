@@ -55,11 +55,13 @@ it("names an event a book's own policy requires but it has not posted, instead o
   expect(screen.queryByText("Every difference attributed")).not.toBeInTheDocument();
 });
 
-it("reports a declared non-recognition as attributed, not as a missing posting", async () => {
+it("asks for confirmation of an event left out of a book's policy, without calling it a missing posting", async () => {
   await compare(settledFixture("NotRecognized"));
   expect(screen.getByText("Every difference attributed")).toBeInTheDocument();
   expect(screen.queryByText("Postings missing from a book")).not.toBeInTheDocument();
-  expect(screen.getByRole("table", { name: "Cross-basis account reconciliation" })).toHaveTextContent("Not recognized 10.00");
+  expect(screen.getByRole("table", { name: "Cross-basis account reconciliation" })).toHaveTextContent("Not in declared policy 10.00");
+  expect(screen.getByText("Confirm events left out of a book's policy")).toBeInTheDocument();
+  expect(screen.getByText(/^synthetic\.fair-value-mark: posted in one book/)).toBeInTheDocument();
 });
 
 it("keeps an unexplained residual visible", async () => {

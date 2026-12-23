@@ -183,7 +183,10 @@ accounting-policy id and version, periods, close status and postings.
   `reversal.of`/`reversalOfJournalEntryId` tag, **or** when it is an `Adjustment` whose
   `SourceJournalEntryId` names a journal of the same book and its lines cancel that journal exactly on
   every account. Governed workbench corrections retain only the second form. A predecessor link alone is
-  not a reversal, because a rebook has one too. Reversing a reversal reinstates the original. A correction belongs to
+  not a reversal, because a rebook has one too. Reversing a reversal reinstates the original.
+  Posting refuses to reverse or rebook a journal that an earlier reversal or rebook, still in effect, already took back
+  (`ledger-journal.already-reversed`; correct the earlier one instead), under the audit-head lock every append takes, so concurrent reversals
+  cannot both commit. Books that already hold two keep them, and the comparison shows the surplus. A correction belongs to
   the event it corrects even though its command stamps its own draft id as source event, unless it is a
   non-reversing adjustment that retained a different `sourceEventType`.
   Manual journals stamp their own id, so two books' manual postings of one event are **not** matched. Their
@@ -200,7 +203,7 @@ accounting-policy id and version, periods, close status and postings.
   the account at different amounts), `Classification` (both posted the event, to different accounts), or
   a one-sided kind when only one book still carries the event. The other book's retained event-recognition
   declaration, for its policy in force on the event's date, settles which: `NotRecognized` (the declaration leaves
-  the event type out), `AwaitingPosting` (it requires the type, so the posting is missing or was reversed), or
+  the event type out; an omission may be an oversight, so the browser asks for it to be confirmed), `AwaitingPosting` (it requires the type, so the posting is missing or was reversed), or
   `RecognitionOrTiming` with an `UnsettledReason` when there is no declaration or no single retained event type,
   so neither is assumed. A book's closing entries (and their reversals on reopen) are `PeriodClose`: they roll
   temporary balances into equity and leave net assets unchanged, so closing one book before the other is no longer

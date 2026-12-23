@@ -58,7 +58,8 @@ public enum LedgerBasisDifferenceKindDto
 
     /// <summary>
     /// Only one book has an effective posting of this event, and the declaration of the other book for
-    /// the policy in force on the event's date does not name its type: a declared methodology difference.
+    /// the policy in force on the event's date does not name its type. That is read as outside the declared policy, but an omission may also be
+    /// an oversight, so clients name the event type for confirmation instead of presenting it as settled.
     /// </summary>
     NotRecognized = 5,
 
