@@ -113,7 +113,8 @@ credential editing still selects an already-owned connection.
    Binding and vault scope identify the intended owner; neither proves which upstream account a secret
    reaches. The brokerage gateways do not take their keys from this selection: the Alpaca gateway
    reads `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` and `ALPACA_TRADING_ENVIRONMENT` from the host's
-   environment. Account sync uses the selection only to refuse other connections. See
+   environment. Account sync of the selected connection uses those same host keys; sync of any other
+   Alpaca connection signs in with that connection's own saved credentials. See
    [Whether the running host uses the connection](#whether-the-running-host-uses-the-connection). Editing credentials does not hot-activate an already running collector. The retained
    selection pins the exact tenant, connection, external account and environment, with a unique
    selection identity. Deleting and recreating a connection ID for another account or environment
@@ -433,15 +434,16 @@ router skips what the provider does not declare.
 
 ### Whether the running host uses the connection
 
-The host runs one adapter per provider, so a second connection to the same provider can be saved
-and tested while nothing uses it. The table above the capabilities shows this for each path. The
+The host shares one adapter per provider, so a second connection to the same provider can be saved
+and tested while nothing uses it. Account sync for Alpaca is the exception: it can read several
+logins on one host. The table above the capabilities shows this for each path. The
 same answer is in the **In this running host** column of **Institution and related connections**,
 and in the `runtime` field of both reports.
 
 | Used for | How the host chooses |
 | --- | --- |
 | Market data | The connection whose credentials the running adapter was built with. |
-| Account sync | The connection selected for the provider in this host, in the environment the adapter reads. Sync refuses every other connection. |
+| Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
 | Orders | The gateway configured for execution, or Meridian's paper simulator. The selected connection is not consulted, and neither is whether the connection is enabled. |
 
 | State | Meaning |
@@ -450,6 +452,25 @@ and in the `runtime` field of both reports.
 | Not in use | Something else is used, or the path refuses this connection. The reason says which. |
 | Not confirmed | Nothing rules the connection out, but nothing proves the adapter acts for it. A brokerage adapter stays here until it connects and says which account it reached. |
 | Not run by this host | This host has no such path. |
+
+#### Syncing several logins at one broker
+
+To read two Alpaca accounts, or a paper and a live account, on one host:
+
+1. Save a brokerage connection for each login, with its external account and environment, and save
+   and test its credentials.
+2. Link each fund account to its connection when you link the brokerage account. The link takes the
+   connection's environment.
+3. Sync each fund account. Each keeps its own snapshot, history and failures, so one login failing
+   does not change the other.
+
+This is read-only. Orders still go to the one gateway configured for execution, with its own keys.
+Sync refuses a connection that is disabled, belongs to another tenant, was not set up for account
+data, or has no saved credentials, and never falls back to the host's keys. It discards the result
+if the keys reach a different account. Such a connection shows **Not confirmed** because nothing
+stays signed in between syncs. Account discovery still lists only the selected connection's
+accounts, so enter the account number of the others when you link them. Each login has its own rate
+limit at the broker.
 
 **In use** does not mean an order would be accepted: approvals, limits and readiness checks still
 apply. Reading the report connects to nothing.

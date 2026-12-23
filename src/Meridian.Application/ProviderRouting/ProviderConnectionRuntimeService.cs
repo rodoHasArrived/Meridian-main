@@ -36,7 +36,11 @@ public sealed record ProviderBrokerageRuntimeFacts(
     string? OrderGatewayId,
     bool OrderGatewayRegistered,
     string? OrderEnvironment,
-    ProviderRuntimeAccountMatch OrderAccount);
+    ProviderRuntimeAccountMatch OrderAccount)
+{
+    /// <summary>Whether sync signs in to an unselected connection with that connection's own saved credentials.</summary>
+    public bool SyncOpensPerConnection { get; init; }
+}
 
 /// <summary>
 /// Reads the brokerage adapters the host is running. Implemented by the host that composes them;
@@ -50,8 +54,9 @@ public interface IProviderRuntimeBindingSource
 
 /// <summary>
 /// Reports, for each path that could use a connection, whether this host's running adapter does.
-/// The host runs one adapter per provider family, so a second connection to a family can be saved
-/// and tested while nothing uses it. Each path chooses its adapter differently, so each is reported
+/// The host shares one adapter per provider family, so a second connection to a family can be saved
+/// and tested while nothing uses it. Account sync is the exception where the host can open one login
+/// per connection. Each path chooses its adapter differently, so each is reported
 /// on its own: market data by the credential the instance was built from, account sync by the
 /// selected connection, and orders by the configured gateway and the account it is connected to.
 /// </summary>
@@ -152,6 +157,10 @@ public sealed class ProviderConnectionRuntimeService(
                 "This provider has no connection selection, so its one sync adapter is not tied to this connection.", facts.SyncEnvironment);
         }
 
+        if (facts.SyncOpensPerConnection
+            && !ConnectionBrokerageSyncRules.IsHostSelected(config, family, connection.ConnectionId))
+            return DescribeOwnLogin(config, connection, family);
+
         ProviderCredentialScope? selected;
         try
         {
@@ -205,6 +214,24 @@ public sealed class ProviderConnectionRuntimeService(
                 "This connection is selected and account sync accepts it. The adapter loads its own keys, so which account they reach is not known until it connects.",
                 facts.SyncEnvironment)
         };
+    }
+
+    // Nothing stays signed in between syncs, so there is no running adapter to prove which account
+    // the saved keys reach. Each sync checks that itself.
+    private static ProviderConnectionRuntimePathDto DescribeOwnLogin(AppConfig config, ProviderConnectionConfig connection, string family)
+    {
+        try
+        {
+            var scope = ConnectionBrokerageSyncRules.RequireScope(config, family, connection.ConnectionId, connection.TenantId);
+            return new(AccountSync, NotConfirmed,
+                "Account sync signs in with this connection's own saved credentials each time it runs, and refuses the result if they reach a different account.",
+                scope.Environment);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            return new(AccountSync, NotServed,
+                "Account sync refuses this connection: it must be a brokerage connection set up for account data, with an owner, an external account and an environment.");
+        }
     }
 
     // Orders do not consult the selected connection or whether it is enabled. The account the

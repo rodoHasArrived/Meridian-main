@@ -20,7 +20,7 @@ using Xunit;
 namespace Meridian.Tests.Application.ProviderRouting;
 
 /// <summary>
-/// The host runs one adapter per provider family. An operator with two logins at one broker, or a
+/// The host shares one adapter per provider family. An operator with two logins at one broker, or a
 /// paper and a live connection, must be able to see which one the running host uses. The host
 /// tests run the hosted gateway registration with a stubbed broker, because what they hold is how
 /// the real sync and order paths choose an adapter.
@@ -48,8 +48,9 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
 
         PathOf(reports, "fund-1", "AccountSync").State.Should().Be("Serving");
         PathOf(reports, "fund-1", "OrderRouting").State.Should().Be("Serving");
-        PathOf(reports, "fund-2", "AccountSync").State.Should().Be("ConfiguredNotServed");
-        PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("'fund-1'");
+        // Sync signs in to the second login with its own keys, but nothing running proves whose they are.
+        PathOf(reports, "fund-2", "AccountSync").State.Should().Be("NotConfirmed");
+        PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("own saved credentials");
         PathOf(reports, "fund-2", "OrderRouting").State.Should().Be("ConfiguredNotServed");
     }
 
@@ -68,8 +69,32 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         PathOf(reports, "fund-2", "AccountSync").State.Should().Be("ConfiguredNotServed");
         PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("a different account");
         PathOf(reports, "fund-2", "OrderRouting").State.Should().Be("ConfiguredNotServed");
-        PathOf(reports, "fund-1", "AccountSync").State.Should().Be("ConfiguredNotServed");
+        PathOf(reports, "fund-1", "AccountSync").State.Should().Be("NotConfirmed");
         PathOf(reports, "fund-1", "OrderRouting").State.Should().Be("Serving");
+    }
+
+    // Where a broker's sync cannot be opened per connection, the selection still excludes the rest.
+    [Fact]
+    public async Task Sync_OneLoginPerProvider_NamesTheConnectionThatHasIt()
+    {
+        var store = await SaveAsync(selected: "fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+
+        var sync = PathOf(await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same)), "fund-2", "AccountSync");
+
+        sync.State.Should().Be("ConfiguredNotServed");
+        sync.Reason.Should().Contain("'fund-1'");
+    }
+
+    [Theory]
+    [InlineData(false, ProviderConnectionType.Brokerage, "PA-1")]
+    [InlineData(true, ProviderConnectionType.Brokerage, null)]
+    public async Task Sync_OwnLoginThatSyncWouldRefuse_IsNotServed(bool enabled, ProviderConnectionType type, string? account)
+    {
+        var store = await SaveAsync(selected: null,
+            Alpaca("fund-1", account!) with { Enabled = enabled, ConnectionType = type });
+        await using var host = Host(accountNumber: "PA-1", LiveOrdersTo("alpaca"));
+
+        PathOf(await ReportAsync(store, host), "fund-1", "AccountSync").State.Should().Be("ConfiguredNotServed");
     }
 
     [Fact]

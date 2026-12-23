@@ -778,6 +778,15 @@ from `BrokerageConfiguration` and the account the gateway is connected to. The c
 supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
+`IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
+account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
+sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.
+`ConnectionBrokerageSyncRules` decides which connections qualify; a missing record never falls back
+to host-wide credentials. The host-selected connection keeps the shared adapter. The source returns
+no order gateway, and it is registered with the hosted gateways, so a host that composes no
+brokerage sync has none. Only Alpaca is supported: Interactive Brokers is session-backed and the
+Robinhood adapter is configured for the whole host. Account discovery is not yet per connection.
+
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the
 family's adapter registered it, or, for account relationships no adapter describes, when the

@@ -1,0 +1,271 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using FluentAssertions;
+using Meridian.Application.ProviderRouting;
+using Meridian.Application.UI;
+using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
+using Meridian.DataIntegration.Credentials;
+using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.ProviderSdk;
+using Meridian.Tests.Ui;
+using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+using ConfigStore = Meridian.Application.UI.ConfigStore;
+
+namespace Meridian.Tests.Application.ProviderRouting;
+
+/// <summary>
+/// An operator with two logins at one broker syncs both into their own fund accounts. The tests run
+/// the hosted gateway registration, the real vault and the real sync against a stubbed broker that
+/// answers by API key, because what they hold is whose keys each read uses.
+/// </summary>
+[Collection(AlpacaCredentialEnvironmentCollection.Name)]
+public sealed class ConnectionBrokerageSyncTests : IDisposable
+{
+    private const string Tenant = "tenant-a";
+    private const string HostKey = "host-key";
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "connection-brokerage-sync", Guid.NewGuid().ToString("N"));
+    private readonly BrokerStub _broker = new();
+
+    public ConnectionBrokerageSyncTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fund-1")]
+    public async Task TwoLogins_SyncIntoTwoFundAccounts_WithSeparateSnapshots(string? selected)
+    {
+        await using var host = await HostAsync(selected, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        // The host's own keys are what the selected connection's sync uses.
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var first = await LinkAsync(host, "fund-1", "PA-1");
+        var second = await LinkAsync(host, "fund-2", "PA-2");
+
+        (await SyncAsync(host, first)).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+        (await SyncAsync(host, second)).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+
+        var one = (await Sync(host).GetActivityAsync(first))!;
+        var two = (await Sync(host).GetActivityAsync(second))!;
+        (one.Balance!.Equity, one.Link.ConnectionId, one.Link.ExternalAccountId).Should().Be((100m, "fund-1", "PA-1"));
+        (two.Balance!.Equity, two.Link.ConnectionId, two.Link.ExternalAccountId).Should().Be((200m, "fund-2", "PA-2"));
+        one.RawSnapshotPath.Should().NotBe(two.RawSnapshotPath);
+        _broker.Requests.Select(request => request.Key).Distinct().Should()
+            .BeEquivalentTo(selected is null ? ["key-fund-1", "key-fund-2"] : new[] { HostKey, "key-fund-2" });
+        _broker.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task OneLoginFails_TheOtherIsUntouched_AndTheFailedOneKeepsItsLastGoodState()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var first = await LinkAsync(host, "fund-1", "PA-1");
+        var second = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, first);
+        await SyncAsync(host, second);
+        var before = await File.ReadAllTextAsync((await Sync(host).GetActivityAsync(first))!.ProjectionPath);
+
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        var failed = await SyncAsync(host, second);
+
+        failed.PortfolioReceived.Should().BeFalse();
+        failed.Health.Should().NotBe(WorkstationBrokerageSyncHealth.Healthy);
+        (await Sync(host).GetActivityAsync(second))!.Balance!.Equity.Should().Be(200m);
+        (await File.ReadAllTextAsync((await Sync(host).GetActivityAsync(first))!.ProjectionPath)).Should().Be(before);
+        (await SyncAsync(host, first)).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+    }
+
+    [Fact]
+    public async Task PaperAndLiveSideBySide_EachReadsItsOwnBrokerAddress()
+    {
+        await using var host = await HostAsync("paper", Alpaca("paper", "PA-1"),
+            Alpaca("live", "LA-1") with { CredentialEnvironment = "live", ConnectionMode = ProviderConnectionMode.Live });
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "live", "LA-1", 900m, "live");
+        var paper = await LinkAsync(host, "paper", "PA-1");
+        var live = await LinkAsync(host, "live", "LA-1");
+
+        (await SyncAsync(host, paper)).Environment.Should().Be("paper");
+        var status = await SyncAsync(host, live);
+
+        status.Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+        status.Environment.Should().Be("live", "the link takes the connection's environment, not the shared adapter's");
+        _broker.Requests.Where(request => request.Key == "key-live").Should().OnlyContain(request => request.Host == "api.alpaca.markets");
+        _broker.Requests.Where(request => request.Key == HostKey).Should().OnlyContain(request => request.Host == "paper-api.alpaca.markets");
+    }
+
+    [Theory]
+    [InlineData("other-tenant")]
+    [InlineData("no-tenant")]
+    [InlineData("disabled")]
+    [InlineData("data-only")]
+    [InlineData("no-saved-keys")]
+    public async Task ConnectionThatMayNotBeRead_NeverReachesTheBroker(string problem)
+    {
+        var connection = Alpaca("fund-2", "PA-2");
+        await using var host = await HostAsync("fund-1", Alpaca("fund-1", "PA-1"), connection);
+        _broker.Accounts[HostKey] = ("PA-2", 1m); // Host keys that would work must still not be used.
+        if (problem != "no-saved-keys")
+            await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        await ChangeAsync(host, problem switch
+        {
+            "disabled" => connection with { Enabled = false },
+            "data-only" => connection with { ConnectionType = ProviderConnectionType.DataVendor },
+            _ => connection
+        });
+
+        var status = await Sync(host).RunSyncAsync(account,
+            passportTenantId: problem switch { "other-tenant" => "tenant-b", "no-tenant" => null, _ => Tenant });
+
+        status.Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        _broker.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SavedKeysReachAnotherAccount_NothingIsRetained()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        _broker.Accounts["key-fund-2"] = ("PA-9", 999m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+
+        var status = await SyncAsync(host, account);
+
+        (status.PortfolioReceived, status.ActivityReceived).Should().Be((false, false));
+        (await Sync(host).GetActivityAsync(account))!.Balance.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ConnectionDisabledDuringTheRead_ResultIsDiscarded()
+    {
+        var connection = Alpaca("fund-2", "PA-2");
+        await using var host = await HostAsync(null, connection);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        _broker.OnPositions = () => ChangeAsync(host, connection with { Enabled = false });
+
+        (await SyncAsync(host, account)).Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+
+        (await Sync(host).GetActivityAsync(account)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Orders_StillHaveOneGateway_WithTheHostsKeys()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        var before = host.GetRequiredKeyedService<IBrokerageGateway>("alpaca");
+
+        await SyncAsync(host, account);
+
+        host.GetRequiredKeyedService<IBrokerageGateway>("alpaca").Should().BeSameAs(before)
+            .And.BeSameAs(host.GetRequiredService<AlpacaBrokerageGateway>());
+        before.IsConnected.Should().BeFalse();
+        host.GetRequiredService<IConnectionBrokerageSyncSource>().Supports("ibkr").Should().BeFalse();
+    }
+
+    // ---- Helpers ----
+
+    private static BrokeragePortfolioSyncService Sync(IServiceProvider host) => host.GetRequiredService<BrokeragePortfolioSyncService>();
+
+    private static Task<WorkstationBrokerageSyncStatusDto> SyncAsync(IServiceProvider host, Guid account)
+        => Sync(host).RunSyncAsync(account, passportTenantId: Tenant);
+
+    private static async Task<Guid> LinkAsync(IServiceProvider host, string connectionId, string externalAccountId)
+    {
+        var id = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(id,
+            AccountTypeDto.Brokerage, id.ToString("N"), "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        (await Sync(host).LinkAccountAsync(id, new("alpaca", externalAccountId, ConnectionId: connectionId), tenantId: Tenant))
+            .Should().NotBeNull();
+        return id;
+    }
+
+    private async Task SaveKeysAsync(IServiceProvider host, string connectionId, string account, decimal equity, string environment = "paper")
+    {
+        _broker.Accounts[$"key-{connectionId}"] = (account, equity);
+        await host.GetRequiredService<IScopedProviderCredentialStore>().SaveScopedAsync(
+            new ProviderCredentialSaveRequest("alpaca", new Dictionary<string, string?>
+            {
+                ["KeyId"] = $"key-{connectionId}",
+                ["SecretKey"] = "synthetic-secret"
+            }, environment), new ProviderCredentialScope(Tenant, connectionId, account, environment));
+    }
+
+    private static Task ChangeAsync(IServiceProvider host, ProviderConnectionConfig changed)
+        => host.GetRequiredService<ConfigStore>().UpdateRequiredAsync(config => (config with
+        {
+            ProviderConnections = config.ProviderConnections! with
+            {
+                Connections = config.ProviderConnections.Connections!
+                    .Select(connection => connection.ConnectionId == changed.ConnectionId ? changed : connection).ToArray()
+            }
+        }, true));
+
+    private async Task<ServiceProvider> HostAsync(string? selected, params ProviderConnectionConfig[] connections)
+    {
+        var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
+        await store.SaveAsync(new AppConfig(DataRoot: _root, ProviderConnections: new ProviderConnectionsConfig(Connections: connections)));
+        var vault = new FileProviderCredentialStore(_root);
+        if (selected is not null)
+            await new ProviderRuntimeCredentialService(store, vault).BindAsync("alpaca", selected, Tenant);
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(store);
+        services.AddSingleton<IScopedProviderCredentialStore>(vault);
+        // A separate service, so the selection reads as made before this host started.
+        services.AddSingleton(new ProviderRuntimeCredentialService(store, vault));
+        services.AddSingleton<IHttpClientFactory>(_broker);
+        services.AddSingleton<IFundAccountService, InMemoryFundAccountService>();
+        services.AddSingleton(sp => new AlpacaBrokerageGateway(sp.GetRequiredService<IHttpClientFactory>(), new AlpacaOptions(),
+            NullLogger<AlpacaBrokerageGateway>.Instance, credentials: new(HostKey, "synthetic-secret", "paper", true)));
+        services.AddHostedBrokerageGateways();
+        services.AddSingleton(new BrokeragePortfolioSyncOptions(Path.Combine(_root, "sync"), TimeSpan.FromHours(1), "alpaca"));
+        services.AddSingleton<BrokeragePortfolioSyncService>();
+        return services.BuildServiceProvider();
+    }
+
+    private static ProviderConnectionConfig Alpaca(string id, string account)
+        => new(id, "alpaca", id, ConnectionType: ProviderConnectionType.Brokerage, ConnectionMode: ProviderConnectionMode.Paper,
+            ExternalAccountId: account, TenantId: Tenant, CredentialEnvironment: "paper");
+
+    /// <summary>Answers for the account the API key belongs to; an unknown key is refused.</summary>
+    private sealed class BrokerStub : HttpMessageHandler, IHttpClientFactory
+    {
+        public ConcurrentDictionary<string, (string Account, decimal Equity)> Accounts { get; } = new();
+        public ConcurrentQueue<(string Key, string Host, HttpMethod Method)> Requests { get; } = new();
+        public Func<Task>? OnPositions { get; set; }
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var key = request.Headers.GetValues("APCA-API-KEY-ID").Single();
+            Requests.Enqueue((key, request.RequestUri!.Host, request.Method));
+            if (!Accounts.TryGetValue(key, out var account))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            var path = request.RequestUri.AbsolutePath;
+            if (path == "/v2/positions" && OnPositions is { } change)
+                await change();
+            var equity = account.Equity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var body = path == "/v2/account"
+                ? $$"""{"id":"uuid-{{account.Account}}","account_number":"{{account.Account}}","status":"ACTIVE","currency":"USD","cash":"{{equity}}","equity":"{{equity}}","buying_power":"{{equity}}","trading_blocked":false,"account_blocked":false,"transfers_blocked":false}"""
+                : "[]";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+}
