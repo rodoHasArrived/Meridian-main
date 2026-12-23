@@ -1,3 +1,6 @@
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+
 export interface HistoryLoadLink {
   symbols: string;
   provider: string | null;
@@ -31,4 +34,26 @@ export function readHistoryLoadLink(search: string): HistoryLoadLink | null {
     provider: PROVIDER.test(provider) ? provider : null,
     remainingSearch: remaining ? `?${remaining}` : ""
   };
+}
+
+/**
+ * Opens the backfill form filled in when setup links to it, and returns the view model unchanged.
+ * Nothing is fetched or stored until the operator previews and submits the form. The parameters are
+ * dropped so a reload does not reopen it.
+ */
+export function useHistoryLoadLink<T extends {
+  workstream: string;
+  openSymbolBackfill: (symbol: string, provider?: string | null) => void;
+}>(vm: T, loaded: boolean): T {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const { openSymbolBackfill, workstream } = vm;
+  const ready = loaded && workstream === "backfills";
+  useEffect(() => {
+    const link = ready ? readHistoryLoadLink(search) : null;
+    if (!link) return;
+    openSymbolBackfill(link.symbols, link.provider);
+    navigate({ pathname, search: link.remainingSearch }, { replace: true });
+  }, [navigate, openSymbolBackfill, pathname, ready, search]);
+  return vm;
 }
