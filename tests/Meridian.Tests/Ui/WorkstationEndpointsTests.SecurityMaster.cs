@@ -42,16 +42,37 @@ namespace Meridian.Tests.Ui;
 
 public sealed partial class WorkstationEndpointsTests
 {
-    [Fact]
-    public async Task MapWorkstationEndpoints_SecurityMasterSearch_ShouldRequireQuery()
+    [Theory]
+    [InlineData("", null, 25, 0, true)]
+    [InlineData("?query=%20&assetClass=Bond&take=500&skip=100&activeOnly=false", "Bond", 100, 100, false)]
+    public async Task MapWorkstationEndpoints_SecurityMasterSearch_BrowsesWithoutQuery(
+        string queryString, string? assetClass, int take, int skip, bool activeOnly)
+    {
+        var queryService = Substitute.For<ISecurityMasterQueryService>();
+        queryService.SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SecuritySummaryDto>>(
+                [new(Guid.NewGuid(), "Bond", SecurityStatusDto.Active, "Acme 5% 2031", "Isin:US0000000001", "USD", 1)]));
+        await using var app = await CreateAppAsync(services => services.AddSingleton(queryService));
+
+        using var rows = await ReadJsonAsync(
+            app.GetTestClient(), $"/api/workstation/security-master/securities{queryString}");
+
+        rows.RootElement.GetArrayLength().Should().Be(1);
+        await queryService.Received(1).SearchAsync(
+            new SecuritySearchRequest(string.Empty, take, skip, activeOnly) { AssetClass = assetClass },
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("?assetClass=Bnod")]
+    [InlineData("?skip=-1")]
+    public async Task MapWorkstationEndpoints_SecurityMasterSearch_RejectsInvalidFilters(string queryString)
     {
         await using var app = await CreateAppAsync(services =>
-        {
-            services.AddSingleton<ISecurityMasterQueryService>(new StubSecurityMasterQueryService());
-        });
+            services.AddSingleton<ISecurityMasterQueryService>(new StubSecurityMasterQueryService()));
 
-        var client = app.GetTestClient();
-        var response = await client.GetAsync("/api/workstation/security-master/securities");
+        using var response = await app.GetTestClient().GetAsync($"/api/workstation/security-master/securities{queryString}");
+
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
