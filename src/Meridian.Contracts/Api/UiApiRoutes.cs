@@ -910,6 +910,17 @@ public static class UiApiRoutes
     public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
     public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
 
+    // File-based open-lot exchange: stages are evidence; tie-out, comparison and export are read-only
+    public const string PortfolioLotExchangeProfiles = "/api/portfolio/lot-exchange/profiles";
+    public const string PortfolioLotExchangeProfile = "/api/portfolio/lot-exchange/profiles/{profileId}";
+    public const string PortfolioLotExchangeStages = "/api/portfolio/lot-exchange/stages";
+    public const string PortfolioLotExchangeStage = "/api/portfolio/lot-exchange/stages/{stageId}";
+    public const string PortfolioLotExchangeStageRejectionsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/rejections.csv";
+    public const string PortfolioLotExchangeStageLotsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/lots.csv";
+    public const string PortfolioLotExchangeStageLotsXlsx = "/api/portfolio/lot-exchange/stages/{stageId}/lots.xlsx";
+    public const string PortfolioLotExchangeTieOuts = "/api/portfolio/lot-exchange/tie-outs";
+    public const string PortfolioLotExchangeComparisons = "/api/portfolio/lot-exchange/comparisons";
+
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";

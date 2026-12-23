@@ -193,6 +193,61 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
         unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task LotWorkflow_StagesTiesOutAndExportsOverHttpAndIsClosedToOthers()
+    {
+        const string lots = "schema_version,account_id,as_of_date,instrument_id_type,instrument_id,lot_id,acquisition_date,holding_period_start,quantity,cost_per_unit,cost_total,currency\n"
+            + "1,ACCT-001,2026-12-09,TICKER,AAPL,L-1,2024-01-05,,100,,1000.00,USD\n1,ACCT-001,2026-12-09,TICKER,AAPL,L-2,2026-12-02,,10,,105.00,USD\n";
+        var stages = UiApiRoutes.PortfolioLotExchangeStages + $"?profileId={LotExchangeSchema.CanonicalProfileId}&fileName=lots.csv";
+        string stageId;
+        await using (var app = await CreateAppAsync())
+        {
+            var client = app.GetTestClient();
+            await StageHoldingsAsync(client, "2026-12-09", "110", "0");
+            stageId = (string)(await SendAsync(client, HttpMethod.Post, stages, lots))["stageId"]!;
+        }
+
+        await using (var app = await CreateAppAsync())
+        {
+            var client = app.GetTestClient();
+            var listed = (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeStages))["stages"]!.AsArray().Single()!;
+            ((string)listed["stageId"]!).Should().Be(stageId);
+            var holdings = (string)(await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioHoldingsMigrationStages))["stages"]!.AsArray().Single()!["stageId"]!;
+            // 100 + 10 = 110 units; the snapshot states no cost, so cost cannot be tied out.
+            var report = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeTieOuts + $"?lotStageId={stageId}&holdingsStageId={holdings}");
+            ((string)report["status"]!).Should().Be("NotComparable");
+            ((string)report["lines"]!.AsArray().Single()!["quantityStatus"]!).Should().Be("Matched");
+
+            using var csv = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsCsv, stageId));
+            csv.Headers.GetValues("X-Meridian-Exchange-Schema").Should().Equal("meridian.open-lots/1");
+            (await csv.Content.ReadAsStringAsync()).Should().Be(lots);
+            using var workbook = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsXlsx, stageId));
+            workbook.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var unstated = await client.GetAsync(UiApiRoutes.PortfolioLotExchangeComparisons + $"?sourceStageId={stageId}&destinationStageId={stageId}");
+            unstated.StatusCode.Should().Be(HttpStatusCode.BadRequest, "how lots are paired is always stated");
+
+            // Kestrel refuses a header with other characters, which made such a file impossible to export.
+            var umlaut = (string)(await SendAsync(client, HttpMethod.Post, stages, lots.Replace("currency\n", "currency,W\u00e4hrung\n").Replace("USD\n", "USD,EUR\n")))["stageId"]!;
+            using var named = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsCsv, umlaut));
+            named.Headers.GetValues("X-Meridian-Exchange-Omitted-Fields").Should().Equal("unmapped source columns: W\\u00E4hrung");
+
+            // One unit more than a decimal can hold: refused with a reason, not a server error.
+            var largest = (string)(await StageHoldingsAsync(client, "2026-12-09", "79228162514264337593543950335", "1"))["stageId"]!;
+            var shorted = (string)(await SendAsync(client, HttpMethod.Post, stages, lots.Replace(",100,,1000.00", ",-100,,1000.00")))["stageId"]!;
+            using var overflow = await client.GetAsync(UiApiRoutes.PortfolioLotExchangeTieOuts + $"?lotStageId={shorted}&holdingsStageId={largest}");
+            overflow.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        }
+
+        await using (var other = await CreateAppAsync(company: "company-b"))
+        {
+            using var foreign = await other.GetTestClient().GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStage, stageId));
+            foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        await using var denied = await CreateAppAsync(UserPermission.ViewStrategies);
+        using var refused = await denied.GetTestClient().GetAsync(UiApiRoutes.PortfolioLotExchangeStages);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private static string Stage(string route, string stageId) => route.Replace("{stageId}", stageId, StringComparison.Ordinal);
 
     private static Task<JsonNode> RetentionAsync(HttpClient client, string stageId)
@@ -235,6 +290,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             builder.Services.AddSingleton(resolver);
         builder.Services.AddSingleton<HoldingsMigrationService>();
         builder.Services.AddSingleton<AccountActivityExchangeService>();
+        builder.Services.AddSingleton<LotExchangeService>();
         builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
             _ => RateLimitPartition.GetNoLimiter("test")));
         var app = builder.Build();
@@ -250,6 +306,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
         app.UseRateLimiter();
         app.MapHoldingsMigrationEndpoints();
         app.MapAccountActivityExchangeEndpoints();
+        app.MapLotExchangeEndpoints();
         await app.StartAsync();
         return app;
     }

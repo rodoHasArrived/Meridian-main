@@ -371,6 +371,7 @@ export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 export * from "./workstation-endpoints.obligation-agenda";
 export * from "./workstation-endpoints.activity-exchange";
+export * from "./workstation-endpoints.lot-exchange";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,

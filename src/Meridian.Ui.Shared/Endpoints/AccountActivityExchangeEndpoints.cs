@@ -34,6 +34,7 @@ public static class AccountActivityExchangeEndpoints
             catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
             catch (JsonException) { return Results.Problem("The activity-exchange request is malformed.", statusCode: 400); }
             catch (InvalidDataException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+            catch (OverflowException) { return Results.Problem("The quantities or amounts are too large to be totalled exactly.", statusCode: 422); }
             catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
         });
 
@@ -178,10 +179,7 @@ public static class AccountActivityExchangeEndpoints
 
     private static IResult Csv(HttpContext context, HoldingsExportResult export)
     {
-        context.Response.Headers["X-Meridian-Exchange-Schema"] = $"{export.SchemaId}/{export.SchemaVersion}";
-        context.Response.Headers["X-Meridian-Exchange-Content-Hash"] = export.ContentHash;
-        context.Response.Headers["X-Meridian-Exchange-Omitted-Fields"] = export.OmittedFields.Count == 0
-            ? "none" : string.Join("; ", export.OmittedFields);
+        ExchangeExportHeaders.Write(context, export);
         return Results.Text(export.Csv, "text/csv");
     }
 }

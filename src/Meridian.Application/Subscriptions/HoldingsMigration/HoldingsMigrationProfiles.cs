@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -42,16 +41,8 @@ public static partial class HoldingsMigrationProfiles
             errors.Add("A source-system namespace (1-64 characters) is required.");
         if (profile.Delimiter is '"' or '\r' or '\n' or '\0')
             errors.Add("The delimiter cannot be a quote, line break or null character.");
-        try
-        {
-            _ = DateOnly.MinValue.ToString(profile.DateFormat, CultureInfo.InvariantCulture);
-            if (string.IsNullOrWhiteSpace(profile.DateFormat))
-                errors.Add("A date format is required.");
-        }
-        catch (FormatException)
-        {
-            errors.Add("The date format is not a valid .NET exact date format.");
-        }
+        if (ExchangeDateFormat.Problem(profile.DateFormat) is { } dateProblem)
+            errors.Add(dateProblem);
 
         var columns = profile.Columns ?? new Dictionary<string, string>();
         var constants = profile.Constants ?? new Dictionary<string, string>();

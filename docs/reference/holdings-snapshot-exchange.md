@@ -93,9 +93,12 @@ their limits are the same as in the
 
 ## Not covered
 
-Lot-level holdings, multi-account files, FX conversion, non-equity openings and
+Multi-account files, FX conversion, non-equity openings and
 non-ticker instrument resolution.
 
 Transaction history after an opening snapshot travels in the
 [account activity exchange](account-activity-exchange.md), whose roll-forward checks that an opening
 stage plus the supplied activity explains a closing stage.
+
+The lots behind these positions, with their acquisition dates and costs, travel in the
+[open lot exchange](open-lot-exchange.md), which ties them to a snapshot of the same date.
