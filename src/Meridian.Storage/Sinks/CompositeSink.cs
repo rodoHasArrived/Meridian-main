@@ -33,14 +33,21 @@ public sealed record SinkHealth(
     DateTimeOffset LastFailureTime,
     DateTimeOffset? CircuitResetTime,
     long TotalFailures
-);
+)
+{
+    /// <summary>Events recorded for this sink that it has not stored yet.</summary>
+    public long UndeliveredEvents { get; init; }
+}
 
 /// <summary>
 /// Determines how the composite sink behaves when one or more child sinks fail.
 /// </summary>
 public enum FailurePolicy : byte
 {
-    /// <summary>Continue writing to remaining healthy sinks when one fails (default).</summary>
+    /// <summary>
+    /// Continue writing to remaining healthy sinks when one fails (default). With a backlog
+    /// directory configured, what the failed sink missed is recorded and delivered to it later.
+    /// </summary>
     ContinueOnPartialFailure,
 
     /// <summary>Throw if any sink fails an append or cannot be written because its circuit is open.</summary>
@@ -52,11 +59,23 @@ public enum FailurePolicy : byte
 /// (e.g., JSONL + Parquet simultaneously) without modifying the EventPipeline.
 /// Includes per-sink circuit breaker health tracking to avoid hammering
 /// a persistently failing sink.
+/// <para>
+/// Under <see cref="FailurePolicy.ContinueOnPartialFailure"/> a successful <see cref="FlushAsync"/>
+/// lets the caller commit and truncate its write-ahead log, including events a failing child never
+/// stored. Give the composite a backlog directory whenever its caller does that: each child's
+/// missed events are then recorded durably before the flush succeeds, and redelivered once the
+/// child accepts writes again, in this run or after a restart. Without one, missed events are only
+/// counted. Redelivery is at least once and does not preserve order relative to newer events.
+/// </para>
 /// </summary>
-public sealed class CompositeSink : IStorageSink
+public sealed class CompositeSink : IRecoverableStorageSink
 {
+    // Redelivery runs inside a flush, which the pipeline's consumer waits for.
+    private static readonly TimeSpan RedeliveryBudget = TimeSpan.FromSeconds(5);
+
     private readonly IReadOnlyList<IStorageSink> _sinks;
     private readonly string[] _sinkTypeNames;
+    private readonly string[] _sinkLabels;
     private readonly ILogger<CompositeSink> _logger;
     private readonly int _maxConsecutiveFailures;
     private readonly TimeSpan _circuitResetTimeout;
@@ -76,6 +95,54 @@ public sealed class CompositeSink : IStorageSink
         public readonly bool[] Succeeded = new bool[sinkCount];
     }
 
+    // One entry per child when a backlog directory is configured, otherwise null.
+    private readonly ChildDelivery[]? _deliveries;
+    private readonly SemaphoreSlim _flushGate = new(1, 1);
+
+    // Appends that some child took but whose missed copies could not be recorded. Zero in normal
+    // operation, which keeps the _appendProgress lookup off the hot path.
+    private int _interruptedAppends;
+
+    private sealed class ChildDelivery(SinkBacklog backlog)
+    {
+        public readonly SinkBacklog Backlog = backlog;
+        public DateTimeOffset NextRedelivery;
+
+        // Events the child accepted since its last successful flush. Accepting is not storing:
+        // if its circuit opens before the next flush, these must be recorded too.
+        private readonly Lock _sync = new();
+        private List<MarketEvent> _unflushed = [];
+
+        public void Accepted(MarketEvent evt)
+        {
+            lock (_sync)
+                _unflushed.Add(evt);
+        }
+
+        public List<MarketEvent> TakeUnflushed()
+        {
+            lock (_sync)
+            {
+                if (_unflushed.Count == 0)
+                    return [];
+                var taken = _unflushed;
+                _unflushed = [];
+                return taken;
+            }
+        }
+
+        public void Restore(List<MarketEvent> events)
+        {
+            if (events.Count == 0)
+                return;
+            lock (_sync)
+            {
+                events.AddRange(_unflushed);
+                _unflushed = events;
+            }
+        }
+    }
+
     /// <summary>
     /// Per-sink circuit breaker (shared <see cref="CircuitBreaker"/> primitive), indexed by
     /// sink position in <see cref="_sinks"/>.
@@ -88,7 +155,8 @@ public sealed class CompositeSink : IStorageSink
         int maxConsecutiveFailures = 5,
         TimeSpan? circuitResetTimeout = null,
         FailurePolicy failurePolicy = FailurePolicy.ContinueOnPartialFailure,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        string? backlogDirectory = null)
     {
         _sinks = sinks?.ToList() ?? throw new ArgumentNullException(nameof(sinks));
         _logger = logger ?? NullLogger<CompositeSink>.Instance;
@@ -111,11 +179,28 @@ public sealed class CompositeSink : IStorageSink
         };
 
         _sinkTypeNames = new string[_sinks.Count];
+        _sinkLabels = new string[_sinks.Count];
         _breakers = new CircuitBreaker[_sinks.Count];
         for (var i = 0; i < _sinks.Count; i++)
         {
             _sinkTypeNames[i] = _sinks[i].GetType().Name;
+            _sinkLabels[i] = StorageSinkMetrics.LabelFor(_sinks[i]);
             _breakers[i] = new CircuitBreaker(breakerOptions, _timeProvider);
+        }
+
+        // FailOnAnyFailure never acknowledges a missed event, and a single child has no healthy
+        // peer to acknowledge one for it.
+        if (backlogDirectory is not null && _sinks.Count > 1 && failurePolicy == FailurePolicy.ContinueOnPartialFailure)
+        {
+            _deliveries = new ChildDelivery[_sinks.Count];
+            for (var i = 0; i < _sinks.Count; i++)
+            {
+                // Named by sink, so reordering the configured sinks does not swap their backlogs.
+                var occurrence = _sinkLabels.Take(i).Count(label => label == _sinkLabels[i]);
+                var name = occurrence == 0 ? _sinkLabels[i] : $"{_sinkLabels[i]}-{occurrence + 1}";
+                _deliveries[i] = new ChildDelivery(
+                    new SinkBacklog(Path.Combine(backlogDirectory, name), _sinkLabels[i], _logger));
+            }
         }
     }
 
@@ -161,6 +246,11 @@ public sealed class CompositeSink : IStorageSink
     /// the write-ahead log that is still holding it.
     /// </para>
     /// <para>
+    /// With a backlog directory, each child that did not accept the event gets it recorded in its
+    /// backlog. If that recording fails the append throws, and a retry with the same event instance
+    /// does not repeat the writes that succeeded.
+    /// </para>
+    /// <para>
     /// Under <see cref="FailurePolicy.FailOnAnyFailure"/> a sink whose circuit is open is not
     /// skipped: the append throws for as long as the circuit stays open, exactly as it does when
     /// that sink's write fails.
@@ -203,16 +293,77 @@ public sealed class CompositeSink : IStorageSink
             return;
         }
 
+        AppendProgress? earlier = null;
+        if (Volatile.Read(ref _interruptedAppends) > 0)
+            _appendProgress.TryGetValue(evt, out earlier);
+
         var tasks = new Task<SinkWriteOutcome>[_sinks.Count];
         for (var i = 0; i < _sinks.Count; i++)
-            tasks[i] = AppendToSinkAsync(i, evt, ct);
+        {
+            tasks[i] = earlier?.Succeeded[i] == true
+                ? Task.FromResult(SinkWriteOutcome.Success)
+                : AppendToSinkAsync(i, evt, ct);
+        }
+
         var outcomes = await Task.WhenAll(tasks).ConfigureAwait(false);
         if (outcomes.Any(static outcome => outcome.Accepted))
+        {
+            if (_deliveries is not null)
+                await RecordDeliveriesAsync(evt, outcomes, earlier, ct).ConfigureAwait(false);
             return;
+        }
 
         throw NoSinkAccepted("append", evt.Symbol,
             outcomes.Where(static outcome => outcome.Failure is not null)
                 .Select(static outcome => outcome.Failure!).ToList());
+    }
+
+    private async Task RecordDeliveriesAsync(
+        MarketEvent evt, SinkWriteOutcome[] outcomes, AppendProgress? earlier, CancellationToken ct)
+    {
+        for (var i = 0; i < outcomes.Length; i++)
+        {
+            if (outcomes[i].Accepted && earlier?.Succeeded[i] != true)
+                _deliveries![i].Accepted(evt);
+        }
+
+        // Children that need nothing more for this event: they accepted it or it is recorded.
+        bool[]? done = null;
+        for (var i = 0; i < outcomes.Length; i++)
+        {
+            if (outcomes[i].Accepted)
+                continue;
+
+            done ??= Array.ConvertAll(outcomes, static outcome => outcome.Accepted);
+            try
+            {
+                await _deliveries![i].Backlog.RecordAsync(evt, heldByChild: false, ct).ConfigureAwait(false);
+                done[i] = true;
+            }
+            catch (Exception ex)
+            {
+                RememberInterruptedAppend(evt, done, earlier);
+                if (ex is OperationCanceledException)
+                    throw;
+                throw new InvalidOperationException(
+                    $"Sink {_sinkTypeNames[i]} did not store the event and it could not be recorded for redelivery.", ex);
+            }
+        }
+
+        if (earlier is not null && _appendProgress.Remove(evt))
+            Interlocked.Decrement(ref _interruptedAppends);
+    }
+
+    private void RememberInterruptedAppend(MarketEvent evt, bool[] done, AppendProgress? earlier)
+    {
+        var progress = earlier;
+        if (progress is null)
+        {
+            progress = _appendProgress.GetValue(evt, _ => new AppendProgress(_sinks.Count));
+            Interlocked.Increment(ref _interruptedAppends);
+        }
+
+        done.CopyTo(progress.Succeeded, 0);
     }
 
     private async Task AppendAndAcknowledgeAsync(int index, MarketEvent evt, AppendProgress progress, CancellationToken ct)
@@ -252,6 +403,8 @@ public sealed class CompositeSink : IStorageSink
 
         if (status == CircuitStatus.Open)
         {
+            StorageSinkMetrics.WriteFailures.WithLabels(_sinkLabels[i]).Inc();
+
             // Circuit is open and reset timeout has not elapsed; skip this sink.
             _logger.LogDebug(
                 "Skipping sink {SinkIndex}/{SinkCount} ({SinkType}) — circuit breaker open until {CircuitResetTime}",
@@ -292,6 +445,7 @@ public sealed class CompositeSink : IStorageSink
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Interlocked.Increment(ref _appendFailures);
+            StorageSinkMetrics.WriteFailures.WithLabels(_sinkLabels[i]).Inc();
             var tripsBefore = breaker.TripCount;
             breaker.RecordFailure();
 
@@ -325,8 +479,138 @@ public sealed class CompositeSink : IStorageSink
     /// Flushes every child sink whose circuit is not open. Throws when any attempted flush fails,
     /// and also when no sink was flushed at all because every circuit is open: a flush that
     /// persisted nothing must not let callers treat buffered events as durable.
+    /// <para>
+    /// With a backlog directory, success also means that everything a skipped child has not stored
+    /// is durably recorded, and part of the flush redelivers recorded events to children that can
+    /// take them again.
+    /// </para>
     /// </summary>
     public async Task FlushAsync(CancellationToken ct = default)
+    {
+        if (_deliveries is null)
+        {
+            await FlushChildrenAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        // One flush at a time: a second one must not report success for events the first has
+        // taken off a child's unflushed list but not yet flushed or recorded.
+        await _flushGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await FlushChildrenAsync(ct).ConfigureAwait(false);
+            await RedeliverAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _flushGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    /// <exception cref="Archival.WalDirectoryInUseException">Another live instance owns a child's backlog.</exception>
+    public async Task RecoverAsync(CancellationToken ct = default)
+    {
+        if (_deliveries is null)
+            return;
+
+        await _flushGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var delivery in _deliveries)
+                await delivery.Backlog.OpenExistingAsync(ct).ConfigureAwait(false);
+            await RedeliverAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _flushGate.Release();
+        }
+    }
+
+    private async Task FlushChildAsync(int i, CancellationToken ct)
+    {
+        if (_deliveries is null)
+        {
+            await _sinks[i].FlushAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        var taken = _deliveries[i].TakeUnflushed();
+        try
+        {
+            await _sinks[i].FlushAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            _deliveries[i].Restore(taken);
+            throw;
+        }
+    }
+
+    // Records what a skipped child accepted but never flushed.
+    private async Task RecordUnflushedAsync(int i, CancellationToken ct)
+    {
+        var taken = _deliveries![i].TakeUnflushed();
+        var recorded = 0;
+        try
+        {
+            for (; recorded < taken.Count; recorded++)
+                await _deliveries[i].Backlog.RecordAsync(taken[recorded], heldByChild: true, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            _deliveries[i].Restore(taken.GetRange(recorded, taken.Count - recorded));
+            throw;
+        }
+    }
+
+    // Best effort: everything here is already durable in a backlog, so nothing that goes wrong
+    // may turn the flush that preceded it into a failure.
+    private async Task RedeliverAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < _sinks.Count; i++)
+        {
+            var delivery = _deliveries![i];
+            if (delivery.Backlog.Pending == 0 ||
+                _breakers[i].Status == CircuitStatus.Open ||
+                _timeProvider.GetUtcNow() < delivery.NextRedelivery)
+            {
+                continue;
+            }
+
+            var index = i;
+            var started = _timeProvider.GetTimestamp();
+            RedeliveryResult result;
+            try
+            {
+                result = await delivery.Backlog.RedeliverAsync(
+                    async (evt, token) =>
+                    {
+                        var outcome = await AppendToSinkAsync(index, evt, token).ConfigureAwait(false);
+                        return new RedeliveryOutcome(outcome.Accepted, _breakers[index].Status != CircuitStatus.Open);
+                    },
+                    token => _sinks[index].FlushAsync(token),
+                    _timeProvider,
+                    RedeliveryBudget,
+                    ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            // Waiting as long as the pass took leaves live events at least half of the time.
+            delivery.NextRedelivery = _timeProvider.GetUtcNow() + (result == RedeliveryResult.Refused
+                ? _circuitResetTimeout
+                : _timeProvider.GetElapsedTime(started));
+            if (delivery.Backlog.Pending == 0)
+            {
+                _logger.LogInformation("Storage sink {SinkType} has received every event it missed", _sinkTypeNames[i]);
+            }
+        }
+    }
+
+    private async Task FlushChildrenAsync(CancellationToken ct)
     {
         List<Exception>? exceptions = null;
         var flushed = 0;
@@ -341,12 +625,23 @@ public sealed class CompositeSink : IStorageSink
                 if (_failurePolicy == FailurePolicy.FailOnAnyFailure)
                     (exceptions ??= new List<Exception>()).Add(
                         new InvalidOperationException($"Sink {_sinkTypeNames[i]} cannot flush while its circuit breaker is open."));
+                if (_deliveries is not null)
+                {
+                    try
+                    {
+                        await RecordUnflushedAsync(i, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        (exceptions ??= new List<Exception>()).Add(ex);
+                    }
+                }
                 continue;
             }
 
             try
             {
-                await _sinks[i].FlushAsync(ct).ConfigureAwait(false);
+                await FlushChildAsync(i, ct).ConfigureAwait(false);
                 flushed++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -354,6 +649,19 @@ public sealed class CompositeSink : IStorageSink
                 _logger.LogWarning(ex,
                     "Sink {SinkIndex}/{SinkCount} ({SinkType}) failed to flush",
                     i + 1, _sinks.Count, _sinkTypeNames[i]);
+                (exceptions ??= new List<Exception>()).Add(ex);
+            }
+        }
+
+        foreach (var delivery in _deliveries ?? [])
+        {
+            try
+            {
+                await delivery.Backlog.FlushAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not record events missed by a storage sink; the flush is refused");
                 (exceptions ??= new List<Exception>()).Add(ex);
             }
         }
@@ -384,6 +692,9 @@ public sealed class CompositeSink : IStorageSink
                     i + 1, _sinks.Count, _sinkTypeNames[i]);
             }
         }
+
+        foreach (var delivery in _deliveries ?? [])
+            await delivery.Backlog.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -406,7 +717,10 @@ public sealed class CompositeSink : IStorageSink
                 LastFailureTime: breaker.LastFailureTime,
                 CircuitResetTime: breaker.OpenUntil,
                 TotalFailures: breaker.TotalFailures
-            );
+            )
+            {
+                UndeliveredEvents = _deliveries?[i].Backlog.Pending ?? 0
+            };
         }
 
         return report;

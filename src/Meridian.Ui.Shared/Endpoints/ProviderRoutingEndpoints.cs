@@ -58,7 +58,7 @@ public static class ProviderRoutingEndpoints
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionCapabilities").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns, for each connection the tenant owns, what it is configured to do per capability and why. Configuration only; no institution is contacted.")
+        .WithDescription("Returns, for each connection the tenant owns, what it is configured to do per capability and why. Also says whether the running host uses the connection; no institution is contacted.")
         .Produces<ProviderConnectionCapabilityReportDto[]>(StatusCodes.Status200OK);
 
         group.MapGet(UiApiRoutes.ProviderRoutingInstitutions, async (
@@ -77,7 +77,7 @@ public static class ProviderRoutingEndpoints
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingInstitutions").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns the tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and which listed backups the routing policy would use. Configuration only; no institution is contacted.")
+        .WithDescription("Returns the tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and which listed backups the routing policy would use. Also says whether the running host uses each connection; no institution is contacted.")
         .Produces<ProviderInstitutionRelationshipDto[]>(StatusCodes.Status200OK);
 
         group.MapGet(UiApiRoutes.ProviderRoutingBindings, async (

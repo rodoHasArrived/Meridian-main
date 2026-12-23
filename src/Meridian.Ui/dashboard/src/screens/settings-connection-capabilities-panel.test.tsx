@@ -67,6 +67,30 @@ describe("connection capabilities panel", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it("shows which paths of the running host use the connection, apart from what is set up", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "AccountSync", state: "ConfiguredNotServed", reason: "This host's one sync adapter for this provider is selected for 'Fund 1'." },
+      { path: "OrderRouting", state: "NotConfirmed", reason: "It loads its own keys.", environment: "paper" }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Where this host uses Broker A" });
+    const sync = within(table).getByRole("row", { name: /Account sync/ });
+    expect(sync).toHaveTextContent("Not in use");
+    expect(sync).toHaveTextContent("selected for 'Fund 1'");
+    const orders = within(table).getByRole("row", { name: /Orders/ });
+    expect(orders).toHaveTextContent("Not confirmed");
+    expect(orders).toHaveTextContent("Environment: paper");
+  });
+
+  it("says so when the host does not report the running adapters", async () => {
+    const load = vi.fn().mockResolvedValue([report()]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    expect(await screen.findByText("This host does not report whether it is using this connection.")).toBeInTheDocument();
+  });
+
   it("shows each capability with its own status, and the mode block on order execution", async () => {
     const load = vi.fn().mockResolvedValue([report({ connectionId: "other", displayName: "Other" }), report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("BROKER-A")} api={{ load, loadBrokerReports, loadEntitlements }} />);

@@ -457,6 +457,16 @@ month; what the lines do not explain (dividends, corporate-action cash, rounding
 Promotion requires an explicitly successful completed lifecycle; an end timestamp and qualifying
 metrics on a failed or cancelled attempt never establish eligibility. `PromotionReadiness.isTerminal`
 continues to classify terminal lifecycle states independently of eligibility.
+Evaluation also reports what a reviewer should weigh, without changing eligibility
+(`PromotionService.Disclosures.cs`): fills that used questionable market data, how many recorded
+variants the run was chosen from with its deflated Sharpe, and, for a paper run, fill timing and price
+differences from its backtest. Each disclosure's id changes with its text. `ApprovalBlockers` names
+what would refuse the approval whatever the reviewer enters, such as a backtest that recorded no
+Evidence Vault reference. References are part of a run's input hash, so the document must be cited when
+the run starts; retaining it afterwards does not unblock that run.
+An approval that sends `ChecklistReviews` must cover every required item, and one that sends
+`AcknowledgedDisclosures` must cover every disclosure that requires it. Both are kept on the promotion
+record. A caller that omits either is still accepted, and the record then shows none was given.
 Paper-to-live promotion requires the live approval checklist, explicit evidence references for
 each live checklist item, and an active `AllowLivePromotion` manual override. The live checklist
 includes paper-validation, reconciliation, accounting-record, governed-reporting, governance

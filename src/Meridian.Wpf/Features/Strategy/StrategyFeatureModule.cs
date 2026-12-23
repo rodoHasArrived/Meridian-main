@@ -229,6 +229,8 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton<IWalkForwardReportStore>(sp =>
             new JsonlWalkForwardReportStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
         services.AddSingleton<PromotionService>();
+        services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
+        services.AddTransient<StrategyPromotionReviewViewModel>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
         services.AddSingleton<FundOperationsWorkspaceReadService>();

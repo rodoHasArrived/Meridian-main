@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Subscriptions.Models;
 using Meridian.Storage.Archival;
 
@@ -15,7 +16,8 @@ namespace Meridian.Application.Subscriptions.HoldingsMigration;
 /// run's (subscriptions and, when requested, a queued opening-balance draft that still requires
 /// human approval before posting).
 /// </summary>
-public sealed class HoldingsMigrationService(ConfigStore configuration, PortfolioImportRunService runs)
+public sealed class HoldingsMigrationService(
+    ConfigStore configuration, PortfolioImportRunService runs, ISecurityResolver? securities = null)
 {
     public async Task<HoldingsMigrationProfileRecord> SaveProfileAsync(
         string tenantId, string companyId, HoldingsMigrationProfile profile, string actor, CancellationToken ct = default)
@@ -153,7 +155,8 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
     }
 
     public async Task<HoldingsReconciliationReport> ReconcileAsync(
-        string tenantId, string companyId, string sourceStageId, string? destinationStageId, Guid? destinationRunId, CancellationToken ct = default)
+        string tenantId, string companyId, string sourceStageId, string? destinationStageId, Guid? destinationRunId, CancellationToken ct = default,
+        ExchangeIdentityBasis identityBasis = ExchangeIdentityBasis.SourceIdentifiers)
     {
         if ((destinationStageId is null) == (destinationRunId is null))
             throw new ArgumentException("Name exactly one destination: another stage or an account-import run.");
@@ -173,7 +176,13 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
             var snapshot = run.Snapshot ?? throw new InvalidOperationException("The destination run has not retained a snapshot.");
             destination = HoldingsReconciler.FromSnapshot($"run:{run.Request.RunId:D} ({snapshot.Broker})", snapshot);
         }
-        return HoldingsReconciler.Reconcile(HoldingsReconciler.FromStage(source), destination);
+        var origin = HoldingsReconciler.FromStage(source);
+        if (identityBasis != ExchangeIdentityBasis.SourceIdentifiers && (origin.AsOfDate is null || destination.AsOfDate is null))
+            throw new ArgumentException("Matching through the Security Master needs an as-of date on both sides.");
+        var identities = await ExchangeIdentityResolver.ResolveAsync(securities, identityBasis,
+            new[] { origin, destination }.SelectMany(side => side.Totals.Instruments.Select(i =>
+                ((string?)i.InstrumentIdType, (string?)i.InstrumentId, side.AsOfDate ?? default))), ct);
+        return HoldingsReconciler.Reconcile(origin, destination, identities);
     }
 
     public async Task<HoldingsExportResult?> ExportRunAsync(string tenantId, string companyId, Guid runId, CancellationToken ct = default)

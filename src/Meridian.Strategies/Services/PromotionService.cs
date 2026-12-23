@@ -273,6 +273,9 @@ public sealed partial class PromotionService
             _ => "Promotion policy decision unavailable."
         };
 
+        var (disclosures, selection) = await BuildDisclosuresAsync(run, scope, ct).ConfigureAwait(false);
+        var citableEvidence = ReadCitableEvidence(run, targetMode);
+
         _logger.LogInformation(
             "Promotion evaluation for run {RunId}: eligible={Eligible}, target={Target}, sharpe={Sharpe:F3}",
             runId, eligible, targetMode, metrics.SharpeRatio);
@@ -297,7 +300,12 @@ public sealed partial class PromotionService
         {
             StrategyArtifactId = run.StrategyArtifactId,
             RequiresWalkForwardEvidence = effectiveCriteria.RequireWalkForwardEvidenceForLive && targetMode == RunType.Live,
-            WalkForwardEvidence = walkForwardEvidence
+            WalkForwardEvidence = walkForwardEvidence,
+            Disclosures = disclosures,
+            Selection = selection,
+            ChecklistItems = PromotionApprovalChecklist.CreateRequiredFor(targetMode),
+            CitableEvidenceReferences = citableEvidence,
+            ApprovalBlockers = ReadApprovalBlockers(run, targetMode, citableEvidence)
         };
     }
 
@@ -467,12 +475,8 @@ public sealed partial class PromotionService
         // W9-TRUTH-001: a run whose figures derive from simulated, seeded, or sample data
         // carries a blocking simulation provenance mark and can never be approved into
         // promotion evidence — fail closed before any checklist or evidence evaluation.
-        if (!string.IsNullOrWhiteSpace(run.DataProvenanceToken)
-            && !string.Equals(run.DataProvenanceToken.Trim(), "real", StringComparison.OrdinalIgnoreCase))
+        if (DescribeSimulatedProvenance(run) is { } provenanceReason)
         {
-            var provenanceReason =
-                $"Source run {run.RunId} is marked '{run.DataProvenanceToken.Trim().ToLowerInvariant()}': " +
-                "figures derived from simulated or seeded data cannot enter promotion evidence.";
             await RecordPromotionAuditAsync(
                 action: "PromotionBlocked",
                 outcome: "Blocked",
@@ -600,6 +604,31 @@ public sealed partial class PromotionService
                 Reason: reason);
         }
 
+        var checklistReviews = NormalizeChecklistReviews(request.ChecklistReviews);
+        if ((ValidateChecklistReviews(targetRunType, checklistReviews, evidenceReferences)
+            ?? ValidateAcknowledgements(request.AcknowledgedDisclosures, evaluation)) is { } reviewBlocker)
+        {
+            await RecordPromotionAuditAsync(
+                action: "PromotionBlocked",
+                outcome: "Blocked",
+                actor: request.ApprovedBy,
+                runId: run.RunId,
+                promotionId: null,
+                message: reviewBlocker,
+                reason: "PromotionReviewIncomplete",
+                scope: BuildPromotionAuditScope(run, targetRunType),
+                metadata: BuildPromotionControlMetadata(
+                    run,
+                    targetRunType,
+                    request.ManualOverrideId,
+                    approvalChecklist,
+                    evidenceReferences,
+                    auditReference,
+                    reviewBlocker),
+                ct).ConfigureAwait(false);
+            return new PromotionDecisionResult(false, null, null, reviewBlocker);
+        }
+
         var newRunId = Guid.NewGuid().ToString("N");
 
         if (targetRunType == RunType.Live && _operatorControls is not null)
@@ -652,7 +681,12 @@ public sealed partial class PromotionService
             auditReference: auditReference) with
         {
             StrategyArtifactId = run.StrategyArtifactId,
-            LiveAuthorization = liveAuthorization
+            LiveAuthorization = liveAuthorization,
+            ChecklistReviews = checklistReviews,
+            Disclosures = [.. evaluation.Disclosures],
+            AcknowledgedDisclosures = request.AcknowledgedDisclosures is null ? null
+                : [.. evaluation.Disclosures.Select(static disclosure => disclosure.Id)
+                    .Where(id => request.AcknowledgedDisclosures.Contains(id, StringComparer.Ordinal))]
         };
         if (DesignerStrategyVersion.Read(run) is { } strategyVersion)
             promotionRecord = promotionRecord with
@@ -1103,6 +1137,9 @@ public sealed partial class PromotionService
             ["approvalChecklistCount"] = checklist.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["evidenceReferences"] = string.Join(",", promotionRecord.EvidenceReferences ?? []),
             ["evidenceReferenceCount"] = (promotionRecord.EvidenceReferences?.Length ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["reviewedChecklistItemCount"] = (promotionRecord.ChecklistReviews?.Length ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["disclosures"] = string.Join(",", promotionRecord.Disclosures?.Select(static disclosure => disclosure.Id) ?? []),
+            ["acknowledgedDisclosures"] = string.Join(",", promotionRecord.AcknowledgedDisclosures ?? []),
             ["auditReference"] = promotionRecord.AuditReference ?? string.Empty
         };
     }
@@ -1866,87 +1903,3 @@ public sealed partial class PromotionService
         return true;
     }
 }
-
-// --- Request/response DTOs ---
-
-/// <summary>Result of evaluating a run for promotion eligibility.</summary>
-public sealed record PromotionEvaluationResult(
-    string RunId,
-    string? StrategyId,
-    string? StrategyName,
-    RunType? SourceMode,
-    RunType? TargetMode,
-    bool IsEligible,
-    double SharpeRatio,
-    decimal MaxDrawdownPercent,
-    decimal TotalReturn,
-    string Reason,
-    bool Found = true,
-    bool Ready = true,
-    bool RequiresHumanApproval = false,
-    bool RequiresManualOverride = false,
-    string? RequiredManualOverrideKind = null,
-    IReadOnlyList<string>? BlockingReasons = null)
-{
-    public string? StrategyArtifactId { get; init; }
-
-    /// <summary>
-    /// True when the policy requires recorded walk-forward/out-of-sample evidence for this
-    /// promotion (paper to live under the default criteria).
-    /// </summary>
-    public bool RequiresWalkForwardEvidence { get; init; }
-
-    /// <summary>
-    /// The walk-forward evidence currently recorded on the source run, so an operator can see
-    /// which out-of-sample figures and retained report the policy judged; null when none is recorded.
-    /// </summary>
-    public StrategyRunWalkForwardEvidence? WalkForwardEvidence { get; init; }
-
-    public static PromotionEvaluationResult NotFound(string runId) => new(
-        RunId: runId, StrategyId: null, StrategyName: null,
-        SourceMode: null, TargetMode: null, IsEligible: false,
-        SharpeRatio: 0, MaxDrawdownPercent: 0, TotalReturn: 0,
-        Reason: "Run not found.", Found: false, Ready: false);
-
-    public static PromotionEvaluationResult NotReady(string runId, string reason) => new(
-        RunId: runId, StrategyId: null, StrategyName: null,
-        SourceMode: null, TargetMode: null, IsEligible: false,
-        SharpeRatio: 0, MaxDrawdownPercent: 0, TotalReturn: 0,
-        Reason: reason, Found: true, Ready: false);
-}
-
-/// <summary>Request to approve a strategy promotion.</summary>
-public sealed record PromotionApprovalRequest(
-    string RunId,
-    string? ReviewNotes = null,
-    string? ApprovedBy = null,
-    string? ApprovalReason = null,
-    string[]? ApprovalChecklist = null,
-    string[]? EvidenceReferences = null,
-    string? ManualOverrideId = null)
-{
-    public StrategyLiveAuthorizationRequest? LiveAuthorization { get; init; }
-}
-
-/// <summary>Request to reject a strategy promotion.</summary>
-public sealed record PromotionRejectionRequest(
-    string RunId,
-    string Reason,
-    string? ReviewNotes = null,
-    string? RejectedBy = null,
-    string? ManualOverrideId = null);
-
-/// <summary>Request to attach a retained walk-forward report to the run it was derived for.</summary>
-public sealed record RecordWalkForwardEvidenceRequest(string? ReportId);
-
-/// <summary>Recorded evidence, or why the report was refused; neither when the run was not found.</summary>
-public sealed record WalkForwardEvidenceResult(StrategyRunWalkForwardEvidence? Evidence, string? Refusal);
-
-/// <summary>Result of a promotion approval or rejection.</summary>
-public sealed record PromotionDecisionResult(
-    bool Success,
-    string? PromotionId,
-    string? NewRunId,
-    string Reason,
-    string? AuditReference = null,
-    string? ApprovedBy = null);

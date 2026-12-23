@@ -6,7 +6,8 @@ namespace Meridian.Application.Subscriptions.HoldingsMigration;
 /// <summary>
 /// The Meridian-native, versioned account-activity exchange contract
 /// (<c>meridian.account-activity</c> v1). One row is one external transaction of one account:
-/// a trade, an income or fee cash movement, an external cash movement, or a security transfer.
+/// a trade, an income or fee cash movement, an external cash movement, a security transfer, or a
+/// corporate action that changes the units held.
 /// It complements the opening-state holdings contract: an opening snapshot plus the activity after
 /// it can be rolled forward and reconciled against a closing snapshot. The contract carries only the
 /// activity a file supplies; it never claims that an account's history is complete.
@@ -33,6 +34,14 @@ public static class AccountActivitySchema
     public const string Currency = "currency";
     public const string SourceTransactionId = "source_transaction_id";
     public const string SourceRevision = "source_revision";
+    public const string SplitFrom = "split_from";
+    public const string SplitTo = "split_to";
+
+    /// <summary>
+    /// Optional ratio of a <c>corporate_action</c> row: every <c>split_from</c> units held became
+    /// <c>split_to</c>. The canonical export writes these columns only when a row states them.
+    /// </summary>
+    public static readonly IReadOnlyList<string> SplitFields = [SplitFrom, SplitTo];
 
     public static readonly IReadOnlyDictionary<string, string> ComponentFields = new Dictionary<string, string>
     {
@@ -54,18 +63,18 @@ public static class AccountActivitySchema
     /// <summary>Typed cells and column meanings for the canonical <c>.xlsx</c> export.</summary>
     public static readonly ExchangeWorkbookLayout WorkbookLayout = new(
         "activity",
-        new HashSet<string>(ComponentFields.Keys, StringComparer.Ordinal) { Quantity, Price, GrossAmount, Fees, NetCashAmount, SourceRevision },
+        new HashSet<string>(ComponentFields.Keys, StringComparer.Ordinal) { Quantity, Price, GrossAmount, Fees, NetCashAmount, SourceRevision, SplitFrom, SplitTo },
         new HashSet<string>(StringComparer.Ordinal) { TradeDate, SettlementDate },
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [SchemaVersionField] = "Contract version (1). Other versions are rejected, never reinterpreted.",
-            [ActivityType] = "buy, sell, dividend, interest, fee, deposit, withdrawal, transfer_in, transfer_out or loan_repayment.",
+            [ActivityType] = "buy, sell, dividend, interest, fee, deposit, withdrawal, transfer_in, transfer_out, loan_repayment or corporate_action.",
             [AccountId] = "External account identifier. One account per file.",
             [TradeDate] = "Trade (or booking) date.",
             [SettlementDate] = "Settlement date. Empty means unknown; never before the trade date.",
             [InstrumentIdType] = "TICKER, ISIN, CUSIP, ... Empty for deposits and withdrawals.",
             [InstrumentId] = "Instrument identifier.",
-            [Quantity] = "Units, as a magnitude; the activity type states direction.",
+            [Quantity] = "Units, as a magnitude; the activity type states direction. On a corporate_action, the signed change in units held.",
             [Price] = "Observed price per unit.",
             [GrossAmount] = "Gross consideration or income, as a magnitude.",
             ["principal"] = "Clean purchase amount or loan principal collected.",
@@ -78,11 +87,13 @@ public static class AccountActivitySchema
             [NetCashAmount] = "Net cash effect, inflow-positive: a buy is negative.",
             [Currency] = "ISO 4217 currency of the cash amounts. Never converted.",
             [SourceTransactionId] = "The source system's stable transaction identity. Kept as text.",
-            [SourceRevision] = "Whole-number source revision. Raise it to submit a correction."
+            [SourceRevision] = "Whole-number source revision. Raise it to submit a correction.",
+            [SplitFrom] = "Corporate action ratio: units held before, for example 1.",
+            [SplitTo] = "Corporate action ratio: units they became, for example 4."
         });
 
     /// <summary>Every field a mapping profile may bind to a source column.</summary>
-    public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns.Concat(ComponentFields.Keys), StringComparer.Ordinal);
+    public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns.Concat(ComponentFields.Keys).Concat(SplitFields), StringComparer.Ordinal);
 
     /// <summary>
     /// Context fields a profile may declare as a file-wide constant. Types, dates, quantities,
@@ -113,13 +124,14 @@ public static class AccountActivitySchema
             ["withdrawal"] = AccountActivityType.Withdrawal,
             ["transfer_in"] = AccountActivityType.TransferIn,
             ["transfer_out"] = AccountActivityType.TransferOut,
-            ["loan_repayment"] = AccountActivityType.LoanRepayment
+            ["loan_repayment"] = AccountActivityType.LoanRepayment,
+            ["corporate_action"] = AccountActivityType.CorporateAction
         };
 
     public static string Code(AccountActivityType type) => Vocabulary.First(pair => pair.Value == type).Key;
 }
 
-public enum AccountActivityType { Buy, Sell, Dividend, Interest, Fee, Deposit, Withdrawal, TransferIn, TransferOut, LoanRepayment }
+public enum AccountActivityType { Buy, Sell, Dividend, Interest, Fee, Deposit, Withdrawal, TransferIn, TransferOut, LoanRepayment, CorporateAction }
 
 /// <summary>
 /// How a source states the direction of its net cash amount. There is no default: the same
@@ -181,7 +193,12 @@ public enum ActivityRegisterClassification
     /// <summary>Same transaction id and revision but different content: the source reused an identity.</summary>
     Conflict,
     /// <summary>A lower revision than the one retained, with different content: an outdated observation.</summary>
-    Stale
+    Stale,
+    /// <summary>
+    /// The transaction is retained as cancelled and this row does not raise its revision. An old file staged
+    /// again therefore cannot undo a cancellation.
+    /// </summary>
+    Cancelled
 }
 
 public enum ActivityStageStatus
@@ -195,7 +212,8 @@ public enum ActivityStageStatus
 }
 
 /// <summary>
-/// One interpreted source row. Quantity is a magnitude (the type states direction) and
+/// One interpreted source row. Quantity is a magnitude (the type states direction), except on a corporate
+/// action, where it is the signed change in units held, and
 /// <see cref="NetCashAmount"/> is normalized to inflow-positive. <see cref="SourceValues"/> retains
 /// the original observation.
 /// </summary>
@@ -224,14 +242,39 @@ public sealed record StagedActivityRow(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ActivityJournalPreview? JournalPreview { get; init; }
 
-    /// <summary>Signed change in units held: buys and transfers in add; sells and transfers out remove.</summary>
+    /// <summary>Stated corporate-action ratio: every <see cref="SplitFrom"/> units became <see cref="SplitTo"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SplitFrom { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SplitTo { get; init; }
+
+    /// <summary>
+    /// Signed change in units held: buys and transfers in add; sells and transfers out remove; a corporate
+    /// action changes them by its own signed quantity.
+    /// </summary>
     [JsonIgnore]
     public decimal? PositionDelta => ActivityType switch
     {
         AccountActivityType.Buy or AccountActivityType.TransferIn => Quantity,
         AccountActivityType.Sell or AccountActivityType.TransferOut => -Quantity,
+        AccountActivityType.CorporateAction => Quantity,
         _ => null
     };
+
+    /// <summary>
+    /// Whether the row counts in totals, exports and roll-forwards: read without a blocking diagnostic and
+    /// not outranked by what the register already holds.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsEffective => Disposition == ActivityRowDisposition.Accepted && !IsOutranked;
+
+    /// <summary>Rows the rejection report carries for the operator to correct at the source.</summary>
+    [JsonIgnore]
+    public bool IsExcluded => Disposition is ActivityRowDisposition.Rejected or ActivityRowDisposition.Duplicate || IsOutranked;
+
+    private bool IsOutranked
+        => Classification is ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale or ActivityRegisterClassification.Cancelled;
 
     /// <summary>
     /// Whether retaining this row appends an observation: a new transaction, a correction, or an
@@ -299,9 +342,42 @@ public sealed record AccountActivityStage(
     /// <summary>Content hash of this retained record (computed with this field null).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EvidenceHash { get; init; }
+
+    /// <summary>
+    /// Retained transactions dated inside this file's own trade-date range that the file does not list. The
+    /// source may have cancelled them, or the file may be a filtered export; nothing is concluded from absence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RetainedActivityNotInFile>? NotInFile { get; init; }
 }
 
-public sealed record AccountActivityRetainRequest(string ExpectedStageHash, bool RetainWithExclusions = false);
+/// <summary>A retained transaction, as last observed, that a later file covering its date does not list.</summary>
+public sealed record RetainedActivityNotInFile(
+    string SourceTransactionId,
+    int SourceRevision,
+    string ContentHash,
+    AccountActivityType ActivityType,
+    DateOnly TradeDate,
+    string? InstrumentIdType,
+    string? InstrumentId,
+    decimal? Quantity,
+    decimal? NetCashAmount,
+    string Currency);
+
+public sealed record AccountActivityRetainRequest(string ExpectedStageHash, bool RetainWithExclusions = false)
+{
+    /// <summary>
+    /// Transactions from the stage's <see cref="AccountActivityStage.NotInFile"/> list the operator confirms the
+    /// source cancelled. Nothing is cancelled unless it is named here.
+    /// </summary>
+    public IReadOnlyList<string>? CancelTransactionIds { get; init; }
+
+    /// <summary>Why the named transactions are cancelled. Required with <see cref="CancelTransactionIds"/>.</summary>
+    public string? CancellationReason { get; init; }
+}
+
+/// <summary>An operator's record that the source no longer reports a transaction.</summary>
+public sealed record ActivityCancellation(string Reason);
 
 /// <summary>
 /// One retained source observation. Entries are append-only and hash-chained; a revision is a new
@@ -322,7 +398,15 @@ public sealed record AccountActivityRegisterEntry(
     string RetainedBy,
     DateTimeOffset RetainedAtUtc,
     string PreviousEntryHash,
-    string EntryHash);
+    string EntryHash)
+{
+    /// <summary>
+    /// Set when this entry cancels the transaction. <see cref="Row"/> then repeats the observation being
+    /// cancelled, and the original entry stays in the register.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ActivityCancellation? Cancellation { get; init; }
+}
 
 public sealed record AccountActivityRetentionReceipt(
     string StageId,
@@ -345,6 +429,9 @@ public sealed record AccountActivityRetentionReceipt(
     /// new transactions nor corrections: no economic field changed.
     /// </summary>
     public int AcknowledgedRevisions { get; init; }
+
+    /// <summary>Retained transactions this stage recorded as cancelled by the source.</summary>
+    public int Cancelled { get; init; }
 }
 
 public enum RollForwardLineStatus { Matched, Break, NotComparable }
@@ -356,7 +443,31 @@ public sealed record RollForwardInstrumentLine(
     decimal ExpectedClosing,
     decimal? ActualClosing,
     decimal? Difference,
-    RollForwardLineStatus Status);
+    RollForwardLineStatus Status)
+{
+    /// <summary>The source identifiers behind this line; set when instruments are matched through the Security Master.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SourceKeys { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; init; }
+}
+
+/// <summary>
+/// A corporate action's stated change in units compared with its stated ratio applied to the units the
+/// supplied evidence says were held before that date.
+/// </summary>
+public sealed record RollForwardCorporateActionLine(
+    string InstrumentKey,
+    string SourceTransactionId,
+    DateOnly TradeDate,
+    decimal UnitsBefore,
+    decimal SplitFrom,
+    decimal SplitTo,
+    decimal StatedChange,
+    decimal? RatioChange,
+    RollForwardLineStatus Status,
+    string? Note);
 
 public sealed record RollForwardCashLine(
     string Currency,
@@ -389,4 +500,13 @@ public sealed record AccountActivityRollForwardReport(
     IReadOnlyList<RollForwardInstrumentLine> Instruments,
     IReadOnlyList<RollForwardCashLine> Cash,
     IReadOnlyList<string> Notes,
-    string HistoryClaim);
+    string HistoryClaim)
+{
+    public ExchangeIdentityBasis IdentityBasis { get; init; }
+
+    /// <summary>How each source identifier was matched; empty when identifiers are compared as written.</summary>
+    public IReadOnlyList<ExchangeIdentityLine> Identities { get; init; } = [];
+
+    /// <summary>Corporate actions in the window that state a ratio.</summary>
+    public IReadOnlyList<RollForwardCorporateActionLine> CorporateActions { get; init; } = [];
+}

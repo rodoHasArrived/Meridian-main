@@ -692,6 +692,47 @@
       "reservedNames": ["Asset class"],
       "basis": "Gross market value of the portfolio holdings."
     },
+    "/api/portfolio/lot-exchange/profiles": {
+      "profiles": [
+        {
+          "profile": {
+            "profileId": "meridian-open-lots-v1",
+            "sourceSystem": "meridian",
+            "columns": {
+              "quantity": "quantity"
+            },
+            "dateFormat": "yyyy-MM-dd",
+            "decimalConvention": "Point",
+            "delimiter": ","
+          },
+          "revision": 1,
+          "profileHash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "savedBy": "system",
+          "savedAtUtc": "1970-01-01T00:00:00Z"
+        }
+      ],
+      "unreadable": 0
+    },
+    "/api/portfolio/lot-exchange/stages": {
+      "stages": [
+        {
+          "stageId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tenantId": "scenario-tenant",
+          "companyId": "scenario-company",
+          "profileId": "meridian-open-lots-v1",
+          "profileRevision": 1,
+          "sourceSystem": "meridian",
+          "sourceFileName": "june-lots.csv",
+          "accountId": "ACCT-001",
+          "asOfDate": "2026-06-30",
+          "stagedBy": "scenario-operator",
+          "stagedAtUtc": "2026-06-30T09:00:00Z",
+          "status": "Ready"
+        }
+      ],
+      "truncated": false,
+      "unreadable": 0
+    },
     "/api/portfolio/activity-exchange/profiles": {
       "profiles": [
         {

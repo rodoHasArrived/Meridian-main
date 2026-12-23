@@ -1527,6 +1527,7 @@ public static partial class WorkstationServiceCollectionExtensions
                     : null));
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.AccountActivityExchangeService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.LotExchangeService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

@@ -618,7 +618,18 @@ const fixturePromotionEvaluations: Record<string, PromotionEvaluationResult> = {
     totalReturn: 0.08,
     reason: "Promotion gates passed.",
     found: true,
-    ready: true
+    ready: true,
+    checklistItems: ["DK1_TRUST_PACKET_REVIEWED", "RUN_LINEAGE_REVIEWED", "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED", "RISK_CONTROLS_REVIEWED"],
+    citableEvidenceReferences: ["evidence://evidence-vault/ev-0123456789abcdef01234567"],
+    approvalBlockers: [],
+    selection: { trialCount: 6, rawSharpeRatio: 1.25, expectedMaximumSharpeRatio: 0.71, deflatedSharpeProbability: 0.7, returnsRetained: false },
+    disclosures: [
+      { id: "DATA_QUALITY:fixture", code: "DATA_QUALITY", severity: "warning", title: "Some fills used questionable market data",
+        detail: "Some fills may depend on gap-filled market data: 3 fills.", requiresAcknowledgement: true },
+      { id: "SELECTION:fixture", code: "SELECTION", severity: "warning", title: "Chosen from 6 recorded variants",
+        detail: "With no skill, the best of 6 variants would be expected to show a Sharpe ratio of about 0.71. This run shows 1.25, and the probability that its true ratio is above that level is 70% (deflated Sharpe). Variants tried in Strategy Builder, or outside Meridian, are not counted.",
+        requiresAcknowledgement: true }
+    ]
   }
 };
 

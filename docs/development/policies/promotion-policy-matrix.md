@@ -45,6 +45,8 @@ This matrix defines the single promotion-gating domain policy used by `Promotion
 - Missing allow-live override during approval.
 - An adverse, replaced, edited or outdated paper review cited or left standing at live approval (`StrategyRunReviewTests`).
 
+Evaluation also discloses market data quality, selection from recorded variants (raw and deflated Sharpe) and paper fill parity. These are not policy rules: they never change eligibility. A disclosure that requires acknowledgement must be acknowledged by any approval that sends `AcknowledgedDisclosures`; the browser and desktop always do.
+
 The paper-review, tested-revision and walk-forward-report rules are evaluated in C# (`PromotionService`), outside the F# policy, because they read a store. See [Reviewing a deployed run](../../engineering/strategy-lifecycle-assessment.md#reviewing-a-deployed-run).
 
 ## Implementation References

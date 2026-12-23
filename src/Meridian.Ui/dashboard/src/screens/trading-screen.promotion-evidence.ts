@@ -21,6 +21,8 @@ export interface PromotionGateForm {
   manualOverrideId: string;
   evidenceReferences: string;
   approvalChecklist: string[];
+  /** Ids of the evaluation's disclosures the reviewer acknowledged. */
+  acknowledgedDisclosures?: string[];
   liveSymbols?: string;
   liveNotional?: string;
   liveExpiry?: string;
@@ -89,6 +91,12 @@ export function validatePromotionApproval(
     return "Run id, operator, and approval reason are required.";
   }
 
+  const unread = evaluation.disclosures?.find((disclosure) =>
+    disclosure.requiresAcknowledgement && !form.acknowledgedDisclosures?.includes(disclosure.id));
+  if (unread) {
+    return `Acknowledge "${unread.title}" before approving.`;
+  }
+
   const liveTarget = isLivePromotionTarget(evaluation);
   const requiredChecklist = liveTarget
     ? livePromotionApprovalChecklist
@@ -152,6 +160,7 @@ export function buildPromotionApprovalRequest(
     evidenceReferences: evidenceReferences.length > 0 ? evidenceReferences : undefined,
     reviewNotes: trimmedForm.reviewNotes || undefined,
     manualOverrideId: trimmedForm.manualOverrideId || undefined,
+    ...(evaluation?.disclosures ? { acknowledgedDisclosures: form.acknowledgedDisclosures ?? [] } : {}),
     ...(isLivePromotionTarget(evaluation) && evaluation
       ? { liveAuthorization: buildLiveAuthorization(form, evaluation) }
       : {})
@@ -196,7 +205,8 @@ export function trimPromotionGateForm(form: PromotionGateForm): PromotionGateFor
     reviewNotes: form.reviewNotes.trim(),
     manualOverrideId: form.manualOverrideId.trim(),
     evidenceReferences: form.evidenceReferences.trim(),
-    approvalChecklist: form.approvalChecklist
+    approvalChecklist: form.approvalChecklist,
+    ...(form.acknowledgedDisclosures ? { acknowledgedDisclosures: form.acknowledgedDisclosures } : {})
   };
 }
 

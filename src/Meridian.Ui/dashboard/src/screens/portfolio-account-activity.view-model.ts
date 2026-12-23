@@ -13,10 +13,11 @@ import type {
   ActivityCashDateBasis,
   ActivityCashSign,
   ActivityJournalPreview,
+  ExchangeIdentityBasis,
   HoldingsStageSummary,
   StagedActivityRow
 } from "@/lib/api/account-activity.api";
-import { formatAsOfDate, UNKNOWN_LABEL, type HoldingsMigrationErrorView } from "@/screens/portfolio-holdings-migration.view-model";
+import { buildIdentityRows, formatAsOfDate, instrumentLineLabel, UNKNOWN_LABEL, type HoldingsMigrationErrorView } from "@/screens/portfolio-holdings-migration.view-model";
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -74,19 +75,23 @@ export interface ActivityUrlState {
   closingStageId: string | null;
   cashDateBasis: ActivityCashDateBasis | null;
   activitySource: "stage" | "register" | null;
+  /** Null compares identifiers as the files write them. */
+  identityBasis: Exclude<ExchangeIdentityBasis, "SourceIdentifiers"> | null;
 }
 
 export function readActivityUrlState(search: URLSearchParams): ActivityUrlState {
   const read = (key: string) => search.get(key)?.trim() || null;
   const basis = read("cashDateBasis");
   const source = read("activitySource");
+  const identity = read("identityBasis");
   return {
     profileId: read("profileId"),
     stageId: read("stageId"),
     openingStageId: read("openingStageId"),
     closingStageId: read("closingStageId"),
     cashDateBasis: basis === "TradeDate" || basis === "SettlementDate" ? basis : null,
-    activitySource: source === "stage" || source === "register" ? source : null
+    activitySource: source === "stage" || source === "register" ? source : null,
+    identityBasis: identity === "SecurityMasterAsOf" || identity === "SecurityMasterAsOfOrCurrent" ? identity : null
   };
 }
 
@@ -128,6 +133,8 @@ export const ACTIVITY_FIELDS: readonly ActivityFieldDefinition[] = [
   { field: "source_transaction_id", label: "Source transaction id", required: true },
   { field: "source_revision", label: "Source revision" },
   { field: "schema_version", label: "Schema version" },
+  { field: "split_from", label: "Split ratio: from" },
+  { field: "split_to", label: "Split ratio: to" },
   { field: "principal", label: "Principal", measured: true },
   { field: "accrued_interest", label: "Accrued interest", measured: true },
   { field: "interest", label: "Interest income", measured: true },
@@ -137,7 +144,7 @@ export const ACTIVITY_FIELDS: readonly ActivityFieldDefinition[] = [
 ];
 
 export const ACTIVITY_TYPE_CODES = [
-  "buy", "sell", "dividend", "interest", "fee", "deposit", "withdrawal", "transfer_in", "transfer_out", "loan_repayment"
+  "buy", "sell", "dividend", "interest", "fee", "deposit", "withdrawal", "transfer_in", "transfer_out", "loan_repayment", "corporate_action"
 ] as const;
 
 export const CASH_SIGN_LABELS: Record<ActivityCashSign, string> = {
@@ -258,7 +265,7 @@ export interface ActivityRowView {
 
 const TYPE_LABELS: Record<NonNullable<StagedActivityRow["activityType"]>, string> = {
   Buy: "Buy", Sell: "Sell", Dividend: "Dividend", Interest: "Interest", Fee: "Fee", Deposit: "Deposit", Withdrawal: "Withdrawal",
-  TransferIn: "Transfer in", TransferOut: "Transfer out", LoanRepayment: "Loan repayment"
+  TransferIn: "Transfer in", TransferOut: "Transfer out", LoanRepayment: "Loan repayment", CorporateAction: "Corporate action"
 };
 
 const CLASSIFICATION_LABELS: Record<NonNullable<StagedActivityRow["classification"]>, string> = {
@@ -266,7 +273,8 @@ const CLASSIFICATION_LABELS: Record<NonNullable<StagedActivityRow["classificatio
   Unchanged: "Unchanged",
   Revision: "Correction",
   Conflict: "Conflict: identity reused",
-  Stale: "Stale: older revision"
+  Stale: "Stale: older revision",
+  Cancelled: "Retained as cancelled"
 };
 
 // Lines are compared at zero tolerance, so a tiny difference must stay visible instead of rounding to zero.
@@ -284,8 +292,15 @@ export function isRetainable(row: StagedActivityRow): boolean {
     || (row.classification === "Unchanged" && Boolean(row.supersedesContentHash)));
 }
 
+function corporateActionUnits(row: StagedActivityRow): string {
+  if (row.quantity === null) return VALUE_STATE_LABELS.notApplicable;
+  const ratio = row.splitFrom && row.splitTo ? ` (${quantity(row.splitFrom)} to ${quantity(row.splitTo)})` : "";
+  return `${quantity(row.quantity, true)}${ratio}`;
+}
+
 function buildRow(row: StagedActivityRow): ActivityRowView {
-  const movesUnits = row.activityType === "Buy" || row.activityType === "Sell" || row.activityType === "TransferIn" || row.activityType === "TransferOut";
+  const corporateAction = row.activityType === "CorporateAction";
+  const movesUnits = corporateAction || row.activityType === "Buy" || row.activityType === "Sell" || row.activityType === "TransferIn" || row.activityType === "TransferOut";
   const transfer = row.activityType === "TransferIn" || row.activityType === "TransferOut";
   const cashOnly = row.activityType === "Deposit" || row.activityType === "Withdrawal";
   const applies = (value: string, relevant: boolean) => relevant || row.activityType === null ? value : VALUE_STATE_LABELS.notApplicable;
@@ -297,10 +312,11 @@ function buildRow(row: StagedActivityRow): ActivityRowView {
     tradeDateLabel: formatAsOfDate(row.tradeDate),
     settlementDateLabel: formatAsOfDate(row.settlementDate),
     instrumentLabel: row.instrumentId ? [row.instrumentIdType, row.instrumentId].filter(Boolean).join(" ") : applies(UNKNOWN_LABEL, movesUnits),
-    quantityLabel: applies(quantity(row.quantity), movesUnits),
-    grossLabel: applies(amount(row.grossAmount, row.currency), !transfer && !cashOnly),
-    feesLabel: applies(amount(row.fees, row.currency), !transfer && !cashOnly),
-    netCashLabel: applies(amount(row.netCashAmount, row.currency, true), !transfer),
+    quantityLabel: corporateAction ? corporateActionUnits(row) : applies(quantity(row.quantity), movesUnits),
+    grossLabel: applies(amount(row.grossAmount, row.currency), !transfer && !cashOnly && !corporateAction),
+    feesLabel: applies(amount(row.fees, row.currency), !transfer && !cashOnly && !corporateAction),
+    // A corporate action that states no cash moved none; it is not a missing amount.
+    netCashLabel: applies(amount(row.netCashAmount, row.currency, true), !transfer && !(corporateAction && row.netCashAmount === null)),
     netCashSort: row.netCashAmount,
     transactionLabel: row.sourceTransactionId ? `${row.sourceTransactionId} rev ${row.sourceRevision}` : UNKNOWN_LABEL
   };
@@ -315,6 +331,7 @@ export function buildActivityStageView(stage: AccountActivityStage) {
   const duplicates = count((row) => row.disposition === "Duplicate");
   const conflicts = classified("Conflict");
   const stale = classified("Stale");
+  const cancelled = classified("Cancelled");
   return {
     statusLabel: stage.status === "Ready" ? "Ready" : stage.status === "Blocked" ? "Blocked" : "Ready with exclusions",
     severity: stage.status === "Ready" ? "ready" as const : stage.status === "Blocked" ? "blocked" as const : "action" as const,
@@ -324,13 +341,24 @@ export function buildActivityStageView(stage: AccountActivityStage) {
     stagedLabel: `${formatTimestamp(stage.stagedAtUtc)} by ${stage.stagedBy}`,
     newRows: classified("New"),
     corrections: classified("Revision"),
+    /** Corrections that bring back a transaction the register holds as cancelled. */
+    reinstated: stage.diagnostics.filter((d) => d.code === "ReinstatesCancelledActivity").length,
     /** Unchanged content under a higher source revision: retaining records the revision only. */
     acknowledged,
     unchanged: classified("Unchanged") - acknowledged,
     retainable,
     /** Rows rejections.csv carries: the operator must correct these at the source. */
-    excluded: rejected + duplicates + conflicts + stale,
-    excludedLabel: `${rejected} rejected, ${duplicates} duplicate, ${conflicts} conflicting, ${stale} stale`,
+    excluded: rejected + duplicates + conflicts + stale + cancelled,
+    excludedLabel: `${rejected} rejected, ${duplicates} duplicate, ${conflicts} conflicting, ${stale} stale${cancelled > 0 ? `, ${cancelled} retained as cancelled` : ""}`,
+    /** Retained earlier, dated inside this file's range, and absent from it. */
+    notInFile: (stage.notInFile ?? []).map((item) => ({
+      id: item.sourceTransactionId,
+      tradeDateLabel: formatAsOfDate(item.tradeDate),
+      typeLabel: TYPE_LABELS[item.activityType],
+      instrumentLabel: item.instrumentId ? [item.instrumentIdType, item.instrumentId].filter(Boolean).join(" ") : VALUE_STATE_LABELS.notApplicable,
+      quantityLabel: item.quantity === null ? VALUE_STATE_LABELS.notApplicable : quantity(item.quantity),
+      netCashLabel: item.netCashAmount === null ? VALUE_STATE_LABELS.notApplicable : amount(item.netCashAmount, item.currency, true)
+    })),
     diagnostics: stage.diagnostics.map((d, index) => ({
       id: `${index}:${d.code}`,
       rowLabel: d.rowNumber === null ? "File" : `Row ${d.rowNumber}`,
@@ -381,11 +409,12 @@ const REPORT_STATUS = {
 } as const;
 
 export function buildRollForwardView(report: AccountActivityRollForwardReport) {
-  const lines = [...report.instruments, ...report.cash];
+  const lines = [...report.instruments, ...report.cash, ...report.corporateActions];
   const breaks = lines.filter((line) => line.status === "Break").length;
   const notComparable = lines.filter((line) => line.status === "NotComparable").length;
   return {
     status: REPORT_STATUS[report.status],
+    identities: buildIdentityRows(report.identities),
     summary: report.status === "Reconciled"
       ? "The supplied activity explains every change between the two snapshots."
       : [
@@ -397,14 +426,25 @@ export function buildRollForwardView(report: AccountActivityRollForwardReport) {
     rowsLabel: `${report.activityRowsInWindow} applied, ${report.activityRowsOutsideWindow} outside the window`,
     instruments: report.instruments.map((line) => ({
       id: line.instrumentKey,
-      label: line.instrumentKey,
+      label: instrumentLineLabel(line),
       openingLabel: quantity(line.opening),
       activityLabel: quantity(line.activityDelta, true),
       expectedLabel: quantity(line.expectedClosing),
       actualLabel: quantity(line.actualClosing),
       differenceLabel: line.difference === null ? "Not computed" : quantity(line.difference, true),
       status: LINE_STATUS[line.status],
-      note: ""
+      note: line.note ?? ""
+    })),
+    corporateActions: report.corporateActions.map((line) => ({
+      id: line.sourceTransactionId,
+      transactionLabel: line.sourceTransactionId,
+      dateLabel: formatAsOfDate(line.tradeDate),
+      ratioLabel: `${quantity(line.splitFrom)} to ${quantity(line.splitTo)}`,
+      beforeLabel: quantity(line.unitsBefore),
+      ratioChangeLabel: line.ratioChange === null ? "Not computed" : quantity(line.ratioChange, true),
+      statedChangeLabel: quantity(line.statedChange, true),
+      status: LINE_STATUS[line.status],
+      note: line.note ?? ""
     })),
     cash: report.cash.map((line) => ({
       id: line.currency,
