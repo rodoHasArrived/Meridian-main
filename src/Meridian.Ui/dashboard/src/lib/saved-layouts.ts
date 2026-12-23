@@ -268,7 +268,10 @@ export function readUserLayouts(storage: Storage | null = getLocalStorage()): Sa
 export function writeUserLayouts(
   layouts: SavedLayout[],
   storage: Storage | null = getLocalStorage()
-): void {
+): boolean {
+  if (!storage) {
+    return false;
+  }
   try {
     const stored = layouts
       .slice(0, MAX_SAVED_LAYOUTS)
@@ -279,8 +282,10 @@ export function writeUserLayouts(
     } else {
       storage?.setItem(SAVED_LAYOUTS_STORAGE_KEY, JSON.stringify(stored));
     }
+    return true;
   } catch {
     // Layout persistence is best-effort when browser storage is blocked.
+    return false;
   }
 }
 

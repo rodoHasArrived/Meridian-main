@@ -4,7 +4,7 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-22
 
-Portfolio → **Losses on past market days** answers one question: if the worst days in your stored
+Portfolio → **What could these holdings lose?** → **Worst single days** answers one question: if the worst days in your stored
 price history happened to the holdings you have now, how much would you lose, and because of what?
 It reads only. It saves nothing, creates no order, and no risk limit uses the result.
 
@@ -60,6 +60,12 @@ When a holding has a current value and bars from two to four providers, the stud
 holdings and days, and shows the day they disagree on most. It does not pick one. Providers that adjust
 prices differently can differ on dividend days without either being wrong. **Use** reruns the study
 with that provider.
+
+## See what came next
+
+A bad day is often followed by more. In the worst days table, **Replay up to a month** opens
+[Replay a past period](holdings-period-replay.md) on that day and the month after it, with the same
+prices and trades.
 
 ## Method
 

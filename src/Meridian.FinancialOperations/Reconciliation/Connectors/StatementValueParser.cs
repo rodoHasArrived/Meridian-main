@@ -34,8 +34,57 @@ internal static class StatementValueParser
         }
 
         var culture = ResolveCulture(profile);
-        return decimal.TryParse(trimmed, DecimalStyles, culture, out result)
-            || decimal.TryParse(trimmed, DecimalStyles, CultureInfo.InvariantCulture, out result);
+        if (TryParseGrouped(trimmed, culture, out result) || TryParseGrouped(trimmed, CultureInfo.InvariantCulture, out result))
+        {
+            return true;
+        }
+
+        result = 0m;
+        return false;
+    }
+
+    /// <summary>
+    /// Parses with <paramref name="culture"/> and refuses misplaced group separators. .NET ignores
+    /// group sizes, so it reads the decimal comma in "1234,56" as a separator and returns 123456.
+    /// </summary>
+    private static bool TryParseGrouped(string value, CultureInfo culture, out decimal result)
+        => decimal.TryParse(value, DecimalStyles, culture, out result) && HasValidGrouping(value, culture.NumberFormat);
+
+    private static bool HasValidGrouping(string value, NumberFormatInfo format)
+    {
+        // A symbol such as "kr." can contain the separator character.
+        var text = format.CurrencySymbol.Length == 0 ? value : value.Replace(format.CurrencySymbol, string.Empty, StringComparison.Ordinal);
+        var decimals = new[] { format.NumberDecimalSeparator, format.CurrencyDecimalSeparator };
+        var decimalIndex = decimals.Select(separator => text.IndexOf(separator, StringComparison.Ordinal)).Where(static index => index >= 0)
+            .DefaultIfEmpty(text.Length).Min();
+        var separators = new[] { format.NumberGroupSeparator, format.CurrencyGroupSeparator }
+            .Where(separator => separator.Length > 0 && !decimals.Contains(separator, StringComparer.Ordinal))
+            // .NET accepts any of these spaces for a culture that groups with one of them.
+            .SelectMany(static separator => separator is " " or "\u00A0" or "\u202F" ? new[] { " ", "\u00A0", "\u202F" } : [separator])
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (separators.Any(separator => !string.IsNullOrWhiteSpace(separator)
+            && text.IndexOf(separator, decimalIndex, StringComparison.Ordinal) >= 0))
+        {
+            return false;
+        }
+
+        // Surrounding spaces, signs and parentheses are not part of the grouping.
+        var integer = text[..decimalIndex].Trim(' ', '\u00A0', '\u202F', '(', ')', '+', '-', '\u2212');
+        var groups = integer.Split(separators, StringSplitOptions.None);
+        var sizes = format.NumberGroupSizes;
+        for (var fromRight = 0; fromRight < groups.Length && groups.Length > 1; fromRight++)
+        {
+            var size = sizes.Length == 0 ? 0 : sizes[Math.Min(fromRight, sizes.Length - 1)];
+            var digits = groups[^(fromRight + 1)].Count(char.IsAsciiDigit);
+            var isLeading = fromRight == groups.Length - 1;
+            if (size == 0 ? !isLeading : isLeading ? digits < 1 || digits > size : digits != size)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static bool TryParseDate(string? value, StatementMappingProfileDocument profile, out DateOnly result)

@@ -3,11 +3,11 @@
 **Status:** active
 **Placement:** supporting
 **Owner:** Accounting and Financial Operations
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-23
 
 This page records the server-side numerical contracts that keep a correct-looking `decimal` from
 carrying the wrong financial meaning. It covers currency minor units, percentage-of-par quotation,
-cross-currency comparison and imported return statistics. The browser presentation rules are in
+reporting-currency totals, cross-currency comparison, statement values and imported return statistics. The browser presentation rules are in
 [Financial Values and Amount Passports](financial-value-pattern.md).
 
 ## Currency minor units
@@ -58,6 +58,52 @@ A blocked check has no provider amount and no variance, so no cross-currency dif
 presented as a break and no coincidental equal number is presented as a match. If either side
 leaves its currency undeclared, the historical comparison is kept.
 
+The shadow-book comparison in the same reconciliation follows the same rule line by line. A custodian
+position whose value is stated in another currency still has its quantity compared. Conflicts that no
+primary check covers raise their own blocked check, `SHADOW_BOOK_…_CURRENCY_MISMATCH`.
+
+Total equity needs a securities value. When the ledger snapshot reports none and the provider holds
+positions, the check blocks with `INTERNAL_TOTAL_EQUITY_INCOMPLETE` instead of comparing cash with
+equity. A provider portfolio with no positions establishes the zero.
+
+## Reporting-currency totals
+
+A total labelled with one currency adds only amounts in that currency. No exchange rate is in scope
+for these read models, so other currencies are named in their own amounts and left out.
+`ReportingCurrencyScope` applies this rule, which `TreasuryCashBasis` already applied to cash.
+
+| Consumer | What is left out, and where it is named |
+|----------|-----------------------------------------|
+| Fund-operations cross-fund rows | Accounts and runs in other currencies, accounts with no balance, and accounts with cash but no securities value. Named in `ReadinessSummary`, which is also an export column. |
+| Fund-operations tag cuts | Accounts in other currencies. Named in `ShadowNavNote`. |
+| Fund-operations run totals, strategy cuts, P&L slices and analytics | Runs whose ledger is in another currency. Named in the cash-financing highlights and the consolidated cut's `ShadowNavNote`. |
+| Family-office balance sheet | Accounts and ledger liabilities in other currencies. Listed in `OtherCurrencyBalances`, with evidence reported as `Partial`. |
+| Direct-lending collateral coverage | Collateral valued in another currency. Named in `Detail`; coverage asks for review when no comparable collateral exists. |
+
+Runs recorded before the ledger currency was retained declare none. They keep counting in the
+requested currency, and cross-fund rows say how many were assumed.
+
+In the family-office asset list, cost and gain are absent when no source reported them. The net-worth
+share is absent for a holding outside the base currency. A short holding has a negative value, and
+household liabilities include what is owed on run-held shorts at their current value.
+
+## Statement values and contract units
+
+- **Stated position value.** A bond is marked per 100 face and an option per underlying share, so
+  quantity × price is not their value. Statement matching uses `MarketValue` when the row has one.
+  Otherwise it uses the value broker connectors carry in `CashAmount`, unless its sign contradicts the
+  position. Only then does it use quantity × price. For example, 100,000 face at 101.25 with a stated
+  101,250 is 101,250, not 10,125,000.
+- **Option fills.** Alpaca fills carry no net amount, so cash is derived. Ten contracts at 5.25 on a
+  100-share contract are 5,250, not 52.50. The multiplier comes from the broker's own valuation of the
+  same contract in the snapshot. Without one, an option root made only of letters is a standard
+  contract of 100. A valuation counts only when the mark is precise enough to single out one
+  multiplier. An adjusted contract, whose root ends in a digit, is refused with
+  `ALPACA_OPTION_MULTIPLIER_UNRESOLVED`.
+- **Group separators.** .NET ignores where group separators fall, so "1234,56" parsed as 123456. The
+  statement parser now requires correct group sizes. It tries the profile culture, then the invariant
+  culture, and otherwise refuses the row.
+
 ## Imported return statistics
 
 `CanonicalBacktestResultNormalizer.FromLeanResult` parses Lean statistics with the invariant
@@ -81,8 +127,13 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Fee drafts.** `FeeScheduleAccrualRequest` and `FundEconomics.fs` carry no currency, so fee
   drafts still round to 2 decimals.
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
-- **Fund-ops and family-office totals.** The fund-ops cross-fund totals, tag totals and the
-  family-office balance sheet add account amounts without checking currency.
+- **Retained report cuts.** `ReportPackRunReadService` labels every retained cut `USD` and adds them
+  across funds. Retained report lines carry no currency, so a fix needs a contract field.
+- **Balance history without a securities value.** Brokerage performance measures such a snapshot as
+  cash-only equity, and a test pins that choice. If the account did hold securities, the first full
+  valuation appears as a gain. The owner should decide whether a missing value may still mean none.
+- **Minor units in ledger kernels.** Daily mark-to-market, recurring fees, depreciation, distribution
+  waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
 - **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
   wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD
   and BHD lots therefore get 2-decimal amounts. (Added 2026-12-08; the bond-exposure gap formerly

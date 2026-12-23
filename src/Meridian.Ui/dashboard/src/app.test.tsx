@@ -1042,6 +1042,20 @@ describe("App", () => {
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).toBe(session);
   });
 
+  it("hides the workspace during a host outage and keeps only strategy drafts available", async () => {
+    const caller = { username: "alice", companyId: "company-a", identity: "company-a:alice" };
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce(caller)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(caller);
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(await screen.findByRole("heading", { name: "The Meridian host cannot be reached" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Operating scope bar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Work on strategy drafts offline" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+  });
+
   it("drops sensitive panel state when a different operator returns to the same desk", async () => {
     const user = userEvent.setup();
     vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", identity: "company-a:alice" });

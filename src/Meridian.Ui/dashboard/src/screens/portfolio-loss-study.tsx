@@ -1,4 +1,5 @@
 import { useMemo, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { TrendingDown } from "lucide-react";
 import { ChartCard, DivergingBars, TimeSeriesChart, divergingBarsHeight } from "@/components/charts";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -23,28 +24,15 @@ import {
   writeLossStudyForm,
   type LossStudyForm
 } from "@/screens/portfolio-loss-study.form";
+import { BASIS_CHOICE_LABELS, declaredBasis } from "@/screens/portfolio-price-basis";
+import { periodReplayHrefAfterDay } from "@/screens/portfolio-period-replay.form";
 import { useAddressedStudy } from "@/hooks/use-addressed-study";
-import type { HoldingsLossDay, HoldingsLossHolding, HoldingsLossMeasure, HoldingsLossPriceBasis, HoldingsLossStudy } from "@/types/holdings-loss-study";
+import type { HoldingsLossDay, HoldingsLossHolding, HoldingsLossMeasure, HoldingsLossStudy } from "@/types/holdings-loss-study";
 
 const CHART_ROWS = 12;
 // Room the bar chart needs besides its bars: the two-series legend and the card's own plot inset.
 const LEGEND_HEIGHT = 28;
 const PLOT_PADDING = 24;
-
-const BASIS_CHOICE_LABELS: Record<HoldingsLossPriceBasis, string> = {
-  adjusted: "Adjusted for splits",
-  "as-traded": "As traded",
-  "as-stored": "As stored, adjusted or not"
-};
-
-const DECLARED_BASIS_LABELS: Record<string, string> = {
-  Unknown: "adjustment not declared",
-  Raw: "as traded",
-  SplitAdjusted: "split-adjusted",
-  DividendAdjusted: "dividend-adjusted",
-  FullyAdjusted: "split- and dividend-adjusted"
-};
-const declaredBasis = (basis: string | null) => basis === null ? "" : DECLARED_BASIS_LABELS[basis] ?? basis;
 
 const percent = (fraction: number, digits = 2) => formatPercent(fraction * 100, { maximumFractionDigits: digits });
 
@@ -161,8 +149,9 @@ function Contributions({ study }: { study: HoldingsLossStudy }) {
   );
 }
 
-function WorstDays({ study }: { study: HoldingsLossStudy }) {
+function WorstDays({ study, chosen }: { study: HoldingsLossStudy; chosen: LossStudyForm }) {
   const money = amounts(study.currency);
+  const { search } = useLocation();
   if (study.worstDays.length === 0) return <p className="text-sm">No past day in the window would have lost money on these holdings.</p>;
   return (
     <DenseDataTable<HoldingsLossDay>
@@ -174,7 +163,12 @@ function WorstDays({ study }: { study: HoldingsLossStudy }) {
         { id: "moves", label: "What moved", render: day => [
           ...day.moves.map(move => `${move.symbol} ${percent(move.return)} (${money.signed(move.change)})`),
           ...(day.otherChange !== 0 ? [`all others ${money.signed(day.otherChange)}`] : [])
-        ].join(", ") }
+        ].join(", ") },
+        { id: "next", label: "What came next", render: day => (
+          <Link className="font-medium underline underline-offset-4" to={periodReplayHrefAfterDay(day.date, study.to, chosen, new URLSearchParams(search))}>
+            Replay up to a month<span className="sr-only"> from {day.date}</span>
+          </Link>
+        ) }
       ]} />
   );
 }
@@ -212,7 +206,7 @@ function SourceCheck({ study, onChoose, chosen, busy }: { study: HoldingsLossStu
   );
 }
 
-function Result({ study, chosen, busy, onChoose }: { study: HoldingsLossStudy; chosen: string; busy: boolean; onChoose: (source: string) => void }) {
+function Result({ study, form, busy, onChoose }: { study: HoldingsLossStudy; form: LossStudyForm; busy: boolean; onChoose: (source: string) => void }) {
   const { current } = study;
   const left = study.holdings.filter(row => row.excluded && row.quantity !== 0);
   return (
@@ -251,7 +245,7 @@ function Result({ study, chosen, busy, onChoose }: { study: HoldingsLossStudy; c
           <DailyChanges study={{ ...study, current }} />
         </>
       ) : null}
-      <SourceCheck study={study} chosen={chosen} busy={busy} onChoose={onChoose} />
+      <SourceCheck study={study} chosen={form.barSource} busy={busy} onChoose={onChoose} />
       {current ? <Contributions study={study} /> : study.holdings.length > 0 ? (
         <ul aria-label="Why holdings were left out" className="list-disc space-y-1 pl-5 text-sm">
           {study.holdings.filter(row => row.excluded).map((row, index) => <li key={`${row.symbol}:${index}`}><span className="font-medium">{row.symbol}:</span> {row.excluded}</li>)}
@@ -260,7 +254,7 @@ function Result({ study, chosen, busy, onChoose }: { study: HoldingsLossStudy; c
       {current ? (
         <section aria-label="Worst past days" className="space-y-2">
           <h4 className="text-sm font-semibold">Worst past days</h4>
-          <WorstDays study={study} />
+          <WorstDays study={study} chosen={form} />
         </section>
       ) : null}
       <TechnicalDetails label="What this does and does not say">
@@ -284,8 +278,8 @@ const LOSS_STUDY = {
  * been, what caused it, whether the data provider changes the answer, and what a trade would do to
  * it. It reads only; no order is created. The inputs live in the address, so a study reopens.
  */
-export function PortfolioLossStudyPanel() {
-  const { form, setForm, problems, busy, error, result, start, edited } = useAddressedStudy(LOSS_STUDY);
+export function PortfolioLossStudyPanel({ shown = true }: { shown?: boolean }) {
+  const { form, setForm, problems, busy, error, result, start, edited } = useAddressedStudy(LOSS_STUDY, shown);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -354,7 +348,7 @@ export function PortfolioLossStudyPanel() {
           </ul>
         ) : null}
         {error ? <ErrorNotice error={error} title="The loss study could not run." onRetry={() => start(form)} /> : null}
-        {result ? <Result study={result.value} chosen={result.form.barSource} busy={busy} onChoose={source => start({ ...form, barSource: source })} /> : null}
+        {result ? <Result study={result.value} form={result.form} busy={busy} onChoose={source => start({ ...form, barSource: source })} /> : null}
       </CardContent>
     </Card>
   );

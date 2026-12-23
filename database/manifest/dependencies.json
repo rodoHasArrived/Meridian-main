@@ -16666,6 +16666,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceSnapshot"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceTags"
     },
     {
@@ -24629,6 +24635,72 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossTradeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayHoldingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayPointDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySourceMoveDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStandInDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStretchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayTradeDto"
     },
     {
       "kind": "contract-set-member",
@@ -69129,6 +69201,60 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayHoldingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayPointDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStandInDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayTradeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayHoldingDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySourceMoveDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStretchDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioGridDto"
     },
@@ -106855,6 +106981,12 @@
     },
     {
       "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceSnapshot",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceSnapshot"
+    },
+    {
+      "classification": "class",
       "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceTags",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceTags"
@@ -114820,6 +114952,72 @@
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossTradeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossTradeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsPeriodReplayDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsPeriodReplayTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayHoldingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayHoldingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayPointDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayPointDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySourceMoveDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplaySourceMoveDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayStandInDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayStandInDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayStretchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayStretchDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayTradeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayTradeDto"
     },
     {
       "classification": "dto",
