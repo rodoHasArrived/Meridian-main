@@ -361,6 +361,12 @@ public sealed partial class BacktestEngine(
         var dayAttempts = new HashSet<Guid>();
         var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
+        // An unmastered symbol is screened too: it is where a split is most likely to be missing.
+        var splitDetector = new UnexplainedSplitDetector(
+            (resolvedAssetEvents ?? []).Concat(canonicalActions?.PriceEffects() ?? []),
+            symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
+                || StrategyBuilder.StrategyBuilderReferenceService.ShareLikeAssetClasses.Contains(assetClass));
+
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
         await foreach (var received in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
         {
@@ -419,6 +425,8 @@ public sealed partial class BacktestEngine(
             // a second strategy callback or an additional independent observation.
             if (reprice)
                 continue;
+            if (evt.Payload is HistoricalBar dailyBar)
+                splitDetector.Observe(evt.EffectiveSymbol, dailyBar);
             eventsProcessed++;
             var providerId = ProviderProvenanceLabels.PublicProviderId(evt.Source) ?? "unrecorded";
             sourceCounts[providerId] = sourceCounts.GetValueOrDefault(providerId) + 1;
@@ -499,6 +507,14 @@ public sealed partial class BacktestEngine(
                 "Backtest completed with {BreakCount} ledger integrity difference(s); first on {FirstBreakAt} ({FirstBreakCheck})",
                 ledgerIntegrityBreaks.Count, ledgerIntegrityBreaks[0].AsOf, ledgerIntegrityBreaks[0].Check);
             biasDisclosure = WithLedgerIntegrityDisclosure(biasDisclosure, ledgerIntegrityBreaks);
+        }
+
+        if (splitDetector.Moves is { Count: > 0 } splitMoves)
+        {
+            logger.LogWarning(
+                "Backtest replayed {MoveCount} split-sized overnight price move(s) that no applied corporate action explains; first in {Symbol} on {Session}",
+                splitMoves.Count, splitMoves[0].Symbol, splitMoves[0].Session);
+            biasDisclosure = WithUnexplainedSplitDisclosure(biasDisclosure, splitMoves);
         }
 
         // A run whose books could not be stored must not complete as if they were.
@@ -1459,6 +1475,39 @@ public sealed partial class BacktestEngine(
             $"The run's ledger did not reconcile to its portfolio at day-end ({string.Join(", ", checks)}). "
             + $"First difference {first.AsOf:yyyy-MM-dd}: {first.Message} Expected {first.Expected.ToString(CultureInfo.InvariantCulture)}, "
             + $"ledger {first.Actual.ToString(CultureInfo.InvariantCulture)}. Treat reported cash, basis and P&L as unverified until the difference is explained.");
+        return disclosure with
+        {
+            Items = disclosure.Items.Append(item).OrderByDescending(static entry => entry.Severity).ToList()
+        };
+    }
+
+    /// <summary>
+    /// Discloses overnight moves that look like a split the run did not account for. The run still
+    /// completes: a real price collapse can look the same, so the reader decides.
+    /// </summary>
+    internal static BiasDisclosureReport WithUnexplainedSplitDisclosure(
+        BiasDisclosureReport disclosure,
+        IReadOnlyList<UnexplainedSplitMove> moves)
+    {
+        if (moves.Count == 0)
+            return disclosure;
+
+        const int maximumListed = 5;
+        var listed = string.Join("; ", moves.Take(maximumListed).Select(static move =>
+        {
+            var ratio = move.SplitRatio >= 1m
+                ? FormattableString.Invariant($"{move.SplitRatio:0.##}-for-1 split")
+                : FormattableString.Invariant($"1-for-{1m / move.SplitRatio:0.##} reverse split");
+            return FormattableString.Invariant($"{move.Symbol} {move.Session:yyyy-MM-dd} opened at {move.Open:0.####} against an expected {move.ExpectedOpen:0.####} (like a {ratio}")
+                + (move.ActionApplied ? ", after the actions the run applied)" : ")");
+        }));
+        var item = new BiasDisclosureItem(
+            "possible-missing-split",
+            BiasSeverity.Warning,
+            $"{moves.Count} possible missing or misapplied split(s)",
+            $"{listed}{(moves.Count > maximumListed ? "; …" : string.Empty)}. No corporate action applied by this run explains the move. "
+            + "Check the Security Master for a missing or wrong split, and whether these prices were already adjusted. "
+            + "A genuine overnight price move can look the same. Until checked, treat returns for these symbols as unverified.");
         return disclosure with
         {
             Items = disclosure.Items.Append(item).OrderByDescending(static entry => entry.Severity).ToList()
