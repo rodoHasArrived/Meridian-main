@@ -223,6 +223,35 @@ public sealed class ReportGenerationServiceTests
         exported.Should().Contain("None").And.Contain("Some(Equity)");
     }
 
+    [Fact]
+    public async Task GenerateAsync_TwoSecuritiesThatShareATicker_KeepTheirOwnReferenceAndRow()
+    {
+        var bondId = Guid.NewGuid();
+        var equityId = Guid.NewGuid();
+        var service = new ReportGenerationService(new StubSecurityMasterQueryService(
+            new Dictionary<string, SecurityDetailDto>
+            {
+                ["OLD"] = BuildDetail(bondId, "OLD", "Bond"),
+                ["REUSED"] = BuildDetail(equityId, "REUSED", "Equity")
+            },
+            new Dictionary<Guid, SecurityEconomicDefinitionRecord>()));
+        var posted = new DateTimeOffset(2026, 6, 30, 16, 0, 0, TimeSpan.Zero);
+        var fund = new FundLedgerBook("fund-1");
+        fund.FundLedger.PostLines(posted, "purchases", new[]
+        {
+            (new LedgerAccount("Securities", LedgerAccountType.Asset, "REUSED", SecurityId: bondId), 500m, 0m),
+            (new LedgerAccount("Securities", LedgerAccountType.Asset, "REUSED", SecurityId: equityId), 200m, 0m),
+            (new LedgerAccount("Investor Capital", LedgerAccountType.Equity), 0m, 700m),
+        });
+
+        var report = await service.GenerateAsync(new ReportRequest("fund-1", posted.AddHours(1), fund));
+
+        report.TrialBalance.Where(row => row.SecurityId is not null)
+            .Select(row => (row.SecurityId, row.AssetClass, row.NetBalance))
+            .Should().BeEquivalentTo(new[] { ((Guid?)bondId, "Bond", 500m), ((Guid?)equityId, "Equity", 200m) });
+        report.SnapshotReceipt.Should().NotBeNull();
+    }
+
     private static readonly Guid ClassifiedFixtureNamespace = Guid.Parse("4d7f2c1e-9a0b-4c55-8e21-3b6a1f0d9c42");
 
     private static async Task<ReportPack> GenerateClassifiedReportAsync(
@@ -693,6 +722,20 @@ public sealed class ReportGenerationServiceTests
         {
             LegacyEconomicCalls++;
             return Task.FromResult(_economicsBySecurityId.TryGetValue(securityId, out var definition) ? definition : null);
+        }
+
+        public Task<SecurityMasterReportingReference?> GetReportingReferenceByIdAsOfAsync(
+            Guid securityId,
+            DateTimeOffset asOfUtc,
+            CancellationToken ct = default)
+        {
+            ReportingReferenceCalls++;
+            LastReportingAsOf = asOfUtc;
+            var detail = _detailsBySymbol.Values.FirstOrDefault(candidate => candidate.SecurityId == securityId);
+            return Task.FromResult(detail is null
+                ? null
+                : new SecurityMasterReportingReference(detail, _economicsBySecurityId.GetValueOrDefault(securityId),
+                    asOfUtc, SecurityMasterReportingResolutionMode.HistoricalEvent, detail.Version, detail.Version, detail.EffectiveFrom));
         }
 
         public Task<SecurityMasterReportingReference?> GetReportingReferenceByIdentifierAsOfAsync(

@@ -55,6 +55,9 @@ public sealed partial class SecurityMasterCashFlowService
             projections.Add((period, periodProjection));
         }
 
+        if (projections.Select(static item => item.Projection.StripKind).Distinct().Skip(1).Any())
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: the strip kind changes between term periods, so one schedule would mix a strip's leg with the pool's.");
+
         // Whole-row selection cannot undo an old maturity redemption or rescale a
         // hypothetical per-100 schedule to actual principal from another period.
         var terms = projections.Select(item => item.Projection.TermsUsed).OfType<StructuredCashFlowTerms>().ToArray();

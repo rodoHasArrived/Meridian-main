@@ -124,7 +124,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var securityResolvedCount = report.TrialBalance.Count(static row =>
             !string.Equals(row.LookupQuality, "missing", StringComparison.OrdinalIgnoreCase));
         var securityMissingCount = report.TrialBalance.Count(static row =>
-            !string.IsNullOrWhiteSpace(row.Symbol)
+            (row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol))
             && string.Equals(row.LookupQuality, "missing", StringComparison.OrdinalIgnoreCase));
         var auditActor = request.AuditActor.Trim();
         var correlationId = string.IsNullOrWhiteSpace(request.CorrelationId)
@@ -301,26 +301,35 @@ public sealed partial class FundOperationsWorkspaceReadService
             return [];
         }
 
-        var symbols = report.TrialBalance
-            .Select(static row => row.Symbol)
-            .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
-            .Select(static symbol => symbol!.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(static symbol => symbol, StringComparer.Ordinal)
+        // Rows keyed by SecurityId are validated by that identity; the ticker is only the label.
+        var securities = report.TrialBalance
+            .Where(static row => row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol))
+            .Select(static row => (row.SecurityId, Symbol: row.Symbol?.Trim().ToUpperInvariant()))
+            .OrderBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.SecurityId)
+            .DistinctBy(static row => row.SecurityId?.ToString() ?? row.Symbol)
             .ToArray();
 
-        var results = new List<SecurityValidationGateResultDto>(symbols.Length);
-        foreach (var symbol in symbols)
+        var results = new List<SecurityValidationGateResultDto>(securities.Length);
+        foreach (var (securityId, symbol) in securities)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await _securityValidationGate
-                .ValidateSymbolAsync(
-                    symbol,
-                    SecurityValidationWorkflowDto.ReportPackEvidence,
-                    workflowReference: report.ReportId.ToString("N"),
-                    actor: auditActor,
-                    persistSnapshot: true,
-                    ct)
+            results.Add(await (securityId is { } id
+                    ? _securityValidationGate.ValidateSecurityAsync(
+                        id,
+                        SecurityValidationWorkflowDto.ReportPackEvidence,
+                        workflowReference: report.ReportId.ToString("N"),
+                        actor: auditActor,
+                        persistSnapshot: true,
+                        symbol: symbol,
+                        ct: ct)
+                    : _securityValidationGate.ValidateSymbolAsync(
+                        symbol!,
+                        SecurityValidationWorkflowDto.ReportPackEvidence,
+                        workflowReference: report.ReportId.ToString("N"),
+                        actor: auditActor,
+                        persistSnapshot: true,
+                        ct))
                 .ConfigureAwait(false));
         }
 
@@ -681,7 +690,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             var lineKey = string.IsNullOrWhiteSpace(line.Symbol)
                 ? line.AccountName
                 : $"{line.AccountName}:{line.Symbol}";
-            var evidenceKey = BuildLedgerEvidenceKey(line.AccountName, line.Symbol);
+            var evidenceKey = BuildLedgerEvidenceKey(line.AccountName, line.Symbol, line.SecurityId);
             ledgerEvidence.TryGetValue(evidenceKey, out var lineEvidence);
             pointers.Add(new FundReportPackLineagePointerDto(
                 "line",
@@ -735,7 +744,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ConsolidatedJournalEntries()
             .Where(entry => entry.Timestamp <= asOf)
             .SelectMany(entry => entry.Lines.Select(line => new { entry.JournalEntryId, entry.Timestamp, Line = line }))
-            .GroupBy(item => BuildLedgerEvidenceKey(item.Line.Account.Name, item.Line.Account.Symbol), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(item => BuildLedgerEvidenceKey(item.Line.Account.Name, item.Line.Account.Symbol, item.Line.Account.SecurityId), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 static group => group.Key,
                 static group =>
@@ -751,8 +760,11 @@ public sealed partial class FundOperationsWorkspaceReadService
                 },
                 StringComparer.OrdinalIgnoreCase);
 
-    private static string BuildLedgerEvidenceKey(string accountName, string? symbol)
-        => string.IsNullOrWhiteSpace(symbol)
+    // The ledger's own account identity: two securities that have shared a ticker keep separate evidence.
+    private static string BuildLedgerEvidenceKey(string accountName, string? symbol, Guid? securityId)
+        => securityId is { } id
+            ? $"{accountName.Trim()}:security:{id:D}"
+            : string.IsNullOrWhiteSpace(symbol)
             ? accountName.Trim()
             : $"{accountName.Trim()}:{symbol.Trim()}";
 
