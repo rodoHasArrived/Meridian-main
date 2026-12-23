@@ -139,6 +139,21 @@ describe("accounting integration panels", () => {
     expect(api.prepareThreeWayAdjustment).not.toHaveBeenCalled();
   });
 
+  it("shows an unbooked corporate action as a suggestion with no draft command", async () => {
+    api.runThreeWayReconciliation.mockResolvedValue({ ...result, accountingPeriodVersion: 7, adjustmentProposals: [{
+      checkId: "corporate-action:cash:div-1", status: "ManualReview", description: "Broker CashDividend has no posted journal",
+      amount: "12.00", currency: "USD", evidenceIds: ["broker-activity:div-1"], evidenceHash: ""
+    }] });
+    renderWithRouter(<ThreeWayAccountingPanel />);
+    await selectScope();
+    fireEvent.click(await screen.findByRole("button", { name: "Run three-way comparison" }));
+    const suggestion = await screen.findByLabelText("Suggested correction corporate-action:cash:div-1");
+    expect(suggestion).toHaveTextContent("Manual review");
+    expect(suggestion).toHaveTextContent("12.00 USD");
+    expect(suggestion).toHaveTextContent("broker-activity:div-1");
+    expect(within(suggestion).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("activates only after explicit mapping review and revokes the retained exact version", async () => {
     api.activatePostingGrant.mockResolvedValue(grant);
     api.revokePostingGrant.mockResolvedValue({ ...grant, isActive: false, reference: { ...grant.reference, version: 2 }, revokedBy: "synthetic-operator" });

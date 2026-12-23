@@ -87,6 +87,15 @@ describe("ReportRunGovernanceScreen", () => {
     vi.mocked(governanceApi.validateGovernedReportingRun).mockResolvedValue(draftRun);
   });
 
+  it("refuses another run before resolving any of its evidence", async () => {
+    vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue({ ...draftRun, runId: "foreign" });
+    renderGovernance();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Report run unavailable");
+    expect(governanceApi.getGovernedReportingSeriesHistory).not.toHaveBeenCalled();
+    expect(getReportAmountBindings).not.toHaveBeenCalled();
+    expect(getReportRunReview).not.toHaveBeenCalled();
+  });
+
   it("navigates the retained lifecycle without running commands", async () => {
     renderGovernance();
     const nav = await screen.findByRole("navigation", { name: "Run lifecycle sections" });
@@ -742,7 +751,7 @@ function buildRun(overrides: Partial<GovernedReportingRun> = {}): GovernedReport
     },
     snapshot: {
       snapshotId: "snapshot-1",
-      snapshotHash: "snapshot-hash",
+      snapshotHash: "b".repeat(64),
       reconciliationCheckpointId: "reconciliation-1",
       capturedAtUtc: "2026-07-15T12:00:00Z",
       sourceCheckpointId: "ledger-sequence-100",

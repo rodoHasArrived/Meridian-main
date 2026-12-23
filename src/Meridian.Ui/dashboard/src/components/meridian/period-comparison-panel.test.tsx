@@ -84,7 +84,7 @@ describe("prior-period surfaces", () => {
     const trendService = vi.fn(async () => trend([["2026-09-30", 1_100_000], ["2026-10-31", 1_250_000], ["2026-11-17", 1_450_000]]));
     renderWithRouter(<NavComparisonScreen defaultFundProfileId="fund-alpha" service={service} trendService={trendService} />, { initialEntries: ["/portfolio/nav?baselineAsOf=2026-09-30"] });
     expect(await screen.findByRole("table", { name: "NAV comparison" })).toBeInTheDocument();
-    expect(service).toHaveBeenCalledWith({ fundProfileId: "fund-alpha", baselineAsOf: "2026-09-30T23:59:59Z" }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(service).toHaveBeenCalledWith({ fundProfileId: "fund-alpha", baselineAsOf: "2026-09-30T23:59:59.9999999Z" }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     const trendSection = await screen.findByRole("region", { name: "NAV trend" });
     expect(trendSection).toHaveAttribute("data-chart-table", "nav-trend");
     expect(within(trendSection).getByRole("img", { name: "Ledger NAV from 2026-09-30 to 2026-11-17" })).toBeInTheDocument();
@@ -147,7 +147,7 @@ describe("prior-period surfaces", () => {
   it("labels the returned month-ends and latest date, even when the requested window was shortened", async () => {
     const data = trend([["2026-09-30", 100], ["2026-10-31", 200], ["2026-11-17", 300]], [], [[0, 0], [5, 2], [7, 3]]);
     renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" months={12} service={async () => data} />);
-    for (const subject of ["NAV", "Exposure"]) {
+    for (const subject of ["Ledger NAV", "Securities exposure"]) {
       expect(await screen.findByRole("heading", { name: `${subject}, 2 prior month-ends and latest as of 2026-11-17` })).toBeVisible();
     }
     expect(screen.getAllByRole("table", { name: /through 2026-11-17, USD/ })).toHaveLength(2);
@@ -263,5 +263,58 @@ describe("prior-period surfaces", () => {
     expect(await screen.findByText(/summary results only/)).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "P&L by symbol vs prior month" })).not.toBeInTheDocument();
     expect(service).toHaveBeenLastCalledWith("summary-run", null, expect.anything());
+  });
+});
+
+describe("NAV review", () => {
+  it("leads with ledger change, separates observations and offers only earlier dates", async () => {
+    const service = vi.fn(async () => comparison({ notes: ["Source: retained strategy-run journals."] }));
+    const history = trend([["2026-09-30", 0], ["2026-10-31", 1250], ["2026-11-17", 1450]]);
+    const user = userEvent.setup();
+    renderWithRouter(<NavComparisonScreen defaultFundProfileId="fund-alpha" service={service}
+      booksService={async () => []} trendService={async () => history}
+      headlineService={async () => ({ source: "AccountBalanceSnapshot", interpretationVersion: 1,
+        fundProfileId: "fund-alpha", asOf: history.generatedAt, currency: "USD", amount: 0, unavailableReason: null,
+        observations: [{ asOfDate: "2026-11-16", accountId: "cash", snapshotId: "snapshot-45", source: "Custodian" }] })} />);
+    const panel = await screen.findByRole("region", { name: "NAV comparison" });
+    const chart = screen.getByRole("region", { name: "NAV trend" });
+    expect(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel).toHaveTextContent("retained strategy-run journals");
+    expect(panel).toHaveTextContent("Current period partial");
+    expect(screen.getByRole("region", { name: "Observed account cash and securities" })).toHaveTextContent("0.00 USD");
+    await user.click(screen.getByText("Account snapshot sources"));
+    expect(screen.getByText(/Custodian · Account cash · Snapshot snapshot-45/)).toBeVisible();
+    const select = await screen.findByRole("combobox", { name: "Baseline date from NAV history" });
+    expect(within(select).queryByRole("option", { name: /Nov 17, 2026/ })).toBeNull();
+    expect(within(select).getByRole("option", { name: /Sep 30, 2026/ })).toHaveValue("2026-09-30");
+    await user.selectOptions(select, "2026-09-30");
+    expect(service).toHaveBeenLastCalledWith({ fundProfileId: "fund-alpha", baselineAsOf: "2026-09-30T23:59:59.9999999Z" }, expect.anything());
+    const reveal = screen.getByRole("button", { name: "Show ledger NAV data" });
+    reveal.focus();
+    await user.keyboard("{Enter}");
+    expect(reveal).toHaveAttribute("aria-expanded", "true");
+    expect(within(chart).getByRole("table", { name: /Ledger NAV through/ })).toHaveTextContent("2026-09-300.00");
+  });
+
+  it("retains periods, source and reason even when comparisons are incompatible", () => {
+    const result = comparison({ status: "Incompatible", reason: "Prior date must be earlier.", notes: ["Source: Primary ledger"] });
+    renderWithRouter(<PeriodComparisonPanel title="NAV" workbenchId="nav" state={{ result, loading: false, error: null }} />);
+    expect(screen.getByText("Incompatible periods")).toBeVisible();
+    expect(screen.getByText(/Prior: As of Oct 31/)).toBeVisible();
+    expect(screen.getByText("Primary ledger")).toBeVisible();
+    expect(screen.getByText("Prior date must be earlier.")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("keeps a zero separate from missing NAV components and partial exposure", async () => {
+    const history = trend([["2026-09-30", 0], ["2026-10-31", 0], ["2026-11-17", 100]], [], [[0, 0], [0, 0], [40, 5]]);
+    history.points[1]!.componentCount = 0;
+    history.points[2]!.netExposure = null;
+    renderWithRouter(<NavTrendChart fundProfileId="fund-alpha" service={async () => history} />);
+    const table = await screen.findByRole("table", { name: /Ledger NAV through/ });
+    expect(table).toHaveTextContent("2026-09-300.00");
+    expect(table).toHaveTextContent("2026-10-31Not available");
+    expect(screen.getByRole("table", { name: /Securities exposure through/ })).toHaveTextContent("45.00Not available");
+    expect(screen.queryByRole("img")).toBeNull();
   });
 });

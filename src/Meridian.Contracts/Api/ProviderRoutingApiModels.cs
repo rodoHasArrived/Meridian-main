@@ -250,7 +250,10 @@ public sealed record ProviderConnectionCapabilityReportDto(
 /// adapter per provider family, so a saved and tested connection may be used by nothing. This is
 /// an observation of the running host; it grants nothing and does not say that an order would pass.
 /// </summary>
-/// <param name="Path"><c>MarketData</c>, <c>AccountSync</c> or <c>OrderRouting</c>.</param>
+/// <param name="Path">
+/// <c>MarketData</c>, <c>AccountSync</c>, <c>OrderRouting</c>, <c>AccountingImport</c> or
+/// <c>StatementDownload</c>.
+/// </param>
 /// <param name="State">
 /// <c>Serving</c> (the running adapter is known to act for this connection),
 /// <c>ConfiguredNotServed</c>, <c>NotConfirmed</c> (nothing rules it out, and nothing proves which

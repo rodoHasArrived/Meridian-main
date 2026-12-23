@@ -120,6 +120,6 @@ internal static class ThreeWayFillSources
             || entry.Lines.Any(line => string.Equals(line.Account.FinancialAccountId ?? line.Dimensions?.AccountId,
                 financialAccountId, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsCash(LedgerAccount account)
+    internal static bool IsCash(LedgerAccount account)
         => account.AccountType == LedgerAccountType.Asset && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
 }

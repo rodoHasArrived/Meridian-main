@@ -312,8 +312,16 @@ internal static class PairwiseThreeWayFillMatcher
         var evidence = new List<string>();
         if (brokerFill?.BrokerActivityId is { } activityId)
             evidence.Add("broker-activity:" + activityId);
+        if (brokerFill?.BrokerOrderId is { } brokerOrderId)
+            evidence.Add("broker-order:" + brokerOrderId);
+        if ((ledgerFill?.ClientOrderId ?? brokerFill?.ClientOrderId) is { } clientOrderId)
+            evidence.Add("order:" + clientOrderId);
         if (ledgerFill is not null)
+        {
+            if (ledgerFill.FillKey.StartsWith("ledger:", StringComparison.Ordinal))
+                evidence.Add("fill:" + ledgerFill.FillKey["ledger:".Length..]);
             evidence.AddRange(ledgerFill.JournalEntryIds.Select(id => "journal-entry:" + id));
+        }
         return new ThreeWayReconciliationCheckDto("fill:" + key, "fill", null, subject.Symbol, "ledger", "broker",
             ledgerAmount, brokerAmount, tolerance, status, explanation)
         {

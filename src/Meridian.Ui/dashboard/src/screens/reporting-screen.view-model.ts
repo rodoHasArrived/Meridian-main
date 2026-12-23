@@ -5,6 +5,8 @@ import { describeApiError, isAbortError } from "@/lib/api-errors";
 import { ACTIVATION_OUTCOME_KEYS, recordActivationOutcome } from "@/lib/first-run/activation";
 import {
   buildReportingDetailField,
+  publicationEvidenceCoverage,
+  sectionEvidenceCoverage,
   exportStatusToneClass,
   formatBytes
 } from "./reporting-screen.presenters";
@@ -440,6 +442,7 @@ export interface ReportingRunStatusRow {
   hasGeneratedGrids: boolean;
   datasetSourceLabel: string;
   lineageSummary: string;
+  evidenceCoverage: string;
   auditSummary: string;
   failureReason: string | null;
   drilldownLinks: ReportingRunLinkRow[];
@@ -653,6 +656,9 @@ export interface ReportingPublicationReviewPanel {
   summaryText: string;
   fields: ReportingDetailField[];
   evidenceSummary: string;
+  publicationScope: string;
+  publicationTime: string;
+  evidenceCoverage: string;
   evidenceLinksLabel: string;
   evidenceLinks: ReportingPublicationEvidenceRow[];
   hasEvidenceLinks: boolean;
@@ -1162,6 +1168,7 @@ export function buildPublicationReviewPanel(records: ReportingWorkflowRecord[] =
   const publication = selected?.publication ?? null;
   const evidenceCount = publication?.evidenceLinks?.length ?? 0;
   const lineProvenance = selected?.lineProvenance ?? [];
+  const { byId, coverage } = publicationEvidenceCoverage(selected);
   const signedOffBy = presentReportingPersonLabel(publication?.signedOffBy, "Signer pending");
   const signedOffRole = presentReportingIdentifier(publication?.signedOffRole, "Role pending");
   const signOffReason = publication?.signOffReason?.trim() || "No sign-off reason retained";
@@ -1194,12 +1201,15 @@ export function buildPublicationReviewPanel(records: ReportingWorkflowRecord[] =
       buildReportingDetailField("Line provenance", String(lineProvenance.length), lineProvenance.length > 0 ? "success" : "muted")
     ],
     evidenceSummary: `${evidenceCount} evidence link${evidenceCount === 1 ? "" : "s"} / ${lineProvenance.length} provenance line${lineProvenance.length === 1 ? "" : "s"}`,
+    publicationScope: selected ? `${selected.fundProfileId} · ${selected.fundAccountId} · ${selected.period} · v${selected.version}` : "Unavailable",
+    publicationTime: publication?.signedOffAt ? `Signed off ${formatTimestamp(publicationTime)}` : "Sign-off time unavailable",
+    evidenceCoverage: coverage,
     evidenceLinksLabel: "Publication evidence links",
     evidenceLinks: (publication?.evidenceLinks ?? []).map(buildPublicationEvidenceRow),
     hasEvidenceLinks: evidenceCount > 0,
     evidenceLinksEmptyText: "No retained publication evidence links are attached to the selected publication.",
     lineProvenanceLabel: "Report-line provenance drill-through",
-    lineProvenanceRows: lineProvenance.map((line, index) => buildLineProvenanceRow(line, publication?.evidenceLinks ?? [], index)),
+    lineProvenanceRows: lineProvenance.map((line, index) => buildLineProvenanceRow(line, byId, index)),
     hasLineProvenance: lineProvenance.length > 0,
     lineProvenanceEmptyText: "No retained report-line provenance is attached to the selected publication."
   };
@@ -1232,10 +1242,10 @@ function buildRestatementChangedLineRow(line: ReportingWorkflowChangedLine, inde
 
 function buildLineProvenanceRow(
   line: ReportingWorkflowLineProvenance,
-  publicationEvidenceLinks: ReportingWorkflowEvidenceLink[],
+  publicationEvidenceLinks: ReadonlyMap<string, ReportingWorkflowEvidenceLink | null>,
   index: number
 ): ReportingLineProvenanceRow {
-  const evidence = publicationEvidenceLinks.find((link) => link.evidenceId === line.evidenceId) ?? null;
+  const evidence = line.evidenceId ? publicationEvidenceLinks.get(line.evidenceId) : null;
   const explorerLabel = formatFinancialRecordExplorerLabel(line.financialRecordExplorerId);
   const sourceLabel = [
     line.sourceKind,
@@ -1249,7 +1259,7 @@ function buildLineProvenanceRow(
     lineKey: line.lineKey,
     sourceLabel,
     valueLabel: line.reportValue ? `value ${line.reportValue}` : "No report value",
-    evidenceLabel: evidence?.label ?? line.evidenceId ?? "No retained evidence",
+    evidenceLabel: evidence?.label ?? (line.evidenceId ? "Evidence unavailable · " + line.evidenceId : "No retained evidence"),
     evidenceHref: evidence?.route ?? null,
     financialRecordLabel: explorerLabel,
     financialRecordHref: line.financialRecordHref ?? null,
@@ -1958,6 +1968,7 @@ export function buildRunStatusRows(
       generatedGridArtifacts: buildGeneratedGridArtifactRows(run),
       hasGeneratedGrids: (run.generatedReportWriterGrids?.length ?? 0) > 0,
       datasetSourceLabel: buildRunDatasetSourceLabel(run),
+      evidenceCoverage: sectionEvidenceCoverage(run.lineageLinkedSections, run.sectionCount),
       lineageSummary: `${run.lineageLinkedSections}/${run.sectionCount} sections linked`,
       auditSummary: run.auditActions.length > 0 ? run.auditActions.join(" → ") : "No audit actions",
       failureReason: run.failureReason,

@@ -83,6 +83,17 @@ describe("connection capabilities panel", () => {
     expect(orders).toHaveTextContent("Environment: paper");
   });
 
+  it("names the import that cannot use an owned connection, and why", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "AccountingImport", state: "ConfiguredNotServed", reason: "Accounting import cannot use a connection that has an owner." }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Xero" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const row = within(await screen.findByRole("table", { name: "Where this host uses Broker A" })).getByRole("row", { name: /Accounting import/ });
+    expect(row).toHaveTextContent("Not in use");
+    expect(row).toHaveTextContent("cannot use a connection that has an owner");
+  });
+
   it("says so when the host does not report the running adapters", async () => {
     const load = vi.fn().mockResolvedValue([report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
