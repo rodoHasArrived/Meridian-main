@@ -161,7 +161,11 @@ public sealed record ProviderTrustSnapshotDto(
     bool IsProductionReady,
     bool IsCertificationFresh,
     string[] Signals,
-    DecisionResult<double>? Decision = null);
+    DecisionResult<double>? Decision = null)
+{
+    /// <summary>When the outcome behind the health status was observed. Null when health is unknown.</summary>
+    public DateTimeOffset? HealthCheckedAt { get; init; }
+}
 
 /// <summary>
 /// Candidate item in a route preview.

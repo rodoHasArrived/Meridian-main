@@ -60,13 +60,18 @@ public enum BrokerageDiscoveryStatusDto
 /// <summary>
 /// One scoped catalog read. The count includes only accounts the caller may see. Support means
 /// an adapter is registered, and establishes neither account entitlement nor transaction authority.
+/// A provider has one outcome per connection read, so a provider id can appear more than once.
 /// </summary>
 public sealed record BrokerageCatalogOutcomeDto(
     string ProviderId,
     BrokerageDiscoveryStatusDto Status,
     int AccountCount,
     bool PortfolioSupported,
-    bool ActivitySupported);
+    bool ActivitySupported)
+{
+    /// <summary>The connection whose login was read. Null when the read is not tied to a connection.</summary>
+    public string? ConnectionId { get; init; }
+}
 
 /// <summary>
 /// Discovery covers authorized links only. Completeness says whether each of those links could be
@@ -85,7 +90,11 @@ public sealed record WorkstationBrokerageAccountDto(
     string Status,
     string Currency,
     DateTimeOffset RetrievedAt,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown)
+{
+    /// <summary>The connection whose login listed the account; name it when linking. Null when the read is not tied to a connection.</summary>
+    public string? ConnectionId { get; init; }
+}
 
 public sealed record WorkstationBrokerageAccountLinkDto(
     Guid FundAccountId,

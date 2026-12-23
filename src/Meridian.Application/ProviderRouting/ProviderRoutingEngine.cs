@@ -2,9 +2,12 @@ using System.Collections.Concurrent;
 using System.IO;
 using Meridian.Core.Config;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Configuration;
+using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
+using Microsoft.Extensions.Logging;
 using ProviderCapabilityDescriptor = Meridian.ProviderSdk.ProviderCapabilityDescriptor;
 
 namespace Meridian.Application.ProviderRouting;
@@ -804,10 +807,20 @@ internal sealed class MutableProviderFamilyAdapter : IProviderFamilyAdapter
 internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectionHealthSource
 {
     private readonly UI.ConfigStore _store;
+    private readonly ProviderConnectionOutcomeStore? _outcomes;
+    private readonly IScopedProviderCredentialStore? _vault;
+    private readonly ILogger<DefaultProviderConnectionHealthSource>? _logger;
 
-    public DefaultProviderConnectionHealthSource(UI.ConfigStore store)
+    public DefaultProviderConnectionHealthSource(
+        UI.ConfigStore store,
+        ProviderConnectionOutcomeStore? outcomes = null,
+        IScopedProviderCredentialStore? vault = null,
+        ILogger<DefaultProviderConnectionHealthSource>? logger = null)
     {
         _store = store;
+        _outcomes = outcomes;
+        _vault = vault;
+        _logger = logger;
     }
 
     public ValueTask<ProviderConnectionHealthSnapshot> GetHealthAsync(
@@ -817,14 +830,77 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         => GetCoreAsync(connectionId, providerFamilyId);
 
     /// <summary>
-    /// Runtime metrics do not carry connection ownership provenance. Even an exact ID match cannot
-    /// establish ownership, so scoped health remains neutral unknown until an ownership-aware source is available.
+    /// Health from the last test, discovery and sync made with this connection's own login. Runtime
+    /// metrics are not used: they do not carry connection ownership provenance, and even an exact ID
+    /// match cannot establish it. A connection with no such outcome stays neutral unknown.
     /// </summary>
-    public ValueTask<ProviderConnectionHealthSnapshot> GetConnectionHealthAsync(
+    public async ValueTask<ProviderConnectionHealthSnapshot> GetConnectionHealthAsync(
         string connectionId,
         string providerFamilyId,
         CancellationToken ct = default)
-        => UnknownHealth(connectionId, providerFamilyId);
+    {
+        var matches = (ProviderRoutingConfigExtensions.GetSection(_store.Load()).Connections ?? [])
+            .Where(connection => string.Equals(connection.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches is not [{ } owned]
+            || string.IsNullOrWhiteSpace(owned.TenantId)
+            || string.IsNullOrWhiteSpace(owned.ExternalAccountId)
+            || string.IsNullOrWhiteSpace(owned.CredentialEnvironment))
+            return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
+
+        var scope = new ProviderCredentialScope(owned.TenantId, owned.ConnectionId, owned.ExternalAccountId, owned.CredentialEnvironment);
+        var outcomes = new List<ProviderConnectionOutcome>();
+        if (_outcomes is not null)
+            outcomes.AddRange(await _outcomes.GetAsync(scope, ct).ConfigureAwait(false));
+        if (await GetLastTestAsync(owned.ProviderFamilyId, scope, ct).ConfigureAwait(false) is { } test)
+            outcomes.Add(test);
+        if (outcomes.Count == 0)
+            return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
+
+        // A failure stands until the same check, or one that exercises more of the connection, succeeds
+        // later. A login test that passes does not show that a failed account sync now works.
+        var failure = outcomes
+            .Where(outcome => !outcome.Succeeded && !outcomes.Any(later =>
+                later.Succeeded && later.Check >= outcome.Check && later.ObservedAt > outcome.ObservedAt))
+            .MaxBy(static outcome => outcome.ObservedAt);
+        var decisive = failure ?? outcomes.MaxBy(static outcome => outcome.ObservedAt)!;
+        var check = decisive.Check.ToString().ToLowerInvariant();
+        return new ProviderConnectionHealthSnapshot(
+            ConnectionId: connectionId,
+            ProviderFamilyId: providerFamilyId,
+            IsHealthy: failure is null,
+            Status: failure is null
+                ? $"healthy: last {check} succeeded"
+                : failure.FailureKind is { } kind ? $"impaired: last {check} failed ({kind})" : $"impaired: last {check} failed",
+            Score: failure is null ? 100 : 0,
+            CheckedAt: decisive.ObservedAt);
+    }
+
+    // The vault keeps the last verification of each connection's saved credentials, and clears it when
+    // they change, so a test of replaced credentials is never reported.
+    private async Task<ProviderConnectionOutcome?> GetLastTestAsync(string providerFamilyId, ProviderCredentialScope scope, CancellationToken ct)
+    {
+        if (_vault is null || ProviderCredentialCatalog.Find(providerFamilyId) is not { } provider)
+            return null;
+        try
+        {
+            var status = await _vault.GetScopedStatusAsync(provider.ProviderId, scope, ct).ConfigureAwait(false);
+            return status.VerificationState switch
+            {
+                ProviderVerificationStateDto.Verified when (status.LastSuccessfulAt ?? status.LastVerifiedAt) is { } at
+                    => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, true, at),
+                ProviderVerificationStateDto.Failed when (status.LastFailureAt ?? status.LastVerifiedAt) is { } at
+                    => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, false, at),
+                _ => null
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // An unreadable vault proves nothing about the connection. Its message can name secret paths.
+            _logger?.LogWarning("Last connection test could not be read for {ConnectionId}; failure type {FailureType}",
+                scope.ConnectionId, ex.GetType().Name);
+            return null;
+        }
+    }
 
     private ValueTask<ProviderConnectionHealthSnapshot> GetCoreAsync(string connectionId, string providerFamilyId)
     {

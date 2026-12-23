@@ -2,6 +2,7 @@ import { formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-sc
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatRelativeAge } from "@/lib/time";
 import { resolveKpi } from "@/lib/kpi-registry";
 import {
   connectAlpacaConnection,
@@ -2635,7 +2636,8 @@ function providerRoutingHealthLabel(
   }
 
   if (snapshot?.healthStatus?.trim()) {
-    return snapshot.healthStatus.trim();
+    const status = snapshot.healthStatus.trim();
+    return snapshot.healthCheckedAt ? `${status} · ${formatRelativeAge(snapshot.healthCheckedAt)}` : status;
   }
 
   return connection.productionReady ? "Routable" : "Certification needed";
@@ -2662,7 +2664,7 @@ function providerRoutingHealthTone(
   }
 
   const status = snapshot.healthStatus.toLowerCase();
-  return status.includes("blocked") || status.includes("degraded") ? "danger" : "warning";
+  return status.includes("blocked") || status.includes("degraded") || status.includes("impaired") ? "danger" : "warning";
 }
 
 function providerRoutingRecommendedAction(

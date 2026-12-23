@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
 
@@ -38,33 +40,115 @@ public sealed partial class BrokeragePortfolioSyncService
         foreach (var providerId in providers.Order(StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
-            scope.Links.TryGetValue(providerId, out var links);
-            var before = accounts.Count;
-            var status = await ReadCatalogAsync(providerId, links, tenantId, accounts, ct).ConfigureAwait(false);
-            outcomes.Add(new(providerId, status, accounts.Count - before,
-                _portfolioAdapters.ContainsKey(providerId), _activityAdapters.ContainsKey(providerId)));
+            foreach (var (connectionId, links) in PlanCatalogReads(providerId, scope.Links.GetValueOrDefault(providerId), tenantId))
+            {
+                ct.ThrowIfCancellationRequested();
+                var before = accounts.Count;
+                var (status, readConnectionId) = await ReadCatalogAsync(providerId, connectionId, links, tenantId, accounts, ct).ConfigureAwait(false);
+                outcomes.Add(new(providerId, status, accounts.Count - before,
+                    connectionId is not null || _portfolioAdapters.ContainsKey(providerId),
+                    connectionId is not null || _activityAdapters.ContainsKey(providerId))
+                { ConnectionId = readConnectionId });
+            }
         }
 
         ct.ThrowIfCancellationRequested();
         return new BrokerageAccountDiscoveryDto(
             accounts.OrderBy(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(static account => account.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static account => account.ConnectionId, StringComparer.OrdinalIgnoreCase)
                 .ToArray(),
             outcomes, scope.UnverifiedLinks, scope.UnverifiedLinks == 0 &&
                 outcomes.All(static outcome => outcome.Status == BrokerageDiscoveryStatusDto.Success));
     }
 
-    private async Task<BrokerageDiscoveryStatusDto> ReadCatalogAsync(
+    // One read of the shared adapter (a null connection), and one for each connection read with its
+    // own login. Null links ask for every account; the tenant's own connections are then all read.
+    private IReadOnlyList<(string? ConnectionId, List<WorkstationBrokerageAccountLinkDto>? Links)> PlanCatalogReads(
+        string providerId, List<WorkstationBrokerageAccountLinkDto>? links, string? tenantId)
+    {
+        AppConfig? config;
+        try
+        {
+            config = LoadOwnLoginConfig(providerId);
+        }
+        catch (Exception ex) when (IsScopeFailure(ex))
+        {
+            LogProviderFailure("Brokerage connection list", providerId, ex);
+            config = null; // The shared read verifies the same configuration and reports the failure.
+        }
+
+        if (config is null)
+            return [(null, links)];
+        if (links is null)
+        {
+            return (config.ProviderConnections?.Connections ?? [])
+                .Where(connection => !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, connection.ConnectionId)
+                    && MayReadOwnLogin(config, providerId, connection.ConnectionId, tenantId))
+                .OrderBy(static connection => connection.ConnectionId, StringComparer.Ordinal)
+                .Select(static connection => ((string?)connection.ConnectionId, (List<WorkstationBrokerageAccountLinkDto>?)null))
+                .Prepend((null, null)).ToArray();
+        }
+
+        return links
+            .GroupBy(link => link.ConnectionId is { } id && !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, id) ? id : null)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => (group.Key, (List<WorkstationBrokerageAccountLinkDto>?)group.ToList()))
+            .ToArray();
+    }
+
+    private static bool MayReadOwnLogin(AppConfig config, string providerId, string connectionId, string? tenantId)
+    {
+        try
+        {
+            ConnectionBrokerageSyncRules.RequireScope(config, providerId, connectionId, tenantId);
+            return true;
+        }
+        catch (Exception ex) when (IsScopeFailure(ex))
+        {
+            return false;
+        }
+    }
+
+    private async Task<(BrokerageDiscoveryStatusDto Status, string? ConnectionId)> ReadCatalogAsync(
         string providerId,
+        string? connectionId,
         List<WorkstationBrokerageAccountLinkDto>? links,
         string? tenantId,
         List<WorkstationBrokerageAccountDto> accounts,
         CancellationToken ct)
     {
-        if (!_catalogs.TryGetValue(providerId, out var catalog))
-            return BrokerageDiscoveryStatusDto.NotRegistered;
-        if (!TryResolveBrokerRuntime(providerId, tenantId, out var runtime))
-            return BrokerageDiscoveryStatusDto.Unavailable;
+        if (connectionId is null && !_catalogs.ContainsKey(providerId))
+            return (BrokerageDiscoveryStatusDto.NotRegistered, null);
+        if (!TryResolveBrokerRuntime(providerId, tenantId, out var runtime, connectionId))
+            return (BrokerageDiscoveryStatusDto.Unavailable, connectionId);
+        // The connection was selected for the host after the reads were planned.
+        if (connectionId is not null && runtime.OwnLogin is null)
+            return (BrokerageDiscoveryStatusDto.Unavailable, connectionId);
+
+        await using var ownLogin = runtime.OwnLogin is { } own
+            ? await OpenOwnLoginAsync(providerId, own, ct).ConfigureAwait(false)
+            : null;
+        var catalog = runtime.OwnLogin is null ? _catalogs[providerId] : ownLogin?.Catalog;
+        var status = catalog is null
+            ? BrokerageDiscoveryStatusDto.Unavailable
+            : await ReadCatalogAsync(catalog, providerId, connectionId, runtime, links, tenantId, accounts, ct).ConfigureAwait(false);
+        // Unavailable also covers a changed link or scope, so the read itself records a broker failure.
+        if (catalog is null || status is not BrokerageDiscoveryStatusDto.Unavailable)
+            await RecordDiscoveryOutcomeAsync(runtime, tenantId, status, ct).ConfigureAwait(false);
+        return (status, runtime.ConnectionId);
+    }
+
+    private async Task<BrokerageDiscoveryStatusDto> ReadCatalogAsync(
+        IBrokerageAccountCatalog catalog,
+        string providerId,
+        string? connectionId,
+        BrokerRuntimeScope runtime,
+        List<WorkstationBrokerageAccountLinkDto>? links,
+        string? tenantId,
+        List<WorkstationBrokerageAccountDto> accounts,
+        CancellationToken ct)
+    {
 
         // A null set is reserved for the existing administrator-only unlinked account list.
         // Empty scoped results must never fall back to that path.
@@ -80,7 +164,7 @@ public sealed partial class BrokeragePortfolioSyncService
         {
             var rows = await catalog.GetAccountsAsync(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            if (!TryResolveBrokerRuntime(providerId, tenantId, out var current) || !Equals(runtime, current))
+            if (!TryResolveBrokerRuntime(providerId, tenantId, out var current, connectionId) || !Equals(runtime, current))
                 return BrokerageDiscoveryStatusDto.Unavailable;
             if (rows is null)
                 return BrokerageDiscoveryStatusDto.InvalidResponse;
@@ -132,7 +216,8 @@ public sealed partial class BrokeragePortfolioSyncService
 
                 visibleIds.UnionWith(ids);
                 visible.Add(new(row.ProviderId, row.AccountId, row.DisplayName, row.Status, row.Currency, row.RetrievedAt,
-                    InferAccountKind(row.Metadata, row.DisplayName)));
+                    InferAccountKind(row.Metadata, row.DisplayName))
+                { ConnectionId = runtime.ConnectionId });
             }
 
             if (visible.Count == 0)
@@ -149,6 +234,7 @@ public sealed partial class BrokeragePortfolioSyncService
         catch (Exception ex)
         {
             LogProviderFailure("Brokerage account discovery", providerId, ex);
+            await RecordDiscoveryOutcomeAsync(runtime, tenantId, BrokerageDiscoveryStatusDto.Unavailable, ct).ConfigureAwait(false);
             return BrokerageDiscoveryStatusDto.Unavailable;
         }
     }
