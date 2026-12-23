@@ -44,5 +44,5 @@ export function compareWithActivatedConfiguration(
   scope: AccountingConfigurationScope, baselineConfigurationVersion: string | null, options: ApiRequestOptions = {}
 ): Promise<AccountingConfigurationImpact> {
   return apiPostJson(UI_API_ROUTES.LedgerAccountingConfigurationImpact,
-    { fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId, actor: "workstation", baselineConfigurationVersion }, live(options));
+    { fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId, baselineConfigurationVersion }, live(options));
 }

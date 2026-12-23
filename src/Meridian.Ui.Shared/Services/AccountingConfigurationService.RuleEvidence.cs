@@ -108,10 +108,10 @@ public sealed partial class AccountingConfigurationService
                 ? "The activated configuration cannot post this event."
                 : "The activated configuration can post this event; the edited one cannot.");
         differences.AddRange(comparison.LineDifferences.Select(static line =>
-            $"{line.Side} {line.AccountPath}: activated {FormatAmount(line.BaselineAmount, line.Currency)}, now {FormatAmount(line.CandidateAmount, line.Currency)}."));
+            $"{line.Side} {line.AccountPath}: {FormatAmount(line.BaselineAmount, line.Currency)} when activated, {FormatAmount(line.CandidateAmount, line.Currency)} in this journal."));
         differences.AddRange(comparison.AffectedAccountMappings.Select(static account =>
             account.Change == AccountingChartAccountChangeKindDto.AccountTypeChanged
-                ? $"Account {account.AccountPath} was {account.BaselineAccountType} when activated and is now {account.CandidateAccountType}."
+                ? $"Account {account.AccountPath} was {account.BaselineAccountType} when activated and is {account.CandidateAccountType} in this journal."
                 : $"Account {account.AccountPath} has a different name, instrument or financial account than when activated."));
         return differences;
     }

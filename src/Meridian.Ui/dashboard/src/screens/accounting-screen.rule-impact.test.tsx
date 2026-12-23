@@ -47,6 +47,7 @@ describe("RuleChangeImpactPanel", () => {
     expect(apiPostJson).toHaveBeenCalledWith("/api/ledger/accounting-configuration/impact",
       expect.objectContaining({ fundProfileId: "fund-alpha", ledgerBookId: "book-1", baselineConfigurationVersion: null }),
       expect.objectContaining({ allowDevelopmentFallback: false }));
+    expect(vi.mocked(apiPostJson).mock.lastCall?.[1]).not.toHaveProperty("actor");
   });
 
   it("compares with an earlier activation when chosen", async () => {

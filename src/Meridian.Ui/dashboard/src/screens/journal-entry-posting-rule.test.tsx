@@ -31,7 +31,7 @@ describe("JournalEntryPostingRule", () => {
     render(<JournalEntryPostingRule {...scope} />);
 
     expect(await screen.findByText("Loan payment received")).toBeInTheDocument();
-    expect(screen.getByText("This journal depends on edits that are not activated")).toBeInTheDocument();
+    expect(screen.getByText("This journal uses rule edits that were not activated")).toBeInTheDocument();
     expect(screen.getByText("The activated version of this rule is v1.")).toBeInTheDocument();
     expect(screen.getByText("Credit income/loan-interest")).toBeInTheDocument();
     expect(screen.getByText(/today's version is v3\. This journal is not affected/)).toBeInTheDocument();

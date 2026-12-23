@@ -2,10 +2,10 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import type { PostingRuleEvidence } from "@/types/posting-rule-evidence";
 
 const STANDING_TITLES: Record<PostingRuleEvidence["standing"], string> = {
-  Activated: "This rule is activated",
+  Activated: "This rule was activated",
   MatchesActivated: "The activated configuration gives the same journal",
-  DiffersFromActivated: "This journal depends on edits that are not activated",
-  NoActivatedRevision: "This rule has never been activated"
+  DiffersFromActivated: "This journal uses rule edits that were not activated",
+  NoActivatedRevision: "No activated configuration to compare with"
 };
 
 /** Says whether the rule behind a journal was activated and, when it was not, what differs. */

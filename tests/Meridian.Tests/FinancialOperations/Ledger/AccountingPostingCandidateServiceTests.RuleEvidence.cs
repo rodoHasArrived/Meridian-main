@@ -78,8 +78,8 @@ public sealed partial class AccountingPostingCandidateServiceTests
         evidence.Standing.Should().Be(PostingRuleActivationStandingDto.DiffersFromActivated);
         evidence.DifferencesFromActivated.Should().Equal(
             "The rule was edited after activation while keeping the version label v1.",
-            "Credit income/interest: activated 200.00 USD, now no line.",
-            "Credit income/loan-interest: activated no line, now 200.00 USD.");
+            "Credit income/interest: 200.00 USD when activated, no line in this journal.",
+            "Credit income/loan-interest: no line when activated, 200.00 USD in this journal.");
         evidence.UnactivatedRule!.GeneratedPostings.Should().Contain(line => line.AccountPath == "income/loan-interest");
     }
 
@@ -97,7 +97,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
         preview.IsBalanced.Should().BeTrue("the amounts still balance, which is why balance alone proves nothing");
         preview.RuleEvidence!.Standing.Should().Be(PostingRuleActivationStandingDto.DiffersFromActivated);
         preview.RuleEvidence.DifferencesFromActivated.Should().Equal(
-            "Account assets/loans/principal was Asset when activated and is now Expense.");
+            "Account assets/loans/principal was Asset when activated and is Expense in this journal.");
     }
 
     [Fact]
