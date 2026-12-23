@@ -386,8 +386,8 @@ internal static partial class SecurityMasterMapping
             new CouponTerms(
                 FSharpOption<CouponKind>.Some(CouponKind.NewOtherCoupon(bound.RequiredString("couponOrIndex"))),
                 null,
-                null,
-                null),
+                SecurityVersionedScalarTerms.CanDecode(assetClass, json, "paymentFrequency", mode == SecurityKindMappingMode.Write) ? ToPaymentFrequencyOption(bound.OptionalConventionString("paymentFrequency")) : null,
+                SecurityVersionedScalarTerms.CanDecode(assetClass, json, "dayCount", mode == SecurityKindMappingMode.Write) ? ToDayCountOption(bound.OptionalConventionString("dayCount"), mode) : null),
             new TrancheContractTerms(
                 ToStructuredCreditKindOption(bound.OptionalConventionString("structuredCreditKind")),
                 ToOption(bound.OptionalConventionString("seniority")),
@@ -415,7 +415,7 @@ internal static partial class SecurityMasterMapping
                 FactorScheduleEntries(economicSchedules)),
             new MaturityTerms(
                 null,
-                null,
+                SecurityVersionedScalarTerms.CanDecode(assetClass, json, "issueDate", mode == SecurityKindMappingMode.Write) ? ToOption(bound.OptionalStrictDateOnly("issueDate")) : null,
                 ToOption(bound.OptionalDateOnly("maturity"))),
             new DeclaredScheduleTerms(ReadScheduleConventions(json, assetClass, versionedTerms),
                 ReadCallPutSchedules(json, assetClass, versionedTerms)),

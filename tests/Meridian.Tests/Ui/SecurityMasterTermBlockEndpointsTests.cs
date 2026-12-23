@@ -31,7 +31,7 @@ public sealed class SecurityMasterTermBlockEndpointsTests
     [Theory]
     [InlineData("Bond", 5)]
     [InlineData("CertificateOfDeposit", 6)]
-    [InlineData("StructuredCredit", 6)]
+    [InlineData("StructuredCredit", 7)]
     public async Task PutScheduleConventions_OnAWritableClass_DelegatesValidationWithTheSessionActor(
         string assetClass, int writes)
     {
@@ -67,8 +67,8 @@ public sealed class SecurityMasterTermBlockEndpointsTests
     [InlineData("Bond", "putSchedule", 5, """[{"putDate":"2029-06-15","exerciseStyle":"European"}]""")]
     [InlineData("CertificateOfDeposit", "callSchedule", 6, """[{"callDate":"2026-09-30","exerciseStyle":"European"}]""")]
     [InlineData("CertificateOfDeposit", "putSchedule", 6, """[{"putDate":"2026-09-30","exerciseStyle":"European"}]""")]
-    [InlineData("StructuredCredit", "callSchedule", 6, """[{"callDate":"2030-06-15","callPrice":101,"exerciseStyle":"European"}]""")]
-    [InlineData("StructuredCredit", "putSchedule", 6, "[]")]
+    [InlineData("StructuredCredit", "callSchedule", 7, """[{"callDate":"2030-06-15","callPrice":101,"exerciseStyle":"European"}]""")]
+    [InlineData("StructuredCredit", "putSchedule", 7, "[]")]
     public async Task PutCallOrPutSchedule_OnAWritableClass_DelegatesTheUnchangedArrayWithTheSessionActor(
         string assetClass, string blockKey, int writes, string block)
     {

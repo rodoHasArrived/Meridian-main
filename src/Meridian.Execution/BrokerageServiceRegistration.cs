@@ -72,6 +72,10 @@ public static class BrokerageServiceRegistration
                 ResolveBrokerageGateway(sp, brokerageConfig.Gateway), brokerageConfig);
         });
 
+        // The pre-trade identity gate, observe-only unless configuration enforces it. Registered here so
+        // no host can compose an OMS without it.
+        services.TryAddSingleton<ISecurityMasterGate>(SecurityMasterGateFactory.Create);
+
         // Register the OMS with the resolved gateway. Both hosts compose it through the factory.
         services.TryAddSingleton<IOrderManager>(sp =>
             OrderManagementSystemFactory.Create(sp, OrderManagementSystemComposition.BrokerageExecution));

@@ -175,8 +175,8 @@ internal function.
   and the family the label implies; every required term the source lacks and every ambiguous label
   (`MortgageBacked`, `MBS`) is a blocker, so `ProposedTerms` exists only when nothing blocks. A bond
   that declares schedule conventions remains blocked with
-  `structured_credit_schedule_conventions_unwritable`: StructuredCredit lacks the root anchors the
-  frozen declared mapping requires, even though version 3 is writable. Complete call/put schedules
+  `structured_credit_schedule_conventions_unwritable`: reclassification does not carry the declared
+  schedule. The bond's own issue date, payment frequency and day count do carry (terms version 7). Complete call/put schedules
   carry into the proposed version-4 terms when the target writer supports them, subject to full
   schedule validation. A blocked report retains their raw arrays for review.
 - `IdentifierKind` includes `LoanX` and `Clip` for syndicated-loan identifiers, and `Uti`, `Upi`,

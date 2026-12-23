@@ -91,6 +91,37 @@ public sealed class SecurityCreationGovernanceTests
     }
 
     [Fact]
+    public async Task AnIdentifierAnotherSecurityOrOpenDraftCarries_IsRefusedBeforeStaging()
+    {
+        static ProposeSecurityCreationRequest Another(ProposeSecurityCreationRequest proposal, SecurityIdentifierDto isin) => proposal with
+        {
+            Security = proposal.Security with
+            {
+                SecurityId = Guid.NewGuid(),
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "NEWCO-2", true, DateTimeOffset.UtcNow), isin]
+            }
+        };
+        var harness = new Harness();
+        var isin = new SecurityIdentifierDto(SecurityIdentifierKind.Isin, "US0378331005", false, DateTimeOffset.UtcNow);
+        var proposal = Proposal();
+        proposal = proposal with { Security = proposal.Security with { Identifiers = [.. proposal.Security.Identifiers, isin] } };
+        var first = await harness.Workbench.ProposeSecurityCreationAsync(proposal);
+
+        // Written differently and from another feed: it is still the same ISIN.
+        var duplicate = Another(proposal, isin with { Value = " us0378331005 ", Provider = "another-feed" });
+        await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(duplicate))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*open creation revision '{first.RevisionId:D}'*");
+
+        await harness.SubmitAsync(first.RevisionId, submitter: Proposer, reviewer: Reviewer);
+        await harness.ApproveAsync(first.RevisionId, approver: Reviewer);
+        await harness.PublishAsync(first.RevisionId);
+
+        await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(duplicate))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*already belongs to security '{TheSecurityId:D}'*");
+        (await harness.Revisions.ListBySecurityAsync(duplicate.Security.SecurityId)).Should().BeEmpty("nothing was staged");
+    }
+
+    [Fact]
     public async Task ExistingSecurity_AJustificationlessProposal_AndTheFieldEditRoute_AreRefused()
     {
         var harness = new Harness();
@@ -229,7 +260,7 @@ public sealed class SecurityCreationGovernanceTests
 
             var workbenchEvents = Substitute.For<ISecurityMasterEventStore>();
             workbenchEvents.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(_ => Canonical.Appended.ToArray());
+                .Returns(call => call.ArgAt<Guid>(0) == TheSecurityId ? Canonical.Appended.ToArray() : []);
 
             _workflow.SubmitForApprovalAsync(_workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
                 .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
@@ -332,7 +363,9 @@ public sealed class SecurityCreationGovernanceTests
                 .FirstOrDefault(p => p.Identifiers.Any(i =>
                     i.Kind == kind
                     && SecurityIdentifierNormalizer.NormalizeValue(i.Kind, i.Value) == normalizedValue
-                    && SecurityIdentifierNormalizer.NormalizeProvider(i.Provider) == normalizedProvider
+                    // As in the store: provider is identity only for provider-scoped kinds.
+                    && (!SecurityIdentifierNormalizer.IsProviderScoped(kind)
+                        || SecurityIdentifierNormalizer.NormalizeProvider(i.Provider) == normalizedProvider)
                     && i.ValidFrom <= asOf
                     && (i.ValidTo is null || i.ValidTo > asOf)));
         }
