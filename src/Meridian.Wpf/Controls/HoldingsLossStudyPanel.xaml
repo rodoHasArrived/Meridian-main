@@ -1,0 +1,135 @@
+<UserControl x:Class="Meridian.Wpf.Controls.HoldingsLossStudyPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="clr-namespace:Meridian.Wpf.Behaviors"
+             xmlns:scottplot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+             AutomationProperties.Name="Losses on past market days">
+    <!-- DataContext: Meridian.Wpf.ViewModels.HoldingsLossStudyViewModel -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </UserControl.Resources>
+    <Border Style="{StaticResource CardStyle}" AutomationProperties.AutomationId="HoldingsLossStudyPanel">
+        <StackPanel>
+            <TextBlock Text="Losses on past market days" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="See what your current holdings would have lost on the worst days in your stored price history, which holdings caused it, and how a trade would change it. Nothing is ordered or saved."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ScopeText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,12"
+                       AutomationProperties.AutomationId="HoldingsLossScope" />
+
+            <WrapPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="SessionsLabel" Text="Past days" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding SessionChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding Sessions, Mode=TwoWay}"
+                              Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=SessionsLabel}"
+                              AutomationProperties.AutomationId="HoldingsLossSessions" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="ConfidenceLabel" Text="Look at the worst" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding ConfidenceChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding Confidence, Mode=TwoWay}"
+                              Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=ConfidenceLabel}"
+                              AutomationProperties.AutomationId="HoldingsLossConfidence" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="PriceBasisLabel" Text="Closing prices" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding PriceBasisChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding PriceBasis, Mode=TwoWay}"
+                              Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=PriceBasisLabel}"
+                              AutomationProperties.AutomationId="HoldingsLossPriceBasis" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12"
+                            Visibility="{Binding HasSourceChoice, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock x:Name="SourceLabel" Text="Provider, where several are stored" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding BarSource, Mode=TwoWay}"
+                              Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=SourceLabel}"
+                              AutomationProperties.AutomationId="HoldingsLossSource" />
+                </StackPanel>
+            </WrapPanel>
+            <TextBlock x:Name="TradesLabel" Text="Trades to try (optional): symbol and quantity, minus to sell. Example: AAPL -50, MSFT 20"
+                       Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+            <TextBox Text="{Binding Trades, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                     AutomationProperties.LabeledBy="{Binding ElementName=TradesLabel}"
+                     AutomationProperties.AutomationId="HoldingsLossTrades" />
+            <Button Content="{Binding StudyButtonText}" Command="{Binding StudyCommand}" Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Left" Margin="0,12,0,0" AutomationProperties.AutomationId="HoldingsLossStudyButton" />
+            <TextBlock Text="The figures below are from the previous inputs." Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0"
+                       Visibility="{Binding IsEdited, Converter={StaticResource BoolToVisibilityConverter}}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl ItemsSource="{Binding Problems}" Margin="0,8,0,0" Visibility="{Binding HasProblems, Converter={StaticResource BoolToVisibilityConverter}}"
+                          AutomationProperties.AutomationId="HoldingsLossProblems" AutomationProperties.LiveSetting="Assertive">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Visibility="{Binding HasError, Converter={StaticResource BoolToVisibilityConverter}}"
+                       AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="HoldingsLossError" />
+
+            <StackPanel Margin="0,16,0,0" Visibility="{Binding HasView, Converter={StaticResource BoolToVisibilityConverter}}"
+                        AutomationProperties.AutomationId="HoldingsLossResult">
+                <TextBlock Text="{Binding View.Summary}" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding View.Coverage}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <TextBlock Text="{Binding View.ProposalProblem, StringFormat='The trades were not included. {0}'}"
+                           Foreground="{StaticResource WarningColorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Visibility="{Binding HasProposalProblem, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <TextBlock Text="Check these before relying on the figures" FontWeight="SemiBold" Margin="0,8,0,0"
+                           Visibility="{Binding HasChecks, Converter={StaticResource BoolToVisibilityConverter}}" />
+            <ItemsControl ItemsSource="{Binding View.Checks}" Margin="0,8,0,0" Visibility="{Binding HasChecks, Converter={StaticResource BoolToVisibilityConverter}}"
+                          AutomationProperties.AutomationId="HoldingsLossChecks" AutomationProperties.LiveSetting="Assertive">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="{StaticResource WarningColorBrush}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+                <workstation:DenseDataGridControl Table="{Binding MeasuresTable}" Height="190" Margin="0,12,0,0"
+                                                  GridAutomationId="HoldingsLossMeasuresGrid" EmptyAutomationId="HoldingsLossMeasuresGridEmptyState"
+                                                  Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                  AutomationProperties.Name="Loss figures" />
+                <scottplot:WpfPlot Height="240" Margin="0,12,0,0"
+                                   behaviors:PlotRenderBehavior.Request="{Binding DailyChangePlot}"
+                                   Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   AutomationProperties.AutomationId="HoldingsLossDailyChart"
+                                   AutomationProperties.Name="Change in value on each past day. The worst days are listed in the table below." />
+                <TextBlock Text="Does the data provider change the answer?" FontWeight="SemiBold" Margin="0,12,0,0"
+                           Visibility="{Binding HasProviderNote, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <TextBlock Text="{Binding View.ProviderNote}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Visibility="{Binding HasProviderNote, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <workstation:DenseDataGridControl Table="{Binding ProvidersTable}" Height="160" Margin="0,12,0,0"
+                                                  GridAutomationId="HoldingsLossProvidersGrid" EmptyAutomationId="HoldingsLossProvidersGridEmptyState"
+                                                  Visibility="{Binding HasProviders, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                  AutomationProperties.Name="Loss figures by data provider" />
+                <workstation:DenseDataGridControl Table="{Binding HoldingsTable}" Height="260" Margin="0,12,0,0"
+                                                  GridAutomationId="HoldingsLossHoldingsGrid" EmptyAutomationId="HoldingsLossHoldingsGridEmptyState"
+                                                  Visibility="{Binding HasView, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                  AutomationProperties.Name="Holdings in the loss study" />
+                <workstation:DenseDataGridControl Table="{Binding WorstDaysTable}" Height="260" Margin="0,12,0,0"
+                                                  GridAutomationId="HoldingsLossWorstDaysGrid" EmptyAutomationId="HoldingsLossWorstDaysGridEmptyState"
+                                                  Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                  AutomationProperties.Name="Worst past days for these holdings" />
+                <Expander Header="What this does and does not say" Margin="0,12,0,0" AutomationProperties.AutomationId="HoldingsLossLimitations">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding View.Limitations}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding StringFormat='• {0}'}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding View.InputDigest, StringFormat='Inputs SHA-256 {0}'}" Style="{StaticResource CardDescriptionStyle}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

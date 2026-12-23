@@ -579,3 +579,15 @@ label alone will update this file.
 - **Source issue**: ai-tooling-022 (2026-12-19 AI tooling review)
 - **Status**: mitigated
 - **Fixed in**: `buildctl.py test` fails a run with zero executed tests. Raw `dotnet test` and the hosted `Targeted Test` workflow still exit 0 on an empty selection.
+
+
+### AI-20261223-file-move-no-overwrite-is-not-atomic
+- **ID**: AI-20261223-file-move-no-overwrite-is-not-atomic
+- **Area**: storage/durability
+- **Symptoms**: `MarginStressRunStoreConcurrencyTests` occasionally reports two accepted writers on Linux. In use, two saves of one immutable record both report success and the second silently replaces the first.
+- **Root cause**: On Linux and macOS `File.Move(source, destination, overwrite: false)` checks whether the destination exists and then calls `rename`, which replaces it. A writer that publishes between the two steps is overwritten. An isolated .NET 10 program with two aligned writers saw both succeed in 17,753 of 20,000 rounds. Windows refuses in one step.
+- **Prevention checklist**: (1) Publish write-once files with `ExclusiveFilePublisher.PublishNew` in `Meridian.Core.IO`; it throws `IOException` when the path is taken. (2) A plain `File.Move` is fine when the name is a fresh GUID, when a cross-process lock is held across the existence check and the move, or when every writer of that path writes identical bytes. An in-process semaphore alone is not enough. (3) Test a first-writer-wins rule over many aligned rounds; one round passes by luck.
+- **Verification commands**: `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ExclusiveFilePublisherTests|FullyQualifiedName~MarginStressRunStoreConcurrencyTests"`; `git grep -nE "File\.Move\(" -- 'src/*.cs'`.
+- **Source issue**: PR #4582 `verify-dotnet` failure, 2026-12-23
+- **Status**: fixed
+- **Fixed in**: `ExclusiveFilePublisher`, used by the stores that had neither a cross-process lock nor identical content.

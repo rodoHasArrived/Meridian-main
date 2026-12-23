@@ -76,6 +76,72 @@ public sealed class BondMarketDataServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OneImport_AppliesTheSameRulesToItsOwnRowsAsToRetainedOnes()
+    {
+        await Service.ImportAsync("tenant-a", "operator", new([Fixing(1, 4.25m)]));
+
+        // A correction and its own correction, plus an exact retry of each, in one batch.
+        var accepted = await Service.ImportAsync("tenant-a", "operator", new([Fixing(1, 4.25m), Fixing(2, 4.5m), Fixing(3, 4.75m), Fixing(3, 4.75m)]));
+        accepted.AppendedCount.Should().Be(2);
+        accepted.Observations[3].ObservationId.Should().Be(accepted.Observations[2].ObservationId);
+
+        var conflicting = () => Service.ImportAsync("tenant-a", "operator", new([Fixing(5, 5m), Fixing(5, 6m)]));
+        await conflicting.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different content*");
+        var backwards = () => Service.ImportAsync("tenant-a", "operator", new([Fixing(7, 5m), Fixing(6, 6m)]));
+        await backwards.Should().ThrowAsync<InvalidOperationException>().WithMessage("*must advance its revision*");
+        (await Service.QueryAsync("tenant-a", new(IncludeSuperseded: true))).Select(row => row.Input.Revision).Should().Equal(1L, 2L, 3L);
+    }
+
+    [Fact]
+    public async Task RepeatedReads_ReuseVerifiedRows_UntilAnotherWriterAddsToThem()
+    {
+        var store = new FileBondMarketDataStore(_root);
+        (await store.ReadAsync("tenant-a")).Should().BeEmpty();
+        await Service.ImportAsync("tenant-a", "operator", new([Fixing(1, 4.25m)]));
+
+        var first = await store.ReadAsync("tenant-a");
+        (await store.ReadAsync("tenant-a")).Should().BeSameAs(first, "identical bytes are not parsed and verified again");
+        first.Should().NotBeAssignableTo<BondMarketObservationDto[]>("a caller must not be able to alter rows other callers share");
+
+        // A different store instance stands in for another process.
+        await Service.ImportAsync("tenant-a", "operator", new([Fixing(2, 4.5m)]));
+        (await store.ReadAsync("tenant-a")).Select(row => row.Input.Value).Should().Equal(4.25m, 4.5m);
+        first.Should().ContainSingle("a result already handed out does not change");
+    }
+
+    [Fact]
+    public async Task AlteredFile_AfterItWasVerified_IsStillRefused_EvenWithTheSameLengthAndTimestamp()
+    {
+        var store = new FileBondMarketDataStore(_root);
+        await Service.ImportAsync("tenant-a", "operator", new([Fixing(1, 4.25m)]));
+        var verified = await store.ReadAsync("tenant-a");
+        var path = Directory.GetFiles(Path.Combine(_root, "security-master", "bond-market-observations"), "*.json").Single();
+        var (json, written) = (await File.ReadAllTextAsync(path), File.GetLastWriteTimeUtc(path));
+        await File.WriteAllTextAsync(path, json.Replace("4.25", "9.25", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, written);
+
+        var read = () => store.ReadAsync("tenant-a");
+        await read.Should().ThrowAsync<InvalidDataException>();
+        await read.Should().ThrowAsync<InvalidDataException>("a refusal is not remembered as a success");
+
+        await File.WriteAllTextAsync(path, json);
+        (await store.ReadAsync("tenant-a")).Should().BeEquivalentTo(verified);
+    }
+
+    [Fact]
+    public async Task ManyTenants_EachKeepTheirOwnRows_AfterTheCacheIsFull()
+    {
+        var store = new FileBondMarketDataStore(_root);
+        for (var pass = 0; pass < 2; pass++)
+            for (var tenant = 0; tenant < 20; tenant++)
+            {
+                if (pass == 0)
+                    await Service.ImportAsync($"tenant-{tenant}", "operator", new([Fixing(1, tenant)]));
+                (await store.ReadAsync($"tenant-{tenant}")).Single().Input.Value.Should().Be(tenant);
+            }
+    }
+
+    [Fact]
     public async Task Quote_RetainsCleanDirtyMeaningAndProviderYieldWithoutSelectingGoldenCopy()
     {
         var security = Guid.NewGuid();

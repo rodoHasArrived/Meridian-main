@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Text.Json;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Archival;
@@ -40,7 +41,7 @@ public sealed class MarginStressRunStore(string dataRoot)
             ct.ThrowIfCancellationRequested();
             try
             {
-                File.Move(staging, path, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(staging, path);
             }
             catch (IOException) when (File.Exists(path))
             {

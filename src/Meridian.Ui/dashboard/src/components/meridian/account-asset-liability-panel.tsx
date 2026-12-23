@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { SurplusAttribution, SurplusResources } from "./asset-liability-surplus-evidence";
 import { FundingBreachEvidence } from "./funding-breach-evidence";
+import { LiabilityCsvImport, RunFinancingCheck } from "./liability-csv-import";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -236,6 +237,7 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
       </Select>
     </FormRow>
     {liabilitySource === "profile" ? <>
+    <LiabilityCsvImport bookId={bookId} accountId={accountId} onImported={(imported) => edit(() => setProfile(JSON.stringify(imported, null, 2)))} />
     <label htmlFor={`${id}-profile`} className="block text-xs">Liability profile JSON: profileId, name, version, source, assumptions, flows (flowId, paymentDate, currency, amount or null when unavailable, basis Contractual or Projected, category)</label>
     <textarea id={`${id}-profile`} value={profile} onChange={(e) => edit(() => setProfile(e.target.value))} className="min-h-24 w-full rounded border border-border bg-background p-2 font-mono text-xs" />
     </> : <FormRow label="Arrangement definition JSON" labelFor={`${id}-arrangement`}
@@ -285,6 +287,7 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
     {result ? <section aria-label="Asset-liability analysis result" className="space-y-3">
       <p className="text-sm font-medium">{result.isComplete ? "Complete coverage" : "Incomplete coverage — unavailable values are not treated as zero"} · run {result.runId} · {result.methodologyVersion}</p>
       <p className="break-all text-xs text-muted-foreground">Start {result.analysisStart} · horizon {result.horizonEnd} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion} · discount {result.liabilityDiscount?.description ?? "not selected"} · holdings {result.holdingsBatchId ?? "unavailable"}</p>
+      <RunFinancingCheck key={`financing-${result.runId}`} bookId={bookId} accountId={accountId} runId={result.runId} />
       {result.arrangementLiability ? <details>
         <summary className="cursor-pointer text-sm">Projected borrower payments</summary>
         <p className="break-all text-xs text-muted-foreground">Definition {result.arrangementLiability.definitionHash}</p>
