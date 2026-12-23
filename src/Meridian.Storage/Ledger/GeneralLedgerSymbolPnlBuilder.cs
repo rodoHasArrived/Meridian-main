@@ -40,12 +40,12 @@ public static class GeneralLedgerSymbolPnlBuilder
             .Where(key => !string.IsNullOrWhiteSpace(key.Symbol))
             .Select(key => (Symbol: key.Symbol!.Trim().ToUpperInvariant(), Account: key.Account?.Trim().ToUpperInvariant()))
             .Distinct().OrderBy(key => key.Symbol, StringComparer.Ordinal).ThenBy(key => key.Account, StringComparer.Ordinal);
+        var disposalsByKey = snapshot.TaxLotDisposalHistory.ToLookup(static disposal => KeyOf(disposal.Account), SymbolAccountComparer.Instance);
+        var evidence = new UnrealizedEvidence(snapshot.OpenPositions, unrealizedInputs);
         var results = new List<GeneralLedgerSymbolPnlRow>();
         foreach (var key in keys)
         {
-            var disposals = snapshot.TaxLotDisposalHistory.Where(disposal =>
-                string.Equals(disposal.Account.Symbol, key.Symbol, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(disposal.Account.FinancialAccountId, key.Account, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var disposals = disposalsByKey[key].ToArray();
             var projections = new List<LedgerTaxLotReliefProjection>();
             var missing = disposals.Length == 0 || disposals.Select(disposal => disposal.MutationBatchId).Distinct().Count() != disposals.Length;
             foreach (var disposal in disposals)
@@ -64,7 +64,7 @@ public static class GeneralLedgerSymbolPnlBuilder
             // Availability is bounded to retained disposal evidence, not a claim of tax finality or complete trading coverage.
             string? Total(Func<LedgerTaxLotReliefProjection, decimal> selector)
                 => missing ? null : projections.Sum(selector).ToString(CultureInfo.InvariantCulture);
-            var unrealized = CalculateUnrealized(book, snapshot, key.Symbol, key.Account, unrealizedInputs);
+            var unrealized = CalculateUnrealized(book, snapshot, key.Symbol, key.Account, unrealizedInputs, evidence);
             results.Add(new(key.Symbol, key.Account, book.BaseCurrency,
                 missing ? "MissingEvidence" : "AvailableForRetainedDisposals", Total(projection => projection.Proceeds),
                 Total(projection => projection.CostBasis), Total(projection => projection.RecognizedGainOrLoss),
@@ -78,7 +78,7 @@ public static class GeneralLedgerSymbolPnlBuilder
     }
 
     private static (string? Amount, string Reason) CalculateUnrealized(LedgerBookRecord book, LedgerReportingSnapshot snapshot,
-        string symbol, string? financialAccount, GeneralLedgerUnrealizedInputs? inputs)
+        string symbol, string? financialAccount, GeneralLedgerUnrealizedInputs? inputs, UnrealizedEvidence evidence)
     {
         var positions = snapshot.OpenPositions;
         if (positions is null || positions.AsOf != snapshot.Period?.EndDate || positions.Blockers.Count > 0)
@@ -91,25 +91,21 @@ public static class GeneralLedgerSymbolPnlBuilder
         if (inputs is null || inputs.ClosePrices.Approval is null)
             return (null, "No independently approved close-price snapshot is available for the exact account/book/date scope.");
         var prices = inputs.ClosePrices.Snapshot;
-        try
-        { SecurityClosePriceEvidence.ValidateApproval(prices, inputs.ClosePrices.Approval); }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-        { return (null, "The selected close-price snapshot or its independent approval evidence is invalid."); }
+        if (!evidence.ApprovalIsValid)
+            return (null, "The selected close-price snapshot or its independent approval evidence is invalid.");
         if (book.FundStructureNodeKind != FundStructureNodeKindDto.Account || prices.AccountId != book.FundStructureNodeId.ToString("D")
             || prices.BookId != book.LedgerBookId.ToString("D") || prices.ValuationDate != positions.AsOf)
             return (null, "Approved marks do not match the exact ledger account, book and valuation date.");
-        var lots = positions.Lots.Where(lot => string.Equals(lot.Account.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(lot.Account.FinancialAccountId, financialAccount, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var lots = evidence.OpenLots[(symbol, financialAccount)].ToArray();
         if (lots.Length == 0)
-            return positions.ClosedLots.Any(lot => lot.LedgerBookId == book.LedgerBookId && lot.OpenQuantity == 0m && string.Equals(lot.Account.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(lot.Account.FinancialAccountId, financialAccount, StringComparison.OrdinalIgnoreCase))
+            return evidence.ClosedLots[(symbol, financialAccount)].Any(lot => lot.LedgerBookId == book.LedgerBookId && lot.OpenQuantity == 0m)
                 ? ("0", "Retained canonical zero-quantity mutation snapshots establish closure and the as-of carrying population reconciles.")
                 : (null, "No captured canonical open lot establishes eligible quantity and basis for this symbol; no zero holding or unrealized result is inferred.");
         decimal amount = 0m;
         foreach (var lot in lots)
         {
-            var security = inputs.Securities.SingleOrDefault(item => item.SecurityId == lot.SecurityId);
-            var price = prices.Lines.SingleOrDefault(item => item.SecurityId == lot.SecurityId);
+            var security = evidence.Securities[lot.SecurityId].SingleOrDefault(item => item.SecurityId == lot.SecurityId);
+            var price = evidence.Prices[lot.SecurityId].SingleOrDefault(item => item.SecurityId == lot.SecurityId);
             if (lot.LedgerBookId != book.LedgerBookId || lot.Acquisition is not { QuantityBasis: LotQuantityBasis.Units, Direction: OpenLotDirection.Long } acquisition
                 || security is null || SecurityAssetClassCatalog.ResolveLabel(security.AssetClass, out var descriptor) != SecurityAssetClassLabelResolution.Resolved
                 || descriptor is not { SupportsEquityClassification: true } || security.Currency != book.BaseCurrency
@@ -123,5 +119,56 @@ public static class GeneralLedgerSymbolPnlBuilder
         }
         return (amount.ToString(CultureInfo.InvariantCulture),
             "Approved close mark times retained as-of open quantity less retained functional basis; exact same-currency long common-equity scope.");
+    }
+
+    private static (string? Symbol, string? Account) KeyOf(LedgerAccount account) => (account.Symbol, account.FinancialAccountId);
+
+    /// <summary>
+    /// What every symbol of one export reads from the same immutable inputs. The approval covers the
+    /// whole price snapshot, so it is checked once. Nothing is built before a symbol needs it.
+    /// </summary>
+    private sealed class UnrealizedEvidence(LedgerReportingOpenPositions? positions, GeneralLedgerUnrealizedInputs? inputs)
+    {
+        private readonly Lazy<bool> _approvalIsValid = new(() => IsApproved(inputs!.ClosePrices));
+        private readonly Lazy<ILookup<(string? Symbol, string? Account), LedgerTaxLotRecord>> _openLots = new(() =>
+            positions!.Lots.ToLookup(static lot => KeyOf(lot.Account), SymbolAccountComparer.Instance));
+        private readonly Lazy<ILookup<(string? Symbol, string? Account), LedgerTaxLotRecord>> _closedLots = new(() =>
+            positions!.ClosedLots.ToLookup(static lot => KeyOf(lot.Account), SymbolAccountComparer.Instance));
+        private readonly Lazy<ILookup<Guid, SecurityDetailDto>> _securities = new(() => inputs!.Securities.ToLookup(static item => item.SecurityId));
+        private readonly Lazy<ILookup<Guid, SecurityClosePriceLineDto>> _prices = new(() =>
+            inputs!.ClosePrices.Snapshot.Lines.ToLookup(static item => item.SecurityId));
+
+        public bool ApprovalIsValid => _approvalIsValid.Value;
+        public ILookup<(string? Symbol, string? Account), LedgerTaxLotRecord> OpenLots => _openLots.Value;
+        public ILookup<(string? Symbol, string? Account), LedgerTaxLotRecord> ClosedLots => _closedLots.Value;
+        public ILookup<Guid, SecurityDetailDto> Securities => _securities.Value;
+        public ILookup<Guid, SecurityClosePriceLineDto> Prices => _prices.Value;
+
+        private static bool IsApproved(SecurityClosePriceSetDto prices)
+        {
+            try
+            {
+                SecurityClosePriceEvidence.ValidateApproval(prices.Snapshot, prices.Approval!);
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Symbol and financial account, ignoring case. A missing account matches only a missing account.</summary>
+    private sealed class SymbolAccountComparer : IEqualityComparer<(string? Symbol, string? Account)>
+    {
+        public static readonly SymbolAccountComparer Instance = new();
+
+        public bool Equals((string? Symbol, string? Account) x, (string? Symbol, string? Account) y)
+            => string.Equals(x.Symbol, y.Symbol, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(x.Account, y.Account, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string? Symbol, string? Account) key)
+            => HashCode.Combine(key.Symbol is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Symbol),
+                key.Account is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Account));
     }
 }
