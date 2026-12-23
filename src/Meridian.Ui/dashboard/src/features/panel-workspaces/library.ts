@@ -2,19 +2,16 @@
 //
 // Saved entries keep the exact text that was saved. A workspace written by a newer version is
 // listed, refused on opening, and stored and synced byte for byte.
-import { getHostIdentity, getPersonalWorkspace, savePersonalWorkspaceItem } from "@/lib/api/operator-workstation.api";
-import type { PersonalWorkspaceItem } from "@/types/local-first-workspace";
 import {
-  dismissConflictNotices,
-  rebindToHost,
+  dismissCollectionConflicts,
+  rebindCollection,
   syncCollection,
-  type SyncedItem,
-  type WorkspaceSyncCollection,
+  type WorkspaceCollection,
   type WorkspaceSyncRemote,
   type WorkspaceSyncStatus
-} from "@/lib/workspace-sync";
+} from "@/lib/workspace-sync-engine";
 import type { HostIdentity } from "@/types/local-first-workspace";
-import { MAX_WORKSPACE_CONTENT_LENGTH, MAX_WORKSPACE_NAME_LENGTH, decodeWorkspace, encodeWorkspace, type DecodedWorkspace } from "./document";
+import { MAX_WORKSPACE_CONTENT_LENGTH, decodeWorkspace, encodeWorkspace, type DecodedWorkspace } from "./document";
 import type { PanelWorkspaceDocument } from "./model";
 
 export const PANEL_WORKSPACE_KIND = "panel-workspace";
@@ -25,7 +22,9 @@ const SYNC_STATE_STORAGE_KEY = "meridian.workstation.panel-workspaces.sync.v1";
 export const MAX_SAVED_WORKSPACES = 40;
 const MAX_DRAFTS = 8;
 
-export interface SavedWorkspace extends SyncedItem {
+export interface SavedWorkspace {
+  id: string;
+  name: string;
   content: string;
 }
 
@@ -122,41 +121,43 @@ export function discardDraft(id: string, storage: Storage | null = browserStorag
 
 // --- Host exchange ------------------------------------------------------------------
 
-export const PANEL_WORKSPACE_COLLECTION: WorkspaceSyncCollection<SavedWorkspace> = {
-  kind: PANEL_WORKSPACE_KIND,
-  stateKey: SYNC_STATE_STORAGE_KEY,
-  lockName: "meridian-panel-workspace-sync",
-  noun: "workspaces",
-  idPrefix: "workspace",
-  limit: MAX_SAVED_WORKSPACES,
-  maxNameLength: MAX_WORKSPACE_NAME_LENGTH,
-  read: readSavedWorkspaces,
-  write: (entries, storage) => { writeSavedWorkspaces(entries, storage); },
-  readDeletions,
-  clearDeletions: (ids, storage) => { writeList(DELETIONS_STORAGE_KEY, readDeletions(storage).filter((id) => !ids.includes(id)), storage); },
-  toContent: (entry) => entry.content,
-  fromItem: (item: PersonalWorkspaceItem) =>
-    item.kind === PANEL_WORKSPACE_KIND && !item.deleted && item.name && item.content
+function panelWorkspaceCollection(storage: Storage | null): WorkspaceCollection {
+  return {
+    kind: PANEL_WORKSPACE_KIND,
+    stateKey: SYNC_STATE_STORAGE_KEY,
+    idPrefix: "workspace",
+    read: () => readSavedWorkspaces(storage),
+    place: ({ id, name, content }) => {
+      const entries = readSavedWorkspaces(storage);
+      const exists = entries.some((entry) => entry.id === id);
+      if (!exists && entries.length >= MAX_SAVED_WORKSPACES) return "full";
+      const saved = { id, name, content };
+      return writeSavedWorkspaces(exists ? entries.map((entry) => (entry.id === id ? saved : entry)) : [...entries, saved], storage) ? "kept" : "failed";
+    },
+    hasRoom: () => readSavedWorkspaces(storage).length < MAX_SAVED_WORKSPACES,
+    remove: (id) => {
+      const entries = readSavedWorkspaces(storage);
+      if (entries.some((entry) => entry.id === id)) writeSavedWorkspaces(entries.filter((entry) => entry.id !== id), storage);
+    },
+    // The text is kept as it is, even when only a newer version can open it.
+    parse: (item) => (item.kind === PANEL_WORKSPACE_KIND && !item.deleted && item.name && item.content
       ? { id: item.itemId, name: item.name, content: item.content }
-      : null
-};
-
-export const apiPanelWorkspaceRemote: WorkspaceSyncRemote = {
-  getHostIdentity: () => getHostIdentity(),
-  list: (since) => getPersonalWorkspace(since),
-  put: (itemId, change) => savePersonalWorkspaceItem(itemId, change)
-};
+      : null),
+    readDeletions: () => readDeletions(storage),
+    clearDeletions: (ids) => { writeList(DELETIONS_STORAGE_KEY, readDeletions(storage).filter((id) => !ids.includes(id)), storage); }
+  };
+}
 
 export function syncPanelWorkspaces(remote: WorkspaceSyncRemote, storage: Storage | null = browserStorage()): Promise<WorkspaceSyncStatus> {
-  return syncCollection(PANEL_WORKSPACE_COLLECTION, { remote, storage });
+  return syncCollection(panelWorkspaceCollection(storage), { remote, storage });
 }
 
 export function bindPanelWorkspacesToHost(host: HostIdentity, storage: Storage | null = browserStorage()): void {
-  rebindToHost(host, storage, undefined, SYNC_STATE_STORAGE_KEY);
+  rebindCollection(SYNC_STATE_STORAGE_KEY, host, storage);
 }
 
 export function dismissPanelWorkspaceConflicts(storage: Storage | null = browserStorage()): void {
-  dismissConflictNotices(storage, SYNC_STATE_STORAGE_KEY);
+  dismissCollectionConflicts(SYNC_STATE_STORAGE_KEY, storage);
 }
 
 // --- Storage --------------------------------------------------------------------------

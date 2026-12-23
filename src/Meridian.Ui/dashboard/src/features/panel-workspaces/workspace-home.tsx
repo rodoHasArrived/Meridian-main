@@ -92,7 +92,7 @@ function SyncNotice({ controller }: { controller: PanelWorkspaceController }) {
           <Button type="button" size="sm" variant="outline" onClick={() => { bindPanelWorkspacesToHost(status.currentHost!); void controller.sync(); }}>
             {status.mode === "other-operator" ? "Sync these workspaces as the signed-in user" : "Use this host for workspaces"}
           </Button>
-        ) : status.mode === "offline" ? (
+        ) : status.mode === "offline" || status.mode === "storage-full" ? (
           <Button type="button" size="sm" variant="ghost" disabled={syncing} onClick={() => { void controller.sync(); }}>Try again</Button>
         ) : null}
       </div>

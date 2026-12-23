@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Meridian.Ui.Shared.Workflows;
 
 /// <summary>
-/// The signed-in operator's personal workspace items (saved layouts today), exchanged between their
+/// The signed-in operator's personal workspace items (saved layouts and unsaved strategy drafts), exchanged between their
 /// devices by revision rather than by device clock.
 /// </summary>
 public interface IPersonalWorkspaceStore
@@ -72,6 +72,10 @@ public sealed partial class FilePersonalWorkspaceStore
     public const int MaxNameLength = 80;
     public const int MaxContentLength = 16384;
 
+    /// <summary>A strategy definition is larger than a layout, so drafts get more room each and fewer of them.</summary>
+    public const int MaxStrategyDraftContentLength = 131072;
+    public const int MaxLiveStrategyDraftsPerOperator = 20;
+
     private static readonly HashSet<string> Kinds = new(PersonalWorkspaceItemKinds.All, StringComparer.Ordinal);
 
     private readonly IInstallationIdentityProvider _identity;
@@ -95,6 +99,7 @@ public sealed partial class FilePersonalWorkspaceStore
         ArgumentException.ThrowIfNullOrWhiteSpace(operatorKey);
         var installationId = (await _identity.GetAsync(ct).ConfigureAwait(false)).InstallationId;
         var effectiveSince = Math.Max(0, since);
+        var fingerprint = IPersonalWorkspaceStore.OperatorWorkspaceFingerprint(installationId, operatorKey);
 
         return await ReadSnapshotAsync(
                 snapshot =>
@@ -102,7 +107,7 @@ public sealed partial class FilePersonalWorkspaceStore
                     var record = Find(snapshot, operatorKey);
                     if (record is null)
                     {
-                        return new PersonalWorkspaceSnapshotDto(installationId, effectiveSince, 0, []);
+                        return new PersonalWorkspaceSnapshotDto(installationId, effectiveSince, 0, [], fingerprint);
                     }
 
                     // A watermark older than the pruned tombstones cannot learn every deletion
@@ -113,7 +118,7 @@ public sealed partial class FilePersonalWorkspaceStore
                         .Where(item => item.Revision > floor && !(full && item.Deleted))
                         .OrderBy(item => item.Revision)
                         .ToArray();
-                    return new PersonalWorkspaceSnapshotDto(installationId, floor, record.Revision, items);
+                    return new PersonalWorkspaceSnapshotDto(installationId, floor, record.Revision, items, fingerprint);
                 },
                 ct)
             .ConfigureAwait(false);
@@ -135,6 +140,16 @@ public sealed partial class FilePersonalWorkspaceStore
             // Read-only answer: the client is bound to another installation.
             var watermark = await ReadSnapshotAsync(snapshot => Find(snapshot, operatorKey)?.Revision ?? 0, ct).ConfigureAwait(false);
             return new PersonalWorkspaceChangeResultDto(PersonalWorkspaceChangeOutcomes.WrongInstallation, change.ChangeId, null, watermark);
+        }
+
+        if (!string.IsNullOrEmpty(request.ExpectedOperatorFingerprint)
+            && !string.Equals(
+                request.ExpectedOperatorFingerprint,
+                IPersonalWorkspaceStore.OperatorWorkspaceFingerprint(installationId, operatorKey),
+                StringComparison.Ordinal))
+        {
+            // Another operator signed in while the client was sending. Their revision is not the caller's business.
+            return new PersonalWorkspaceChangeResultDto(PersonalWorkspaceChangeOutcomes.WrongOperator, change.ChangeId, null, 0);
         }
 
         var decision = await UpdateSnapshotAsync<(PersonalWorkspaceChangeResultDto Result, bool Changed)>(
@@ -213,6 +228,16 @@ public sealed partial class FilePersonalWorkspaceStore
         {
             throw new ArgumentException(
                 $"An operator holds at most {MaxLiveItemsPerOperator} personal workspace items.",
+                nameof(PersonalWorkspaceChangeRequest.Content));
+        }
+
+        if (!change.Deleted
+            && string.Equals(change.Kind, PersonalWorkspaceItemKinds.StrategyDraft, StringComparison.Ordinal)
+            && (current is null || current.Deleted)
+            && record.Items.Count(item => !item.Deleted && string.Equals(item.Kind, change.Kind, StringComparison.Ordinal)) >= MaxLiveStrategyDraftsPerOperator)
+        {
+            throw new ArgumentException(
+                $"An operator holds at most {MaxLiveStrategyDraftsPerOperator} strategy drafts.",
                 nameof(PersonalWorkspaceChangeRequest.Content));
         }
 
@@ -321,9 +346,12 @@ public sealed partial class FilePersonalWorkspaceStore
             }
 
             content = request.Content;
-            if (string.IsNullOrEmpty(content) || content.Length > MaxContentLength || content.Any(char.IsControl))
+            var maxContentLength = string.Equals(kind, PersonalWorkspaceItemKinds.StrategyDraft, StringComparison.Ordinal)
+                ? MaxStrategyDraftContentLength
+                : MaxContentLength;
+            if (string.IsNullOrEmpty(content) || content.Length > maxContentLength || content.Any(char.IsControl))
             {
-                throw new ArgumentException($"Content is required, at most {MaxContentLength} characters, without control characters.", nameof(request.Content));
+                throw new ArgumentException($"Content is required, at most {maxContentLength} characters, without control characters.", nameof(request.Content));
             }
         }
 
