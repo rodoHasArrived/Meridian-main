@@ -34,6 +34,7 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
+| `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -42,10 +43,11 @@ A weight resolved from a percentage formula is a ratio, not money. It keeps the 
 rounded all three to 2 decimals. Forecasts saved then are not rewritten; see
 [Forecasts saved with the former CLF, UYW and BYR rounding](../operators/account-oversight.md#forecasts-saved-with-the-former-clf-uyw-and-byr-rounding).
 
-Two copies of the table remain, and neither lists BYR, so both give it 2 decimals:
+`Bai2StatementConnector` also used a private table until then. It lacked only BYR, so BYR statement
+amounts were divided by 100. Statements imported earlier keep the amounts saved with them.
 
-- `Bai2StatementConnector.ToMajorUnits` divides BYR minor units by 100.
-- `currencyMinorUnits` in the dashboard's `exact-financial-value.ts` formats BYR with 2 decimals.
+One copy of the table remains: `currencyMinorUnits` in the dashboard's `exact-financial-value.ts`. It
+does not list BYR, so it formats BYR with 2 decimals.
 
 `ArrangementAmortizedCostPreview.CurrencyUnit` takes its precision from the shared table but has no
 4-decimal case, so its closing tolerance for CLF and UYW is 0.01 instead of 0.0001.

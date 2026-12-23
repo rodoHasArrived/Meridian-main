@@ -153,6 +153,12 @@ gate outcome in the selected fund, book and period.
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+BAI2 statements in BYR, the retired Belarusian ruble, used to import at one hundredth of their value.
+They now import in whole rubles. Statements imported before the correction keep their saved amounts.
+Importing one of those files again is **not** detected as a duplicate, because duplicate detection
+includes the converted amounts. It creates a second run, so check for the earlier run first and review
+its breaks and cases as based on amounts that are 100 times too small.
+
 When a file is scoped to an external account, use the same account for preview, validation and
 import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
 account on tax lots and borrow positions. If an account conflicts, verify the selected account and
