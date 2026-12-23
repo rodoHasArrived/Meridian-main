@@ -1778,9 +1778,6 @@ public static partial class WorkstationServiceCollectionExtensions
         var configStore = services.GetRequiredService<ConfigStore>();
         return configStore.GetDataRoot(configStore.Load());
     }
-
-    private static string ResolveWorkstationDataDirectory(IServiceProvider services)
-        => Path.Combine(ResolveConfigDataRoot(services), "workstation");
 }
 
 internal sealed class WorkstationScopedAccessMigrationHostedService(

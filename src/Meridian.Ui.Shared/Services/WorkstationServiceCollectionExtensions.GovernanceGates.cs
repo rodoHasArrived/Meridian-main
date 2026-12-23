@@ -51,4 +51,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 services.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>(), gateway?.GatewayId);
         return mode == Meridian.Execution.Sdk.ExecutionMode.Live;
     }
+
+    private static string ResolveWorkstationDataDirectory(IServiceProvider services)
+        => Path.Combine(ResolveConfigDataRoot(services), "workstation");
 }
