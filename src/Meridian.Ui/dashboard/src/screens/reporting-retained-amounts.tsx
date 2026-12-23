@@ -6,6 +6,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { formatAmountWithCode, pluralizeCount } from "@/lib/format";
+import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import type { GovernedReportingRun } from "@/types/reporting-governance";
@@ -17,20 +18,25 @@ interface AmountState {
 }
 
 /** One report surface over retained amounts; never reconstructs balances from live journals. */
-export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedReportingRun, "runId" | "scope" | "snapshot"> }) {
+export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedReportingRun, "runId" | "scope" | "snapshot"> &
+    { normalizedParameters: Pick<GovernedReportingRun["normalizedParameters"], "asOfDate" | "accountingBasis" | "presentationCurrency"> } }) {
+  const parameters = run.normalizedParameters;
+  // LedgerReportingAuthoritativeSource maps Management to Primary and cuts at UTC day end.
+  const basis = parameters?.accountingBasis === "Management" ? "Primary" : parameters?.accountingBasis;
   const scopeKey = JSON.stringify([run.runId, run.scope.tenantId, run.scope.companyId, run.scope.organizationId,
-    run.scope.fundId, run.scope.bookId, run.scope.periodId, run.snapshot.sourceCheckpointHash]);
+    run.scope.fundId, run.scope.bookId, run.scope.periodId, run.snapshot.sourceCheckpointHash,
+    basis, parameters?.asOfDate, parameters?.presentationCurrency, run.snapshot.snapshotHash]);
   const [result, setResult] = useState<AmountState | null>(null);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const [runId, tenantId, companyId, organizationId, fundId, bookId, periodId, checkpointHash] = JSON.parse(scopeKey) as string[];
+    const [runId, tenantId, companyId, organizationId, fundId, bookId, periodId, checkpointHash, expectedBasis, asOf, currency] = JSON.parse(scopeKey) as string[];
     setResult(null);
     void getReportAmountBindings(runId!, { signal: controller.signal }).then((bindings) => {
       if (controller.signal.aborted) return;
       const valid = Array.isArray(bindings) && bindings.every((binding) =>
-        binding && typeof binding.amountId === "string" && binding.amountId.length > 0 &&
+        binding && typeof binding.amountId === "string" && binding.amountId.trim().length > 0 &&
         binding.subjectId === `report:${runId}:${binding.amountId}` &&
         typeof binding.label === "string" && binding.label.trim().length > 0 &&
         typeof binding.amount === "number" && Number.isFinite(binding.amount) &&
@@ -52,7 +58,16 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
           binding.amountPassport.identity.scope.fundProfileId === fundId &&
           binding.amountPassport.identity.scope.ledgerBookId === bookId &&
           binding.amountPassport.identity.scope.periodId === periodId &&
-          binding.amountPassport.currency === binding.currency
+          !!organizationId && binding.amountPassport.identity.scope.basis?.trim() &&
+          binding.amountPassport.identity.scope.basis === expectedBasis &&
+          !binding.amountPassport.identity.scope.entityId && !binding.amountPassport.identity.scope.accountId &&
+          Number.isFinite(Date.parse(binding.amountPassport.identity.asOf)) &&
+          binding.amountPassport.identity.asOf === `${asOf}T23:59:59.9999999+00:00` &&
+          binding.amountPassport.currency === binding.currency && currency === binding.currency &&
+          binding.amountPassport.origin === "calculated" && binding.amountPassport.unit === "currency" &&
+          binding.amountPassport.isZero === (binding.amount === 0) &&
+          typeof binding.amountPassport.exactValue === "string" &&
+          equalExactDecimals(binding.amountPassport.exactValue, binding.amount)
         )) &&
         hasRetainedEntryIds(binding.journalEntryIds) && hasRetainedEntryIds(binding.ledgerEntryIds));
       const unique = valid && new Set(bindings.map((binding) => binding.amountId)).size === bindings.length;
@@ -97,6 +112,7 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
               { id: "account", label: "Account", rowHeader: true, render: binding => binding.label },
               {
                 id: "balance", label: "Balance", align: "right", render: binding => (
+                  <>
                   <AmountPassportTrigger className="whitespace-nowrap font-mono"
                     ariaLabel={binding.proofAvailable === true
                       ? `Inspect ${binding.label} balance ${formatAmountWithCode(binding.amount, binding.currency)}`
@@ -108,6 +124,9 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
                       reference: binding.proofAvailable === true ? binding.amountPassport : null,
                       restricted: binding.proofAvailable !== true
                     }}>{formatAmountWithCode(binding.amount, binding.currency)}</AmountPassportTrigger>
+                  {binding.proofAvailable && !binding.amountPassport &&
+                    <p className="text-xs text-muted-foreground">Amount reference unavailable</p>}
+                  </>
                 )
               },
               {

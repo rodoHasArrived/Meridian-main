@@ -2,7 +2,7 @@
 title: Appsettings Schema Reference
 status: active
 owner: core-team
-reviewed: 2026-06-02
+reviewed: 2026-12-23
 audience: developers-and-operators
 ---
 
@@ -11,7 +11,7 @@ audience: developers-and-operators
 This page documents the canonical schema sources for runtime configuration:
 
 - [`config/appsettings.sample.json`](../../config/appsettings.sample.json) (human-readable example)
-- [`config/appsettings.schema.json`](../../config/appsettings.schema.json) (machine-validated schema)
+- [`config/appsettings.schema.json`](../../config/appsettings.schema.json) (editor schema)
 
 Use this page when you need to map configuration sections to high-impact operational behavior.
 
@@ -20,7 +20,14 @@ Use this page when you need to map configuration sections to high-impact operati
 | Source | Purpose |
 |---|---|
 | `config/appsettings.sample.json` | Operator/developer template with safe defaults and comments. |
-| `config/appsettings.schema.json` | JSON schema used to validate allowed top-level sections and field shapes. |
+| `config/appsettings.schema.json` | JSON schema for editor completion and checks. The host does not load it. |
+
+**An editor warning does not mean a section is unsupported.** The schema rejects unknown top-level
+sections, but it does not yet declare every section the host reads. `Execution`, `Reconciliation`,
+`Ledger`, `QuantScript`, `QuantLab`, `Plaid`, `DataQuery`, `EvidenceVault` and others below are flagged
+even when they are correct. The reverse also holds: the host starts with a misspelled key and ignores
+it. Confirm the effect of a change, not only that the file is accepted. Schema gaps are tracked in the
+[dead-code inventory](../engineering/dead-code-inventory.md).
 
 ## High-Impact Sections
 
@@ -42,6 +49,74 @@ and implemented by [`ConfigEnvironmentOverride`](../../src/Meridian.Core/Config/
 Do not infer arbitrary environment names from section names: its generic `MDC_` path only applies
 the branches implemented by the override service. Other settings may be read by host configuration
 or dedicated runtime services instead.
+
+## Host-bound sections
+
+The host reads these sections directly from its configuration. Set them in the Meridian config file, or
+override one key with a `Section__Key` environment variable or a `--Section:Key` argument. For
+example, `PaperTrading__Costs__CommissionRate=0` overrides `PaperTrading:Costs:CommissionRate`. Changes
+need a restart. [Where a setting is read from](environment-variables.md#where-a-setting-is-read-from)
+explains the other paths.
+
+### Host
+
+| Section | What it controls | Defaults worth knowing |
+| --- | --- | --- |
+| `ApiHost` | Listen addresses, allowed browser origins and deployment mode | Loopback HTTP in `LocalWorkstation` mode. See [API host deployment](environment-variables.md#api-host-deployment) |
+
+### Trading and paper simulation
+
+| Section | What it controls | Defaults worth knowing |
+| --- | --- | --- |
+| `Execution:Brokerage` | Order gateway, live switch, broker flows, validation gates and simple limits | `Gateway` is `paper` and `LiveExecutionEnabled` is `false`. `MaxPositionSize`, `MaxOrderNotional` and `MaxOpenOrders` are `0`, which means **no limit** here; the separate risk rules still apply. `SecurityMasterGateMode` is `ObserveOnly`: an order for an unidentified instrument is logged, not refused, until you choose `Enforce` |
+| `Execution:LiveTradingEngine` | Whether promoted strategies run | `Enabled` is `true` for paper. `AllowLiveRuns` is `false`; a live run also needs `Execution:Brokerage:LiveExecutionEnabled`. See [Live trading engine](../engineering/live-trading-engine.md) |
+| `Execution:OrderManagement` | Retained orders, queue sizes, cancel-all concurrency and shutdown drain times | 5,000 orders, 8 concurrent cancels, 5 second drains. A zero or negative value uses the default |
+| `Execution:Margin:RegT` | Regulation T rates, as fractions | Long 0.50 initial and 0.25 maintenance; short 1.50 and 1.30. The short rates include the sale proceeds |
+| `Execution:TradeFillLedgerPosting` | Whether accepted fills are booked, and to which exact book and period | `Enabled` is `false`, so fills update the trading book only. See [Does a fill reach the ledger?](../operators/execution-evidence-review.md) |
+| `PaperTrading:Gateway` | How paper orders are priced | No freshness limit: `MaxObservationAgeSeconds` is unset, so an old quote can still fill an order. A market order with no price is rejected unless `AllowScaffoldMarketFills` is on, and those fills have meaningless profit and loss |
+| `PaperTrading:Costs` | Commission, fees and slippage on paper fills | 0.005 per share with a 1.00 minimum per order; fees and slippage are 0. Slippage is a separate cost and does not move the fill price |
+| `PaperTrading:Sessions` | `BaseDirectory` for retained paper sessions | `<DataRoot>/execution/sessions` |
+| `PaperTrading:StockSplits` | Applies Security Master splits to open paper positions | Off. Mergers, spin-offs and dividends are not applied |
+| `PaperTrading:FuturesSettlement` | Daily variation-margin settlement of paper futures | Off. It also needs a mark price source. A pass settles at most the last 5 closed days per position |
+| `Strategies:CoveredCall` | Limits for covered-call backtests | 3 concurrent runs, 80 strikes per expiration, results cached for 30 minutes |
+
+### Accounting, reconciliation and reporting
+
+| Section | What it controls | Defaults worth knowing |
+| --- | --- | --- |
+| `Reconciliation:ThreeWay` | Broker, trading-book and ledger comparison: schedules, tolerances and source age | No schedules. Sources may be 30 minutes old and 5 minutes apart. Fill tolerances are 0.0001 on price and 0.01 on fees. `BrokerCostBasisConvention` is `Unknown`, so broker cost is not treated as comparable. See [Reconciliation operations](../operators/reconciliation-operations.md) |
+| `Ledger:DailyReconciliation` | Daily broker-to-ledger comparison targets | **The shipped host does not read this section today.** See [Settings the shipped host ignores](#settings-the-shipped-host-ignores) |
+| `PrivateCapital:NoticeRecipients` | Approved recipients for capital call notices | None |
+| `IntercompanyAgreementOverview` | Size and time limits of the read-only agreement overview | 25 rows, 8 books, 60 days ahead, 10 seconds |
+| `SinglePrincipalAttestation` | Three separate gates for one-person operation | All off. See the [attestation policy](../product/history/single-principal-attestation-policy-proposal-2026-11-02.md) |
+| `EvidenceVault:StorageQuota` | Size limits for retained evidence | 100 MiB per file (also the ceiling), 1 GiB and 256 files per package, 10 GiB per tenant, 256 MiB kept free on disk |
+
+### Data, connections and research
+
+| Section | What it controls | Defaults worth knowing |
+| --- | --- | --- |
+| `Connectivity:FixDropCopy` | One read-only FIX 4.4 session that receives execution reports | Off. When on, account, currency, counterparty ids, host, port and a durable `StateDirectory` are required. It accepts a `Password`, so supply that through the environment, not the file |
+| `Connectivity:Probes` | Connection-test timeout in the desktop app | 5,000 ms |
+| `Plaid:FinancialSync:Bindings` | Which tenant and account each linked bank item belongs to | None. An incomplete binding is refused. See [Plaid provider operations](../operators/plaid-provider-operations.md) |
+| `DataSources:Sources:nyse:NYSE`, or `NYSE` | NYSE connection options | — |
+| `ProviderQuotas:AlphaVantage`, `ProviderQuotas:TwelveData` | Request budgets for your vendor plan | Free-plan limits. See [Provider administrator budgets](../operators/provider-backfill-operations.md#provider-administrator-budgets) |
+| `DataQuery` | Limits for the SQL query workbench | On; 10,000 rows, 30 seconds, 512 MB, 2 threads. Results are kept for 30 minutes |
+| `DataReplacementCost` | Rate card for the estimated cost of rebuying stored data | List-price assumptions last checked on 2026-07-01, not a quote |
+| `QuantLab`, `QuantScript` | Script execution in the browser, and its worker limits | `QuantLab:Enabled` is `false` and production postures refuse it. In `QuantScript`, `EnableUnsafeScripts` is `false`; that check is advisory and is **not** a sandbox |
+| `Workstation:QuoteStream` | Live quote refresh rate and connection limits | **The shipped host does not read this section today** |
+| `FeatureCapabilities` | Feature switches in the desktop app | No overrides |
+
+### Settings the shipped host ignores
+
+These settings have an option in source, but the shipped host (`src/Meridian/UiServer.cs`) does not
+load the value. They were checked on 2026-12-23. Setting one has no effect and logs no warning.
+
+| Setting | What happens instead |
+| --- | --- |
+| `Ledger:DailyReconciliation` | `Targets` stays empty, so no broker account is compared automatically each day. The daily check of retained paper sessions still runs, from 23:00 UTC. Run the comparison for each account yourself, or use a `Reconciliation:ThreeWay` schedule, which does load |
+| `Workstation:QuoteStream` | Built-in values apply: at most one update every 250 ms, 4 streams per session |
+| `SinglePrincipalAttestation:EnableCashDividends` | The gate stays off |
+| `MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE` | Parsed, then never used |
 
 ## Alpaca option observation feeds
 

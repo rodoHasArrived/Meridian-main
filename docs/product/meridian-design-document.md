@@ -3220,7 +3220,7 @@ The 2026-11-01 review found the remaining seams to be mostly activation work: pa
 excludes purchased accrued interest (`PaperTradingGateway`); the coupon-accrual posting bridge had
 no production caller (`SecurityMasterAmortizationLedgerBridge` is now called by the
 `fixed-income-accrual` recurring-journal calculation, accruing each period's share of a coupon;
-`SecurityMasterCashFlowService.BuildLedgerPostingsAsync` still has none); bond analytics declare amortization and
+the separate `BuildLedgerPostingsAsync` entry point was removed); bond analytics declare amortization and
 posting unsupported (`BondAnalyticsService`); the bond asset class has no basic create workflow;
 and no custodian fixture carries bond accrued interest. Bond backtesting is out of scope because
 the native engine refuses non-share lot units. No live order, live custodian feed, or new asset

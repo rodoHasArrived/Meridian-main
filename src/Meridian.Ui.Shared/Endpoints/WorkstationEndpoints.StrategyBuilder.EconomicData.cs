@@ -33,7 +33,7 @@ public static partial class WorkstationEndpoints
                 return problem!;
             if (context.RequestServices.GetService<FileFredEconomicDatasetStore>() is not { } store)
                 return StrategyBuilderProblem(501, "The retained economic dataset store is not configured.");
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             try
             {
                 // Use only the provider registered by the host's configured rate capability, not a
@@ -77,7 +77,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<FileFredEconomicDatasetStore>() is not { } store)
                 return StrategyBuilderProblem(501, "The retained economic dataset store is not configured.");
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             try
             {
                 var retained = await store.ReadAsync(scope.TenantId!, scope.CompanyId!, receiptSha256, context.RequestAborted).ConfigureAwait(false);

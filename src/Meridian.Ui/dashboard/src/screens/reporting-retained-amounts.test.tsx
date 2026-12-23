@@ -8,20 +8,20 @@ import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amou
 import { createAmountPassport, passportIdentity } from "@/test/amount-passport-fixtures";
 import type { AmountPassport } from "@/types/amount-passport";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
-import type { GovernedReportingRun } from "@/types/reporting-governance";
 
 vi.mock("@/lib/amount-passport-api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/amount-passport-api")>(), getAmountPassport: vi.fn()
 }));
 vi.mock("@/lib/report-amount-proof-api", () => ({ getReportAmountBindings: vi.fn() }));
 
-const run: Pick<GovernedReportingRun, "runId" | "scope" | "snapshot"> = {
+const run = {
+  normalizedParameters: { asOfDate: "2026-07-31", accountingBasis: "Management" as const, presentationCurrency: "USD" },
   runId: "run-1",
   scope: { tenantId: "tenant-1", organizationId: "org-1", companyId: "company-1", fundId: "fund-1", bookId: "book-1", periodId: "period-1" },
   snapshot: { snapshotId: "snapshot-1", snapshotHash: "b".repeat(64), reconciliationCheckpointId: "recon-1",
     capturedAtUtc: "2026-07-31T12:00:00Z", sourceCheckpointHash: "a".repeat(64) }
 };
-const identity = passportIdentity({ subjectId: "report:run-1:account-cash", revision: "a".repeat(64) });
+const identity = passportIdentity({ asOf: "2026-07-31T23:59:59.9999999+00:00", subjectId: "report:run-1:account-cash", revision: "a".repeat(64) });
 identity.scope.organizationId = run.scope.organizationId;
 const proof = createAmountPassport(identity, "Cash report balance", "250");
 const binding: ReportLedgerAmountBinding = {
@@ -36,6 +36,21 @@ describe("retained report amounts", () => {
     vi.resetAllMocks();
     vi.mocked(getReportAmountBindings).mockResolvedValue([binding]);
     vi.mocked(getAmountPassport).mockResolvedValue(createAmountPassport(identity, "Cash report balance", "250"));
+  });
+
+  it.each(["organization", "revision", "amount", "basis", "cutoff", "currency"])("withholds a mismatched passport %s", async field => {
+    const candidate = structuredClone(binding);
+    const reference = candidate.amountPassport!;
+    if (field === "revision") reference.identity.revision = "f".repeat(64);
+    if (field === "organization") reference.identity.scope.organizationId = "other";
+    if (field === "amount") reference.exactValue = "250.00000000000000001";
+    if (field === "basis") reference.identity.scope.basis = "Cash";
+    if (field === "cutoff") reference.identity.asOf = "2026-06-30T23:59:59.9999999+00:00";
+    if (field === "currency") reference.currency = "CAD";
+    vi.mocked(getReportAmountBindings).mockResolvedValue([candidate]);
+    render(<ReportingRetainedAmountsPanel run={run} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Blocked:");
+    expect(getAmountPassport).not.toHaveBeenCalled();
   });
 
   it("opens verified exact report support, preserves accounting identity and returns keyboard focus", async () => {
