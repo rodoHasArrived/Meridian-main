@@ -418,8 +418,8 @@ public sealed partial class BacktestEngine(
                     continue;
             }
             var reprice = action == StreamAction.Replace;
-            inputEvidence.Observe(evt, reprice);
-            if (UpdateLastPrice(portfolio, evt))
+            inputEvidence.Observe(evt, reprice, projection.MarksPrice);
+            if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
                 ctx.MarkAvailable(evt.EffectiveSymbol);
             // A revision updates the mark at receipt. It cannot create another fill,
             // a second strategy callback or an additional independent observation.
@@ -967,7 +967,7 @@ public sealed partial class BacktestEngine(
         return set;
     }
 
-    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)
+    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt, decimal? bookMidpoint)
     {
         decimal? price = evt.Payload switch
         {
@@ -975,6 +975,7 @@ public sealed partial class BacktestEngine(
             BboQuotePayload { IsTwoSided: true } bbo => bbo.MidPrice ?? (bbo.BidPrice + bbo.AskPrice) / 2m,
             AggregateBarPayload aggregate => aggregate.Close,
             HistoricalBar bar => bar.Close,
+            LOBSnapshot => bookMidpoint,
             _ => null
         };
         if (price is not > 0m)

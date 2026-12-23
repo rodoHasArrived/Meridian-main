@@ -842,6 +842,13 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
 - `BacktestRequest.OrderBookQueueAheadFraction` feeds `OrderBookFillModel` when order-book
   execution is selected. The model infers a bounded queue-ahead quantity from each visible L2
   level, reducing fillable depth without retaining per-order book state across large replay windows.
+- An order-book snapshot also prices the symbol, at the midpoint of its best bid and ask, so a run
+  with only order books values positions and charges short financing at market. A book with an empty
+  side, crossed sides or a market state other than `Normal` leaves the earlier price in place. A
+  trade or quote older than the current book still reaches the strategy but does not replace the
+  book's price. Once a symbol has a daily bar, books no longer price it: bars are stamped at the start
+  of their session and may be adjusted, so a book would replace the official close
+  (`Engine/BacktestEngine.Streaming.cs`).
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
   leave oversized market-impact orders working across bars when partial fills are allowed.
