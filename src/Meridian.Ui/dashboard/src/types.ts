@@ -88,6 +88,7 @@ export * from "./types/bond-migration.types";
 export * from "./types/bond-cutover.types";
 export * from "./types/bond-reference.types";
 export * from "./types/bond-workflow.types";
+export * from "./types/bond-opportunity.types";
 export * from "./types/asset-liability.types";
 export * from "./types/contractual-cash-flow.types";
 export * from "./types/financial-arrangement.types";

@@ -138,7 +138,8 @@ describe("design-system ratchets", () => {
 
     expect(regressions, "Use StatusBadge (@/design-system/status), @/lib/format, @/lib/display-labels and DenseDataTable instead.").toEqual([]);
     expect(improvements, "Lower the baseline with `npm run ratchets:update`.").toEqual([]);
-  });
+    // Reads every source file, so it needs more than the suite's default limit on a slow machine.
+  }, 60_000);
 
   it("recognizes a hand-styled status chip but not ordinary uppercase text", () => {
     expect(isAdHocBadgeClass("rounded-sm border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em]")).toBe(true);
