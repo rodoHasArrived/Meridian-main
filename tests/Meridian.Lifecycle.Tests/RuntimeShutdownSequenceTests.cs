@@ -73,6 +73,34 @@ public sealed class RuntimeShutdownSequenceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CriticalFlushHangs_TimesItOutAndStillRunsTheRest()
+    {
+        using var lifecycle = ApplicationLifecycleCoordinator.Create(_log);
+        await lifecycle.RequestShutdownAsync(new LifecycleShutdownRequestDto
+        {
+            Reason = LifecycleShutdownReason.Operator
+        });
+        var executionOrder = new List<string>();
+        var store = new RecordingReceiptStore();
+        var sequence = CreateSequence(
+            lifecycle,
+            store,
+            [
+                new HangingParticipant(),
+                new RecordingParticipant("flush", LifecycleShutdownStage.Flushing, 10, executionOrder)
+            ]);
+
+        var receipt = await sequence.ExecuteAsync();
+
+        executionOrder.Should().Equal("flush");
+        receipt.Outcome.Should().Be(LifecycleShutdownOutcome.Failed);
+        receipt.Participants.Select(participant => participant.Outcome).Should().Equal(
+            LifecycleShutdownOutcome.TimedOut,
+            LifecycleShutdownOutcome.Succeeded);
+        store.HostReceipt.Should().Be(receipt);
+    }
+
+    [Fact]
     public async Task HostedService_GenericHostStop_CreatesTypedShutdownAndRunsSequence()
     {
         using var lifecycle = ApplicationLifecycleCoordinator.Create(_log);
@@ -137,6 +165,17 @@ public sealed class RuntimeShutdownSequenceTests
                 ? ValueTask.CompletedTask
                 : ValueTask.FromException(_exception);
         }
+    }
+
+    private sealed class HangingParticipant : IRuntimeShutdownParticipant
+    {
+        public string Id => "hanging-drain";
+        public LifecycleShutdownStage Stage => LifecycleShutdownStage.Draining;
+        public int Order => 10;
+        public bool IsCritical => true;
+
+        public async ValueTask ExecuteAsync(CancellationToken ct)
+            => await Task.Delay(Timeout.InfiniteTimeSpan, ct);
     }
 
     private sealed class RecordingReceiptStore : ILifecycleReceiptStore

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Core.Config;
+using Meridian.Application.Backfill;
 using Meridian.Application.Config.Credentials;
 using Meridian.Application.ProviderRouting;
 using Meridian.DataIntegration.Credentials;

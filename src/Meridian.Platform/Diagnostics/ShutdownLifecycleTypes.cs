@@ -1,17 +1,6 @@
 namespace Meridian.Platform.Diagnostics;
 
 /// <summary>
-/// Context information passed to shutdown handlers.
-/// </summary>
-public readonly record struct ShutdownContext(
-    ShutdownReason Reason,
-    string? Message,
-    DateTimeOffset RequestedAt,
-    int TimeoutSeconds,
-    string CorrelationId = ""
-);
-
-/// <summary>
 /// Result of the shutdown operation.
 /// </summary>
 public readonly record struct ShutdownResult(
@@ -25,18 +14,6 @@ public readonly record struct ShutdownResult(
     int ComponentsDisposed = 0,
     string? ErrorMessage = null,
     string[]? Warnings = null,
-    string CorrelationId = ""
-);
-
-/// <summary>
-/// Progress information during shutdown.
-/// </summary>
-public readonly record struct ShutdownProgress(
-    string Phase,
-    int CurrentStep,
-    int TotalSteps,
-    int PercentComplete,
-    DateTimeOffset Timestamp,
     string CorrelationId = ""
 );
 
