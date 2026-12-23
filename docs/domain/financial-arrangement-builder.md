@@ -464,10 +464,17 @@ accepts it only if rebuilding the definition from the form gives exactly the sam
 cannot drop or change one. Numbers keep every digit. A file that states a term twice, an unknown
 template, another schema version and an evidence file are refused.
 
-Some valid definitions hold terms the form has no field for, such as dated rate revisions, exit fees,
-declared calendars or a second call date. The form is then left unchanged and those terms are
+The form has repeating rows for fixings, spread steps, dated fixed-rate changes, calls, puts and additional fees. Each fee row
+offers only the timing and basis pairs its template calculates. A saved fee keeps its identifier and its place in the list.
+
+**Edit a copy** applies the same exact-rebuild rule to terms already on the page: an arrangement in the comparison, or an evidence
+file the server has reproduced. The original stays as it was. An evidence file's as-of date, forward curves and
+saved scenarios are not copied.
+
+Some valid definitions still hold terms the form has no field for, such as declared calendars, dated fee changes, a named prepayment
+fee or a payment frequency the form does not list. The form is then left unchanged and those terms are
 listed. **Preview as saved** calculates the file as written, and the result is labelled as not
-being the terms in the form. If the server does not know a stated term, no result is shown and the term is named. The form can hold any number of fixings and spread steps. The file stays
+being the terms in the form. If the server does not know a stated term, no result is shown and the term is named. The file stays
 on the user's machine; no draft is stored on the server.
 
 ### Retained call and prepayment scenarios
@@ -852,6 +859,7 @@ carries the value, risk and amortized-cost examples, and `AccountCashForecastTes
 cancellations, once and as a recorded history, with their refusals. `FinancialArrangementEventFeeTests` carries those for
 fees on draws and cancellations. `FinancialArrangementAmendmentEndpointTests` (`Meridian.Tests`) covers both routes and
 curve-pin cutoffs, and `financial-arrangement-open-definition.test.tsx` covers reopening saved definitions.
+`financial-arrangement-term-rows.test.tsx` covers the repeating rows and editing a copy.
 
 `FinancialArrangementDelayedDrawTests` (`Meridian.Contracts.UnitTests`) carries the hand-worked delayed-draw
 fixtures for both templates, their refusals and every consumer listed above.
