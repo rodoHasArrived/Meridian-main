@@ -260,15 +260,12 @@ public sealed partial class FundOperationsWorkspaceReadService
         var netExposure = 0m;
         var totalEquity = 0m;
         var contributingRunCount = 0;
+        var runScope = ReportingCurrencyScope.Split(
+            portfolios.OfType<PortfolioSummary>(), currency, static portfolio => portfolio.LedgerCurrency);
 
-        foreach (var portfolio in portfolios)
+        foreach (var portfolio in runScope.IncludedOrUndeclared)
         {
             ct.ThrowIfCancellationRequested();
-            if (portfolio is null)
-            {
-                continue;
-            }
-
             contributingRunCount++;
             financing = financing is { } total && portfolio.Financing is { } runFinancing ? total + runFinancing : null;
             realized += portfolio.RealizedPnl;
@@ -295,6 +292,10 @@ public sealed partial class FundOperationsWorkspaceReadService
                     : $"Financing costs total {financing:C2} across linked runs."
         };
         highlights.AddRange(cashBasis.Highlights);
+        if (runScope.DescribeExcluded("Run equity", static portfolio => portfolio.TotalEquity) is { } excludedRuns)
+        {
+            highlights.Add(excludedRuns);
+        }
 
         // A null margin position list means the host has no retained broker sync reader.
         TreasuryMarginBasisResult? marginBasis = null;
