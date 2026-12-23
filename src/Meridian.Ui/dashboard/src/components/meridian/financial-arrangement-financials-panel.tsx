@@ -3,6 +3,7 @@ import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
@@ -166,7 +167,7 @@ export function FinancialArrangementFinancialsPanel({ definition, others = NONE 
                   { id: "factor", label: "Discount factor", align: "right", render: (row) => bondDecimalText(row.discountFactor) },
                   { id: "pv", label: "Present value", align: "right", render: (row) => bondDecimalText(row.presentValue) }
                 ]} />
-              <p className="text-muted-foreground">Curve {valuation.discountCurve?.curveKey} v{valuation.discountCurve?.version} as of {valuation.discountCurve?.asOf} · spread {bondDecimalText(valuation.creditSpreadBps)} bp from {valuation.creditSpreadSource}</p>
+              <p className="text-muted-foreground">Curve {valuation.discountCurve?.curveKey} v{valuation.discountCurve?.version} as of <LocalDateText value={valuation.discountCurve?.asOf} /> · spread {bondDecimalText(valuation.creditSpreadBps)} bp from {valuation.creditSpreadSource}</p>
             </>
           ) : null}
           <p className="text-muted-foreground">{valuation.methodology}</p>
