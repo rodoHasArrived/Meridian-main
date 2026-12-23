@@ -11,7 +11,8 @@ public static class ReportWriterGridEngine
 
     public static IReadOnlyList<ReportWriterGridRenderDto> RenderGrids(
         IReadOnlyList<ReportWriterGridDefinitionDto>? grids,
-        IReadOnlyList<IReadOnlyDictionary<string, string>>? datasetRows)
+        IReadOnlyList<IReadOnlyDictionary<string, string>>? datasetRows,
+        string? datasetWarning = null)
     {
         if (grids is null || grids.Count == 0)
         {
@@ -21,16 +22,22 @@ public static class ReportWriterGridEngine
         var sourceFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rows = NormalizeRows(datasetRows, sourceFields);
         return grids
-            .Select(grid => RenderGrid(grid, rows, sourceFields))
+            .Select(grid => RenderGrid(grid, rows, sourceFields, datasetWarning))
             .ToArray();
     }
 
     private static ReportWriterGridRenderDto RenderGrid(
         ReportWriterGridDefinitionDto grid,
         IReadOnlyList<IReadOnlyDictionary<string, string>> rows,
-        IReadOnlySet<string> sourceFields)
+        IReadOnlySet<string> sourceFields,
+        string? datasetWarning)
     {
         var warnings = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(datasetWarning))
+        {
+            warnings.Add(datasetWarning);
+        }
+
         var rowDimensions = NormalizeFields(grid.RowFields);
         var columnDimensions = NormalizeFields(grid.ColumnFields);
         var dimensions = rowDimensions

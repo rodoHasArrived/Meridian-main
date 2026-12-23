@@ -210,6 +210,9 @@ public sealed record ReportingJobContract(
     /// <summary>Server-resolved durable operation identity; never supplied by the generic reporting HTTP contract.</summary>
     public string? DurableOperationId { get; init; }
     public string? OperationRequestHash { get; init; }
+
+    /// <summary>Why <see cref="DatasetRows"/> is partial, or null; retained as a warning on every rendered grid.</summary>
+    public string? DatasetWarning { get; init; }
 }
 
 public sealed record ReportingRunAuditEntry(

@@ -1446,6 +1446,19 @@ describe("ReportingScreen", () => {
     expect(screen.getByLabelText("Route Daily Reporting Cockpit")).toBeInTheDocument();
   });
 
+  it("shows the record-limit banner only when the server reports omitted report packs", () => {
+    const warning = "Only the 200 most recently updated of 201 report packs are included; totals and rows omit the older 1.";
+    const { unmount } = renderWithRouter(
+      <ReportingScreen data={{ ...accounting, reporting: { ...accounting.reporting, recordLimitWarning: warning } }} />,
+      { initialEntries: ["/reporting"] }
+    );
+    expect(screen.getByRole("status", { name: "Report data limit" })).toHaveTextContent(warning);
+    unmount();
+
+    renderWithRouter(<ReportingScreen data={accounting} />, { initialEntries: ["/reporting"] });
+    expect(screen.queryByRole("status", { name: "Report data limit" })).toBeNull();
+  });
+
   it("renders route-aware loading copy for report packs", () => {
     renderWithRouter(<ReportingScreen data={null} />, { initialEntries: ["/reporting/report-packs"] });
 
