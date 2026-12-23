@@ -2,6 +2,7 @@ using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Instruments.FixedIncome;
 
@@ -48,14 +49,14 @@ public sealed class BondHoldingsOverlapService(IBondReferenceService reference, 
                 continue;
             var bond = await reference.GetReferenceAsOfAsync(group.Key.Id, request.AsOf, ct).ConfigureAwait(false);
             held.Add((new(group.Key.Id, bond?.DisplayName ?? group.First().SecurityName ?? group.First().Identifier, group.Key.Currency, face),
-                Issuer(bond?.IssuerName)));
+                NormalizeOptional(bond?.IssuerName)));
         }
         var unidentified = snapshot.Positions.Where(line => (line.SecurityId is null || line.Bond is null) && !IsKnownNotToBeABond(line)).ToArray();
 
         var rows = candidates.Select(candidate =>
         {
             var currency = candidate.Bond?.Currency.ToUpperInvariant() ?? "";
-            var issuer = Issuer(candidate.Bond?.IssuerName);
+            var issuer = NormalizeOptional(candidate.Bond?.IssuerName);
             var own = held.FirstOrDefault(row => row.Position.SecurityId == candidate.Id).Position;
             var related = issuer is null ? [] : held.Where(row => row.Position.SecurityId != candidate.Id
                 && string.Equals(row.Issuer, issuer, StringComparison.OrdinalIgnoreCase)).Select(row => row.Position)
@@ -86,8 +87,6 @@ public sealed class BondHoldingsOverlapService(IBondReferenceService reference, 
                 + string.Join(", ", unidentified.Take(5).Select(line => line.Identifier)) + (unidentified.Length > 5 ? " and others." : "."));
         return new(accountId, snapshot.AsOfDate, snapshot.BatchId, snapshot.SourceContentHash, rows, notes);
     }
-
-    private static string? Issuer(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
 
     private static bool IsKnownNotToBeABond(CustodianPositionLineDto line)
         => line.Bond is null && SecurityAssetClassCatalog.TryGet(line.AssetClass, out var descriptor) && !descriptor.CarriesBondCouponStructure;
