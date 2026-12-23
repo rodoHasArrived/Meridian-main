@@ -79,7 +79,7 @@ public static partial class WorkstationEndpoints
             try
             {
                 var scope = scopeAccessor.GetRequired();
-                var caller = ResolveDesignerScope(context);
+                var caller = ResolveStrategyRunReadScope(context);
                 if (string.IsNullOrWhiteSpace(scope.CompanyId) || scope.CompanyId != caller.CompanyId || scope.TenantId != caller.TenantId)
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
                 var receipt = await previews.GetAsync(scope, receiptId, context.RequestAborted).ConfigureAwait(false);

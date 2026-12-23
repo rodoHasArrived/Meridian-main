@@ -230,7 +230,7 @@ public static partial class WorkstationEndpoints
         if (!tenant.HasTenantScope || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId))
             return;
 
-        var scope = ResolveDesignerScope(context);
+        var scope = ResolveStrategyRunReadScope(context);
         if (string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
             return;
 

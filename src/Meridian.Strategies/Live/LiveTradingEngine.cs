@@ -208,7 +208,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
                             !StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var artifactScope) ||
                             !string.Equals(artifactId, StrategyArtifact.FromScopedDesigner(
                                 artifact.DesignerDocument,
-                                new StrategyRunRepositoryScope(artifactScope.TenantId, artifactScope.CompanyId),
+                                new StrategyRunReadScope(artifactScope.TenantId, artifactScope.CompanyId),
                                 run.ExecutionRealism).ComputeId(), StringComparison.Ordinal))
                             return await DeferAsync(run,
                                 "The scoped Designer artifact differs from the retained strategy scope or execution settings.", ct)

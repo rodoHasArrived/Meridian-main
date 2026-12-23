@@ -111,7 +111,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var dailyWorkPayload = scopedReportingPayload ?? _reportPackRunReadService?.BuildPayload();
         var deliveryAttempts = scopedReportingPayload?.DeliveryAttempts
             ?? ReportingDeliveryReadModelSecurity.FilterVisibleAttempts(
-                _reportPackDeliveryService?.ListAttempts(500) ?? [],
+                _reportPackDeliveryService?.ListAllAttempts() ?? [],
                 accessContext,
                 workflowRecords);
         var schedules = scopedReportingPayload?.Schedules

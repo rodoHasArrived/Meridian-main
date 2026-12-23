@@ -32,13 +32,25 @@ public sealed partial class WorkstationEndpointsTests
                 && workflow.FundAccountId == fundAccountId && workflow.PeriodId == periodId;
             var now = DateTimeOffset.UtcNow;
             var projection = new CloseReadinessProjectionDto(scope, now, ready ? "Ready" : "Blocked", ready, ready,
-                [new("reviewed-http-fixture", "Controller", ready ? "Ready" : "ScopeMismatch", now, ["retained-http-close-review"])],
+                [new("reviewed-http-fixture", "Controller", ready ? "Ready" : "ScopeMismatch", now, ["retained-http-close-review"]),
+                    new("source-coverage", "Reconciliation", ready ? "Ready" : "Incomplete", now, ["coverage:http-fixture"])],
                 ready ? [] : [new("close.fixture.scope", "reviewed-http-fixture", "ScopeMismatch", 1, "Critical", "Controller",
                     "The retained close review does not cover the requested subject.", ["retained-http-close-review"])]);
             return Task.FromResult(new FinancialOperationsCommandCenterDto(now, fundProfileId, ledgerBookId, fundAccountId,
                 periodId, projection.Status, ready, "Explicit close review for the HTTP transition scenario.", 0, 0, 0, [], [],
                 ActiveWorkflow: Workflow, CloseReadiness: projection));
         }
+    }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("backfill")]
+    public async Task SourceCoverage_ReadPermissionCannotAuthorizeExceptionActions(string action)
+    {
+        await using var app = await CreateAppAsync(currentUserPermissions: UserPermission.ViewLedgerReports);
+        var response = await app.GetTestClient().PostAsJsonAsync($"{UiApiRoutes.ReconciliationSourceCoverage}/{action}",
+            new { snapshotId = "snapshot", exceptionId = "issue", rationale = "reviewed" });
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

@@ -55,6 +55,18 @@ export interface SplitNode {
 
 export type LayoutNode = TabsNode | SplitNode;
 
+/**
+ * A window the desktop shows some panels in. The browser has none: it shows these panels at their
+ * place in the main layout and keeps this for the desktop.
+ */
+export interface FloatingWindow {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  layout: LayoutNode;
+}
+
 export interface PanelWorkspaceDocument extends ContextScope {
   schemaVersion: number;
   workspaceId: string;
@@ -63,8 +75,10 @@ export interface PanelWorkspaceDocument extends ContextScope {
   templateId: string | null;
   groups: PanelGroup[];
   panels: PanelInstance[];
-  /** Null only when there are no panels. */
+  /** Places every panel. Null only when there are no panels. */
   layout: LayoutNode | null;
+  /** Absent when there are none. A panel is in at most one. */
+  windows?: FloatingWindow[];
   maximizedPanelId: string | null;
   inspectorCollapsed: boolean;
 }

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
+using Meridian.Domain.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -10,6 +12,52 @@ public sealed record StatementCanonicalEvidenceEnvelope(
 public sealed class StatementCanonicalEvidenceReader(string dataRoot)
 {
     private readonly string _root = Path.Combine(dataRoot, "reconciliation", "statement-connector-imports");
+
+    public async Task<StatementCanonicalEvidenceArtifact?> ReadImportAsync(CanonicalStatementImport import, CancellationToken ct)
+    {
+        if (!Sha256Digest.IsWellFormed(import.SourceFileHash) || !Sha256Digest.IsWellFormed(import.CanonicalArtifactHash))
+            return null;
+        var directory = $"sc-{import.SourceFileHash}-{import.CanonicalArtifactHash}".ToLowerInvariant();
+        var ownerKey = Sha256Digest.ComputeUtf8(import.FundAccountId.Trim().ToUpperInvariant())[..16];
+        var path = Path.Combine(_root, $"{directory}-{ownerKey}", "canonical-evidence.json");
+        // Bank-statement imports key their directory on a review-scoped owner digest the reader
+        // cannot recompute. The run retains its raw source under that directory, so recover the
+        // name from the retained source path, accept only the import's own hash-prefixed shape,
+        // and resolve it under this root rather than trusting the recorded absolute location.
+        if (!File.Exists(path) && RetainedDirectoryFromSourcePath(import.SourcePath, directory) is { } retained)
+            path = Path.Combine(_root, retained, "canonical-evidence.json");
+        if (!File.Exists(path))
+            path = Path.Combine(_root, directory, "canonical-evidence.json");
+        if (!File.Exists(path))
+            return null;
+        await using var stream = File.OpenRead(path);
+        var artifact = await JsonSerializer.DeserializeAsync(stream,
+            StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact, ct).ConfigureAwait(false);
+        if (artifact is null || (artifact.FundAccountId != null && !string.Equals(artifact.FundAccountId, import.FundAccountId, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(import.CanonicalArtifactHash,
+            Sha256Digest.ComputeUtf8(StatementImportService.RenderCanonicalArtifact(artifact.Records, artifact.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Statement evidence differs from the retained canonical artifact.");
+        return artifact;
+    }
+
+    internal static string? RetainedDirectoryFromSourcePath(string? sourcePath, string directory)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            return null;
+        var segments = sourcePath.Split('/', '\\');
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            if (!string.Equals(segments[i], "statement-connector-imports", StringComparison.Ordinal))
+                continue;
+            var candidate = segments[i + 1];
+            var prefix = directory + "-";
+            if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var suffix = candidate[prefix.Length..];
+            return suffix.Length is 16 or 32 && suffix.All(Uri.IsHexDigit) ? candidate : null;
+        }
+        return null;
+    }
 
     public async Task<IReadOnlyList<StatementCanonicalEvidenceEnvelope>> ListAsync(
         CancellationToken ct = default)

@@ -45,17 +45,19 @@ public static partial class PanelWorkspaceCodec
     public const int MaxNameLength = 80;
     public const int MaxDescriptionLength = 240;
     public const double MinPaneShare = 0.05;
+    public const int MaxWindowCoordinate = 100_000;
 
     private const string RecoveredName = "Untitled workspace";
 
     private static readonly string[] RootFields =
     [
         "schemaVersion", "workspaceId", "name", "description", "templateId", "context", "unresolved",
-        "groups", "panels", "layout", "maximizedPanelId", "inspectorCollapsed"
+        "groups", "panels", "layout", "windows", "maximizedPanelId", "inspectorCollapsed"
     ];
 
     private static readonly string[] GroupFields = ["id", "name", "context", "unresolved"];
     private static readonly string[] PanelFields = ["id", "type", "title", "groupId", "overrides", "unresolved"];
+    private static readonly string[] WindowFields = ["left", "top", "width", "height", "layout"];
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static PanelWorkspaceCatalog Catalog => PanelWorkspaceCatalog.Current;
@@ -148,6 +150,22 @@ public static partial class PanelWorkspaceCodec
 
             writer.WritePropertyName("layout");
             WriteLayout(writer, document.Layout);
+            if (document.Windows.Count > 0)
+            {
+                writer.WriteStartArray("windows");
+                foreach (var window in document.Windows)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("left", window.Left);
+                    writer.WriteNumber("top", window.Top);
+                    writer.WriteNumber("width", window.Width);
+                    writer.WriteNumber("height", window.Height);
+                    writer.WritePropertyName("layout");
+                    WriteLayout(writer, window.Layout);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }
             writer.WriteString("maximizedPanelId", document.MaximizedPanelId);
             writer.WriteBoolean("inspectorCollapsed", document.InspectorCollapsed);
             writer.WriteEndObject();
@@ -206,6 +224,7 @@ public static partial class PanelWorkspaceCodec
         var groups = ReadGroups(Property(source, "groups"), issues);
         var panels = ReadPanels(Property(source, "panels"), groups, issues);
         var layout = ReadLayout(Property(source, "layout"), panels, issues);
+        var windows = ReadWindows(Property(source, "windows"), panels, layout, issues);
 
         string? maximized = null;
         if (ReadString(source, "maximizedPanelId") is { } savedMaximized)
@@ -228,7 +247,8 @@ public static partial class PanelWorkspaceCodec
             panels,
             layout,
             maximized,
-            Property(source, "inspectorCollapsed").ValueKind == JsonValueKind.True), issues);
+            Property(source, "inspectorCollapsed").ValueKind == JsonValueKind.True)
+        { Windows = windows }, issues);
     }
 
     private static List<PanelGroup> ReadGroups(JsonElement value, List<PanelWorkspaceIssue> issues)
@@ -446,7 +466,7 @@ public static partial class PanelWorkspaceCodec
     {
         if (panels.Count == 0)
             return null;
-        var reader = new LayoutReader([.. panels.Select(static panel => panel.Id)]);
+        var reader = new LayoutReader(panels.Select(static panel => panel.Id).ToHashSet(), []);
         var layout = value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : reader.Visit(value, 1);
         if (!reader.Readable || layout is null)
         {
@@ -465,6 +485,45 @@ public static partial class PanelWorkspaceCodec
         return layout;
     }
 
+    /// <summary>A window that cannot be restored is left out. Its panels are still placed in the main layout.</summary>
+    private static List<PanelFloatingWindow> ReadWindows(
+        JsonElement value, IReadOnlyList<PanelInstance> panels, PanelLayoutNode? layout, List<PanelWorkspaceIssue> issues)
+    {
+        var windows = new List<PanelFloatingWindow>();
+        var free = panels.Select(static panel => panel.Id).ToHashSet();
+        // Tab group ids are unique across the workspace, so a group can move between windows.
+        var tabIds = PanelWorkspaceEditor.ListTabs(layout).Select(static tabs => tabs.Id).ToHashSet();
+        var index = -1;
+        foreach (var entry in ReadArray(value, "windows", "layout-repaired", issues))
+        {
+            index++;
+            var path = $"windows[{index}]";
+            var reader = new LayoutReader(free, tabIds);
+            if (ReadCoordinate(entry, "left", -MaxWindowCoordinate) is not { } left || ReadCoordinate(entry, "top", -MaxWindowCoordinate) is not { } top
+                || ReadCoordinate(entry, "width", 1) is not { } width || ReadCoordinate(entry, "height", 1) is not { } height
+                || reader.Visit(Property(entry, "layout"), 1) is not { } inside || !reader.Readable)
+            {
+                issues.Add(new("layout-repaired", path, "A separate window could not be restored. Its panels are in the main window."));
+                continue;
+            }
+
+            ReportUnknown(entry, WindowFields, $"{path}.", issues);
+            if (reader.Repaired)
+                issues.Add(new("layout-repaired", path, "Part of a separate window was repaired."));
+            free.ExceptWith(reader.Placed);
+            tabIds.UnionWith(PanelWorkspaceEditor.ListTabs(inside).Select(static tabs => tabs.Id));
+            windows.Add(new(left, top, width, height, inside));
+        }
+
+        return windows;
+    }
+
+    private static int? ReadCoordinate(JsonElement owner, string name, int minimum)
+        => Property(owner, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetDouble(out var number)
+            && Math.Floor(number + 0.5) is var rounded && rounded >= minimum && rounded <= MaxWindowCoordinate
+            ? (int)rounded
+            : null;
+
     internal static PanelLayoutNode AppendToFirstTabs(PanelLayoutNode node, string panelId) => node switch
     {
         PanelTabsNode tabs => tabs with { PanelIds = [.. tabs.PanelIds, panelId] },
@@ -472,9 +531,9 @@ public static partial class PanelWorkspaceCodec
         _ => node
     };
 
-    private sealed class LayoutReader(HashSet<string> known)
+    private sealed class LayoutReader(IReadOnlySet<string> known, IEnumerable<string> usedTabIds)
     {
-        private readonly HashSet<string> _tabIds = [];
+        private readonly HashSet<string> _tabIds = [.. usedTabIds];
 
         public HashSet<string> Placed { get; } = [];
         public bool Repaired { get; private set; }
