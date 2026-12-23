@@ -3,8 +3,10 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -55,6 +57,23 @@ public sealed class ProviderLedgerDailyReconciliationWorkerTests
         await worker.RunDueAsync(Due.AddMinutes(15));
         ids.Should().HaveCount(2);
         ids[0].Should().Be(ids[1]);
+    }
+
+    [Fact]
+    public async Task BlockedResult_WarnsBecauseTheAccountIsNotComparedAgainThatDay()
+    {
+        var logger = new RecordingLogger<ProviderLedgerDailyReconciliationWorker>();
+        var runs = 0;
+        var worker = new ProviderLedgerDailyReconciliationWorker(new() { Targets = [Target] }, TimeProvider.System, logger, (_, _, _) =>
+        {
+            runs++;
+            return Task.FromResult(OperationTerminalState.Blocked);
+        });
+        await worker.RunDueAsync(Due);
+        await worker.RunDueAsync(Due.AddMinutes(30));
+        runs.Should().Be(1);
+        logger.Entries.Should().ContainSingle(entry => entry.LogLevel == LogLevel.Warning)
+            .Which.Message.Should().Contain("blocked");
     }
 
     [Fact]

@@ -774,13 +774,17 @@ governed basis adjustments, excluding mark-to-market carrying-value changes. Mis
 unproven FX/price conventions, later activity relative to the broker cutoff, and changing journal
 populations are blocked comparisons. These results join the existing retained break queue, tolerance,
 aging and casework workflow. The new comparison does not imply historical lot replay.
+An unavailable posted line blocks the run, and institution-reported balances (brokerage sync, Plaid)
+never act as the internal ledger. See
+[when a comparison may report a match](../../docs/reference/ledger-journal-store.md).
 
 `Ledger:DailyReconciliation` configures the comparison-only background clock: `UtcHour` (default 23),
 `RetryMinutes` (default 15), and `Targets` containing `TenantId`, `CompanyId`, `FundProfileId`,
 `AccountId`, `AmountTolerance`, and `ProviderStaleAfterMinutes`. Each due provider target rechecks
 retained fund/account ownership, enters explicit tenant authority, and executes shared reconciliation
 with a deterministic account/date operation ID. Restarts recover the same retained operation.
-Failures retry at the configured interval. Provider freshness comes from retained broker sync.
+Failures retry at the configured interval against the evidence retained by then; a blocked result is
+final for the day and logs a warning. Provider freshness comes from retained broker sync.
 
 The same worker also compares durable simulated paper sessions when there are zero provider targets.
 It uses the regular exchange close, including early closes, and resumes from the last retained
