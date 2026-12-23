@@ -75,8 +75,36 @@ public sealed class ConsolidationArrangementMatchingTests
         Assert.Empty((await service.CalculateAsync(Request())).ProposedLines);
     }
 
+    [Fact]
+    public async Task RepeatedSourceLines_ReadEachArrangementOncePerDate_AndMatchEveryBalance()
+    {
+        IIntercompanyAccountingArrangementStore? arrangements = null;
+        var (fixture, service, _, _) = await Pinned(splitRevisions: false, store => arrangements = store);
+        foreach (var book in new[] { Fixture.FirstBookId, Fixture.SecondBookId })
+            for (var copy = 1; copy <= 20; copy++)
+            {
+                var original = fixture.Records[book][0];
+                var id = Guid.NewGuid();
+                fixture.Records[book].Add(original with
+                {
+                    GlobalSequence = 100 + copy,
+                    Entry = new(id, original.Entry.Timestamp, original.Entry.Description, original.Entry.Lines.Select(line => new LedgerEntry(
+                        Guid.NewGuid(), id, line.Timestamp, line.Account, line.Debit, line.Credit, line.Description, line.Dimensions, line.Currency))
+                        .ToArray(), original.Entry.Metadata)
+                });
+            }
+
+        var calculation = await service.CalculateAsync(Request());
+
+        var match = Assert.Single(calculation.Matches);
+        Assert.Equal((21 * 80m, 21 * 20m), (match.MatchedAmount, match.UnmatchedReceivable));
+        await arrangements!.Received(1).GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await service.CalculateAsync(Request());
+        await arrangements!.Received(2).GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
     private static async Task<(Fixture, ConsolidationService, ResolvedIntercompanyAccountingArrangementDto,
-        ResolvedIntercompanyAccountingArrangementDto)> Pinned(bool splitRevisions)
+        ResolvedIntercompanyAccountingArrangementDto)> Pinned(bool splitRevisions, Action<IIntercompanyAccountingArrangementStore>? capture = null)
     {
         var fixture = new Fixture();
         var arrangementId = Guid.NewGuid();
@@ -94,6 +122,7 @@ public sealed class ConsolidationArrangementMatchingTests
             events.Add(new(Guid.NewGuid(), "second-approval", IntercompanyAccountingArrangementActionDto.Approve,
             "reviewer", second.EffectiveFrom, "Approved successor", second.Arrangement with { SupersedesRevisionId = first.RevisionId }));
         var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        capture?.Invoke(store);
         store.GetAsync("tenant-test", arrangementId, Arg.Any<CancellationToken>())
             .Returns(new IntercompanyAccountingArrangementHistoryDto(events));
         var legal = Substitute.For<IIntercompanyAccountingArrangementLegalAuthority>();

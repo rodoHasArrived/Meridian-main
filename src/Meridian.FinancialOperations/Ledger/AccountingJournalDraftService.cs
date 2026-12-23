@@ -337,6 +337,7 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
         var totalDebits = 0m;
         var totalCredits = 0m;
         var description = request.Description?.Trim() ?? string.Empty;
+        var seenEvidenceLinks = evidenceLinks.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         for (var index = 0; index < request.Lines.Count; index++)
         {
@@ -347,12 +348,11 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
                 continue;
             }
 
-            foreach (var evidenceLink in NormalizeEvidenceLinks(line.EvidenceLinks))
+            // Consolidation drafts attach the whole source population to the header and to every line. The
+            // header links are already merged, so the shared list adds nothing.
+            if (!ReferenceEquals(line.EvidenceLinks, request.EvidenceLinks))
             {
-                if (!evidenceLinks.Contains(evidenceLink, StringComparer.OrdinalIgnoreCase))
-                {
-                    evidenceLinks.Add(evidenceLink);
-                }
+                evidenceLinks.AddRange(NormalizeEvidenceLinks(line.EvidenceLinks).Where(seenEvidenceLinks.Add));
             }
 
             if (line.Account is null)
