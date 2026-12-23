@@ -1239,16 +1239,7 @@ public static partial class WorkstationServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<FileOperationsWorkflowAuditStore>>();
             return new FileOperationsWorkflowAuditStore(ResolveWorkstationDataDirectory(sp), logger);
         });
-        services.TryAddSingleton<IOperationsContinuityWorkflowService>(sp =>
-            new OperationsContinuityWorkflowService(
-                sp.GetRequiredService<IOperationsContinuityRepository>(),
-                sp.GetRequiredService<IOperationsWorkflowAuditStore>(),
-                sp.GetRequiredService<IOperationsStatusDerivationService>(),
-                sp.GetService<ILedgerJournalStore>(),
-                sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
-                sp.GetService<ContractSecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
-                revisionWorkflowAuthority: sp.GetService<ISecurityMasterRevisionWorkflowAuthority>()));
+        AddOperationsContinuityWorkflow(services);
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();

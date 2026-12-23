@@ -55,7 +55,10 @@ internal static class AssetAccountingCandidateCanonicalizer
                 line.Credit,
                 line.Description,
                 line.Dimensions,
-                line.Currency);
+                line.Currency)
+            {
+                ChartAccount = line.ChartAccount
+            };
         }).ToArray();
 
         var tags = write.Entry.Metadata.Tags is null
