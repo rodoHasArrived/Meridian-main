@@ -1,6 +1,7 @@
 using System.Text;
 using FluentAssertions;
 using Meridian.Application.Subscriptions.HoldingsMigration;
+using Meridian.Tests.Reconciliation.Connectors;
 
 namespace Meridian.Tests.Application.Subscriptions;
 
@@ -25,7 +26,7 @@ public sealed class OfxActivityReaderTests
     [Fact]
     public void GoldenInvestmentStatement_ReadsTradesWithChargesSplitFromTheTotal_AndSkipsPositions()
     {
-        var stage = Stage(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "Golden", "statement-connectors", "ofx-211-investment.ofx")));
+        var stage = Stage(Encoding.UTF8.GetString(StatementConnectorTestData.ReadFixture("ofx-211-investment.ofx")));
 
         stage.Diagnostics.Where(d => d.Severity == HoldingsDiagnosticSeverity.Blocking).Should().BeEmpty();
         stage.Status.Should().Be(ActivityStageStatus.Ready);

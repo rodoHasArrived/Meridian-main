@@ -168,7 +168,7 @@ public sealed class AccountActivityJournalTests : IDisposable
         var first = await interrupted.PreviewAsync(Tenant, Company, Actor, Request());
         await FluentActions.Awaiting(() => interrupted.AcceptAsync(Tenant, Company, Actor, new(Request(), first.Fingerprint))).Should().ThrowAsync<IOException>();
         var kept = (await DraftsAsync()).Count;
-        kept.Should().BeLessThan(3);
+        kept.Should().Be(2, "the third save failed and the first two are whole journals");
 
         var service = await ServiceAsync();
         var resumed = await service.PreviewAsync(Tenant, Company, Actor, Request());
@@ -282,6 +282,7 @@ public sealed class AccountActivityJournalTests : IDisposable
         var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
         tenancy.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, Tenant, Company));
         tenancy.ResolveAsync("other-fund", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("other-fund", "tenant-b", "company-b"));
+        tenancy.IsAccessibleAsync(Fund, Tenant, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(_activity);
@@ -289,6 +290,7 @@ public sealed class AccountActivityJournalTests : IDisposable
         builder.Services.AddSingleton<IManualJournalEntryWorkbenchService>(await WorkbenchAsync(_drafts));
         builder.Services.AddSingleton(_securities);
         builder.Services.AddSingleton(tenancy);
+        builder.Services.AddSingleton<IFundProfileTenantGuard, RegistryFundProfileTenantGuard>();
         builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("test")));
         await using var app = builder.Build();
         app.Use((context, next) =>
@@ -352,6 +354,7 @@ public sealed class AccountActivityJournalTests : IDisposable
             => inner.GetAsync(fundProfileId, journalEntryId, ct, tenantId, companyId);
         public Task SaveAsync(ManualJournalEntryDraftDto draft, CancellationToken ct = default)
             => _saved++ >= failAfter ? throw new IOException("The draft store is unavailable.") : inner.SaveAsync(draft, ct);
-        public Task SaveBatchAsync(IReadOnlyList<ManualJournalEntryDraftDto> drafts, CancellationToken ct = default) => inner.SaveBatchAsync(drafts, ct);
+        public Task SaveBatchAsync(IReadOnlyList<ManualJournalEntryDraftDto> drafts, CancellationToken ct = default)
+            => _saved++ >= failAfter ? throw new IOException("The draft store is unavailable.") : inner.SaveBatchAsync(drafts, ct);
     }
 }

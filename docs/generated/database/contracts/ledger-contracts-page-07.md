@@ -2,11 +2,16 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 707. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyRefreshPreviewDto["IntercompanyRefreshPreviewDto"] {
+        +ManualJournalEntryDraftDto? CurrentDraft
+        +ManualJournalEntryDraftDto Draft
+        +string Fingerprint
+    }
     class Meridian_Contracts_Ledger_InvestorCapitalStatementDto["InvestorCapitalStatementDto"] {
         +decimal BeginningCapital
         +string CapitalAccountId
@@ -660,11 +665,6 @@ classDiagram
         +Guid PeriodId
     }
     class Meridian_Contracts_Ledger_LedgerPeriodCloseKindDto["LedgerPeriodCloseKindDto"] {
-    }
-    class Meridian_Contracts_Ledger_LedgerPeriodCloseResultDto["LedgerPeriodCloseResultDto"] {
-        +LedgerPeriodDto Period
-        +LedgerPeriodSummaryDto Summary
-        +OperatorWorkItemDto WorkItem
     }
     Meridian_Contracts_Ledger_InvestorCapitalStatementDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_JournalEntryLifecycleActionRequestDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleActionDto
