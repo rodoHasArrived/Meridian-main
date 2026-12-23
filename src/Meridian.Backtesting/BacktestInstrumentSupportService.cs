@@ -1,5 +1,6 @@
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Execution.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Backtesting;
@@ -78,7 +79,7 @@ public sealed class BacktestInstrumentSupportService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Backtest support for {Symbol} is unknown: the Security Master lookup failed.", symbol);
+            logger?.LogWarning(ex, "Backtest support for {Symbol} is unknown: the Security Master lookup failed.", LogSanitizer.Sanitize(symbol));
             return Unreadable(symbol);
         }
 
