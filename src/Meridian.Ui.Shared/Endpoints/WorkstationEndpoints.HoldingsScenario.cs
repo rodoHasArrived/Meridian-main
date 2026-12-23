@@ -34,22 +34,7 @@ public static partial class WorkstationEndpoints
             if (book is null)
                 return Results.Problem("The portfolio is not available for this scope, so there are no holdings to evaluate.", statusCode: StatusCodes.Status409Conflict);
 
-            var (holdings, _, _) = ValuePortfolioBook(book, context);
-            var quotes = context.RequestServices.GetService<QuoteCollector>();
-            var trades = context.RequestServices.GetService<TradeDataCollector>();
-            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-            var positions = book.Positions.Zip(holdings, static (position, valued) => new HoldingsScenarioPosition(
-                position.Symbol,
-                position.ExactQuantity,
-                position.ContractMultiplier * PositionPriceQuotations.ToUnitPrice(1m, position.MarkQuotation),
-                valued.MarketValue,
-                valued.ObservedAtUtc)).ToArray();
-            // A mark stamped in the future is refused, as it is for a held position. The time is read with
-            // the mark, so a quote that arrives while this runs still counts.
-            ScenarioMark? Mark(string symbol) =>
-                ResolveObservedMark(symbol, quotes, trades) is ({ } price, var observed) && !(observed > clock.GetUtcNow()) ? new ScenarioMark(price, observed) : null;
-            var result = await scenarios.EvaluateAsync(
-                new HoldingsScenarioBook(positions, book.Currency, book.Value, Mark), request, ct).ConfigureAwait(false);
+            var result = await scenarios.EvaluateAsync(HypotheticalBook(book, context), request, ct).ConfigureAwait(false);
             return Results.Json(result, jsonOptions);
         })
         .WithName("EvaluatePortfolioScenario")
@@ -62,5 +47,25 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .ProducesProblem(409)
         .ProducesProblem(503);
+    }
+
+    /// <summary>A copy of the authorized book, at the marks the portfolio page shows, for a study to reprice.</summary>
+    private static HoldingsScenarioBook HypotheticalBook(PortfolioBook book, HttpContext context)
+    {
+        var (holdings, _, _) = ValuePortfolioBook(book, context);
+        var quotes = context.RequestServices.GetService<QuoteCollector>();
+        var trades = context.RequestServices.GetService<TradeDataCollector>();
+        var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+        var positions = book.Positions.Zip(holdings, static (position, valued) => new HoldingsScenarioPosition(
+            position.Symbol,
+            position.ExactQuantity,
+            position.ContractMultiplier * PositionPriceQuotations.ToUnitPrice(1m, position.MarkQuotation),
+            valued.MarketValue,
+            valued.ObservedAtUtc)).ToArray();
+        // A mark stamped in the future is refused, as it is for a held position. The time is read with
+        // the mark, so a quote that arrives while this runs still counts.
+        ScenarioMark? Mark(string symbol) =>
+            ResolveObservedMark(symbol, quotes, trades) is ({ } price, var observed) && !(observed > clock.GetUtcNow()) ? new ScenarioMark(price, observed) : null;
+        return new HoldingsScenarioBook(positions, book.Currency, book.Value, Mark);
     }
 }

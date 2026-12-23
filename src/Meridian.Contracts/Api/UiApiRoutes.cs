@@ -858,6 +858,7 @@ public static class UiApiRoutes
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioScenario = "/api/portfolio/scenario";
+    public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";

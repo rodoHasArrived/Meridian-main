@@ -2,8 +2,7 @@ import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
-import { PortfolioLossStudyPanel } from "@/screens/portfolio-loss-study";
-import { PortfolioScenarioPanel } from "@/screens/portfolio-scenario";
+import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWholeUnitsPanel } from "@/screens/portfolio-whole-units";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
@@ -1473,8 +1472,7 @@ function PortfolioScreenContent({
         </WorkspaceWorkbenchShell>
         ) : null}
 
-      {showOverview && !retainedSource ? <PortfolioLossStudyPanel /> : null}
-      {showOverview && !retainedSource ? <PortfolioScenarioPanel /> : null}
+      {showOverview && !retainedSource ? <PortfolioRiskStudies /> : null}
       {showOverview && !retainedSource ? <PortfolioWatchConditionsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioClassificationsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioRebalancePlanPanel /> : null}

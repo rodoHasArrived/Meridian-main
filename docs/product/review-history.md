@@ -54,6 +54,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Replaying a past period on current holdings (2026-12-23)](reviews/holdings-period-replay-2026-12-23.md) compares the three loss studies, ranks 26 opportunities and records why the period replay was built. Changes no roadmap status.
 - [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.
 - [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.

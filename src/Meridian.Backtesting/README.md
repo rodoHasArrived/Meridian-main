@@ -96,6 +96,17 @@ volatility that returns its own mark, so the baseline is the value the portfolio
 mark also prices the options on it. It retains nothing, and no risk control reads it. See the
 [operator guide](../../docs/operators/holdings-scenario.md).
 
+## Holdings period replay
+
+`HoldingsRisk/HoldingsPeriodReplayService.cs` carries the same book through a past period's stored closes
+for `POST /api/portfolio/period-replay`, or finds the stretch that would have cost it the most. It shares
+`HoldingPricing` with the scenario (what may be repriced, and from which volatility) and `StoredCloses`
+with the loss study (sources, price bases and the shared calendar), so all three leave out the same
+holdings for the same reasons. Moves are always measured from the period's first close. An option that
+expires on the way keeps its exercise value. A stand-in is used only when the caller names one. It
+retains nothing, and no risk control reads it. See the
+[operator guide](../../docs/operators/holdings-period-replay.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
