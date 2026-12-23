@@ -136,7 +136,7 @@ Use these when referencing specific abstractions in ideas. File paths are relati
 | Crash-safe file writes | `AtomicFileWriter` | `src/Meridian.Storage/Archival/AtomicFileWriter.cs` |
 | JSON source-gen context | `MarketDataJsonContext` | `src/Meridian.Core/Serialization/MarketDataJsonContext.cs` |
 | Storage catalog | `StorageCatalogService` | `src/Meridian.Storage/Services/StorageCatalogService.cs` |
-| Graceful shutdown | `GracefulShutdownService` | `src/Meridian.Platform/Runtime/GracefulShutdownService.cs` |
+| Graceful shutdown | `RuntimeShutdownSequence` | `src/Meridian.Application/Composition/Startup/RuntimeShutdownSequence.cs` |
 | Shared route constants | `UiApiRoutes` | `src/Meridian.Contracts/Api/UiApiRoutes.cs` |
 | Shared workstation surface | `WorkstationEndpoints` | `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` |
 | Browser accounting workspace | `accounting-screen.tsx` | `src/Meridian.Ui/dashboard/src/screens/accounting-screen.tsx` |

@@ -45,6 +45,11 @@ public sealed class IBEndpointTests : IDisposable, IClassFixture<EndpointTestFix
         json.RootElement.GetProperty("buildMode").GetString().Should().BeOneOf("guidance", "smoke", "vendor");
         json.RootElement.GetProperty("ibApiAvailable").ValueKind.Should().BeOneOf(JsonValueKind.True, JsonValueKind.False);
         json.RootElement.GetProperty("socket").GetProperty("configured").ValueKind.Should().BeOneOf(JsonValueKind.True, JsonValueKind.False);
+        var clientIds = json.RootElement.GetProperty("socket").GetProperty("clientIds");
+        new[] { "brokerage", "data", "backfill", "dataServices" }
+            .Select(role => clientIds.GetProperty(role).GetInt32())
+            .Should().OnlyHaveUniqueItems();
+        json.RootElement.GetProperty("socket").GetProperty("clientIdConflicts").GetArrayLength().Should().Be(0);
         json.RootElement.GetProperty("clientPortal").GetProperty("enabled").ValueKind.Should().BeOneOf(JsonValueKind.True, JsonValueKind.False);
     }
 

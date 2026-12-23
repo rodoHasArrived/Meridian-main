@@ -115,6 +115,8 @@ public sealed partial class IBBrokerageGateway :
     /// <inheritdoc />
     public bool IsConnected => _connected && _client.IsConnected;
 
+    internal int ConnectionClientId => _client.ClientId;
+
     /// <inheritdoc />
     public string BrokerDisplayName => "Interactive Brokers";
 
@@ -204,7 +206,7 @@ public sealed partial class IBBrokerageGateway :
 
         _logger.LogInformation(
             "IB brokerage connecting to {Host}:{Port} (clientId={ClientId}, paper={Paper})",
-            _options.Host, _options.Port, _options.ClientId, _options.UsePaperTrading);
+            _options.Host, _options.Port, _client.ClientId, _options.UsePaperTrading);
 
         // Begin the session before the transport can be observed. After a loss _connected stays
         // true, so IsConnected turns true as soon as the client connects, before priming ends, and
@@ -711,7 +713,7 @@ public sealed partial class IBBrokerageGateway :
             router,
             options.Host,
             options.Port,
-            options.ClientId);
+            options.ResolveClientIds().Brokerage);
 #else
         return new UnsupportedIBBrokerageClient(options);
 #endif
@@ -1833,7 +1835,7 @@ public sealed partial class IBBrokerageGateway :
         {
             Host = options.Host;
             Port = options.Port;
-            ClientId = options.ClientId;
+            ClientId = options.ResolveClientIds().Brokerage;
             GuidanceMessage = IBBuildGuidance.BuildRealProviderMessage("IBBrokerageGateway")
                 + " Brokerage order routing is guidance-only until the official vendor runtime is enabled.";
         }

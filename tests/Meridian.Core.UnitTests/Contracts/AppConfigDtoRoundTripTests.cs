@@ -36,6 +36,26 @@ public sealed class AppConfigDtoRoundTripTests
     }
 
     [Fact]
+    public void IbClientIds_SurviveDeserializeSerializeRoundTrip()
+    {
+        const string json = """
+        { "IB": { "clientId": 5, "clientIds": { "data": 11, "backfill": 12 } } }
+        """;
+
+        var dto = JsonSerializer.Deserialize<AppConfigDto>(json, CaseInsensitive);
+        var reloaded = JsonSerializer.Deserialize<AppConfigDto>(JsonSerializer.Serialize(dto), CaseInsensitive);
+
+        var ids = reloaded!.IB!.ClientIds;
+        ids.Should().NotBeNull("a client that drops the overrides would move IB connections to other IDs on save");
+        ids!.Data.Should().Be(11);
+        ids.Backfill.Should().Be(12);
+        ids.Brokerage.Should().BeNull();
+        ids.DataServices.Should().BeNull();
+    }
+
+    private static readonly JsonSerializerOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
+
+    [Fact]
     public void UnmodeledTopLevelSections_SurviveDeserializeSerializeRoundTrip()
     {
         const string json = """
