@@ -1,10 +1,8 @@
 using Meridian.Contracts.Workstation;
-using Meridian.Strategies.Services;
 using Meridian.Ui.Services;
 using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.Copy;
 using Meridian.Wpf.Models;
-using WpfLoggingService = Meridian.Wpf.Services.LoggingService;
 
 namespace Meridian.Wpf.Services;
 
