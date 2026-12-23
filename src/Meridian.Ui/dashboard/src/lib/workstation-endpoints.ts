@@ -323,7 +323,8 @@ export const SECURITY_MASTER_API_ENDPOINTS = {
   workstationSecurities: UI_API_ROUTES.WorkstationSecurityMasterSearch,
   workstationConflictsBulkResolve: UI_API_ROUTES.WorkstationSecurityMasterBulkResolveConflicts,
   corporateActionInbox: UI_API_ROUTES.SecurityMasterCorporateActionsInbox,
-  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest
+  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest,
+  qualityReportRun: UI_API_ROUTES.SecurityMasterQualityReportRun
 } as const;
 
 /** Coverage draft route carries a `{symbol}` path segment substituted client-side. */
