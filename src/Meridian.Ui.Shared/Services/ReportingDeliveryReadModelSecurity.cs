@@ -80,6 +80,11 @@ public static class ReportingDeliveryReadModelSecurity
             .ToArray();
     }
 
+    /// <summary>
+    /// The newest delivery attempts the current caller may see. The limit counts visible attempts, and
+    /// each attempt is checked against its own report pack or run by id: capping attempts, packs or
+    /// runs across every tenant first let other tenants' newer activity hide the caller's own.
+    /// </summary>
     public static (IReadOnlyList<ReportPackDeliveryAttemptDto> Attempts, bool SourceAvailable)
         ListVisibleAttempts(IServiceProvider services, int limit)
     {
@@ -92,18 +97,71 @@ public static class ReportingDeliveryReadModelSecurity
             return ([], false);
         }
 
-        var boundedLimit = Math.Clamp(limit, 1, 500);
-        var attempts = deliveryService?.ListAttempts(boundedLimit)
-            ?? deliveryStore!.Load()
-                .OrderByDescending(static attempt => attempt.AttemptedAtUtc)
-                .ThenBy(static attempt => attempt.ReportId)
-                .ThenBy(static attempt => attempt.DistributionId, StringComparer.OrdinalIgnoreCase)
-                .Take(boundedLimit)
-                .ToArray();
         var context = ResolveCurrentAccessContext(services);
-        var workflowRecords = services.GetService<ReportPackWorkflowService>()?.ListRecords(500) ?? [];
-        var reportingRuns = services.GetService<IReportingRunStore>()?.ListRuns(500) ?? [];
-        return (FilterVisibleAttempts(attempts, context, workflowRecords, reportingRuns), true);
+        if (!HasBoundAuthority(context))
+        {
+            return ([], true);
+        }
+
+        var attempts = deliveryService?.ListAllAttempts()
+            ?? ReportPackDeliveryService.OrderNewestFirst(deliveryStore!.Load());
+        var workflow = services.GetService<ReportPackWorkflowService>();
+        var runStore = services.GetService<IReportingRunStore>();
+        var runVisibility = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var visible = attempts
+            .Where(attempt => IsReportVisible(workflow, attempt.ReportId, context!)
+                || IsRunVisible(attempt.Package?.ReportingRunId))
+            .Take(Math.Clamp(limit, 1, 500))
+            .Select(SanitizeAttempt)
+            .ToArray();
+        return (visible, true);
+
+        bool IsRunVisible(string? reportingRunId)
+        {
+            if (runStore is null || string.IsNullOrWhiteSpace(reportingRunId))
+            {
+                return false;
+            }
+
+            var runId = reportingRunId.Trim();
+            if (!runVisibility.TryGetValue(runId, out var isVisible))
+            {
+                isVisible = IsRunAccessible(runStore, runId, context!);
+                runVisibility.Add(runId, isVisible);
+            }
+
+            return isVisible;
+        }
+    }
+
+    private static bool IsReportVisible(
+        ReportPackWorkflowService? workflow,
+        Guid reportId,
+        ReportAccessQueryContext context) =>
+        workflow?.GetRecord(reportId) is { } record
+        && ReportPackRunReadService.IsWorkflowRecordAccessible(record, context);
+
+    private static bool IsRunAccessible(
+        IReportingRunStore runStore,
+        string runId,
+        ReportAccessQueryContext context)
+    {
+        ReportingOutputManifest? manifest;
+        try
+        {
+            manifest = runStore.GetManifest(context.TenantId!.Trim(), runId);
+        }
+        catch (ArgumentException)
+        {
+            // Legacy attempts can hold a run id the durable store rejects as malformed. No run can
+            // match it, and one such attempt must not fail the whole list.
+            return false;
+        }
+
+        return manifest is not null
+            && string.Equals(manifest.RunId, runId, StringComparison.Ordinal)
+            && ReportPackRunReadService.HasCertifiedImmutableGovernanceBinding(manifest)
+            && ReportAccessPolicyEvaluator.Evaluate(manifest, context).IsAccessible;
     }
 
     public static ReportAccessQueryContext? ResolveCurrentAccessContext(IServiceProvider services)
