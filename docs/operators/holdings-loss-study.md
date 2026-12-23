@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-21
+**Reviewed:** 2026-12-22
 
 Portfolio → **Losses on past market days** answers one question: if the worst days in your stored
 price history happened to the holdings you have now, how much would you lose, and because of what?
@@ -18,6 +18,12 @@ It reads only. It saves nothing, creates no order, and no risk limit uses the re
 You need permission to view trades. The address keeps your inputs, so you can bookmark a study or go
 back to it. Reopening runs it again on the holdings you have then. From an order ticket in Trading,
 **See how this order would change losses on past market days** opens the draft here in a new tab.
+
+### On the desktop
+
+Open Portfolio → Aggregate portfolio and scroll to the same panel. It uses the same calculation and
+asks for the same inputs. It studies the account selected in the operating context. When none is
+selected, or only a fund is, it studies every position you can read, and the panel says which. The desktop does not keep the inputs when you leave the page.
 
 ## Read the result
 

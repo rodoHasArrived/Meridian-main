@@ -1,6 +1,6 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
+**Status:** hypothetical calculations, value and risk estimates, an account forecast overlay, an amortized-cost preview, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
 **Reviewed:** 2026-12-22
 
@@ -24,7 +24,7 @@ authority.
 | Contract definition | `FinancialArrangementDefinition` (schema version 1): portable, hashable JSON. |
 | Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions, a commitment with dated draws and reductions. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
-| Contract revision | `ArrangementAmendment` (effective date, reason, changed terms) → a dated rate revision, spread step or commitment reduction, or a new bullet maturity. |
+| Contract revision | `ArrangementAmendment` (effective date, reason, changed terms) → a dated rate revision, spread step, fee step, floor and cap step or commitment reduction, or a new maturity. |
 | Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
 | Projected cash flow | `ArrangementCashFlowLine` per component, signed for the perspective. |
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
@@ -87,8 +87,9 @@ principal, and unknown templates.
   payment, and no later net receipt. No result is returned outside the search range of −99% to
   1000% annual effective. This is an analytical discounting measure.
 - **Amendments** are previews. A fixed-rate change becomes a dated rate revision, a floating spread
-  change a dated spread step, and a cancellation of undrawn commitment a dated reduction. A maturity
-  change is limited to bullet repayment. The original definition is returned unchanged; any change to cash
+  change a dated spread step, a fee, floor or cap change a dated step, and a cancellation of undrawn
+  commitment a dated reduction. A maturity change to an amortizing arrangement must state how the
+  remaining principal is repaid. The original definition is returned unchanged; any change to cash
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
   `NotDetermined`.
 
@@ -141,6 +142,20 @@ for a total of 123,000. The 2029 coupon remains set by `rev-1`. The same reprici
 - **Cancellation (`cancelCommitment`).** The amount leaves the undrawn commitment on the effective date.
   Every rule for a stated [reduction](#delayed-draws-and-commitment-fees) applies: it cannot take
   commitment that a stated draw uses. Any per-cancellation fee falls due that day.
+- **Fee (`newFee`).** `{ "feeId", "amount" }` replaces one existing fee's amount; its kind and basis stay,
+  and 0 ends it. Periodic, opening-balance and commitment fees change from an accrual period start, so a
+  payment covering the period before keeps the old amount. Exit and event fees use the amount in force
+  on the day they are due. An upfront fee cannot change.
+- **Floor and cap (`newBounds`).** `{ "floor", "cap" }` replaces both bounds from an accrual period start,
+  on the basis the definition already states. A null bound is removed.
+- **Maturity of an amortizing arrangement.** `newMaturityDate` needs `reamortization.election`:
+  `PreserveInstallments` keeps the installments and leaves a balloon, `RecastInstallments` spreads the
+  outstanding principal over the remaining payment dates, and `StateInstallments` lists them. A level
+  payment is recast to one new level payment. The effective date must be a payment date. Principal through
+  that date is kept exactly, and the rest becomes an explicit schedule. The same election lets a
+  level-payment loan be repriced (`newRate`) without moving past payments. Keeping installments at a new
+  rate is refused for a level payment, because it does not say what stays the same. The amended terms remember
+  their formula, so a schedule can be recast again, unless its installments were stated.
 - **As-of date.** A floating reset on or before `asOfDate` uses its fixing, and a later one uses the
   pinned curve. The as-of date cannot be later than the effective date (`AsOfAfterEffectiveDate`),
   because the amendment would then change cash that is not shown. Lines before the as-of date are not
@@ -151,6 +166,13 @@ for a total of 123,000. The 2029 coupon remains set by `rev-1`. The same reprici
 USD 360,000 for 2026 at a 4% reference plus 2%, quarterly Actual/360, pays 5,400, 5,460, 5,520 and
 5,520. A repricing to plus 1% effective 2026-07-01 lowers the last two payments to 4,600 each, so
 interest falls from 21,900 to 20,060. The first two payments remain set by the original.
+
+USD 100,000 repaying 20,000 a year for five years has 60,000 left after the second payment. Extended by two
+years and recast, it repays 12,000 a year for five years. Shortened by one year with installments kept, it
+repays 20,000 and then 40,000.
+
+An amendment also may not change interest or principal due on its effective date, because both belong to the
+period before it.
 
 The history is a calculation over caller-supplied revisions. Nothing is stored, applied, posted or
 settled. `accountingImpact` is always `NotDetermined`, and the response is never postable and grants
@@ -449,7 +471,7 @@ offers only the timing and basis pairs its template calculates. A saved fee keep
 file the server has reproduced. The original stays as it was. An evidence file's as-of date, forward curves and
 saved scenarios are not copied.
 
-Some valid definitions still hold terms the form has no field for, such as declared calendars, a named prepayment
+Some valid definitions still hold terms the form has no field for, such as declared calendars, dated fee changes, a named prepayment
 fee or a payment frequency the form does not list. The form is then left unchanged and those terms are
 listed. **Preview as saved** calculates the file as written, and the result is labelled as not
 being the terms in the form. If the server does not know a stated term, no result is shown and the term is named. The file stays
@@ -497,6 +519,60 @@ applicable calendar evidence, and compare the returned arrangement lines. The ex
 version remains 1. Older clients must recognize the new fee kind and basis to calculate it.
 Every fee row must supply an explicit JSON `amount`, including a contractual zero.
 
+## Value and risk
+
+`POST /api/financial-arrangements/valuation` discounts the contractual cash after a valuation date. The caller
+states a pinned Discount curve, a credit spread in basis points and where the spread comes from. A zero spread
+is still stated. The spread is continuously compounded over ACT/365 years, like the shifts used for bonds and
+liabilities.
+
+- **What the value covers.** Cash due on the valuation date is reported separately. The value includes accrued
+  interest, and the clean value deducts it. Accrued interest is not separated when the balance or rate changes
+  inside the running period.
+- **What it leaves out.** Calls, puts, prepayment rights, the time value of floors and caps, and the borrower's
+  choice over undrawn commitment are named in `excludedValue`. `isCompleteEstimate` is then false and the browser
+  says **Partial value**.
+- **Sensitivity.** DV01, spread DV01, duration and convexity come from full revaluations. A floating loan's
+  forward curve moves with its discount curve, and observed fixings stay fixed. Key-rate DV01s are for fixed-rate
+  arrangements only.
+- **Several arrangements.** `POST /api/financial-arrangements/risk` values up to 25 and adds value and DV01 within
+  each currency. Lending and borrowing exposure and maturities are shown separately and never netted.
+
+The credit spread is the caller's assertion, so every value rests on an unobservable input. It is not a price or
+an approved mark. A curve is never extrapolated.
+
+A two-year USD 100,000 bond at 6%, with discount factors of 0.95 and 0.90, is worth
+6,000 × 0.95 + 106,000 × 0.90 = 101,100. Its DV01 is (5,700 × 1 + 95,400 × 2) × 0.0001 = 19.65.
+
+## Effect on an account cash forecast
+
+`POST /api/ledger/books/{book}/accounts/{account}/cash-forecasts/{snapshot}/arrangement-overlay` lays up to 25
+arrangements over one retained forecast. It returns the lowest cash balance, first breach and funding need before
+and after. The caller needs access to that account, and to curves when pins are sent. The forecast is verified first and never changed or saved.
+
+Both sides start from the cash observed when the forecast was recorded, so an earlier shortage cannot hide a new
+one, and stop at the end of its period. An arrangement in
+a currency the account does not forecast is named and left out; nothing is converted. In the browser, open the
+forecast and choose **Try hypothetical arrangements**.
+
+## Amortized cost preview
+
+`POST /api/financial-arrangements/accounting-preview` prepares an amortized-cost schedule for a fixed-rate loan. The
+caller names the accounting policy and elects each fee's treatment: `EffectiveInterest` (upfront and exit fees only)
+or `AsIncurred`. A missing election is refused.
+
+One yield, stated in the loan's own day count, discounts later payments to the initial carrying amount. A par loan
+without deferred fees and with one coupon therefore yields that coupon and amortizes nothing. A stepped coupon
+is levelled into one yield, which shows as a yield adjustment. For a lender, illustrative entries use the
+chart's registered loan roles. The chart has no role for unamortized loan fees, so those lines are marked.
+
+The preview posts nothing. `unresolved` lists what a posting would still need: policy approval, classification,
+expected credit losses and month-end accruals. Floating loans, delayed draws, negative interest and payments off
+the period end are refused. Whether a rate change is a modification is not determined.
+
+A 1% upfront fee on that two-year bond gives an initial amount of 99,000 and a yield of 6.54964%. Year one earns
+6,484.15, so 484.15 of the fee is amortized, and year two amortizes the remaining 515.85.
+
 ## API
 
 All routes require View Security Master or View Direct Lending and change nothing.
@@ -506,7 +582,7 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/compare` — `{ "alternatives": [...], "discountRate", "discountRateUnit", ... }`
 - `POST /api/financial-arrangements/compare/periods` — the same request as compare; returns the summary comparison, payments by date, deltas from the first alternative, cumulative deltas and a per-alternative reconciliation to the total deltas.
 - `POST /api/financial-arrangements/obligation-ladder` — `{ "arrangements": [...], "asOfDate", "bucket": "Month" | "Quarter" | "Year", "knowledgeCutoff", "rateScenario", "curvePins" }`; one to 25 arrangements, `asOfDate` required.
-- `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate", "newSpread", "cancelCommitment" }, "knowledgeCutoff", "asOfDate", "curvePins" }`
+- `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate", "newSpread", "cancelCommitment", "newFee", "newBounds", "reamortization" }, "knowledgeCutoff", "asOfDate", "curvePins" }`
 - `POST /api/financial-arrangements/revisions/history` — `{ "original": {...}, "originalRecordedOn", "amendments": [{ "revisionId", "recordedOn", "amendment": {...} }], "asRecordedOn", "knowledgeCutoff", "asOfDate", "curvePins" }`; at most 50 amendments.
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview, plus an optional `scenarios` selection (see *Retained call and prepayment scenarios*); returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
@@ -761,15 +837,24 @@ to the comparison when the analyst chooses to.
 
 ## Not supported
 
-Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
-puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
-arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, revolving balances,
-multi-currency or multi-leg arrangements, server persistence of drafts, amendments to fees, floors or caps, document ingestion, and any
-transaction authority.
+- **Valuation and risk:** option value, exercise probability or optimization, the time value of floors and caps, default
+  probability and loss, key-rate sensitivity of floating loans, non-parallel or explicit-path stresses in the shift grid.
+- **Treasury:** treating arrangement cash as expected or settled, saving an overlay with a forecast, reporting-currency conversion.
+- **Accounting:** posting, policy approval, impairment, modification or extinguishment tests, month-end accruals, amortized
+  cost for floating or delayed-draw loans, borrower entries.
+- **Rights:** call and put scenarios with periodic or exit fees, partial calls or puts, puts on loan templates, notice periods,
+  prepayment between payment dates or with periodic or exit fees, behavioural prepayment speeds.
+- **Terms:** separate bounds on both the reference and the all-in rate, any change inside an accrual period, spread steps on
+  fixed-rate templates, adding a new fee by amendment, PIK toggles, PIK with amortization, calls, puts or prepayment, revolving
+  balances, multi-currency or multi-leg arrangements.
+- **Tools:** break-even solves of more than one term, server storage of drafts, document ingestion, and any transaction authority.
 
 ## Validation
 
+`FinancialArrangementTermAmendmentTests` (`Meridian.Contracts.UnitTests`) carries hand-worked fee, floor, cap and maturity
+amendments, and replays evidence written with the earlier support statements. `ArrangementFinancialsTests` (`Meridian.Tests`)
+carries the value, risk and amortized-cost examples, and `AccountCashForecastTests.ArrangementOverlay` the forecast overlay.
+`financial-arrangement-financials-panel.test.tsx` and `accounting-screen.arrangement-overlay.test.tsx` cover the browser.
 `FinancialArrangementFloatingAmendmentTests` (`Meridian.Contracts.UnitTests`) carries hand-worked spread repricings and
 cancellations, once and as a recorded history, with their refusals. `FinancialArrangementEventFeeTests` carries those for
 fees on draws and cancellations. `FinancialArrangementAmendmentEndpointTests` (`Meridian.Tests`) covers both routes and

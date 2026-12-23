@@ -145,4 +145,35 @@ describe("FinancialArrangementRevisionPanel", () => {
     expect(api.reconstructFinancialArrangementRevisions.mock.calls[0][0].amendments?.[0].amendment)
       .toEqual({ effectiveDate: "2026-10-01", reason: "Notice", newRate: null, newMaturityDate: null, cancelCommitment: "20000.50" });
   });
+
+  it("sends fee, floor, cap and repayment changes, and never guesses how principal is repaid", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    const loan: FinancialArrangementDefinition = {
+      ...bullet, fixedRate: null, floating: { indexName: "SYNTH", spread: "2" }, repayment: { kind: "EqualPrincipal" },
+      fees: [{ feeId: "upfront", kind: "Upfront", basis: "FixedAmount", amount: "5" }, { feeId: "agency", kind: "PeriodicFixed", basis: "FixedAmount", amount: "100" }]
+    };
+    render(<FinancialArrangementRevisionPanel definition={loan} />);
+    const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    for (const [label, value] of [["Original recorded on", "2025-12-15"], ["Revision 1 recorded on", "2026-12-01"], ["Revision 1 effective date", "2027-01-01"], ["Revision 1 reason", "Amend and extend"], ["Revision 1 new maturity", "2031-01-01"]]) set(label, value);
+    const run = () => fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    run();
+    expect(await screen.findByText(/how remaining principal is repaid/)).toBeInTheDocument();
+    set("Revision 1 remaining principal", "StateInstallments");
+    set("Revision 1 installments", "2028-01-01 10000.50\nsoon 5");
+    run();
+    expect(await screen.findByText(/one installment per line/)).toBeInTheDocument();
+    expect(api.reconstructFinancialArrangementRevisions).not.toHaveBeenCalled();
+    set("Revision 1 installments", "2028-01-01 10000.50\n");
+    expect(screen.queryByRole("option", { name: "upfront" })).toBeNull();
+    set("Revision 1 fee", "agency");
+    set("Revision 1 new fee", "150");
+    fireEvent.click(screen.getByLabelText("Revision 1 replace floor and cap"));
+    set("Revision 1 new floor", "1");
+    run();
+    await screen.findByLabelText("Revision history result");
+    expect(api.reconstructFinancialArrangementRevisions.mock.calls[0][0].amendments?.[0].amendment).toEqual({
+      effectiveDate: "2027-01-01", reason: "Amend and extend", newRate: null, newMaturityDate: "2031-01-01", newFee: { feeId: "agency", amount: "150" }, newBounds: { floor: "1", cap: null },
+      reamortization: { election: "StateInstallments", installments: [{ paymentDate: "2028-01-01", amount: "10000.50" }] }
+    });
+  });
 });

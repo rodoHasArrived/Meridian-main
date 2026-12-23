@@ -247,6 +247,23 @@ public sealed class DiagnosticIssue
 /// </summary>
 public sealed class SystemEvent
 {
+    private const string RaisedSuffix = ":raised";
+    private const string RecoveredSuffix = ":recovered";
+
+    /// <summary>Short summary of what happened, naming the objective or component.</summary>
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>The summary and the detail in one line, for a list with a single text column.</summary>
+    public string Describe() => string.IsNullOrWhiteSpace(Title) ? Message : $"{Title}. {Message}";
+
+    /// <summary>
+    /// True when <paramref name="events"/> also holds this alert's recovery. An alert whose reading was
+    /// only lost is still open: nothing confirmed that the problem ended.
+    /// </summary>
+    public bool HasRecovered(IEnumerable<SystemEvent> events) =>
+        Id.EndsWith(RaisedSuffix, StringComparison.Ordinal)
+        && events.Any(other => other.Id == Id[..^RaisedSuffix.Length] + RecoveredSuffix);
+
     public string Id { get; set; } = string.Empty;
     public string EventType { get; set; } = string.Empty;
     public string Severity { get; set; } = string.Empty;

@@ -66,6 +66,13 @@ describe("saved terms that need a row", () => {
     expect(opened.unmapped).toEqual(["fees[1]"]);
   });
 
+  it("names dated fee changes, which a fee row cannot show, instead of dropping them", () => {
+    const stepped = { ...bond.fees![1], steps: [{ effectiveDate: "2028-01-01", amount: "400", reason: "Agency fee letter" }] };
+    const opened = read({ ...bond, fees: [bond.fees![0], stepped] });
+    expect(opened.draft).toBeNull();
+    expect(opened.unmapped).toEqual(["fees[1].steps"]);
+  });
+
   it("does not carry rate changes into a floating loan", () => {
     const floating = { ...templates[0], templateId: "floating-rate-loan", floatingRate: true };
     expect("rateRevisions" in toArrangementDefinition(read(bond).draft!, floating)).toBe(false);

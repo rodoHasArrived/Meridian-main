@@ -9,6 +9,8 @@ import type {
   FinancialArrangementPreview
 } from "./financial-arrangement.types";
 
+export type ArrangementReamortizationElection = "PreserveInstallments" | "RecastInstallments" | "StateInstallments";
+
 /** An effective-dated amendment to one or more terms. Rates and spreads are in the definition's rate unit. */
 export interface ArrangementAmendment {
   effectiveDate: string;
@@ -19,6 +21,12 @@ export interface ArrangementAmendment {
   newSpread?: BondDecimal | null;
   /** Delayed-draw arrangements only: undrawn commitment cancelled on the effective date. */
   cancelCommitment?: BondDecimal | null;
+  /** A new amount for one existing fee; zero ends it. */
+  newFee?: { feeId: string; amount: BondDecimal } | null;
+  /** The complete new floor and cap; a null bound is removed. */
+  newBounds?: { floor: BondDecimal | null; cap: BondDecimal | null } | null;
+  /** Required to change an amortizing maturity: how remaining principal is repaid. */
+  reamortization?: { election: ArrangementReamortizationElection; installments?: { paymentDate: string; amount: BondDecimal }[] | null } | null;
 }
 
 /** One recorded amendment; `recordedOn` is when it became known, separate from when it takes effect. */

@@ -145,7 +145,7 @@ reach a strategy decision or an order.
 | `SOG-O2` | Order lifecycle timeline with raw broker observations | Partial. `GET /api/execution/journal/orders/{orderId}` exists; the browser journey view omits reference and authority; nothing in WPF. | M | `W13-OMS-001` | Carry `reference` and `authority` through the TS `JournalEvent` |
 | `SOG-O5` | Scripted broker-fault harness over `PaperTradingGateway` | Not started | M | `W13-OMS-001` | Fault-injecting decorator with a duplicate-fill scenario |
 | `SOG-G5` | One-click kill-switch drill on paper with a dated record | Not started. Kill switch and cancel-all exist; promotion only has a review flag. | S | `W9-SAFETY-007` follow-up | Write the drill as an integration-test scenario first |
-| `SOG-G2` | Limit-headroom board (strategies × rules) | Partial. Per-rule `UtilizationPercent` via `RiskRuleRuntimeService`; no board. | M | `W13-OMS-001` | Shared headroom contract (rule, limit, used, as-of) |
+| `SOG-G2` | Limit-headroom board (strategies × rules) | Partial. `GET /api/risk/headroom` and the Trading → Risk board show used, limit and room left per rule and symbol, nearest first ([guide](../../operators/risk-limit-board.md)). No per-strategy split and no desktop board. | M | `W13-OMS-001` | Per-strategy attribution of positions, then a strategy column |
 | `SOG-X1` | One ID chain: decision → intent → order → fill → ledger | Partial. `IntentId` binds to the order; `DesignerDecisionRecorder` exists unlinked. A strategy run now retains its decision price on each order (`OrderRequest.DecisionReference`) and execution quality splits cost into decision→dispatch and dispatch→fill. No decision ID is carried, and unfilled quantity has no opportunity cost. | M–L | `W13-OMS-001` | Add `DecisionId` to the intent contract |
 | `DEP-11` | Full order state machine with legal transitions | Partial. `OrderLifecycleManager` was replaced by `OrderStateTable`, which blocks terminal→non-terminal moves only. | S | `W13-OMS-001` | Explicit transition table with rejection tests |
 | `DEP-1` | Risk residuals | Partial. The workstation no longer shows the empty VaR tile; the [holdings loss study](../../operators/holdings-loss-study.md) calculates it with its evidence (2026-12-21). The always-empty `Var95` contract field remains in `WorkstationEndpoints.PositionValuation.cs`. `RiskContext.RecentOrderRate` was removed; order rate lives in `OrderRateThrottle`. | S | — | Remove the `Var95` field once no client reads it |
@@ -167,7 +167,7 @@ reach a strategy decision or an order.
 
 | Origin | Opportunity | State at baseline | Effort | Roadmap owner | Smallest next increment |
 | --- | --- | --- | --- | --- | --- |
-| `DEP-2` | One alerting spine: SLO evaluation loop, dispatcher in DI, delivery | Partial (built, not wired). `SloDefinitionRegistry`, `AlertRunbookRegistry`, `AlertDispatcher` are tested but not registered; only an optional `GetService<IAlertDispatcher>()` exists. | M | — | Register the registries and a hosted evaluation loop that writes to the notification center |
+| `DEP-2` | One alerting spine: SLO evaluation loop, dispatcher in DI, delivery | Mostly implemented. `ServiceObjectiveMonitor` evaluates the objectives in the workstation host and alerts reach the browser notification center and the desktop System Health page. Alerts are in memory only and leave the host only through Prometheus. | S | — | Persist alerts across a restart; route `BackpressureAlertService` and disk alerts through the dispatcher |
 | `DEP-6` | Approval matrix that enforces: route binding, governed policy changes, delegation and escalation | Not started. Routes use per-route `RequireAnyPermission`. | M | — | Endpoint filter that binds one approval-matrix row to one route |
 | `DEP-9` | Closed-loop backfill: market-calendar sweeps, post-remediation verification | Partial. `ScheduledBackfillService` is now hosted (`BackfillScheduleStartup`) with endpoints; it uses UTC calendar days and does not verify remediation. | M | — | Market-calendar session filter, then a re-check after each gap fill |
 | `DEP-10` | Mark source and age on every position surface; fail-closed stale marks | Partial. `StalePricePolicy` exists but defaults to `Disabled`; `ExecutionPosition.MarkSource` exists; position DTOs carry no mark age. | S | `W10-MARK-001` (in progress) | Follow the roadmap row |
@@ -220,8 +220,8 @@ its "next" items at the baseline:
 Each session found the same few problems from a different angle.
 
 1. **Built but not wired, declared but dead.** Tested components with no runtime caller: the
-   alerting registries (`DEP-2`), cross-provider reconciliation outside the data layer (`SOG`),
-   `DataSamplingService` (`SOG-X4`). Wiring or deleting these
+   cross-provider reconciliation outside the data layer (`SOG`), `DataSamplingService` (`SOG-X4`).
+   The alerting registries (`DEP-2`) were in this group until 2026-12-22. Wiring or deleting these
    is usually cheaper than any new surface.
 2. **Silent failure is the common enemy.** Swallowed errors, "enabled" shown as "connected",
    cost-basis marks shown as live, previews that look like postings. Each fix replaces a silent gap

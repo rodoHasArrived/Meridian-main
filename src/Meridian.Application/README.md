@@ -1652,7 +1652,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   also exports, on the scrape, pipeline backlog and consumer health (`mdc_pipeline_*`), backfill
   run outcomes (`mdc_backfill_*`; each run counts into its own `RunScopedEventMetrics`) and
   data-root disk space (`mdc_disk_*`); `ErrorLogRecorder` feeds `/api/errors` from Error/Fatal
-  log events. `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
+  log events. `ServiceObjectiveMonitor` judges the service objectives from the same process metrics
+  every 30 seconds and publishes alerts for `/api/health/events` and `/api/health/objectives`.
+  `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
   from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
   path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
   the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients

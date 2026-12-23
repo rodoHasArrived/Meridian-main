@@ -419,6 +419,7 @@ public static class UiApiRoutes
     public const string HealthProviderDiagnostics = "/api/health/providers/{provider}/diagnostics";
     public const string HealthStorage = "/api/health/storage";
     public const string HealthEvents = "/api/health/events";
+    public const string HealthObjectives = "/api/health/objectives";
     public const string HealthMetrics = "/api/health/metrics";
     public const string HealthProviderTest = "/api/health/providers/{provider}/test";
     public const string HealthDiagnosticsBundle = "/api/health/diagnostics/bundle";
@@ -574,6 +575,9 @@ public static class UiApiRoutes
     public const string FinancialArrangementPutScenarios = "/api/financial-arrangements/put-scenarios";
     public const string FinancialArrangementRateShifts = "/api/financial-arrangements/rate-shifts";
     public const string FinancialArrangementRevisionHistory = "/api/financial-arrangements/revisions/history";
+    public const string FinancialArrangementValuation = "/api/financial-arrangements/valuation";
+    public const string FinancialArrangementRisk = "/api/financial-arrangements/risk";
+    public const string FinancialArrangementAccounting = "/api/financial-arrangements/accounting-preview";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -619,6 +623,12 @@ public static class UiApiRoutes
     public const string ReferenceDataBondAnalytics = "/api/reference-data/bonds/{securityId:guid}/analytics";
     public const string ReferenceDataBondWorkflow = "/api/reference-data/bonds/{securityId:guid}/workflow";
     public const string ReferenceDataBondScreen = "/api/reference-data/bonds/screen";
+    public const string ReferenceDataBondOpportunityScreen = "/api/reference-data/bonds/opportunities/screen";
+    public const string ReferenceDataBondOpportunityStudies = "/api/reference-data/bonds/opportunities/studies";
+    public const string ReferenceDataBondOpportunityStudy = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}";
+    public const string ReferenceDataBondOpportunityStudyRecheck = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/recheck";
+    public const string ReferenceDataBondOpportunityStudyMonitor = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor";
+    public const string ReferenceDataBondOpportunityStudyMonitorReview = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor/review";
     public const string ReferenceDataBondMarketObservations = "/api/reference-data/bonds/market-observations";
     public const string ReferenceDataBondConnectionReadiness = "/api/reference-data/bonds/connection-readiness";
     public const string ReferenceDataBondComparisonPreview = "/api/reference-data/bonds/comparisons/preview";
@@ -1254,6 +1264,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
     public const string LedgerAccountReceiptStress = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/receipt-stress";
+    public const string LedgerAccountArrangementOverlay = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/arrangement-overlay";
     public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";
@@ -1266,10 +1277,13 @@ public static class UiApiRoutes
     public const string LedgerAccountAssetLiabilityComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}";
     public const string LedgerAccountAssetLiabilityAlternatives = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives";
     public const string LedgerAccountAssetLiabilityAlternativesRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives/{runId}";
+    public const string LedgerAccountAssetLiabilityFinancingCheck = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/financing-check";
+    public const string LedgerAccountAssetLiabilityProfileImport = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-profile-import";
     public const string LedgerAccountAssetLiabilityDedication = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication";
     public const string LedgerAccountAssetLiabilityDedicationRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication/{runId}";
     public const string LedgerAccountBondComparisons = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons";
     public const string LedgerAccountBondComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons/{runId}";
+    public const string LedgerAccountBondHoldingsOverlap = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-holdings/overlap";
     public const string LedgerAccountBondPerformance = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-performance";
     public const string LedgerAccountBondPerformanceTransactions = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-performance/transactions/import";
     public const string LedgerAccountBondHoldingsImport = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-holdings/import";

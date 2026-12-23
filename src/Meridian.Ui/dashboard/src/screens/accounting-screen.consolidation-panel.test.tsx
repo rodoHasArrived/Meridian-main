@@ -54,7 +54,7 @@ describe("Accounting consolidation", () => {
     expect(create).toHaveAccessibleDescription(/Creating review drafts requires an authenticated session with ledger management permission/);
     fireEvent.click(create);
     expect(createConsolidationDrafts).not.toHaveBeenCalled();
-    const balance = within(screen.getByRole("region", { name: "Group balance table" }));
+    const balance = within(screen.getByRole("region", { name: "Group balance table scroll area" }));
     fireEvent.click(balance.getByText("Sources for Assets:Intercompany Receivable (1)"));
     expect(balance.getByText("source-journal-a")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Group balances" })).toBeVisible();
@@ -66,9 +66,9 @@ describe("Accounting consolidation", () => {
     expect(screen.getByRole("button", { name: "Create review drafts" })).toBeDisabled();
     await preview();
     expect(previewConsolidation).toHaveBeenCalledWith(request, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    const balance = within(screen.getByRole("region", { name: "Group balance table" }));
+    const balance = within(screen.getByRole("region", { name: "Group balance table scroll area" }));
     expect(balance.getAllByRole("cell").slice(0, 5).map((item) => item.textContent)).toEqual(["120.00", "(100.00)", "0.00", "120.00", "20.00"]);
-    const matches = within(screen.getByRole("region", { name: "Reciprocal match table" }));
+    const matches = within(screen.getByRole("region", { name: "Reciprocal match table scroll area" }));
     expect(matches.getByRole("rowheader")).toHaveTextContent("entity-a → entity-b");
     expect(matches.getByRole("columnheader", { name: "Unmatched receivable" })).toBeInTheDocument();
     fireEvent.click(balance.getByText("Sources for Assets:Intercompany Receivable (1)"));
@@ -87,7 +87,7 @@ describe("Accounting consolidation", () => {
     expect(createConsolidationDrafts).toHaveBeenCalledWith(request, expect.any(Object));
     expect(screen.getByText("Draft", { exact: true })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open journal approval workflow" })).toHaveAttribute("href", `/accounting/journal-entries?fundProfileId=group-fund&ledgerBookId=${request.eliminationBookId}`);
-    const balance = within(screen.getByRole("region", { name: "Group balance table" }));
+    const balance = within(screen.getByRole("region", { name: "Group balance table scroll area" }));
     expect(balance.getAllByRole("cell")[3]).toHaveTextContent("120.00");
   });
 
@@ -100,7 +100,7 @@ describe("Accounting consolidation", () => {
     await preview();
     expect(screen.getByText("Renewed review required")).toBeInTheDocument();
     expect(screen.getByText("posted-original")).toBeInTheDocument();
-    const cells = within(screen.getByRole("region", { name: "Group balance table" })).getAllByRole("cell");
+    const cells = within(screen.getByRole("region", { name: "Group balance table scroll area" })).getAllByRole("cell");
     expect(cells.slice(0, 5).map((item) => item.textContent)).toEqual(["120.00", "(20.00)", "(80.00)", "40.00", "20.00"]);
   });
 

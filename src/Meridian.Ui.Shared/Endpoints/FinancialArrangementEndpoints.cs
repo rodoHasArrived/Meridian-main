@@ -104,6 +104,42 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementRevisionHistory>().Produces(StatusCodes.Status400BadRequest);
 
+        group.MapPost(UiApiRoutes.FinancialArrangementValuation, async (ArrangementValuationRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null || request.Basis is null)
+                    return Results.BadRequest("An arrangement definition and a discount basis are required.");
+                return Results.Json(await service.ValueAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("ValueFinancialArrangement")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementValuation>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementRisk, async (ArrangementRiskRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Arrangements is not { Count: > 0 } || request.Arrangements.Any(a => a?.Definition is null || a.Basis is null))
+                    return Results.BadRequest("Give each arrangement a definition and a discount basis.");
+                return Results.Json(await service.RiskAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("MeasureFinancialArrangementRisk")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementPortfolioRisk>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementAccounting, (ArrangementAccountingRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(service.PreviewAccounting(request, ct), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementAccounting")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementAccountingPreview>().Produces(StatusCodes.Status400BadRequest);
+
         group.MapPost(UiApiRoutes.FinancialArrangementEvidenceExport, (JsonElement request,
                 [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
             EndpointHelpers.GuardAsync(async () =>

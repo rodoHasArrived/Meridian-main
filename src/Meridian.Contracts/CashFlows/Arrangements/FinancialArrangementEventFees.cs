@@ -43,9 +43,10 @@ internal static class FinancialArrangementEventFees
         {
             foreach (var (date, moved) in Events(d, fee.Kind).Where(e => e.Date >= asOf))
             {
+                var stated = FinancialArrangementDatedTerms.AmountOn(fee, date);
                 var amount = fee.Basis == ArrangementFeeBasis.FixedAmount
-                    ? fee.Amount
-                    : decimal.Round(moved * FinancialArrangementBuilder.ToFraction(fee.Amount, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
+                    ? stated
+                    : decimal.Round(moved * FinancialArrangementBuilder.ToFraction(stated, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
                 if (amount != 0)
                     yield return new(date, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * amount, null, null, null, null, $"{fee.Kind}:{fee.Basis}");
             }

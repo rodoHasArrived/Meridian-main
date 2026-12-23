@@ -27,6 +27,9 @@ public sealed class FinancialArrangementAmendmentEndpointTests
     private static readonly Guid KnownVersionId = Guid.Parse("7b8f3a21-4cae-4f7b-9d32-6e5a1c8b0102");
     private static readonly Guid FutureVersionId = Guid.Parse("7b8f3a21-4cae-4f7b-9d32-6e5a1c8b0103");
 
+    private static readonly Guid DiscountId = Guid.Parse("7b8f3a21-4cae-4f7b-9d32-6e5a1c8b0104");
+    private static readonly Guid DiscountVersionId = Guid.Parse("7b8f3a21-4cae-4f7b-9d32-6e5a1c8b0105");
+
     private const string Floater = """
         {"templateId":"floating-rate-loan","name":"Synthetic floater","currency":"USD","startDate":"2026-01-01","maturityDate":"2026-07-01",
          "principal":"360000","paymentMonths":3,"dayCount":"Actual360","rateUnit":"Percent","repayment":{"kind":"Bullet"},
@@ -81,6 +84,36 @@ public sealed class FinancialArrangementAmendmentEndpointTests
         result["isApplied"]!.GetValue<bool>().Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_value_risk_and_accounting_preview_are_calculated_over_http_and_never_postable()
+    {
+        const string bond = """
+            {"templateId":"fixed-rate-bullet","name":"Bond","currency":"USD","startDate":"2026-01-01","maturityDate":"2027-01-01","principal":"100000","paymentMonths":12,
+             "dayCount":"Thirty360","rateUnit":"Percent","fixedRate":"6","repayment":{"kind":"Bullet"},"fees":[{"feeId":"upfront","kind":"Upfront","basis":"PercentOfOriginalPrincipal","amount":"1"}]}
+            """;
+        await using var app = await CreateApp();
+        using var client = app.GetTestClient();
+        var basis = $$"""{"discountCurve":{"benchmarkKey":"Discount","curveId":"{{DiscountId}}","curveVersionId":"{{DiscountVersionId}}"},"creditSpreadBps":"0","creditSpreadSource":"Desk"}""";
+        var request = $$"""{"definition":{{bond}},"valuationDate":"2026-01-01","basis":{{basis}}}""";
+
+        // 106,000 × 0.95.
+        var value = await Post(client, "valuation", request);
+        value["value"]!.GetValue<decimal>().Should().Be(100_700m, value["diagnostics"]!.ToJsonString());
+        value["isPostable"]!.GetValue<bool>().Should().BeFalse();
+        var risk = await Post(client, "risk", $$"""{"arrangements":[{{request}},{{request}}]}""");
+        risk["currencies"]![0]!["netValue"]!.GetValue<decimal>().Should().Be(201_400m);
+
+        // One period: 106,000 / 99,000 − 1 = 7.0707070707%.
+        var accounting = await Post(client, "accounting-preview", $$"""{"definition":{{bond}},"policyReference":"Synthetic v1","feeElections":[{"feeId":"upfront","treatment":"EffectiveInterest"}]}""");
+        accounting["nominalAnnualYield"]!.GetValue<decimal>().Should().Be(0.0707070707m);
+        accounting["totalAmortization"]!.GetValue<decimal>().Should().Be(1_000m);
+        accounting["isPostable"]!.GetValue<bool>().Should().BeFalse();
+
+        // A basis without its spread is malformed, not a zero spread.
+        (await client.PostAsync("/api/financial-arrangements/valuation", new StringContent(request.Replace("\"creditSpreadBps\":\"0\",", "", StringComparison.Ordinal), Encoding.UTF8, "application/json")))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static async Task<JsonNode> Post(HttpClient client, string route, string body)
     {
         var response = await client.PostAsync($"/api/financial-arrangements/{route}", new StringContent(body, Encoding.UTF8, "application/json"));
@@ -99,6 +132,10 @@ public sealed class FinancialArrangementAmendmentEndpointTests
         curves.GetVersionByIdAsync(CurveId, KnownVersionId, Arg.Any<CancellationToken>()).Returns(Version(KnownVersionId, 1, new(2026, 1, 1)));
         curves.GetVersionByIdAsync(CurveId, FutureVersionId, Arg.Any<CancellationToken>()).Returns(Version(FutureVersionId, 2, new(2026, 6, 1)));
 
+        curves.GetDefinitionAsync(DiscountId, Arg.Any<CancellationToken>()).Returns(new SecurityCurveDefinitionDto(DiscountId, "SYNTH-OIS",
+            SecurityCurveKind.Discount, "USD", null, null, "ACT/365", SecurityCurveInterpolation.Linear, "synthetic", null, "test", DateTimeOffset.UnixEpoch));
+        curves.GetVersionByIdAsync(DiscountId, DiscountVersionId, Arg.Any<CancellationToken>()).Returns(new SecurityCurveVersionDto(DiscountVersionId, DiscountId, "SYNTH-OIS", 1, new(2026, 1, 1),
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null, "synthetic", "test", [new SecurityCurvePointDto(new DateOnly(2027, 1, 1), .95m)], "hash-discount"));
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IFinancialArrangementWorkbenchService>(new FinancialArrangementWorkbenchService(curveStore: curves));

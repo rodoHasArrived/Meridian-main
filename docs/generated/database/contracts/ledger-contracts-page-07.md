@@ -234,9 +234,12 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto["LedgerBasisBridgeSectionDto"] {
         +int AccountCount
+        +decimal AwaitingPosting
         +decimal Classification
         +decimal ComparisonTotal
         +decimal Measurement
+        +decimal NotRecognized
+        +decimal PeriodClose
         +decimal PrimaryTotal
         +decimal RecognitionOrTiming
         +LedgerBasisBridgeSectionKindDto Section
@@ -245,14 +248,17 @@ classDiagram
     class Meridian_Contracts_Ledger_LedgerBasisBridgeSectionKindDto["LedgerBasisBridgeSectionKindDto"] {
     }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
+        +DateOnly? AccountingDate
         +decimal ComparisonAmount
         +IReadOnlyList~Guid~ ComparisonJournalEntryIds
         +decimal Difference
         +string? EventKey
         +LedgerEconomicEventKeyKindDto? EventKeyKind
+        +string? EventType
         +LedgerBasisDifferenceKindDto Kind
         +decimal PrimaryAmount
         +IReadOnlyList~Guid~ PrimaryJournalEntryIds
+        +string? UnsettledReason
     }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto["LedgerBasisDifferenceKindDto"] {
     }

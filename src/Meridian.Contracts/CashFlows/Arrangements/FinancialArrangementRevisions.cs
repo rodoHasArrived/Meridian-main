@@ -81,8 +81,8 @@ public sealed record FinancialArrangementRevisionHistory(
 /// <summary>
 /// Builds a revision history by applying recorded amendments one at a time through
 /// <see cref="FinancialArrangementAnalysis.PreviewAmendment"/>, so each revision obeys the same
-/// supported-amendment rules (fixed-rate revisions, spread steps, commitment cancellations, bullet
-/// maturity changes, no change before the effective date). It adds the recording dimension: an amendment may not change cash dated before
+/// supported-amendment rules (fixed-rate revisions, spread steps, commitment cancellations, dated
+/// fee, floor and cap steps, maturity changes, no change before the effective date). It adds the recording dimension: an amendment may not change cash dated before
 /// it was recorded, and the terms in force can be reconstructed as known on any recording date.
 /// </summary>
 public static class FinancialArrangementRevisions
@@ -94,7 +94,8 @@ public static class FinancialArrangementRevisions
     public const string Methodology =
         "Revision 0 is the original definition. Each recorded amendment is applied, in recording order, to the revision before it "
         + "through the amendment preview: a rate change becomes a dated contractual rate revision, a spread change a dated spread step, "
-        + "a cancellation a dated commitment reduction, and a maturity change is limited to bullet repayment. An amendment is refused when it changes cash dated before its effective date or before its recording date. "
+        + "a cancellation a dated commitment reduction, and a fee, floor or cap change a dated step. A maturity change to "
+        + "amortizing repayment states how remaining principal is repaid. An amendment is refused when it changes cash dated before its effective date or before its recording date. "
         + "Terms as recorded on a date use only amendments recorded on or before that date; later amendments are not visible. "
         + "Each revision is calculated from the same as-of date (the start date unless another is stated) with installed calendars and the same pinned forward curves, if any.";
 
@@ -148,7 +149,7 @@ public static class FinancialArrangementRevisions
             }
             if (seen.TryGetValue(id, out var prior))
             {
-                if (prior.RecordedOn == recorded.RecordedOn && prior.Amendment == recorded.Amendment)
+                if (prior.RecordedOn == recorded.RecordedOn && prior.Amendment.SameTermsAs(recorded.Amendment))
                 {
                     Add("DuplicateRevisionIgnored", ArrangementDiagnosticSeverity.Info, field, $"Revision '{id}' was already applied with identical content; it has no further effect.");
                     continue;

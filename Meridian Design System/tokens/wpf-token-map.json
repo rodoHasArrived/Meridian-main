@@ -82,62 +82,22 @@
     "ChartDrawdownAlpha20Color": {
       "token": "--chart-drawdown",
       "alpha": 0.2
-    }
+    },
+    "ConsoleAccentGreenDim": "--green-dim",
+    "ConsoleAccentRedDim": "--red-dim",
+    "ConsoleAccentOrangeDim": "--orange-dim",
+    "ConsoleAccentPurpleDim": "--purple-dim",
+    "ConsoleAccentCyanDim": "--accent-dim",
+    "TopBarBorder": "--topbar-border",
+    "StatusBarBorderColor": "--statusbar-border",
+    "TopBarTextSecondaryColor": "--topbar-text-muted",
+    "TopBarTextMutedColor": "--topbar-text-faint",
+    "ModalScrimColor": "--scrim",
+    "ChartPlotAreaColor": "--chart-plot",
+    "ChartBorderColor": "--chart-border",
+    "SidebarActiveIndicatorColor": "--sidebar-active-ind"
   },
-  "divergences": {
-    "ConsoleAccentGreenDim": {
-      "token": "--green-dim",
-      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ConsoleAccentRedDim": {
-      "token": "--red-dim",
-      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ConsoleAccentOrangeDim": {
-      "token": "--orange-dim",
-      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ConsoleAccentPurpleDim": {
-      "token": "--purple-dim",
-      "reason": "The desktop shade is 80% of the base colour; the package mixes 75%. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ConsoleAccentCyanDim": {
-      "token": "--accent-dim",
-      "reason": "The desktop darkens the signal (#A9512F); the package's controlled variant is lighter (#CB6E4E). Not reconciled: changing it needs a desktop visual check."
-    },
-    "TopBarBorder": {
-      "token": "--topbar-border",
-      "reason": "The desktop masthead divider is #474E54; the package's is #3A444D. Not reconciled: changing it needs a desktop visual check."
-    },
-    "StatusBarBorderColor": {
-      "token": "--statusbar-border",
-      "reason": "The desktop status-bar divider is #474E54; the package's is #3A444D. Not reconciled: changing it needs a desktop visual check."
-    },
-    "TopBarTextSecondaryColor": {
-      "token": "--topbar-text-muted",
-      "reason": "The desktop's secondary masthead text is #BEC4CA; the package's muted masthead text is #A9B1B8. Not reconciled: changing it needs a desktop visual check."
-    },
-    "TopBarTextMutedColor": {
-      "token": "--topbar-text-faint",
-      "reason": "The desktop's muted masthead text is #929CA6; the package's faint masthead text is #969EA6. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ModalScrimColor": {
-      "token": "--scrim",
-      "reason": "The desktop scrim is black at 50%; the package's is graphite (17, 23, 29) at 52%. Not reconciled: changing it needs a desktop visual check."
-    },
-    "ChartPlotAreaColor": {
-      "token": "--chart-plot",
-      "reason": "The desktop plots on the raised card surface (#FCFBF8, the value of --card-surface-raised); the package plots on #F8F7F3."
-    },
-    "ChartBorderColor": {
-      "token": "--chart-border",
-      "reason": "The desktop frames charts with the default border (#D2CDC3, the value of --border); the package uses the strong border (#AAA49A)."
-    },
-    "SidebarActiveIndicatorColor": {
-      "token": "--sidebar-active-ind",
-      "reason": "The desktop marks the active item with the selection blue (#496C8F, the value of --selected); the package token resolves to the signal colour."
-    }
-  },
+  "divergences": {},
   "wpfOnly": {
     "ConsoleAccentBlueDim": "An 80% shade of the interaction blue; the package has no dimmed interaction blue.",
     "ConsoleAccentBlueVibrant": "Desktop-only accent; the package has no token with this role.",

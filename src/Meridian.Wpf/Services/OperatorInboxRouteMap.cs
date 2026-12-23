@@ -39,6 +39,11 @@ public static class OperatorInboxRouteMap
             return "OperationsContinuity";
         }
 
+        if (RouteEqualsOrStartsWith(normalizedRoute, UiApiRoutes.ReferenceDataBondOpportunityStudies))
+        {
+            return "BondOpportunities";
+        }
+
         if (RouteEqualsOrStartsWith(normalizedRoute, UiApiRoutes.WorkstationSecurityMasterSearch))
         {
             return "SecurityMaster";

@@ -4,9 +4,11 @@ using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Identity.Auth;
+using Meridian.Instruments.FixedIncome;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -110,6 +112,113 @@ public static class BondWorkflowEndpoints
                 return Results.Json(await context.RequestServices.GetRequiredService<IBondComparisonService>()
                     .CompareAsync(request, context.RequestAborted).ConfigureAwait(false), Json);
             }).ConfigureAwait(false)).WithName("PreviewBondComparison");
+        MapBondOpportunities(read);
+    }
+
+    /// <summary>
+    /// Priced bond screens. Screening and rechecking calculate only; saving retains the evaluation
+    /// the researcher reviewed. None of them prices a book, stages an order or changes a holding.
+    /// </summary>
+    private static void MapBondOpportunities(RouteGroupBuilder read)
+    {
+        read.MapPost(UiApiRoutes.ReferenceDataBondOpportunityScreen, async Task<IResult> (HttpContext context) =>
+            await ExecuteAsync(async () => Results.Json(await context.RequestServices
+                .GetRequiredService<IBondOpportunityService>().ScreenAsync(
+                    HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId!,
+                    await BodyAsync<BondOpportunityRequest>(context).ConfigureAwait(false), context.RequestAborted)
+                .ConfigureAwait(false), Json)).ConfigureAwait(false)).WithName("ScreenBondOpportunities");
+        read.MapGet(UiApiRoutes.ReferenceDataBondOpportunityStudies, async Task<IResult> (HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                var list = await context.RequestServices.GetRequiredService<IBondOpportunityStudyStore>()
+                    .ListAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false);
+                if (context.RequestServices.GetService<IBondOpportunityMonitorStore>() is { } store)
+                {
+                    var schedules = await store.ListAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false);
+                    var byStudy = schedules.States.ToDictionary(state => state.Monitor.StudyId, state => state.Monitor);
+                    list = new([.. list.Studies.Select(study => byStudy.TryGetValue(study.StudyId, out var monitor)
+                        ? study with { Monitored = monitor.Enabled, RunsAwaitingReview = monitor.RunsAwaitingReview } : study)],
+                        list.UnreadableStudies + schedules.Unreadable);
+                }
+                return Results.Json(list, Json);
+            }).ConfigureAwait(false)).RequireWorkstationTenantCompanyScope().WithName("ListBondOpportunityStudies");
+        read.MapGet(UiApiRoutes.ReferenceDataBondOpportunityStudy, async Task<IResult> (Guid studyId, HttpContext context) =>
+            await ExecuteAsync(async () => await StudyAsync(context, studyId).ConfigureAwait(false) is { } study
+                ? Results.Json(study, Json) : Results.NotFound()).ConfigureAwait(false))
+            .RequireWorkstationTenantCompanyScope().WithName("GetBondOpportunityStudy");
+        read.MapPost(UiApiRoutes.ReferenceDataBondOpportunityStudyRecheck, async Task<IResult> (Guid studyId, HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                if (await StudyAsync(context, studyId).ConfigureAwait(false) is not { } study)
+                    return Results.NotFound();
+                return Results.Json(await context.RequestServices.GetRequiredService<IBondOpportunityService>().RecheckAsync(
+                    HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId!, study,
+                    await BodyAsync<BondOpportunityRecheckRequest>(context).ConfigureAwait(false), context.RequestAborted)
+                    .ConfigureAwait(false), Json);
+            }).ConfigureAwait(false)).RequireWorkstationTenantCompanyScope().WithName("RecheckBondOpportunityStudy");
+        read.MapGet(UiApiRoutes.ReferenceDataBondOpportunityStudyMonitor, async Task<IResult> (Guid studyId, HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                return await context.RequestServices.GetRequiredService<IBondOpportunityMonitorStore>()
+                    .GetAsync(scope.TenantId!, scope.CompanyId!, studyId, context.RequestAborted).ConfigureAwait(false) is { } state
+                    ? Results.Json(state.Monitor, Json) : Results.NotFound();
+            }).ConfigureAwait(false)).RequireWorkstationTenantCompanyScope().WithName("GetBondOpportunityStudyMonitor");
+        ResearchChange(read.MapPost(UiApiRoutes.ReferenceDataBondOpportunityStudyMonitor, async Task<IResult> (Guid studyId, HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                    return EndpointHelpers.Forbidden();
+                var body = await BodyAsync<BondOpportunityMonitorRequest>(context).ConfigureAwait(false);
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                return await context.RequestServices.GetRequiredService<BondOpportunityMonitorService>()
+                    .SetEnabledAsync(scope.TenantId!, scope.CompanyId!, studyId, body.Enabled, actor, context.RequestAborted).ConfigureAwait(false) is { } monitor
+                    ? Results.Json(monitor, Json) : Results.NotFound();
+            }).ConfigureAwait(false))).WithName("SetBondOpportunityStudyMonitor");
+        ResearchChange(read.MapPost(UiApiRoutes.ReferenceDataBondOpportunityStudyMonitorReview, async Task<IResult> (Guid studyId, HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                    return EndpointHelpers.Forbidden();
+                var body = await BodyAsync<BondOpportunityMonitorReviewRequest>(context).ConfigureAwait(false);
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                return await context.RequestServices.GetRequiredService<BondOpportunityMonitorService>()
+                    .MarkReviewedAsync(scope.TenantId!, scope.CompanyId!, studyId, body.ThroughUtc, actor, context.RequestAborted).ConfigureAwait(false) is { } monitor
+                    ? Results.Json(monitor, Json) : Results.NotFound();
+            }).ConfigureAwait(false))).WithName("ReviewBondOpportunityStudyMonitor");
+        ResearchChange(read.MapPost(UiApiRoutes.ReferenceDataBondOpportunityStudies, async Task<IResult> (HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                    return EndpointHelpers.Forbidden();
+                var body = await BodyAsync<BondOpportunityStudySaveRequest>(context).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(body.Name) || body.Name.Trim().Length > 120 || body.Request is null)
+                    return Results.BadRequest(new { error = "Name the study in at most 120 characters and include its request." });
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                var result = await context.RequestServices.GetRequiredService<IBondOpportunityService>()
+                    .ScreenAsync(scope.TenantId!, body.Request, context.RequestAborted).ConfigureAwait(false);
+                if (!string.Equals(result.ContentSha256, body.ExpectedContentSha256, StringComparison.OrdinalIgnoreCase))
+                    return Results.Conflict(new { error = "The retained evidence changed since you reviewed this result. Run the screen again before saving it." });
+                var study = new BondOpportunityStudy(Guid.NewGuid(), body.Name.Trim(),
+                    (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow(), actor, result);
+                await context.RequestServices.GetRequiredService<IBondOpportunityStudyStore>()
+                    .RetainAsync(scope.TenantId!, scope.CompanyId!, study, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(study, Json);
+            }).ConfigureAwait(false))).WithName("RetainBondOpportunityStudy");
+    }
+
+    /// <summary>Saving, scheduling and reviewing research: company-scoped, for people who may change strategies or reference data.</summary>
+    private static RouteHandlerBuilder ResearchChange(RouteHandlerBuilder route) => route
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ManageStrategies, UserPermission.ModifySecurityMaster)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+    private static Task<BondOpportunityStudy?> StudyAsync(HttpContext context, Guid studyId)
+    {
+        var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        return context.RequestServices.GetRequiredService<IBondOpportunityStudyStore>()
+            .GetAsync(scope.TenantId!, scope.CompanyId!, studyId, context.RequestAborted);
     }
 
     internal static async Task<T> BodyAsync<T>(HttpContext context) =>

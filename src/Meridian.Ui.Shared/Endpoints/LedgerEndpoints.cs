@@ -43,6 +43,7 @@ public static partial class LedgerEndpoints
         app.MapLedgerBondWorkflowEndpoints();
         app.MapLedgerAssetLiabilityEndpoints();
         app.MapLedgerAssetLiabilityAlternativeEndpoints();
+        app.MapLedgerAssetLiabilityImportEndpoints();
         MapPrivateCapitalEndpoints(app, jsonOptions);
         MapFundUnitRegisterEndpoints(app, jsonOptions);
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);

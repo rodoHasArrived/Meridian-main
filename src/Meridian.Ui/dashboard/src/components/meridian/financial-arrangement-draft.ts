@@ -266,12 +266,8 @@ function differences(definition: FinancialArrangementDefinition, draft: Arrangem
   return [...new Set(outer)].sort();
 }
 
-/**
- * Reads a downloaded arrangement definition. The form receives it only when rebuilding the definition
- * from the form states exactly the same terms, so reopening can never drop or alter one. Otherwise the
- * definition is still returned whole, with the terms the form cannot hold.
- */
-export function readArrangementDefinition(text: string, templates: readonly FinancialArrangementTemplate[]): OpenedArrangementDefinition {
+/** Reads a downloaded definition whole, with every number as exact text. The server judges the terms. */
+export function parseExactArrangementDefinition(text: string): FinancialArrangementDefinition {
   let parsed: Json;
   try {
     parsed = parseExact(text);
@@ -279,12 +275,9 @@ export function readArrangementDefinition(text: string, templates: readonly Fina
     throw new Error(reason instanceof SyntaxError ? "The file is not valid JSON." : (reason as Error).message, { cause: reason });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The file is not an arrangement definition.");
-  if ("contentHash" in parsed || "request" in parsed) throw new Error("This is an evidence file. Use Open arrangement evidence below.");
+  if ("contentHash" in parsed || "request" in parsed) throw new Error("This is an evidence file. Open it as arrangement evidence in the builder instead.");
   if (typeof parsed.templateId !== "string" || !parsed.repayment || typeof parsed.repayment !== "object") throw new Error("The file is not an arrangement definition.");
   if ((parsed.schemaVersion ?? "1") !== "1") throw new Error(`Definition version ${String(parsed.schemaVersion)} is not supported here.`);
-  const template = templates.find((t) => t.templateId === parsed.templateId);
-  if (!template) throw new Error(`Template ${parsed.templateId} is not available on this server.`);
-
   const definition = parsed as unknown as FinancialArrangementDefinition;
   const integers: Array<[Record<string, unknown> | null | undefined, string]> = [
     [parsed, "paymentMonths"], [parsed, "schemaVersion"], [parsed.repayment as Record<string, unknown>, "interestOnlyPeriods"],
@@ -294,6 +287,18 @@ export function readArrangementDefinition(text: string, templates: readonly Fina
     const value = owner?.[key];
     if (typeof value === "string" && /^-?\d{1,9}$/.test(value)) owner![key] = Number(value);
   }
+  return definition;
+}
+
+/**
+ * Reads a downloaded arrangement definition. The form receives it only when rebuilding the definition
+ * from the form states exactly the same terms, so reopening can never drop or alter one. Otherwise the
+ * definition is still returned whole, with the terms the form cannot hold.
+ */
+export function readArrangementDefinition(text: string, templates: readonly FinancialArrangementTemplate[]): OpenedArrangementDefinition {
+  const definition = parseExactArrangementDefinition(text);
+  const template = templates.find((t) => t.templateId === definition.templateId);
+  if (!template) throw new Error(`Template ${definition.templateId} is not available on this server.`);
 
   const word = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
   const list = <T,>(value: T[] | null | undefined): T[] => (Array.isArray(value) ? value.filter((row) => row && typeof row === "object") : []);
