@@ -40,7 +40,9 @@ public sealed class MarginStressRunStore(string dataRoot)
             ct.ThrowIfCancellationRequested();
             try
             {
-                File.Move(staging, path, overwrite: false);
+                // File.Move(overwrite: false) checks then renames on Unix, so two racing writers
+                // could both publish and the later silently replace the retained run.
+                AtomicFileWriter.PublishNew(staging, path);
             }
             catch (IOException) when (File.Exists(path))
             {
