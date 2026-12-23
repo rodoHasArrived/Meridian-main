@@ -11,6 +11,14 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+Margin stress execution accepts an optional retained source run and exposes a comparison POST
+through `WorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
+tenant/company context, current owner registry and calculation rate limit. The Risk service owns
+all calculation, frozen-input validation and comparison eligibility. A hidden source/candidate is
+not found; incompatible visible evidence returns no deltas. These routes retain analytical
+artifacts only and have no financial-action dependency. See [the shared contract and browser
+procedure](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Submitting C# at `/api/quant/run` requires a separate `ExecuteResearchCode` grant.
 See [QuantScript isolation](../Meridian.QuantScript/README.md#isolated-execution-boundary).
 Independently authenticated callbacks, grant exchanges and shutdown requests accept at most
@@ -3316,6 +3324,9 @@ exactly after the book's fund is defaulted as the period trial balance does), un
 registered: servicing principal, accrued interest and accrued PIK are compared with the net
 balance of the loan's `LoanPrincipal`, `AccruedInterestReceivable` and `PikInterestReceivable`
 control accounts, and a difference above 0.01 is a `SubledgerTieOut` warning close blocker.
+It and the obligation agenda read loans in groups of 50 when the service implements
+`IDirectLendingBookEvidenceReader`; if a group fails, the agenda reads that group loan by loan so one
+unreadable loan is reported without hiding the others. The ledger query stays one per loan.
 
 `BrokeragePortfolioSyncService` retains a per-account activity history
 (`activity-history/{fundAccountId}.json`): each sync's fills and cash transactions are merged by

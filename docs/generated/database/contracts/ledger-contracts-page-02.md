@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 9
 
-Objects 81-160 of 693. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 701. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -117,14 +117,14 @@ classDiagram
         +string Actor
         +TrialBalanceFileBalanceScopeDto BalanceScope
         +TrialBalanceFileClassificationDto Classification
+        +IReadOnlyDictionary~string__string~? ColumnMap
         +string? CompanyId
         +string ContentSha256
         +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
         +string FileName
+        +DateOnly? FiscalYearStart
         +string FundProfileId
         +string ImportId
-        +string InterpretationSha256
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto["TrialBalanceFileRequestDto"] {
         +TrialBalanceFileBalanceScopeDto BalanceScope

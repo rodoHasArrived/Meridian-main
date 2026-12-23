@@ -22,40 +22,64 @@ public static class LoanObligationFulfillmentReader
 
         var runs = await service.GetProjectionsAsync(loanId, ct).ConfigureAwait(false);
         var flowsByRun = new Dictionary<Guid, IReadOnlyList<ProjectedCashFlowDto>>();
-        var current = LoanCashReconciliation.CurrentProjectionRun(runs);
-        if (current is not null)
-        {
-            flowsByRun[current.ProjectionRunId] = await service.GetProjectedCashFlowsAsync(current.ProjectionRunId, ct).ConfigureAwait(false);
-            if (LoanCashReconciliation.PriorTermsProjectionRun(runs, current) is { } prior)
-                flowsByRun[prior.ProjectionRunId] = await service.GetProjectedCashFlowsAsync(prior.ProjectionRunId, ct).ConfigureAwait(false);
-        }
+        foreach (var runId in BasisRuns(runs))
+            flowsByRun[runId] = await service.GetProjectedCashFlowsAsync(runId, ct).ConfigureAwait(false);
 
         var transactions = await service.GetCashTransactionsAsync(loanId, ct).ConfigureAwait(false);
         var allocations = await service.GetPaymentAllocationsAsync(loanId, ct).ConfigureAwait(false);
         var history = await service.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var reconciliation = await ReadReconciliationAsync(service, loanId, current?.ProjectionRunId, ct).ConfigureAwait(false);
+        var latest = LatestReconciliation(loanId, await service.GetReconciliationRunsAsync(loanId, ct).ConfigureAwait(false));
+        IReadOnlyList<ReconciliationResultDto> results = [];
+        IReadOnlyList<ReconciliationExceptionDto> exceptions = [];
+        if (latest is not null)
+        {
+            results = await service.GetReconciliationResultsAsync(latest.ReconciliationRunId, ct).ConfigureAwait(false);
+            exceptions = await service.GetReconciliationExceptionsAsync(ct).ConfigureAwait(false);
+        }
+
+        return Compose(
+            new LoanObligationEvidence(loan, runs, flowsByRun, transactions, allocations, history, latest, results, exceptions),
+            loanId, asOf, horizonDays, generatedAt);
+    }
+
+    /// <summary>Composes the view from evidence already read. Pure: the same evidence always gives the same view.</summary>
+    internal static LoanObligationFulfillmentDto Compose(
+        LoanObligationEvidence evidence, Guid loanId, DateOnly asOf, int horizonDays, DateTimeOffset generatedAt)
+    {
+        var current = LoanCashReconciliation.CurrentProjectionRun(evidence.ProjectionRuns);
+        var reconciliation = ComposeReconciliation(evidence, current?.ProjectionRunId);
         var warnings = new List<string>();
         if (reconciliation is { UsesCurrentProjection: false })
             warnings.Add("The latest reconciliation run used a different projection run than these obligations. Re-run reconciliation before relying on its results.");
 
         return LoanCashReconciliation.BuildFulfillment(new LoanCashReconciliation.FulfillmentInputs(
-            loanId, loan.FacilityName, asOf, horizonDays, generatedAt, loan.CurrentTerms.BaseCurrency,
-            runs, flowsByRun, transactions, allocations, history, reconciliation, warnings));
+            loanId, evidence.Loan.FacilityName, asOf, horizonDays, generatedAt, evidence.Loan.CurrentTerms.BaseCurrency,
+            evidence.ProjectionRuns, evidence.FlowsByRun, evidence.Transactions, evidence.Allocations, evidence.History, reconciliation, warnings));
     }
 
-    private static async Task<LoanObligationReconciliationContextDto?> ReadReconciliationAsync(
-        IDirectLendingService service, Guid loanId, Guid? currentProjectionRunId, CancellationToken ct)
+    /// <summary>The projection runs whose flows the view needs: the current one and, when retained, the prior-terms one.</summary>
+    internal static IReadOnlyList<Guid> BasisRuns(IReadOnlyList<ProjectionRunDto> runs)
     {
-        var runs = await service.GetReconciliationRunsAsync(loanId, ct).ConfigureAwait(false);
-        var latest = runs.Where(run => run.LoanId == loanId)
+        var current = LoanCashReconciliation.CurrentProjectionRun(runs);
+        if (current is null)
+            return [];
+        return LoanCashReconciliation.PriorTermsProjectionRun(runs, current) is { } prior
+            ? [current.ProjectionRunId, prior.ProjectionRunId]
+            : [current.ProjectionRunId];
+    }
+
+    internal static ReconciliationRunDto? LatestReconciliation(Guid loanId, IReadOnlyList<ReconciliationRunDto> runs) =>
+        runs.Where(run => run.LoanId == loanId)
             .OrderByDescending(static run => run.RequestedAt).ThenByDescending(static run => run.ReconciliationRunId).FirstOrDefault();
-        if (latest is null)
+
+    private static LoanObligationReconciliationContextDto? ComposeReconciliation(LoanObligationEvidence evidence, Guid? currentProjectionRunId)
+    {
+        if (evidence.LatestReconciliation is not { } latest)
             return null;
-        var results = await service.GetReconciliationResultsAsync(latest.ReconciliationRunId, ct).ConfigureAwait(false);
+        var results = evidence.LatestResults;
         var cashResults = results.Where(static result => result.MeasurementKind is null || result.MeasurementKind.StartsWith("cash", StringComparison.Ordinal)).ToArray();
         var resultIds = results.Select(static result => result.ReconciliationResultId).ToHashSet();
-        var exceptions = await service.GetReconciliationExceptionsAsync(ct).ConfigureAwait(false);
-        var open = exceptions.Count(exception => resultIds.Contains(exception.ReconciliationResultId)
+        var open = evidence.Exceptions.Count(exception => resultIds.Contains(exception.ReconciliationResultId)
             && !string.Equals(exception.Status, "Resolved", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(exception.Status, "Closed", StringComparison.OrdinalIgnoreCase));
         return new(latest.ReconciliationRunId, latest.ProjectionRunId, latest.AsOfDate, latest.Status, latest.RequestedAt,

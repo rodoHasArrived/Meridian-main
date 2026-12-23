@@ -84,7 +84,8 @@ public static partial class LedgerEndpoints
                  postingTarget: context.RequestServices.GetService<IGovernedLedgerPostingTarget>(),
                  evidenceArtifacts: context.RequestServices.GetService<Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore>(),
                  assetCandidatePostingFactory: () => context.RequestServices.GetService<IAccountingPostingCandidatePostService>(),
-                 assetAccountingSourceFactory: () => ResolveAssetAccountingEventSpineService(context));
+                 assetAccountingSourceFactory: () => ResolveAssetAccountingEventSpineService(context),
+                 unitRegister: context.RequestServices.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>());
     }
 
     private static IManualJournalEntryLifecycleService? ResolveManualJournalEntryLifecycleService(HttpContext context)

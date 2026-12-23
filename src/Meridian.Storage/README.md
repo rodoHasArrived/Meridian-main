@@ -1966,7 +1966,8 @@ update and moves `visible_after` forward as a short lease before returning work 
 That keeps multiple hosted workers from processing the same message concurrently while still
 allowing abandoned messages to become visible again after the lease window. Outbox inserts are
 idempotent on `(topic, message_key)` so retried loan saves do not enqueue duplicate dispatcher work
-for the same domain event. The Application-owned dispatcher also bounds configured batch size and
+for the same domain event. A repeated insert changes one thing: a pending message with no retained
+tenant takes the tenant of the later command, so a strict-tenant host can claim it. The Application-owned dispatcher also bounds configured batch size and
 poll interval values before calling this store so bad environment overrides cannot make the
 database-backed worker ineffective or spin in a tight retry loop.
 
@@ -2260,7 +2261,7 @@ digest-verified.
 
 ## Security Master and entity master persistence (2026-11-25)
 
-Security Master migrations 072–078 (PR #3736; renumbered after main took 069–071). Each has an in-memory store alongside its PostgreSQL
+Security Master migrations 072–078 (PR #3736; renumbered after main took 069–071). Each of these has an in-memory store alongside its PostgreSQL
 store.
 
 - **072:** persisted conflict policy decisions.
@@ -2274,6 +2275,10 @@ store.
 - **077:** exception cases.
 - **078:** factor observations, append-only. `ListEffectiveAsync(securityId, knownAt)` reads the latest
   observation per date recorded at or before `knownAt`, so a later restatement is not yet known.
+
+Migration 079 indexes `security_aliases (security_id)` and changes no data. `LoadAllAsync`,
+`LoadActiveAsync` and `FindIdentifierCandidatesAsync` read complete projections in batches of 500 ids
+within one repeatable-read snapshot.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-20
+**Date:** 2026-03-04 | **Updated:** 2026-12-22
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -9,7 +9,8 @@ strategy-run reconciliation position checks and continuity (2026-12-14);
 historical replay spool as UTF-8 bytes (2026-12-14);
 posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
 book receipt evidence journal and expectation lookups (2026-12-15);
-ledger summary benchmark fixture ids (2026-12-20)
+ledger summary benchmark fixture ids (2026-12-20);
+Security Master universe and validation reads (2026-12-22)
 
 ---
 
@@ -495,6 +496,39 @@ summaries from batch and single-read lookups.
 
 ---
 
+## Backtest Positions View After Fills (2026-12-21)
+
+**Scope:** `ctx.Positions` reads in `BacktestEngine.RunAsync` replay. At 40 symbols,
+`BacktestReplayBenchmarks` cost 5.9× the 10-symbol time for 4× the bars. A thread-time trace put
+about 37% of the engine thread in `SimulatedPortfolio.BuildAggregatePositions`, mostly full rebuilds
+after fills.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Every fill forced a full positions rebuild on the next read | `ProcessFill` bumped the state version, so the view rebuilt every symbol and copied every open-lot list | A fill that leaves its symbol open in its account re-marks only that symbol, as a price tick does. Key order is unchanged. Opening, closing, netting out across accounts and other mutations still rebuild |
+| Lots copied twice per aggregate | `AggregatePositions` re-copied the single account's lot list that `BuildPosition` had just copied | The fresh single-account list is used as is |
+
+Back-to-back BenchmarkDotNet pairs on one shared 4-core host, in-process, default job:
+
+| Benchmark (40 × 250) | Before | After | Change |
+|---|---|---|---|
+| Reading positions each bar | 501–531 ms, 346.3 MB | 355–425 ms, 256.1 MB | −15% to −33% time, −26% alloc |
+| Sizing to equity each bar | 646–662 ms, 476.2 MB | 583–587 ms, 305.0 MB | −10% to −11% time, −36% alloc |
+
+At 10 symbols, allocation is 8–11% lower and the time change is within noise. Six
+equivalence-harness digests were byte-identical between baseline and candidate at 10 × 250,
+40 × 250 and 80 × 120 with both strategies: the position view seen on every bar, snapshots, fills,
+cash flows, metrics and trial balance. `SimulatedPortfolioCacheTests` adds a structural-reuse
+test and both multi-account netting edges. Evidence and method:
+[results/backtest-fill-position-remark-2026-12-21](results/backtest-fill-position-remark-2026-12-21/README.md).
+
+**Still open, not changed here.** `PostFillLedgerEntries` is now about half of the engine thread in
+the equity-sizing profile. `LedgerCashFlowAttribution.WithClassifiedActivity` and `WithCategoryTags`
+take about a quarter of it, copying and re-validating tags per fill. Each re-mark still copies the
+positions dictionary, O(symbols) per bar.
+
+---
+
 ## Ledger Summary Benchmark Fixture Ids (2026-12-20)
 
 **Scope:** the unattributed growth item above. No product code changed.
@@ -516,6 +550,48 @@ it was reverted. Evidence and method:
 
 **Still open, not changed here.** `StrategyPositionAccountingProjector.Project` is still about half
 of the summary, and `AsOf` still re-posts the cut journal.
+
+---
+
+## Security Master Universe and Validation Reads (2026-12-22)
+
+**Scope:** `PostgresSecurityMasterStore.LoadAllAsync`, `LoadActiveAsync` and
+`FindIdentifierCandidatesAsync`, and `SecurityValidationService.ValidateSecurityAsync`. The
+validation gate runs that last method once per fill posted to the ledger, once per position and
+trial-balance line of a reconciliation run, and once per report-pack symbol.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Validating one security loaded every security | Only the duplicate-identifier rule reads other records, but the service loaded the universe to feed it | Read the record, then only the securities that hold one of its active duplicate-checked identifiers (`FindIdentifierCandidatesAsync`). The same rule then runs on that set |
+| A universe load sent four queries per security | Each id was read on its own | Four queries per 500 ids, in one repeatable-read snapshot, sharing the reader `GetCurrentDetailsAsync` already used |
+| Each alias read scanned every alias | No index on `security_aliases` leads with `security_id`; the schema policy report already flagged it | Migration 079 adds one |
+
+| Benchmark | Securities | Before | After |
+|---|---:|---:|---:|
+| `SecurityMasterReadBenchmarks.ValidateOne` | 1,000 | 815 ms, 16.5 MB | 3.8 ms, 52 KB |
+| `SecurityMasterReadBenchmarks.ValidateOne` | 5,000 | 5,951 ms, 82.5 MB | 2.7 ms, 47 KB |
+| `SecurityMasterReadBenchmarks.LoadAll` | 1,000 | 1,011 ms, 15.8 MB | 58.7 ms, 5.6 MB |
+| `SecurityMasterReadBenchmarks.LoadAll` | 5,000 | 7,844 ms, 79.1 MB | 135.6 ms, 25.8 MB |
+
+Local PostgreSQL on the benchmark host, so there is no network latency in these figures. Method,
+raw reports, the index measured on its own and limits:
+[results/security-master-reads-2026-12-22](results/security-master-reads-2026-12-22/README.md).
+
+**Equivalence.** `SecurityMasterUniverseReadPostgresTests` compares every batched record with its
+single read, in order. It also compares single-security validation with validation against the whole
+universe over separator and case variants, inactive holders, expired and future windows, provider
+scopes, shared kinds and values that normalize to nothing (these fall back to the full load, because
+the candidate lookup skips them). Expected duplicate counts are stated by hand as well.
+
+**Behaviour notes.**
+- The lookup compares the stored normalized columns, as identifier resolution and conflict detection
+  do. The full load normalized them again in memory. They can differ only for a row backfilled by
+  migration 016 and never rewritten, whose raw value has non-ASCII letters or non-space whitespace.
+- Validating inside an open mutation of the same security now sees that mutation's own row.
+
+**Still open, not changed here.** Opening the conflict queue still loads the universe and writes each
+detected conflict separately while holding the ingest lock. `ValidateUniverseAsync` is still
+quadratic, but nothing calls it.
 
 ---
 

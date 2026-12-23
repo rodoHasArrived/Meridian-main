@@ -211,3 +211,54 @@ authority shared with order management.
 The recommended next batch is 7, 6 and 5: draft journals from approved dealings, evidence of payment,
 then the ladder fed from both. Ordinary portfolios stay valid without a register, and the preview
 routes, commitment workflow and hard-close reconciliation remain as they were.
+
+## 2026-12-22 second follow-up: from approved capital to settled cash
+
+Review basis: `origin/main` at `d160bebb`. No open pull request touched the unit register, the capital
+journals or the liquidity ladder. Items 5, 6 and 7 above were still open. Reading the code also found
+that the ledger comparison left distributions out, so a class could read as tied while a distribution
+had never been posted.
+
+| Challenge case | Independent expectation | Before | After |
+| --- | --- | --- | --- |
+| 11,000 distributed, never posted | Not tied; 9,000 and 2,000 unpaid | Read as tied | Tested |
+| Approved dealings posted | Capital 1,000,000 + 200,000 − 110,000 − 11,000 = 1,079,000; no income or expense line | Each order retyped as a manual journal | Tested through approval and posting |
+| Redemption of 110,000 paid 60,000 then 50,000 | 50,000 then 0 unpaid; capital unchanged by payment | Not tracked | Tested |
+| Payment of 50,000.01 while 60,000 waits for approval | Refused | Not covered | Tested |
+| Dealing corrected while its draft waits | The draft cannot be approved | Would have posted | Tested |
+| Draft edited to another amount, key removed, marked as a reversal | Still held to the register | Not applicable | Tested |
+| Posted journal reversed | Order reads as not posted; one replacement posts | Read correctly, nothing to replace it | Tested |
+| Same request or bank reference twice | One draft | Not applicable | Tested |
+| Payment on 5 October, plan as of 1 October | Still owed on 1 October | Pasted by hand | Tested |
+| No bank balance, no payment terms, no commitment authority | No balance stated; refused; named as missing | Pasted by hand | Tested |
+| Two investors, one overpaid by 9,000, one owed 2,000 | 2,000 unpaid, not a net credit | Not tracked | Tested |
+
+### Decisions
+
+- **The ledger holds what is owed and paid.** The register stores no payment. Unpaid is the approved
+  amount less cash posted against the same fund event.
+- **A draft answers to the register until it posts.** The journal workbench checks it at submission,
+  approval and posting, because a correction can arrive between any two of those.
+- **A redemption goes through a payable.** Dealing and payment fall on different dates, and often in
+  different periods. A redemption already posted straight to cash still reads as paid.
+- **Book cash never stands in for bank cash.** The plan shows both.
+
+Rejected: storing settlement status in the register, which would be a second money balance; importing
+outgoing bank lines through the capital-call observation importer, whose contract accepts incoming
+credits only; and assuming redemption terms.
+
+### What remains
+
+| # | Opportunity | Owner and reuse | Main tradeoff or rejection test | Effort | Horizon |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Match payments and subscription receipts to bank lines | Bank observations, three-way reconciliation | Needs an outgoing-payment observation contract | M | Next |
+| 2 | Capital close checklist from the comparison and cash plan | Close cockpit | Must not close periods or post | M | Next |
+| 3 | Unit register, comparison and cash plan in WPF (`CAP-3`) | Shared endpoints | Needs Windows validation | M | Next |
+| 4 | Dealing valuation lines from a hard-closed period | Close snapshots | Reject if the dates differ | M | Next |
+| 5 | Subscriptions received in advance | Capital journals | Needs an accounting policy | S | Later |
+| 6 | Retained redemption terms, notice periods and gates | Register terms | Needs governed fund terms | M | Later |
+| 7 | Payable-aware hard-close preview | Hard-close unit preview | Must keep its settled-only rule explicit | S | Later |
+| 8 | Class management fee accrual | Existing fee journals | Needs signed rate, basis and day count | M | Later |
+
+The recommended next batch is 1 and 2: once payments tie to bank lines, a close checklist can rely on
+the comparison. Fees, equalisation and durable sleeves keep the reasons given above.

@@ -177,6 +177,10 @@ public static class LedgerAccounts
     public static LedgerAccount FundDistributionPayableFor(string investorId) =>
         CreateScoped("Fund Distribution Payable", LedgerAccountType.Liability, investorId);
 
+    /// <summary>Proceeds owed to an investor whose redemption has dealt and is not yet paid.</summary>
+    public static LedgerAccount RedemptionPayableFor(string investorId) =>
+        CreateScoped("Redemption Payable", LedgerAccountType.Liability, investorId);
+
     public static LedgerAccount CommissionPayableFor(string financialAccountId) =>
         CreateScoped("Commission Payable", LedgerAccountType.Liability, financialAccountId);
 

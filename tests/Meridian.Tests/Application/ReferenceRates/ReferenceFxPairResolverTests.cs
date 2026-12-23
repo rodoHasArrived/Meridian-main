@@ -118,6 +118,19 @@ public sealed class ReferenceFxPairResolverTests
         result.Status.Should().Be(ReferenceFxResolutionStatus.CurrencyNotPublished);
     }
 
+    [Fact]
+    public void PublisherThatMixesDirections_IsCombinedByEachFixingsOwnSides()
+    {
+        // 1 EUR = 0.8349 GBP and 1 USD = 0.9 EUR: 1 USD = 0.9 * 0.8349 GBP.
+        var mixed = Fixings with
+        {
+            Fixings = [Fixings.Fixings.Single(static f => f.QuoteCurrency == "GBP" && f.FixingDate == Monday),
+                new ReferenceFxFixingDto("ecb", "USD", "EUR", Monday, 0.9m, "0.9", "k", null)]
+        };
+
+        ReferenceFxPairResolver.Resolve(mixed, "USD", "GBP", Monday).Rate.Should().Be(0.75141m);
+    }
+
     private sealed class CountingSource : IReferenceFxFixingSource
     {
         public int Calls { get; private set; }

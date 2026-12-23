@@ -40,6 +40,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     private readonly OperatorInboxViewModel _operatorInboxPresentation;
     private readonly WorkflowSummaryStripViewModel _workflowSummaryStrip;
     private readonly ShellRefreshCoordinator _shellRefreshCoordinator;
+    private readonly ShellRefreshCoordinator _pageReadinessCoordinator = new();
     private readonly MainPageNavigationSectionViewModel _navigationSection = new();
     private readonly MainPageChromeSectionViewModel _chromeSection = new();
     private readonly object _operatingContextSelectionGate = new();
@@ -84,8 +85,10 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         OperatorInboxViewModel? operatorInboxPresentation = null,
         WorkflowSummaryStripViewModel? workflowSummaryStrip = null,
         ShellRefreshCoordinator? shellRefreshCoordinator = null,
-        DesktopAuthenticationSession? session = null)
+        DesktopAuthenticationSession? session = null,
+        PageReadinessViewModel? pageReadiness = null)
     {
+        PageReadiness = pageReadiness ?? new PageReadinessViewModel();
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _wpfNavigationService = navigationService as NavigationService;
         _fixtureModeDetector = fixtureModeDetector ?? throw new ArgumentNullException(nameof(fixtureModeDetector));
@@ -189,6 +192,9 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     public OperatorInboxViewModel OperatorInbox => _operatorInboxPresentation;
 
     public WorkflowSummaryStripViewModel WorkflowSummaryStrip => _workflowSummaryStrip;
+
+    /// <summary>Why the current page is limited on the connected host, if it is.</summary>
+    public PageReadinessViewModel PageReadiness { get; }
 
     public PaneHostViewModel PaneHost { get; }
 
@@ -747,6 +753,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         }
 
         _shellRefreshCoordinator.Dispose();
+        _pageReadinessCoordinator.Dispose();
     }
 
     private WorkspaceShellDescriptor CurrentWorkspaceDescriptor =>
@@ -1589,7 +1596,10 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     }
 
     private void RequestShellRefresh()
-        => _shellRefreshCoordinator.RequestRefresh(RefreshShellContextAsync);
+    {
+        _shellRefreshCoordinator.RequestRefresh(RefreshShellContextAsync);
+        _pageReadinessCoordinator.RequestRefresh(ct => PageReadiness.RefreshAsync(_currentPageTag, ct));
+    }
 
     private async Task<(OperatorInboxDto? Inbox, string? Error)> BuildOperatorInboxAsync(CancellationToken ct)
     {

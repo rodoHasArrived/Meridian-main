@@ -1438,7 +1438,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 controlledCloseAuthorizations: sp.GetService<IControlledCloseAuthorizationStore>(),
                 lifecycleCloseAuthority: sp.GetService<LifecycleLedgerPostingAuthority>(),
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
-                intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>()));
+                intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
+                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
@@ -1531,6 +1532,10 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
                 sp.GetRequiredService<IManualJournalEntryDraftStore>(),
                 sp.GetRequiredService<IAccountingConfigurationService>()));
+        services.TryAddSingleton<Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>() is { } unitRegister
+                ? new Meridian.FinancialOperations.PrivateCapital.FundUnitJournalIntakeService(unitRegister, sp.GetRequiredService<AutomatedJournalDraftIntakeService>().AdmitCapitalDraftsAsync,
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton(sp =>
         {
             var securityMaster = sp.GetService<ContractSecurityMasterQueryService>();
@@ -1583,7 +1588,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalStore>(sp =>
             sp.GetRequiredService<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>());
         services.TryAddSingleton<IRecurringJournalSubjectAuthority, RecurringJournalSubjectAuthority>();
-        services.TryAddSingleton<IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IRecurringJournalPeriodAuthority, RecurringJournalPeriodAuthority>();
         // Posting calculations a calculated recurring template can name. Each reads authoritative
         // inputs and yields one approval draft per occurrence; none submits, approves or posts.
         services.TryAddSingleton<IRecurringJournalCalculationInputs>(sp =>
@@ -1620,6 +1625,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IRecurringJournalCalculationInputs>(),
                 sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FixedAssetDepreciationService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(

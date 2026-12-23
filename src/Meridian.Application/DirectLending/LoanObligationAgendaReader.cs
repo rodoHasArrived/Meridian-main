@@ -21,23 +21,51 @@ public static class LoanObligationAgendaReader
     {
         ArgumentNullException.ThrowIfNull(service);
         var portfolio = await service.GetPortfolioSummaryAsync(ct).ConfigureAwait(false);
-        var reads = new List<LoanRead>(portfolio.Loans.Count);
-        foreach (var loan in portfolio.Loans.DistinctBy(static loan => loan.LoanId))
+        var loans = portfolio.Loans.DistinctBy(static loan => loan.LoanId).ToArray();
+        var reads = new List<LoanRead>(loans.Length);
+        foreach (var group in loans.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            var evidence = await ReadGroupAsync(service, group, ct).ConfigureAwait(false);
+            foreach (var loan in group)
             {
-                var view = await LoanObligationFulfillmentReader.ReadAsync(service, loan.LoanId, asOf, horizonDays, generatedAt, ct).ConfigureAwait(false);
-                reads.Add(new LoanRead(loan, view, Failed: false));
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // One loan that cannot be read must not hide the rest of the book, and must not read as "nothing due".
-                reads.Add(new LoanRead(loan, null, Failed: true));
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var view = evidence is null
+                        ? await LoanObligationFulfillmentReader.ReadAsync(service, loan.LoanId, asOf, horizonDays, generatedAt, ct).ConfigureAwait(false)
+                        : evidence.TryGetValue(loan.LoanId, out var retained)
+                            ? LoanObligationFulfillmentReader.Compose(retained, loan.LoanId, asOf, horizonDays, generatedAt)
+                            : null;
+                    reads.Add(new LoanRead(loan, view, Failed: false));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One loan that cannot be read must not hide the rest of the book, and must not read as "nothing due".
+                    reads.Add(new LoanRead(loan, null, Failed: true));
+                }
             }
         }
 
         return Compose(asOf, horizonDays, dueSoonDays, generatedAt, reads);
+    }
+
+    /// <summary>
+    /// The group's evidence, or null when it has to be read loan by loan: either the service cannot
+    /// read loans together, or one unreadable loan failed the shared read and must be isolated.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<Guid, LoanObligationEvidence>?> ReadGroupAsync(
+        IDirectLendingService service, IReadOnlyList<LoanSummaryDto> loans, CancellationToken ct)
+    {
+        if (service is not IDirectLendingBookEvidenceReader reader)
+            return null;
+        try
+        {
+            return await reader.ReadObligationEvidenceAsync(loans.Select(static loan => loan.LoanId).ToArray(), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     /// <summary>One loan and the outcome of reading its obligation view.</summary>

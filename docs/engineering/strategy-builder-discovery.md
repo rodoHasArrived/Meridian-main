@@ -8,7 +8,8 @@ Builder's universe scan can backtest. It is research only: nothing here places, 
 an order, and a ranking is an analytical ordering, not an investment recommendation.
 
 - Service: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryService.cs`
-- Calculations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryMetrics.cs`
+- Price calculations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryMetrics.cs`
+- Fundamental calculations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryService.Fundamentals.cs`
 - Saved screens and populations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryStore.cs`
 - Source stability: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoverySourceStability.cs`
 - Portfolio context: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryPortfolioContext.cs`
@@ -25,10 +26,11 @@ an order, and a ranking is an analytical ordering, not an investment recommendat
 
 ## Metrics
 
-Every metric except the dividend yield and `ReportedFact` is **calculated** by Meridian from
-stored daily bars. `ReportedFact` reads a value the issuer **reported** to EDGAR (see
-[Reported facts](#reported-facts)). No valuation multiple (price to earnings, earnings yield and
-the like) is calculated. Bonds are screened on their contractual terms in the bond workflow
+Price metrics are **calculated** by Meridian from stored daily bars. `ReportedFact` reads a value
+the issuer **reported** to EDGAR (see [Reported facts](#reported-facts)); `ReportedGrowth`,
+`ReportedRatio` and `EarningsYield` are calculated from such values (see
+[Growth, ratios and earnings yield](#growth-ratios-and-earnings-yield)). The earnings yield is the
+only valuation ratio. Bonds are screened on their contractual terms in the bond workflow
 (`BondScreeningService`), not here.
 
 | Metric | Meaning | Unit | Bars needed | Price basis |
@@ -42,6 +44,9 @@ the like) is calculated. Bonds are screened on their contractual terms in the bo
 | `LastClose` | Latest close | instrument currency | 1 | as traded only |
 | `TrailingDividendYield` | Confirmed Security Master distributions with an ex-date in the year to the screen date, over the latest as-traded close | fraction | 1 | as traded only |
 | `ReportedFact` | The issuer's reported XBRL value named by the term's `fact` (concept, unit, period shape), from the latest such period filed before the screen date | the reported unit | 0 | not price-based |
+| `ReportedGrowth` | That value over the one for the period a year earlier, less one | fraction | 0 | not price-based |
+| `ReportedRatio` | One reported value over another (`fact.denominator`) for the same period, or over a period-end balance | fraction | 0 | not price-based |
+| `EarningsYield` | Annual reported earnings per share over the latest close | fraction | 1 | as traded only |
 
 Rules that keep unlike things from being compared:
 
@@ -50,7 +55,7 @@ Rules that keep unlike things from being compared:
   also unavailable, because a bar count would hide the gap.
 - **No substituted price basis.** A screen reads `AsTraded` (bars declared `Raw`) or `Adjusted`
   (bars declared `FullyAdjusted`). Bars of another or an undeclared basis leave the price metrics
-  unavailable. Price levels (`LastClose`, `TrailingDividendYield`) are refused on adjusted bars:
+  unavailable. Price levels (`LastClose`, `TrailingDividendYield`, `EarningsYield`) are refused on adjusted bars:
   their levels were set by corporate actions after the screen date.
 - **No currency conversion.** Currency-denominated thresholds name a currency. A candidate in
   another or an unknown currency has no value for that criterion.
@@ -103,6 +108,55 @@ population keeps the value and filing that selected it.
 Limits stated with every result that uses a reported fact: facts belong to the issuer (by CIK),
 not a share class, so two classes of one issuer show the same facts and per-share facts may
 describe another class; and values are as reported, in the reported unit.
+
+## Growth, ratios and earnings yield
+
+All three start from the reported fact above, so its issuer link, filing-date admission, staleness
+and refusal rules apply first. Each value carries `inputs` (every amount used, its unit, date and
+filing) and a `basis` sentence with the arithmetic; a saved screen's membership change quotes both.
+An input that cannot be matched leaves the metric unavailable with the reason.
+
+**`ReportedGrowth`** compares with the period of the same shape that ended 350 to 380 days earlier
+(`EdgarFundamentalSelection.SelectYearEarlier`).
+
+- The year-earlier value is the one most recently filed before the screen date, so a prior year
+  restated in a later filing is read as restated. The basis then gives the value first filed.
+- A zero or negative base has no growth. A missing year is not skipped.
+- Per-share and share-count amounts must come from one filing, because a split between two filings
+  would put them on different share bases. Other amounts may come from two filings; the basis says so.
+
+**`ReportedRatio`** divides `fact` by `fact.denominator`, for example a net margin
+(`NetIncomeLoss` over `Revenues`) or a return on period-end equity (`NetIncomeLoss` over the
+`Instant` balance `StockholdersEquity`).
+
+- Both must be in the same unit. The denominator covers the numerator's exact period, or is the
+  balance on its last day. A balance over a flow is refused, and quarterly flows are not annualised.
+- A zero, negative or unreported denominator leaves the ratio unavailable. So does a denominator
+  already reported for a later period than the numerator: the older ratio is not shown as the latest.
+
+**`EarningsYield`** is negative for a loss. It needs price and earnings to describe the same share:
+
+| Guard | Otherwise |
+| --- | --- |
+| Annual us-gaap EPS concept, read from a 10-K form | A foreign issuer's listing may be a depositary receipt for another number of shares |
+| Recorded as common equity in the Security Master | Issuer EPS is not a preferred share's |
+| Every other ticker on the issuer's EDGAR record is identified, and none is common stock | Reported EPS does not say which class it describes |
+| EPS currency is the trading currency | Nothing is converted |
+| No corporate action, announced or confirmed, between the fiscal year end and the screen date, other than cash distributions, renames and consents | A split or similar would put EPS and price on different share bases |
+| Latest close no older than `staleAfterDays` | The price is stale |
+
+Two gaps remain, and are stated with the result: a split missing from the Security Master is not
+detected, and the EDGAR ingest records every listed equity as `Common`, so an issuer whose only
+listed ticker is a preferred share would be read as common. The ticker list is the one current when
+the filer record was retrieved, so an issuer that has since delisted has no confirmed class.
+
+## Comparing candidates
+
+`compare` aligns two to eight candidates on common price dates. With `fundamentals` (at most 12
+`{ metric, fact }` terms) each series also carries those metrics, read exactly as a screen reads
+them, and a warning names any metric whose latest fiscal periods end on different dates. They do not
+depend on common price dates. The browser panel sends the fundamental terms of the screen's criteria
+and ranking.
 
 ## Point in time
 
@@ -299,8 +353,9 @@ Saved screens and populations are stored as JSON under
 
 ## Not yet covered
 
-- Valuation multiples that join a reported fact to a price (earnings yield, book to price): they
-  need share-class-level facts and split treatment between the period end and the screen date.
+- An earnings yield for issuers with several common share classes, depositary receipts, or a split
+  since the fiscal year end, and other valuation multiples such as book to price: they need
+  class-level facts and share counts on a known share basis.
 - Reported facts from IFRS filers' foreign-currency units compared with USD thresholds: no
   conversion is made.
 

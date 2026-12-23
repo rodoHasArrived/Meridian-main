@@ -192,19 +192,24 @@ public static partial class WorkstationEndpoints
             // Mirrors the portfolio/trading position reads used by the instrument dossier.
             "instrument-dossier-positions",
             "trading-positions", "trading-orders", "trading-fills", "trading-execution-audit", "trading-execution-blotter",
-            "trading-broker-order-discrepancies", "trading-broker-affected-runs",
+            "trading-broker-order-discrepancies", "trading-broker-affected-runs", "trading-broker-orders-awaiting-evidence",
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
             "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
-            "broker-financing-currency-totals", "broker-financing-accounts");
+            "broker-financing-currency-totals", "broker-financing-accounts",
+            // Mirrors /api/portfolio/broker-account-changes.
+            "broker-account-changes");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
+        // Mirrors /api/accounting-system/reconciliation/latest.
+        Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
+            "accounting-trial-balance-file-comparison");
         // Mirrors the family-office overview and ownership graph reads.
         Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
@@ -215,12 +220,15 @@ public static partial class WorkstationEndpoints
             "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
-            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");
+            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-class-return-periods");
+        // The ladder is also built from the retained unit registers, under the private-capital permissions.
+        Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
+            "fund-liquidity-ladder");
         Add([UserPermission.ViewDirectLending],
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,
                 UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance],
-            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "financing-cost-borrow-fee-checks", "margin-stress-results", "margin-stress-positions", "margin-stress-proposal-comparison", "accounting-statement-schedules",
+            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "financing-cost-borrow-fee-checks", "margin-stress-results", "margin-stress-positions", "margin-stress-proposal-comparison", "margin-stress-retained-comparison", "margin-stress-retained-currencies", "accounting-statement-schedules",
             "cash-transfer-positions", "cash-transfer-items", "cash-transfer-account-coverage",
             "accounting-external-gl-providers", "accounting-external-gl-mappings", "accounting-external-gl-reconciliation",
             "accounting-approval-workflows", "accounting-break-audit-differences", "close-checklist-history",

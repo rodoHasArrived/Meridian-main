@@ -271,7 +271,8 @@ export const PROMOTION_API_ENDPOINTS = {
   approve: UI_API_ROUTES.PromotionApprove,
   evaluate: "/api/promotion/evaluate",
   reject: UI_API_ROUTES.PromotionReject,
-  history: UI_API_ROUTES.PromotionHistory
+  history: UI_API_ROUTES.PromotionHistory,
+  readiness: UI_API_ROUTES.PromotionApprovalReadiness
 } as const;
 
 export const PORTFOLIO_API_ENDPOINTS = {
@@ -492,7 +493,8 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
   marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
   financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
-  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns,
+  marginStressCompare: UI_API_ROUTES.ReconciliationMarginStressCompare
 } as const;
 
 export function marginStressRunEndpoint(runId: string): string {
@@ -603,7 +605,7 @@ export const SYMBOL_API_ENDPOINTS = {
   bulkAdd: UI_API_ROUTES.SymbolsBulkAdd
 } as const;
 
-/** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
+/** Direct-lending read surface. Servicing commands are in api/loan-servicing.api.ts. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
   portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
   obligations: UI_API_ROUTES.DirectLendingObligations,

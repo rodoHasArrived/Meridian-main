@@ -6,6 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
+/// <summary>Returns only IDs inserted or reopened by this committed scan.</summary>
+public interface IIdentifierConflictRecorder
+{
+    Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct);
+}
+
 /// <summary>
 /// Detects and resolves golden record conflicts between providers for the same security.
 /// </summary>
@@ -65,7 +71,7 @@ public interface ISecurityMasterConflictService
 /// Detects identifier ambiguities where multiple providers map the same identifier to
 /// different SecurityIds.
 /// </summary>
-public sealed class SecurityMasterConflictService : ISecurityMasterConflictService
+public sealed class SecurityMasterConflictService : ISecurityMasterConflictService, IIdentifierConflictRecorder
 {
     // Cause-neutral by design: a conflict leaves the detected set when its claims stop
     // overlapping, but also when an identifier is removed, corrected to another value, or moved
@@ -200,8 +206,21 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct)
         => await RecordConflictsForProjectionsAsync([projection], ct).ConfigureAwait(false);
 
-    public async Task RecordConflictsForProjectionsAsync(
+    public async Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct)
+    {
+        var openedIds = new List<Guid>();
+        await RecordProjectionsAsync([projection], openedIds, ct).ConfigureAwait(false);
+        return openedIds;
+    }
+
+    public Task RecordConflictsForProjectionsAsync(
         IReadOnlyList<SecurityProjectionRecord> projections,
+        CancellationToken ct)
+        => RecordProjectionsAsync(projections, null, ct);
+
+    private async Task RecordProjectionsAsync(
+        IReadOnlyList<SecurityProjectionRecord> projections,
+        List<Guid>? openedIds,
         CancellationToken ct)
     {
         if (projections.Count == 0)
@@ -242,6 +261,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
                     continue;
                 }
 
+                openedIds?.Add(conflict.ConflictId);
                 newConflicts++;
                 _logger.LogWarning(
                     "Ingest-time conflict detected: {FieldPath} already assigned to security {ExistingId} (new: {NewId})",

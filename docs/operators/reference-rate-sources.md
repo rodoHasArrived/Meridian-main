@@ -2,11 +2,12 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-22
 
-Meridian connects to two public reference-rate publishers. Neither needs an account or a
+Meridian has two public reference-rate publishers built in. Neither needs an account or a
 credential, and neither is a market-data adapter: they publish official fixings, not tradable
-prices.
+prices. You can connect other exchange-rate publishers, such as another central bank, through
+configuration; see [Adding an exchange-rate publisher](#adding-an-exchange-rate-publisher).
 
 | Source | Name in requests | What it publishes | Units and convention | Used by |
 |---|---|---|---|---|
@@ -65,10 +66,28 @@ an index level from FRED is refused.
 ## FX rate sets
 
 Accounting → entity FX → **Approve a new FX rate set**. Enter the source currency, the
-destination currency and the quote date, then **Fill quote N from the ECB reference rate**. The
+destination currency and the quote date, then **Fill quote N from the ECB reference rate**. When
+more than one exchange-rate publisher is connected, choose one under **Reference rate publisher**
+first; its own description and terms appear below the choice. The
 exact rate and an evidence line (fixings used, derivation, rounding, retrieval time and response
 digest) are written into the quote. Choose the method (closing, transaction date and so on)
 yourself; the publisher's fixing does not decide it. The set is retained only when you approve it.
+
+## Adding an exchange-rate publisher
+
+No code change is needed when the publisher offers a JSON API:
+
+1. Write a definition with an `fxFixings` section, starting from
+   `config/connectors/example-rest-fx-fixings.json`. State which way round the publisher quotes
+   (`quotation`) from its documentation.
+2. Check it against responses copied from the publisher with the offline preview.
+3. Confirm the publisher's terms allow accounting use. Then add an instance under
+   `Backfill.DeclarativeConnectors` with `"PermittedUses": ["valuation"]`.
+4. Supply its secret if it needs one, and restart.
+
+The publisher then appears in the rate-set editor and in `GET /api/reference-rates/sources`. See
+[Exchange-rate fixings through configuration](../development/declarative-connectors.md#5c-exchange-rate-fixings-through-configuration)
+for every field and rule. Once two publishers are connected, API callers must name one with `source`.
 
 ## Permissions
 
@@ -85,4 +104,7 @@ yourself; the publisher's fixing does not decide it. The set is retained only wh
   part of the FX evidence text.
 - Term SOFR and other licensed term rates are not published by either source.
 - The ECB publishes no fixing for some currencies; those report "not published".
-- These sources have no retry beyond the shared HTTP policy and no rate limiting of their own.
+- The built-in sources have no retry beyond the shared HTTP policy and no rate limiting of their own.
+  A configured publisher follows the request budget in its definition.
+- Meridian does not compare publishers with each other. Two publishers can fix different rates for
+  the same date; choose the one your accounting policy names.

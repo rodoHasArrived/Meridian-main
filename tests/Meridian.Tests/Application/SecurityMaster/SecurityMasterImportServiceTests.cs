@@ -84,7 +84,8 @@ public sealed class SecurityMasterImportServiceTests
         completedSnapshot.LastCompleted.Imported.Should().Be(1);
         completedSnapshot.LastCompleted.Skipped.Should().Be(0);
         completedSnapshot.LastCompleted.Failed.Should().Be(0);
-        completedSnapshot.LastCompleted.ConflictsDetected.Should().Be(0);
+        completedSnapshot.LastCompleted.ConflictsDetected.Should().BeNull();
+        result.Rows.Single().ConflictIds.Should().BeNull();
         completedSnapshot.LastCompleted.ErrorCount.Should().Be(0);
         completedSnapshot.LastCompleted.CompletedAtUtc.Should().BeOnOrAfter(completedSnapshot.LastCompleted.StartedAtUtc);
     }
@@ -370,6 +371,45 @@ public sealed class SecurityMasterImportServiceTests
         importer.GetSnapshot().LastCompleted!.ConflictComparisonAvailable.Should().BeFalse();
         importer.GetSnapshot().ActiveImport.Should().BeNull();
         result.Errors.Should().NotContain(error => error.Contains("internal path"));
+    }
+
+    [Fact]
+    public async Task PostWriteRefreshFailure_PreservesAllOutcomesAndDistinctConflictIds()
+    {
+        var service = Substitute.For<ISecurityMasterService, ISecurityMasterImportWriter>();
+        var ids = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        var calls = 0;
+        ((ISecurityMasterImportWriter)service).CreateWithConflictsAsync(
+            Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var id = call.Arg<CreateSecurityRequest>().SecurityId;
+            return ++calls switch
+            {
+                1 => throw new SecurityMasterStreamVersionConflictException(id, 0, 1),
+                2 => new SecurityMasterCreateResult(CreateSecurityDetail(id), ids),
+                3 => throw new IOException("write unconfirmed"),
+                _ => new SecurityMasterCreateResult(CreateSecurityDetail(id), [ids[0]])
+            };
+        });
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]),
+            Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("refresh failed")));
+        var importer = new SecurityMasterImportService(service, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance, conflicts);
+        const string csv = "Ticker,Name,AssetClass,Currency,Exchange\nAAA,Alpha,Equity,USD,XNAS\nBBB,Beta,Equity,USD,XNAS\nCCC,Gamma,Equity,USD,XNAS\nDDD,Delta,Equity,USD,XNAS";
+
+        var result = await importer.ImportAsync(csv, "csv", "operator");
+
+        (result.Imported, result.Skipped, result.Failed).Should().Be((2, 1, 1));
+        result.Rows[1].SourceRowNumber.Should().Be(3);
+        result.Rows[1].ConflictIds.Should().Equal(ids);
+        result.Rows[2].ConflictIds.Should().BeNull();
+        result.ConflictComparisonAvailable.Should().BeFalse();
+        result.ConflictsDetected.Should().Be(2);
+        var completed = importer.GetSnapshot().LastCompleted!;
+        (completed.Imported, completed.Skipped, completed.Failed).Should().Be((2, 1, 1));
+        completed.ConflictsDetected.Should().Be(2);
     }
 
     [Fact]

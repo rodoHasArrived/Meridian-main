@@ -2,17 +2,17 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
 import { postEntityOperation } from "@/lib/api/entity-operations.api";
-import { resolveReferenceFxRate } from "@/lib/api/reference-rates.api";
+import { listReferenceRateSources, resolveReferenceFxRate } from "@/lib/api/reference-rates.api";
 import type { LedgerBook } from "@/types";
 import type { EntityOperationScope } from "@/types/entity-operations";
-import type { ReferenceFxResolution } from "@/types/reference-rates.types";
+import type { ReferenceFxResolution, ReferenceRateSource } from "@/types/reference-rates.types";
 import { FxRateSetEditor } from "./accounting-screen.entity-fx-rates";
 
 vi.mock("@/lib/api/entity-operations.api", async () => ({
   ...await vi.importActual<typeof import("@/lib/api/entity-operations.api")>("@/lib/api/entity-operations.api"),
   getEntityOperation: vi.fn(), postEntityOperation: vi.fn()
 }));
-vi.mock("@/lib/api/reference-rates.api", () => ({ resolveReferenceFxRate: vi.fn() }));
+vi.mock("@/lib/api/reference-rates.api", () => ({ listReferenceRateSources: vi.fn(), resolveReferenceFxRate: vi.fn() }));
 
 const book: LedgerBook = { ledgerBookId: "book-a", fundProfileId: "group", fundStructureNodeId: "entity-a", fundStructureNodeKind: "Entity",
   displayName: "Entity A primary", baseCurrency: "USD", createdAt: "2026-01-01", updatedAt: "2026-01-01", accountingBasis: "Primary", accountingPolicyId: "operating", accountingPolicyVersion: "v1" };
@@ -33,6 +33,7 @@ function enterQuote(date: string) {
 }
 
 beforeEach(() => {
+  vi.mocked(listReferenceRateSources).mockReset().mockRejectedValue(new Error("offline"));
   vi.mocked(resolveReferenceFxRate).mockReset();
   vi.mocked(postEntityOperation).mockReset();
 });
@@ -53,6 +54,29 @@ describe("FX rate set filled from the ECB reference rate", () => {
     expect(resolveReferenceFxRate).toHaveBeenCalledWith({ source: "ecb", from: "GBP", to: "USD", date: "2026-11-30" });
     expect(screen.getByLabelText("Quote 1 evidence")).toHaveValue(base.evidence);
     expect(screen.getByLabelText("Quote 1 date")).toHaveValue("2026-11-30");
+    expect(postEntityOperation).not.toHaveBeenCalled();
+  });
+
+  it("asks a configured publisher when the operator chooses it, and shows that publisher's own terms", async () => {
+    const source = (name: string, displayName: string, notes: string): ReferenceRateSource =>
+      ({ name, displayName, kind: "ExchangeRateFixings", requiresCredential: false, baseCurrency: "EUR", series: [], notes });
+    vi.mocked(listReferenceRateSources).mockResolvedValue([
+      source("acme-bank", "Bank of Acme (acme-bank)", "Daily average, noon local time."),
+      source("ecb", "European Central Bank euro reference rates", "Euro fixings."),
+      { ...source("nyfed", "New York Fed", "SOFR."), kind: "InterestRateFixings" }
+    ]);
+    vi.mocked(resolveReferenceFxRate).mockResolvedValue({ ...base, publisher: "acme-bank" });
+    renderWithRouter(<FxRateSetEditor scope={scope} previous={null} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    enterQuote("2026-11-30");
+
+    const choice = await screen.findByLabelText("Reference rate publisher");
+    expect(choice).toHaveValue("ecb");
+    expect(screen.queryByRole("option", { name: "New York Fed" })).toBeNull();
+    fireEvent.change(choice, { target: { value: "acme-bank" } });
+    expect(screen.getByText("Daily average, noon local time.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Fill quote 1 from the Bank of Acme (acme-bank) reference rate" }));
+
+    await waitFor(() => expect(resolveReferenceFxRate).toHaveBeenCalledWith({ source: "acme-bank", from: "GBP", to: "USD", date: "2026-11-30" }));
     expect(postEntityOperation).not.toHaveBeenCalled();
   });
 

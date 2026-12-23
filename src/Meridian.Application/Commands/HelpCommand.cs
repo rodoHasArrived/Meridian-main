@@ -343,7 +343,8 @@ FIRST-TIME SETUP:
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
     --setup-readiness       Which capabilities this installation can run and what to configure next
-                            (--setup-profile <id>, --setup-capabilities <id,id>, --json); read-only
+                            (--setup-profile <id>, --setup-capabilities <id,id>,
+                            --setup-page </accounting>, --json); read-only
     --feature-capabilities  Which workstation feature switches are on, which surfaces honour them, and
                             the setup readiness each feature depends on (--json); read-only
     --provider-capabilities Provider capabilities by instrument type, with credential presence

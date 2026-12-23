@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-20
 
 The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
 The evidence uses synthetic stored
@@ -369,6 +369,63 @@ there is one).
 Code: `SelectionBiasStatistics.ProbabilityOfBacktestOverfitting`,
 `StrategyBuilderResearchService.AssessOverfitting`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderOverfittingTests.cs`.
+
+## Placebo (random-timing) comparison
+
+The **Placebo** tab (`POST /api/workstation/strategy/builder/placebo`) asks whether a run's
+entry dates did better than chance: would entering the same instruments on random dates, for
+the same holding lengths, have returned as much per trade? It is a research diagnostic. It
+records nothing, is not retained, does not feed the readiness review and grants no authority
+to trade.
+
+Method:
+
+- The backtest runs once. Only closed trades are compared. Each keeps its instruments, sides,
+  leg weights and holding length.
+- The sessions are the days on which every traded instrument has a close. A trade's return over
+  a window is the sum over its legs of weight × sign × (close at the end / close at the start
+  − 1), with bought legs positive and sold legs negative. A leg's weight is its entry notional
+  over the larger of the trade's bought and sold notional, the base the run divides a trade's
+  result by. A rule decides on one close and the run fills on the next session, so the window
+  runs from the close of the session after the entry decision to the close of the session after
+  the exit decision. The move between a decision and that first close could not have been
+  captured and is left out; a trade whose exit decision falls on the last session is excluded.
+- The actual figure is the mean of that return over the trades at their real dates. One draw
+  moves every trade to a start session chosen uniformly from those that leave room for its
+  holding length and takes the same mean. The request sets the number of draws (100 to 5,000,
+  default 1,000) and the seed; the same seed and run give the same figures.
+- Both sides are priced at closes and before costs so that they are comparable. The run's own
+  mean return per trade, at its fills and after slippage and commission, is shown for reference
+  and is not part of the comparison.
+- Timing contribution is the actual mean less the mean of the draws. Whatever the instruments
+  earned by drifting is in both, so the difference is what is left after drift.
+- The p-value is one-sided: (draws at or above the actual + 1) / (draws + 1). It is never zero;
+  with 1,000 draws it cannot be lower than 1 in 1,001. Draws equal to the actual within
+  rounding (1e-12, relative to the larger of one and the actual's size) count as ties on both
+  sides.
+- Reading: "beats random timing" when the p-value is at most 0.05; "worse than random timing"
+  when the same figure for the lower tail is at most 0.05; otherwise the entry dates cannot be
+  told apart from random ones. A tie with every draw reads as the last.
+- The 5th and 95th percentiles and the median are taken by nearest rank from the sorted draws;
+  nothing is interpolated. The histogram has 20 equal-width bins from the lowest to the highest
+  draw, or one bin when the draws do not vary.
+
+Limits:
+
+- It needs at least 10 closed trades that can be priced and at least 30 sessions. With fewer
+  the study is refused with the count; no figure is reported.
+- A closed trade is left out, counted and named in a warning, never treated as a zero return,
+  when its entry or exit falls on a day without a close for every traded instrument, when it
+  exited on the day of entry, or when its entry filled nothing.
+- Capital limits, overlapping positions and costs are ignored. Trades are treated as
+  independent although they may overlap or cluster in time, which makes the spread of the draws
+  look narrower than it is.
+- A low p-value is evidence about the timing of these past trades in this sample. It is not a
+  forecast, and it is not corrected for the number of rule variants tried: read the sweep's
+  selection evidence and overfitting probability for that.
+
+Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderPlaceboStudyTests.cs`.
 
 ## Limits
 

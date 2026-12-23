@@ -35,7 +35,7 @@ public sealed record SecurityMasterCompletedImportStatus(
     int Imported,
     int Skipped,
     int Failed,
-    int ConflictsDetected,
+    int? ConflictsDetected,
     int ErrorCount,
     DateTimeOffset StartedAtUtc,
     DateTimeOffset CompletedAtUtc)

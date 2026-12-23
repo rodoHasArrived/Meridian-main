@@ -18,17 +18,19 @@ public sealed class PaperOrderEvidenceReader(IOperationalCaseHistoryStore histor
         var owned = orders.Where(record => record.EventType == "IntentClaimed" &&
             record.Data.GetValueOrDefault("runId") == runId &&
             record.Data.GetValueOrDefault("strategyVersionSha256") == version &&
-            record.Data.GetValueOrDefault("fundAccountId") == accountId.ToString("D"));
+            record.Data.GetValueOrDefault("fundAccountId") == accountId.ToString("D")).ToArray();
+        if (owned.Length == 0)
+            return [];
+
+        // Every history read verifies the whole retained chain, so read all handoffs once.
+        var receiptsByOrder = (await history.ReadAsync(
+                new OperationalCaseHistoryQuery { CaseType = OrderIntentJournal.PaperFillCaseType }, ct).ConfigureAwait(false))
+            .ToLookup(static receipt => receipt.CaseId, StringComparer.Ordinal);
         var result = new List<PaperOrderEvidence>();
         foreach (var claim in owned)
         {
             var orderId = claim.Data["orderId"];
-            var receipts = await history.ReadAsync(new OperationalCaseHistoryQuery
-            {
-                CaseId = orderId,
-                CaseType = OrderIntentJournal.PaperFillCaseType
-            }, ct).ConfigureAwait(false);
-            var fills = receipts
+            var fills = receiptsByOrder[orderId]
                 .Where(receipt => receipt.Data.GetValueOrDefault("financialAccountId") == accountId.ToString("D"))
                 .Select(static receipt => new SimulatedFillHandoff(
                     JsonSerializer.Deserialize<TradeExecutedEvent>(receipt.Data["fill"]) ??

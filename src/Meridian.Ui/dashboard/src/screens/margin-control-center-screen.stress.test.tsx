@@ -174,7 +174,7 @@ describe("MarginStressPanel", () => {
 
     await user.click(await screen.findByRole("button", { name: "Open" }));
     expect(await screen.findByRole("table", { name: "Stress results by scenario and account" })).toBeInTheDocument();
-    expect(api.getMarginStressRun).toHaveBeenCalledWith(run.runId);
+    expect(api.getMarginStressRun).toHaveBeenCalledWith(run.runId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     await user.click(screen.getByText("Scenario assumptions used in this run"));
     expect(screen.getByLabelText("Assumptions for Equity -60%")).toHaveTextContent("Short maintenance 135.25%");
     expect(screen.getByLabelText("Assumptions for Equity -20%")).toHaveTextContent("Short maintenance uses account regime default, if available");

@@ -12,6 +12,7 @@ import {
   type ProviderConnectionTemplateOption, type ProviderTemplateSetupDraft, type ProviderTemplateSetupResult,
   type SavedTemplateConnection
 } from "@/lib/api/provider-connection-templates.api";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { ProviderRoutingConnection } from "@/types";
 
 const buttonRow = "flex flex-wrap justify-end gap-2";
@@ -288,15 +289,17 @@ export function ProviderConnectionTemplatesDialog({ connections, onClose, onManu
 
 function TemplateReview({ option }: { option: ProviderConnectionTemplateOption }) {
   return <div className="grid gap-3">
-    <table className="w-full table-fixed text-left text-sm">
-      <thead className="text-xs text-muted-foreground"><tr><th className="w-2/5 px-2 py-1" scope="col">Field</th><th className="px-2 py-1" scope="col">Value to create</th></tr></thead>
-      <tbody className="divide-y divide-border/70 border-y border-border">
-        {option.reviewRows.map(row => <tr key={row.field}>
-          <th className="px-2 py-1.5 align-top font-medium" scope="row">{row.field}</th>
-          <td className="px-2 py-1.5 align-top break-words"><span aria-hidden="true" className="mr-2 text-success">+</span>{row.value}</td>
-        </tr>)}
-      </tbody>
-    </table>
+    <DenseDataTable
+      ariaLabel={`Values to create for ${option.template.name}`}
+      emptyText="No values to create"
+      maxVisibleRows={null}
+      rows={option.reviewRows}
+      getRowId={row => row.field}
+      columns={[
+        { id: "field", label: "Field", rowHeader: true, className: "w-2/5 align-top", render: row => row.field },
+        { id: "value", label: "Value to create", className: "align-top break-words", render: row => <><span aria-hidden="true" className="mr-2 text-success">+</span>{row.value}</> }
+      ]}
+    />
     <div>
       <h4 className="text-sm font-semibold">Verification checklist</h4>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">

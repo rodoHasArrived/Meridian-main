@@ -11,6 +11,14 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`Workstation/MarginStressDtos.cs` optionally carries `SourceRunId` on run requests, retained runs
+and summaries; null is omitted so legacy JSON stays compatible. A source ID selects complete
+server-retained observations, never caller-supplied balances. `MarginStressComparisonDtos.cs`
+pairs explicit reference/candidate scenarios and carries compatibility reasons plus nullable
+candidate-minus-reference account deltas. Both full result sides preserve coverage and assumptions;
+native currency totals remain separate. No scenario contract grants transaction authority. See
+[retained scenario semantics](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 The scoped retention API binds symbols, desktop policy categories, relative file names,
 byte lengths and SHA-256 digests to a single local storage root. Clients must handle an absent preview token, a stale selection
 and a warning following partial execution. A preview alone grants no storage permission.

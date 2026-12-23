@@ -61,4 +61,10 @@ public interface IDirectLendingQueryService
     Task<PersistedDirectLendingState?> LoadAggregateAsync(Guid loanId, CancellationToken ct = default);
 
     Task<LoanPortfolioSummaryDto> GetPortfolioSummaryAsync(CancellationToken ct = default);
+
+    /// <inheritdoc cref="IDirectLendingBookEvidenceReader.ReadOperationsEvidenceAsync"/>
+    Task<IReadOnlyDictionary<Guid, LoanOperationsEvidence>> ReadOperationsEvidenceAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IDirectLendingBookEvidenceReader.ReadObligationEvidenceAsync"/>
+    Task<IReadOnlyDictionary<Guid, LoanObligationEvidence>> ReadObligationEvidenceAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
 }

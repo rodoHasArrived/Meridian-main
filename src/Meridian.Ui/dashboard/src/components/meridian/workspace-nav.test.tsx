@@ -78,7 +78,7 @@ describe("WorkspaceNav", () => {
     expect(screen.queryByLabelText("Current workspace: Accounting, Available product maturity")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Accounting workspace, active section, Available product maturity")).not.toHaveAttribute("aria-current");
     // The rail lists Accounting's groups; the page itself is marked in the page's section menu.
-    expect(screen.getByLabelText("Reconciliation, current section: 3 pages")).toHaveAttribute("href", "/accounting/statement-import");
+    expect(screen.getByLabelText("Reconciliation, current section: 4 pages")).toHaveAttribute("href", "/accounting/statement-import");
     expect(screen.queryByText("Available · Current")).not.toBeInTheDocument();
     expect(screen.queryByText("Available product maturity")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Canonical route /accounting")).not.toBeInTheDocument();
@@ -192,7 +192,7 @@ describe("WorkspaceNav", () => {
     expect(accountingSections).toHaveAttribute("aria-hidden", "false");
     // Five group rows, not 17 pages, so the other workspaces stay on screen (UX Phase D).
     expect(within(accountingSections!).getAllByRole("link").map((link) => link.textContent)).toEqual(["Close", "Records", "Reconciliation", "Review", "Administration"]);
-    expect(within(accountingSections!).getByLabelText("Open Records: 7 pages, starting at Ledger explorer")).toHaveAttribute("href", "/accounting/ledger");
+    expect(within(accountingSections!).getByLabelText("Open Records: 8 pages, starting at Ledger explorer")).toHaveAttribute("href", "/accounting/ledger");
     expect(within(accountingSections!).getByLabelText("Open Close: 3 pages, starting at Close cockpit")).toHaveAttribute("href", "/accounting");
     expect(within(accountingSections!).getByLabelText("Open Review: 2 pages, starting at Exceptions")).toHaveAttribute("href", "/accounting/exceptions");
     expect(screen.getByRole("button", { name: "Collapse Accounting pages" })).toHaveAttribute("aria-expanded", "true");

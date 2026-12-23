@@ -73,6 +73,14 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+The Margin Control stress workflow can restore all assumptions and optional proposals from a
+saved run, explicitly use its frozen baseline for a revision, and compare two saved scenarios.
+The source ID and account dates remain inspectable. The comparison component renders server
+compatibility reasons and candidate-minus-reference deltas; it calculates no financial results.
+Incompatible baselines suppress every delta, unavailable values stay unavailable and model
+coverage remains visible. Account/operating-context changes invalidate pending work. See
+[the operator procedure and model limits](../../../docs/engineering/plans/retained-margin-scenario-exploration.md).
+
 Shared Security Master schedule detail interfaces live in `src/types/security-master-schedule.ts`.
 The root type barrel exports that leaf module directly; `workstation-6.ts` retains its named
 compatibility re-export. Each interface still has one declaration and no runtime behavior changes.
@@ -1040,6 +1048,13 @@ shell ignores those keys when deciding whether the page changed. The order ticke
 new tab with the draft as a trade to try. See the
 [operator guide](../../../docs/operators/holdings-loss-study.md).
 
+Portfolio → **What if the market moves** (`portfolio-scenario.tsx`) posts to
+`POST /api/portfolio/scenario` and shows the host's change in value, its causes, the price and
+volatility grid and the move that reaches a chosen loss. Inputs live in the `scenario*` query keys. It
+and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and reopens a study from the
+address. The browser parses text and does no pricing. See the
+[operator guide](../../../docs/operators/holdings-scenario.md).
+
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
@@ -1129,9 +1144,9 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
-- `components/meridian/nav-trend-chart.tsx` draws ledger NAV at the last 12 month-ends above the NAV
-  comparison, and securities exposure (long, short, gross) when the ledger holds any, each with a
-  data table. Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
+- `components/meridian/nav-trend-chart.tsx` shows prior month-ends and the latest as-of date
+  returned for ledger NAV and securities exposure. Incomplete exposure series use a table
+  with missing amounts marked "Not available". Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
 
 Rendering (UX Phase F):
 - The SVG charts measure their box with `useChartSize` (`components/charts/use-chart-size.ts`) and

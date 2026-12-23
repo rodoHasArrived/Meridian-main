@@ -1,0 +1,111 @@
+using FluentAssertions;
+using Meridian.Contracts.Workstation;
+using Meridian.Risk.Scenarios;
+using Xunit;
+
+namespace Meridian.Tests.Risk;
+
+/// <summary>
+/// Independent store instances must not replace a previously retained analysis, including when
+/// publication of the same identity races. These are synthetic analysis artifacts, not accounts.
+/// </summary>
+public sealed class MarginStressRunStoreConcurrencyTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-stress-publication-{Guid.NewGuid():N}");
+    private const string RunId = "7af40000000000000000000000000001";
+
+    [Fact]
+    public async Task SaveAsync_ConcurrentWritersWithTheSameRunIdentity_PublishesExactlyOneCompleteArtifact()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var firstStore = new MarginStressRunStore(_root);
+        var secondStore = new MarginStressRunStore(_root);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new[]
+        {
+            AttemptAsync(firstStore, Record("first scenario revision")),
+            AttemptAsync(secondStore, Record("second scenario revision"))
+        };
+        start.SetResult();
+
+        var accepted = await Task.WhenAll(attempts).WaitAsync(timeout.Token);
+
+        accepted.Count(value => value).Should().Be(1, "retained run identity has one publication winner");
+        accepted.Count(value => !value).Should().Be(1);
+        var retained = await new MarginStressRunStore(_root).GetAsync(RunId, timeout.Token).WaitAsync(timeout.Token);
+        retained.Should().NotBeNull();
+        retained!.Run.Note.Should().Be(accepted[0] ? "first scenario revision" : "second scenario revision");
+        retained.Run.RunId.Should().Be(RunId);
+        retained.Owners.Should().Equal(new MarginStressRunOwner("synthetic-fund", "synthetic-provider", "synthetic-account"));
+        var files = Directory.GetFiles(Path.Combine(_root, "risk", "margin-stress-runs"));
+        files.Should().ContainSingle().Which.Should().EndWith($"{RunId}.json");
+
+        async Task<bool> AttemptAsync(MarginStressRunStore store, MarginStressRunRecord record)
+        {
+            await start.Task.WaitAsync(timeout.Token);
+            try
+            {
+                await store.SaveAsync(record, timeout.Token).WaitAsync(timeout.Token);
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_ExistingRunIdentity_RefusesReplacementAndPreservesExactBytes()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await new MarginStressRunStore(_root).SaveAsync(Record("original"), timeout.Token).WaitAsync(timeout.Token);
+        var path = Path.Combine(_root, "risk", "margin-stress-runs", $"{RunId}.json");
+        var original = await File.ReadAllBytesAsync(path, timeout.Token);
+
+        var act = () => new MarginStressRunStore(_root).SaveAsync(Record("replacement"), timeout.Token).WaitAsync(timeout.Token);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        (await File.ReadAllBytesAsync(path, timeout.Token)).Should().Equal(original);
+        (await new MarginStressRunStore(_root).GetAsync(RunId, timeout.Token).WaitAsync(timeout.Token))!
+            .Run.Note.Should().Be("original");
+    }
+
+    [Fact]
+    public async Task SaveAsync_CancelledBeforePublication_LeavesNoRetainedRunOrTemporaryArtifact()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var store = new MarginStressRunStore(_root);
+
+        var act = () => store.SaveAsync(Record("cancelled"), cancelled.Token).WaitAsync(timeout.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        (await store.GetAsync(RunId, timeout.Token).WaitAsync(timeout.Token)).Should().BeNull();
+        if (Directory.Exists(_root))
+            Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    private static MarginStressRunRecord Record(string note)
+        => new(new MarginStressRunDto(
+            RunId: RunId,
+            ExecutedAtUtc: new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero),
+            ExecutedBy: "synthetic-analyst",
+            ModelId: LinearAccountStressModel.ModelId,
+            ModelVersion: LinearAccountStressModel.ModelVersion,
+            Retained: true,
+            Note: note,
+            Baselines: [],
+            Scenarios: [],
+            Methodology: [],
+            Limitations: [],
+            AuthorityNote: "Synthetic analysis-store publication fixture; no financial authority."),
+            [new MarginStressRunOwner("synthetic-fund", "synthetic-provider", "synthetic-account")]);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+}

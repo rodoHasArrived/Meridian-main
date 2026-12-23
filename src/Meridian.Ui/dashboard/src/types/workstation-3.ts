@@ -866,6 +866,9 @@ export interface AccountingSystemReconciliationSummary {
   totalExternalCreditsExact?: string | null;
   totalMeridianDebitsExact?: string | null;
   totalMeridianCreditsExact?: string | null;
+  /** The certified mapping profile that paired accounts; null when they were paired by code only. */
+  appliedMappingProfileId?: string | null;
+  mappedAccountCount?: number;
   postingEnabled: boolean;
   postingDisabledReason: string;
   rows: AccountingSystemReconciliationRow[];

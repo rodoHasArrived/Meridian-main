@@ -1,5 +1,6 @@
 // External GL / accounting-system reconciliation panel, extracted from accounting-screen.tsx.
 import { BookCheck, RefreshCcw } from "lucide-react";
+import { Link } from "react-router-dom";
 import { formatCurrency as formatCurrencyAmount, formatUnknownCurrencyAmount, formatUtcDate, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { DesignSystemStatus } from "@/design-system/status";
@@ -9,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { cn } from "@/lib/utils";
+import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type { AccountingSystemImportDetail, AccountingSystemReconciliationEvidencePackage, ExternalGlExportPackage, ExternalGlExportPackageManifest, ExternalGlMappingProfile, AccountingSystemProvider, AccountingSystemReconciliationSummary } from "@/types";
 import { AccountingValue } from "@/screens/accounting-screen.accounting-value";
 
@@ -62,20 +64,25 @@ function presentExternalGlState(value: string | null | undefined, fallback = "No
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : fallback;
 }
 
+/** Built-in sample ledgers are registered on every host so the workflow can be tried without a connection. */
+function isSampleExternalGlProvider(providerId: string | null | undefined): boolean {
+  return Boolean(providerId && /-fixture$/i.test(providerId));
+}
+
 function presentExternalGlProviderName(displayName: string): string {
-  return displayName.replace(/\s+fixture\b/gi, " import");
+  return displayName.replace(/\s+fixture\b/gi, " sample data");
 }
 
 function presentExternalGlProviderEvidenceLabel(displayName: string): string {
   return /\s+fixture\b/i.test(displayName)
-    ? `Imported ${displayName.replace(/\s+fixture\b/gi, "")} evidence`
-    : `${presentExternalGlProviderName(displayName)} evidence`;
+    ? presentExternalGlProviderName(displayName)
+    : `${displayName} evidence`;
 }
 
 function presentExternalGlProviderStatus(value: string): string {
   const normalized = value.trim().toLowerCase();
   if (normalized.includes("fixture") && normalized.includes("import")) {
-    return "Read-only import ready";
+    return "Sample data";
   }
   if (normalized.includes("oauth") && normalized.includes("planned")) {
     return "Direct connection unavailable";
@@ -149,6 +156,7 @@ export function AccountingSystemReconciliationPanel({
     ?? providers.find((provider) => provider.providerId === "quickbooks-fixture")
     ?? providers[0]
     ?? null;
+  const showsSampleData = isSampleExternalGlProvider(reconciliation?.providerId ?? importDetail?.summary.providerId);
   const quickBooksProvider = providers.find((provider) => provider.providerId === "quickbooks");
   const selectedCompanyLabel = activeProvider?.connection?.companyName ?? activeProvider?.connection?.companyId ?? null;
   const rows = reconciliation?.rows ?? [];
@@ -202,7 +210,9 @@ export function AccountingSystemReconciliationPanel({
               {activeProvider ? presentExternalGlProviderEvidenceLabel(activeProvider.displayName) : "External GL evidence"}
             </CardTitle>
             <CardDescription className="mt-1">
-              Imported provider records are reconciliation evidence for Meridian's ledger.
+              {showsSampleData
+                ? "Built-in sample figures that show how the comparison works."
+                : "Imported provider records are reconciliation evidence for Meridian's ledger."}
             </CardDescription>
             {selectedCompanyLabel ? (
               <div className="mt-2 text-xs text-muted-foreground">
@@ -211,8 +221,9 @@ export function AccountingSystemReconciliationPanel({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {activeProvider ? <Badge variant="success">{presentExternalGlProviderStatus(activeProvider.statusLabel)}</Badge> : null}
+            {activeProvider ? <Badge variant={showsSampleData ? "warning" : "success"}>{showsSampleData ? "Sample data" : presentExternalGlProviderStatus(activeProvider.statusLabel)}</Badge> : null}
             {quickBooksProvider && quickBooksProvider !== activeProvider ? <Badge variant="outline">{presentExternalGlProviderStatus(quickBooksProvider.statusLabel)}</Badge> : null}
+            <Button asChild size="sm" variant="outline"><Link to={WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile}>Use a trial balance file</Link></Button>
             <Button asChild size="sm" variant="outline"><a href="#external-gl-posting">Review journal posting</a></Button>
             <Button size="sm" variant="outline" onClick={onRefresh} disabled={loading} busy={loading} busyLabel="Refreshing GL evidence">
               <RefreshCcw className={cn("h-3.5 w-3.5", loading && "animate-spin")} aria-hidden="true" />
@@ -224,6 +235,10 @@ export function AccountingSystemReconciliationPanel({
       <CardContent className="space-y-3 p-3">
         {error ? (
           <StatusBanner tone="danger" role="alert" title={error} />
+        ) : null}
+        {showsSampleData ? (
+          <StatusBanner tone="warning" title="These are sample figures, not your accounting records"
+            detail={<>QuickBooks is not connected, so the external balances below are made up. Do not rely on their matches or breaks. Connect it in <Link className="underline" to={WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems}>Settings</Link>, or compare a <Link className="underline" to={WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile}>trial balance file</Link>.</>} />
         ) : null}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <AccountingValue label="Import state" value={presentExternalGlState(importDetail?.summary.state, loading ? "Loading" : "Not loaded")} />
@@ -302,7 +317,7 @@ export function AccountingSystemReconciliationPanel({
               <div className="border-b border-border/70 bg-secondary/35 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-muted-foreground">
-                    Cash reconciliation - broker statement vs. ledger
+                    External GL trial balance vs. Meridian ledger
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Badge variant="success">{reconciliation.matchedCount} matched</Badge>
@@ -318,9 +333,9 @@ export function AccountingSystemReconciliationPanel({
                   getSearchText={(row) => `${row.accountName} ${row.accountCode} ${row.status} ${row.currency}`}
                   ariaLabel="External GL reconciliation rows" emptyText="No External GL reconciliation rows."
                   columns={[
-                    { id: "statement", label: "Statement", render: (row) => <><div className="font-semibold">{row.accountName}</div><div className="font-mono text-xs text-muted-foreground">{row.accountCode}</div></>, exportValue: (row) => row.accountName },
-                    { id: "statement-debit", label: "Statement debit", align: "right", render: (row) => formatGlAmount(row.externalDebit, row.currency), exportValue: (row) => row.externalDebit },
-                    { id: "statement-credit", label: "Statement credit", align: "right", render: (row) => formatGlAmount(row.externalCredit, row.currency), exportValue: (row) => row.externalCredit },
+                    { id: "statement", label: "External GL", render: (row) => <><div className="font-semibold">{row.accountName}</div><div className="font-mono text-xs text-muted-foreground">{row.accountCode}</div></>, exportValue: (row) => row.accountName },
+                    { id: "statement-debit", label: "External debit", align: "right", render: (row) => formatGlAmount(row.externalDebit, row.currency), exportValue: (row) => row.externalDebit },
+                    { id: "statement-credit", label: "External credit", align: "right", render: (row) => formatGlAmount(row.externalCredit, row.currency), exportValue: (row) => row.externalCredit },
                     { id: "ledger", label: "Ledger", render: (row) => <><div>{row.accountName}</div><div className="text-xs text-muted-foreground">Meridian ledger · {row.accountCode}</div></>, exportValue: (row) => row.accountCode },
                     { id: "ledger-debit", label: "Ledger debit", align: "right", render: (row) => formatGlAmount(row.meridianDebit, row.currency), exportValue: (row) => row.meridianDebit },
                     { id: "ledger-credit", label: "Ledger credit", align: "right", render: (row) => formatGlAmount(row.meridianCredit, row.currency), exportValue: (row) => row.meridianCredit },
@@ -352,7 +367,7 @@ export function AccountingSystemReconciliationPanel({
                 ) : null}
               </TechnicalDetails>
               <div className="grid gap-3 border-t border-border/80 bg-secondary/30 px-4 py-3 text-sm sm:grid-cols-[1fr_1fr_auto]">
-                <AccountingValue label="Statement balance" value={formatGlAmount(statementBalance, rows[0]?.currency ?? null)} />
+                <AccountingValue label="External GL balance" value={formatGlAmount(statementBalance, rows[0]?.currency ?? null)} />
                 <AccountingValue label="Ledger balance" value={formatGlAmount(ledgerBalance, rows[0]?.currency ?? null)} />
                 <div className="flex items-center justify-start sm:justify-end">
                   <Badge variant={reconciliationCleared ? "success" : "warning"} dot>
@@ -681,7 +696,7 @@ function buildExternalGlExportSafeguards(
   ];
 }
 
-/** A GL amount in its statement currency; with none retained the amount renders bare, never as USD. */
+/** A GL amount in its source currency; with none retained the amount renders bare, never as USD. */
 function formatGlAmount(value: number, currency: string | null): string {
   return currency?.trim() ? formatCurrencyAmount(value, { currency }) : formatUnknownCurrencyAmount(value);
 }

@@ -188,7 +188,12 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
         => _operationsStore.GetReconciliationExceptionsAsync(ct);
 
     public Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, ResolveReconciliationExceptionRequest request, CancellationToken ct = default)
-        => _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return DirectLendingServiceSupport.ValidateExceptionResolution(request) is { } invalid
+            ? throw new DirectLendingCommandException(invalid)
+            : _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    }
 
     public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default)
         => _operationsStore.GetServicerBatchAsync(batchId, ct);
@@ -227,38 +232,42 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
 
         var summaries = new List<LoanSummaryDto>(loanIds.Count);
         var collateral = new List<CollateralDto>();
-        foreach (var loanId in loanIds)
+        foreach (var ids in loanIds.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            // The narrow servicing projection omits collateral. Read the retained
-            // aggregate so balances and appraisals come from the same stored version.
-            var aggregate = await LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
-            if (aggregate is null)
+            var stored = await _stateStore.LoadManyAsync(ids, ct).ConfigureAwait(false);
+            foreach (var loanId in ids)
             {
-                continue;
+                // The narrow servicing projection omits collateral. Read the retained
+                // aggregate so balances and appraisals come from the same stored version.
+                var aggregate = stored.GetValueOrDefault(loanId) ?? await LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
+                if (aggregate is null)
+                {
+                    continue;
+                }
+
+                var contract = aggregate.Contract;
+                var servicing = aggregate.Servicing;
+                collateral.AddRange(servicing.Collateral ?? []);
+
+                summaries.Add(new LoanSummaryDto(
+                    loanId,
+                    contract.FacilityName,
+                    contract.Borrower.BorrowerId,
+                    contract.Borrower.BorrowerName,
+                    contract.Status,
+                    contract.CurrentTerms.BaseCurrency,
+                    contract.CurrentTerms.CommitmentAmount,
+                    servicing.Balances.PrincipalOutstanding,
+                    servicing.Balances.InterestAccruedUnpaid,
+                    servicing.Balances.PenaltyAccruedUnpaid,
+                    servicing.AvailableToDraw,
+                    contract.CurrentTerms.OriginationDate,
+                    contract.CurrentTerms.MaturityDate,
+                    servicing.LastAccrualDate,
+                    servicing.LastPaymentDate,
+                    servicing.Balances.PrepaidInterest,
+                    servicing.Balances.UnappliedCash));
             }
-
-            var contract = aggregate.Contract;
-            var servicing = aggregate.Servicing;
-            collateral.AddRange(servicing.Collateral ?? []);
-
-            summaries.Add(new LoanSummaryDto(
-                loanId,
-                contract.FacilityName,
-                contract.Borrower.BorrowerId,
-                contract.Borrower.BorrowerName,
-                contract.Status,
-                contract.CurrentTerms.BaseCurrency,
-                contract.CurrentTerms.CommitmentAmount,
-                servicing.Balances.PrincipalOutstanding,
-                servicing.Balances.InterestAccruedUnpaid,
-                servicing.Balances.PenaltyAccruedUnpaid,
-                servicing.AvailableToDraw,
-                contract.CurrentTerms.OriginationDate,
-                contract.CurrentTerms.MaturityDate,
-                servicing.LastAccrualDate,
-                servicing.LastPaymentDate,
-                servicing.Balances.PrepaidInterest,
-                servicing.Balances.UnappliedCash));
         }
 
         return LoanPortfolioSummaryBuilder.Build(summaries, collateral);

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Ledger;
 using Npgsql;
 
@@ -15,16 +16,22 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
 
     private readonly DirectLendingOptions _options;
     private readonly ITransactionalLedgerJournalStore? _ledgerJournalStore;
+    private readonly IFundScopeTenantAccessor? _tenantAccessor;
 
     public PostgresDirectLendingStateStore(
         DirectLendingOptions options,
-        ILedgerJournalStore? ledgerJournalStore = null)
+        ILedgerJournalStore? ledgerJournalStore = null,
+        IFundScopeTenantAccessor? tenantAccessor = null)
     {
+        _tenantAccessor = tenantAccessor;
         _options = options;
         _ledgerJournalStore = ledgerJournalStore as ITransactionalLedgerJournalStore;
     }
 
     public async Task<LoanContractDetailDto?> LoadContractProjectionAsync(Guid loanId, CancellationToken ct = default)
+        => (await LoadContractProjectionsAsync([loanId], ct).ConfigureAwait(false)).GetValueOrDefault(loanId);
+
+    public async Task<IReadOnlyDictionary<Guid, LoanContractDetailDto>> LoadContractProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -38,75 +45,85 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    effective_date,
                    activation_date,
                    close_date,
-                   current_terms_version
+                   current_terms_version,
+                   loan_id
             from {Qualified("loan_contract")}
-            where loan_id = @loan_id;
+            where loan_id = any(@loan_ids);
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
+        command.Parameters.AddWithValue("loan_ids", loanIds.ToArray());
 
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        // The current terms live in their own table, so they are filled in from it below.
+        var headers = new List<LoanContractDetailDto>();
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
-            return null;
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                headers.Add(new LoanContractDetailDto(
+                    reader.GetGuid(9),
+                    reader.GetString(0),
+                    new BorrowerInfoDto(
+                        reader.GetGuid(1),
+                        reader.GetString(2),
+                        reader.IsDBNull(3) ? null : reader.GetGuid(3)),
+                    ParseEnum<LoanStatus>(reader.GetString(4)),
+                    DateOnly.FromDateTime(reader.GetDateTime(5)),
+                    reader.IsDBNull(6) ? null : DateOnly.FromDateTime(reader.GetDateTime(6)),
+                    reader.IsDBNull(7) ? null : DateOnly.FromDateTime(reader.GetDateTime(7)),
+                    reader.GetInt32(8),
+                    CurrentTerms: null!,
+                    TermsVersions: []));
+            }
         }
 
-        var facilityName = reader.GetString(0);
-        var borrower = new BorrowerInfoDto(
-            reader.GetGuid(1),
-            reader.GetString(2),
-            reader.IsDBNull(3) ? null : reader.GetGuid(3));
-        var status = ParseEnum<LoanStatus>(reader.GetString(4));
-        var effectiveDate = DateOnly.FromDateTime(reader.GetDateTime(5));
-        DateOnly? activationDate = reader.IsDBNull(6) ? null : DateOnly.FromDateTime(reader.GetDateTime(6));
-        DateOnly? closeDate = reader.IsDBNull(7) ? null : DateOnly.FromDateTime(reader.GetDateTime(7));
-        var currentTermsVersion = reader.GetInt32(8);
-        await reader.CloseAsync().ConfigureAwait(false);
-
-        var termsVersions = await LoadTermsVersionProjectionsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
-        var currentTerms = termsVersions.FirstOrDefault(item => item.VersionNumber == currentTermsVersion)?.Terms;
-        if (currentTerms is null)
+        var contracts = new Dictionary<Guid, LoanContractDetailDto>(headers.Count);
+        if (headers.Count == 0)
         {
-            return null;
+            return contracts;
         }
 
-        return new LoanContractDetailDto(
-            loanId,
-            facilityName,
-            borrower,
-            status,
-            effectiveDate,
-            activationDate,
-            closeDate,
-            currentTermsVersion,
-            currentTerms,
-            termsVersions);
+        var termsByLoan = await LoadTermsVersionProjectionsCoreAsync(
+            connection, headers.Select(static header => header.LoanId).ToArray(), ct).ConfigureAwait(false);
+        foreach (var header in headers)
+        {
+            var termsVersions = termsByLoan[header.LoanId];
+            var currentTerms = termsVersions.FirstOrDefault(item => item.VersionNumber == header.CurrentTermsVersion)?.Terms;
+            if (currentTerms is not null)
+            {
+                contracts[header.LoanId] = header with { CurrentTerms = currentTerms, TermsVersions = termsVersions };
+            }
+        }
+
+        return contracts;
     }
 
     public async Task<IReadOnlyList<LoanTermsVersionDto>> LoadTermsVersionProjectionsAsync(Guid loanId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await LoadTermsVersionProjectionsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
+        return (await LoadTermsVersionProjectionsCoreAsync(connection, [loanId], ct).ConfigureAwait(false))[loanId];
     }
 
     public async Task<IReadOnlyList<DrawdownLotDto>> LoadDrawdownLotProjectionsAsync(Guid loanId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await LoadDrawdownLotsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
+        return (await LoadDrawdownLotsCoreAsync(connection, [loanId], ct).ConfigureAwait(false))[loanId];
     }
 
     public async Task<IReadOnlyList<ServicingRevisionDto>> LoadServicingRevisionProjectionsAsync(Guid loanId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await LoadServicingRevisionsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
+        return (await LoadServicingRevisionsCoreAsync(connection, [loanId], ct).ConfigureAwait(false))[loanId];
     }
 
     public async Task<IReadOnlyList<DailyAccrualEntryDto>> LoadAccrualEntryProjectionsAsync(Guid loanId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await LoadAccrualEntriesCoreAsync(connection, loanId, ct).ConfigureAwait(false);
+        return (await LoadAccrualEntriesCoreAsync(connection, [loanId], ct).ConfigureAwait(false))[loanId];
     }
 
     public async Task<LoanServicingStateDto?> LoadServicingProjectionAsync(Guid loanId, CancellationToken ct = default)
+        => (await LoadServicingProjectionsAsync([loanId], ct).ConfigureAwait(false)).GetValueOrDefault(loanId);
+
+    public async Task<IReadOnlyDictionary<Guid, LoanServicingStateDto>> LoadServicingProjectionsAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -129,72 +146,80 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    last_pik_capitalization_date,
                    prepaid_interest,
                    unapplied_cash,
-                   state.servicing_json::text
+                   state.servicing_json::text,
+                   projection.loan_id
             from {Qualified("loan_servicing_projection")} projection
             join {Qualified("loan_state")} state on state.loan_id = projection.loan_id
-            where projection.loan_id = @loan_id;
+            where projection.loan_id = any(@loan_ids);
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
+        command.Parameters.AddWithValue("loan_ids", loanIds.ToArray());
 
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        // Lots, revisions, accruals, resets and capitalizations live in their own tables, so they are
+        // filled in from those below.
+        var headers = new List<LoanServicingStateDto>();
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
-            return null;
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var loanId = reader.GetGuid(18);
+                var retained = JsonSerializer.Deserialize<LoanServicingStateDto>(reader.GetString(17), JsonOptions)
+                    ?? throw new InvalidOperationException($"Unable to deserialize direct-lending servicing state for {loanId}.");
+                headers.Add(new LoanServicingStateDto(
+                    loanId,
+                    ParseEnum<LoanStatus>(reader.GetString(0)),
+                    reader.GetDecimal(1),
+                    reader.GetDecimal(2),
+                    reader.GetDecimal(3),
+                    new OutstandingBalancesDto(
+                        reader.GetDecimal(4),
+                        reader.GetDecimal(5),
+                        reader.GetDecimal(6),
+                        reader.GetDecimal(7),
+                        reader.GetDecimal(8),
+                        PrepaidInterest: reader.GetDecimal(15),
+                        UnappliedCash: reader.GetDecimal(16)),
+                    DrawdownLots: [],
+                    ParseNullableJson<RateResetDto>(reader.IsDBNull(9) ? null : reader.GetString(9)),
+                    reader.IsDBNull(10) ? null : DateOnly.FromDateTime(reader.GetDateTime(10)),
+                    reader.IsDBNull(11) ? null : DateOnly.FromDateTime(reader.GetDateTime(11)),
+                    reader.GetInt64(12),
+                    RevisionHistory: [],
+                    AccrualEntries: [],
+                    Collateral: retained.Collateral,
+                    UnamortizedDiscount: retained.UnamortizedDiscount,
+                    UnamortizedPremium: retained.UnamortizedPremium,
+                    IsPikToggled: retained.IsPikToggled,
+                    PikInterestAccruedUnpaid: reader.GetDecimal(13),
+                    LastPikCapitalizationDate: reader.IsDBNull(14) ? null : DateOnly.FromDateTime(reader.GetDateTime(14))));
+            }
         }
 
-        var status = ParseEnum<LoanStatus>(reader.GetString(0));
-        var currentCommitment = reader.GetDecimal(1);
-        var totalDrawn = reader.GetDecimal(2);
-        var availableToDraw = reader.GetDecimal(3);
-        var balances = new OutstandingBalancesDto(
-            reader.GetDecimal(4),
-            reader.GetDecimal(5),
-            reader.GetDecimal(6),
-            reader.GetDecimal(7),
-            reader.GetDecimal(8),
-            PrepaidInterest: reader.GetDecimal(15),
-            UnappliedCash: reader.GetDecimal(16));
-        var currentRateReset = ParseNullableJson<RateResetDto>(reader.IsDBNull(9) ? null : reader.GetString(9));
-        DateOnly? lastAccrualDate = reader.IsDBNull(10) ? null : DateOnly.FromDateTime(reader.GetDateTime(10));
-        DateOnly? lastPaymentDate = reader.IsDBNull(11) ? null : DateOnly.FromDateTime(reader.GetDateTime(11));
-        var servicingRevision = reader.GetInt64(12);
-        var pikInterestAccruedUnpaid = reader.GetDecimal(13);
-        DateOnly? lastPikCapitalizationDate = reader.IsDBNull(14) ? null : DateOnly.FromDateTime(reader.GetDateTime(14));
-        var retained = JsonSerializer.Deserialize<LoanServicingStateDto>(reader.GetString(17), JsonOptions)
-            ?? throw new InvalidOperationException($"Unable to deserialize direct-lending servicing state for {loanId}.");
-        await reader.CloseAsync().ConfigureAwait(false);
+        if (headers.Count == 0)
+        {
+            return new Dictionary<Guid, LoanServicingStateDto>();
+        }
 
-        var drawdownLots = await LoadDrawdownLotsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
-        var revisions = await LoadServicingRevisionsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
-        var accrualEntries = await LoadAccrualEntriesCoreAsync(connection, loanId, ct).ConfigureAwait(false);
-        var rateResetHistory = await LoadRateResetHistoryCoreAsync(connection, loanId, ct).ConfigureAwait(false);
-        var pikCapitalizations = await LoadPikCapitalizationsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
+        var found = headers.Select(static header => header.LoanId).ToArray();
+        var drawdownLots = await LoadDrawdownLotsCoreAsync(connection, found, ct).ConfigureAwait(false);
+        var revisions = await LoadServicingRevisionsCoreAsync(connection, found, ct).ConfigureAwait(false);
+        var accrualEntries = await LoadAccrualEntriesCoreAsync(connection, found, ct).ConfigureAwait(false);
+        var rateResets = await LoadRateResetHistoryCoreAsync(connection, found, ct).ConfigureAwait(false);
+        var pikCapitalizations = await LoadPikCapitalizationsCoreAsync(connection, found, ct).ConfigureAwait(false);
 
-        return new LoanServicingStateDto(
-            loanId,
-            status,
-            currentCommitment,
-            totalDrawn,
-            availableToDraw,
-            balances,
-            drawdownLots,
-            currentRateReset,
-            lastAccrualDate,
-            lastPaymentDate,
-            servicingRevision,
-            revisions,
-            accrualEntries,
-            Collateral: retained.Collateral,
-            UnamortizedDiscount: retained.UnamortizedDiscount,
-            UnamortizedPremium: retained.UnamortizedPremium,
-            IsPikToggled: retained.IsPikToggled,
-            PikInterestAccruedUnpaid: pikInterestAccruedUnpaid,
-            LastPikCapitalizationDate: lastPikCapitalizationDate,
-            RateResetHistory: rateResetHistory.Count == 0 ? null : rateResetHistory,
-            PikCapitalizations: pikCapitalizations.Count == 0 ? null : pikCapitalizations);
+        return headers.ToDictionary(static header => header.LoanId, header => header with
+        {
+            DrawdownLots = drawdownLots[header.LoanId],
+            RevisionHistory = revisions[header.LoanId],
+            AccrualEntries = accrualEntries[header.LoanId],
+            RateResetHistory = rateResets[header.LoanId] is { Count: > 0 } resets ? resets : null,
+            PikCapitalizations = pikCapitalizations[header.LoanId] is { Count: > 0 } capitalizations ? capitalizations : null
+        });
     }
 
     public async Task<PersistedDirectLendingState?> LoadAsync(Guid loanId, CancellationToken ct = default)
+        => (await LoadManyAsync([loanId], ct).ConfigureAwait(false)).GetValueOrDefault(loanId);
+
+    public async Task<IReadOnlyDictionary<Guid, PersistedDirectLendingState>> LoadManyAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -202,28 +227,32 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             $"""
             select aggregate_version,
                    contract_json::text,
-                   servicing_json::text
+                   servicing_json::text,
+                   loan_id
             from {Qualified("loan_state")}
-            where loan_id = @loan_id;
+            where loan_id = any(@loan_ids);
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
+        command.Parameters.AddWithValue("loan_ids", loanIds.ToArray());
 
+        var states = new Dictionary<Guid, PersistedDirectLendingState>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            return null;
+            var loanId = reader.GetGuid(3);
+            var contract = JsonSerializer.Deserialize<LoanContractDetailDto>(reader.GetString(1), JsonOptions)
+                ?? throw new InvalidOperationException($"Unable to deserialize direct-lending contract state for {loanId}.");
+            var servicing = JsonSerializer.Deserialize<LoanServicingStateDto>(reader.GetString(2), JsonOptions)
+                ?? throw new InvalidOperationException($"Unable to deserialize direct-lending servicing state for {loanId}.");
+            states[loanId] = new PersistedDirectLendingState(loanId, reader.GetInt64(0), contract, servicing);
         }
 
-        var aggregateVersion = reader.GetInt64(0);
-        var contract = JsonSerializer.Deserialize<LoanContractDetailDto>(reader.GetString(1), JsonOptions)
-            ?? throw new InvalidOperationException($"Unable to deserialize direct-lending contract state for {loanId}.");
-        var servicing = JsonSerializer.Deserialize<LoanServicingStateDto>(reader.GetString(2), JsonOptions)
-            ?? throw new InvalidOperationException($"Unable to deserialize direct-lending servicing state for {loanId}.");
-
-        return new PersistedDirectLendingState(loanId, aggregateVersion, contract, servicing);
+        return states;
     }
 
     public async Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetHistoriesAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<LoanEventLineageDto>>> GetHistoriesAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -240,18 +269,14 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    correlation_id,
                    command_id,
                    source_system,
-                   replay_flag
+                   replay_flag,
+                   loan_id
             from {Qualified("loan_event")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by aggregate_version;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<LoanEventLineageDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new LoanEventLineageDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 12,
+            static reader => new LoanEventLineageDto(
                 reader.GetGuid(0),
                 reader.GetInt64(1),
                 reader.GetString(2),
@@ -263,10 +288,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 reader.IsDBNull(8) ? null : reader.GetGuid(8),
                 reader.IsDBNull(9) ? null : reader.GetGuid(9),
                 reader.IsDBNull(10) ? null : reader.GetString(10),
-                reader.GetBoolean(11)));
-        }
-
-        return results;
+                reader.GetBoolean(11)), ct).ConfigureAwait(false);
     }
 
     public async Task SaveStateAsync(
@@ -983,6 +1005,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         }
     }
 
+    /// <summary>
+    /// Makes the loan's accrual projection equal to <paramref name="accrualEntries"/> in two
+    /// commands. Only rows that were removed or changed are deleted, and only missing rows are
+    /// inserted, so a daily accrual writes one row instead of the loan's whole history.
+    /// </summary>
     private async Task ReplaceAccrualEntriesAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -990,54 +1017,109 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         IReadOnlyList<DailyAccrualEntryDto> accrualEntries,
         CancellationToken ct)
     {
+        // The casts round exactly as storing into the column does, so an unchanged row compares equal.
+        const string incoming =
+            """
+            select accrual_entry_id,
+                   accrual_date,
+                   interest_amount::numeric(24,8) as interest_amount,
+                   commitment_fee_amount::numeric(24,8) as commitment_fee_amount,
+                   penalty_amount::numeric(24,8) as penalty_amount,
+                   annual_rate_applied::numeric(18,8) as annual_rate_applied,
+                   recorded_at,
+                   pik_interest_amount::numeric(24,8) as pik_interest_amount,
+                   pik_capitalization_deferred,
+                   row_number() over (partition by accrual_entry_id) as occurrence
+            from unnest(
+                @accrual_entry_ids, @accrual_dates, @interest_amounts, @commitment_fee_amounts,
+                @penalty_amounts, @annual_rates_applied, @recorded_ats, @pik_interest_amounts,
+                @pik_capitalizations_deferred)
+                as source(
+                    accrual_entry_id, accrual_date, interest_amount, commitment_fee_amount,
+                    penalty_amount, annual_rate_applied, recorded_at, pik_interest_amount,
+                    pik_capitalization_deferred)
+            """;
+
         await using (var delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
-            delete.CommandText = $"delete from {Qualified("accrual_entry_projection")} where loan_id = @loan_id;";
-            delete.Parameters.AddWithValue("loan_id", loanId);
+            delete.CommandText =
+                $"""
+                delete from {Qualified("accrual_entry_projection")} retained
+                where retained.loan_id = @loan_id
+                  and not exists (
+                      select 1
+                      from ({incoming}) incoming
+                      where incoming.accrual_entry_id = retained.accrual_entry_id
+                        and incoming.accrual_date = retained.accrual_date
+                        and incoming.interest_amount = retained.interest_amount
+                        and incoming.commitment_fee_amount = retained.commitment_fee_amount
+                        and incoming.penalty_amount = retained.penalty_amount
+                        and incoming.annual_rate_applied = retained.annual_rate_applied
+                        and incoming.recorded_at = retained.recorded_at
+                        and incoming.pik_interest_amount = retained.pik_interest_amount
+                        and incoming.pik_capitalization_deferred = retained.pik_capitalization_deferred);
+                """;
+            AddAccrualParameters(delete);
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        foreach (var entry in accrualEntries)
+        if (accrualEntries.Count == 0)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText =
-                $"""
-                insert into {Qualified("accrual_entry_projection")} (
-                    accrual_entry_id,
-                    loan_id,
-                    accrual_date,
-                    interest_amount,
-                    commitment_fee_amount,
-                    penalty_amount,
-                    annual_rate_applied,
-                    recorded_at,
-                    pik_interest_amount,
-                    pik_capitalization_deferred)
-                values (
-                    @accrual_entry_id,
-                    @loan_id,
-                    @accrual_date,
-                    @interest_amount,
-                    @commitment_fee_amount,
-                    @penalty_amount,
-                    @annual_rate_applied,
-                    @recorded_at,
-                    @pik_interest_amount,
-                    @pik_capitalization_deferred);
-                """;
-            insert.Parameters.AddWithValue("accrual_entry_id", entry.AccrualEntryId);
-            insert.Parameters.AddWithValue("loan_id", loanId);
-            insert.Parameters.AddWithValue("accrual_date", entry.AccrualDate);
-            insert.Parameters.AddWithValue("interest_amount", entry.InterestAmount);
-            insert.Parameters.AddWithValue("commitment_fee_amount", entry.CommitmentFeeAmount);
-            insert.Parameters.AddWithValue("penalty_amount", entry.PenaltyAmount);
-            insert.Parameters.AddWithValue("annual_rate_applied", entry.AnnualRateApplied);
-            insert.Parameters.AddWithValue("recorded_at", entry.RecordedAt.UtcDateTime);
-            insert.Parameters.AddWithValue("pik_interest_amount", entry.PikInterestAmount);
-            insert.Parameters.AddWithValue("pik_capitalization_deferred", entry.PikCapitalizationDeferred);
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        // A plain insert: an entry id held by another loan must still violate the primary key. A
+        // repeated id is always inserted, even when its first occurrence is already retained, so a
+        // history that lists an accrual twice fails here rather than being absorbed.
+        await using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText =
+            $"""
+            insert into {Qualified("accrual_entry_projection")} (
+                accrual_entry_id,
+                loan_id,
+                accrual_date,
+                interest_amount,
+                commitment_fee_amount,
+                penalty_amount,
+                annual_rate_applied,
+                recorded_at,
+                pik_interest_amount,
+                pik_capitalization_deferred)
+            select incoming.accrual_entry_id,
+                   @loan_id,
+                   incoming.accrual_date,
+                   incoming.interest_amount,
+                   incoming.commitment_fee_amount,
+                   incoming.penalty_amount,
+                   incoming.annual_rate_applied,
+                   incoming.recorded_at,
+                   incoming.pik_interest_amount,
+                   incoming.pik_capitalization_deferred
+            from ({incoming}) incoming
+            where incoming.occurrence > 1
+               or not exists (
+                select 1
+                from {Qualified("accrual_entry_projection")} retained
+                where retained.loan_id = @loan_id
+                  and retained.accrual_entry_id = incoming.accrual_entry_id);
+            """;
+        AddAccrualParameters(insert);
+        await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        void AddAccrualParameters(NpgsqlCommand command)
+        {
+            command.Parameters.AddWithValue("loan_id", loanId);
+            command.Parameters.AddWithValue("accrual_entry_ids", accrualEntries.Select(static entry => entry.AccrualEntryId).ToArray());
+            command.Parameters.AddWithValue("accrual_dates", accrualEntries.Select(static entry => entry.AccrualDate).ToArray());
+            command.Parameters.AddWithValue("interest_amounts", accrualEntries.Select(static entry => entry.InterestAmount).ToArray());
+            command.Parameters.AddWithValue("commitment_fee_amounts", accrualEntries.Select(static entry => entry.CommitmentFeeAmount).ToArray());
+            command.Parameters.AddWithValue("penalty_amounts", accrualEntries.Select(static entry => entry.PenaltyAmount).ToArray());
+            command.Parameters.AddWithValue("annual_rates_applied", accrualEntries.Select(static entry => entry.AnnualRateApplied).ToArray());
+            command.Parameters.AddWithValue("recorded_ats", accrualEntries.Select(static entry => entry.RecordedAt.UtcDateTime).ToArray());
+            command.Parameters.AddWithValue("pik_interest_amounts", accrualEntries.Select(static entry => entry.PikInterestAmount).ToArray());
+            command.Parameters.AddWithValue("pik_capitalizations_deferred", accrualEntries.Select(static entry => entry.PikCapitalizationDeferred).ToArray());
         }
     }
 
@@ -1201,9 +1283,12 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             {
                 await using var insert = connection.CreateCommand();
                 insert.Transaction = transaction;
+                // Projection and reconciliation requests share one key per loan. If the pending one carries
+                // no tenant, a strict host never claims it, so this command, which asks for the same work,
+                // gives it the tenant it was committed under. Its payload and dates stay as recorded.
                 insert.CommandText =
                     $"""
-                    insert into {Qualified("outbox_message")} (
+                    insert into {Qualified("outbox_message")} as existing (
                         outbox_message_id,
                         topic,
                         message_key,
@@ -1225,13 +1310,18 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                         null,
                         0,
                         null)
-                    on conflict (topic, message_key) do nothing;
+                    on conflict (topic, message_key) do update
+                        set headers = (case when jsonb_typeof(existing.headers) = 'object' then existing.headers else jsonb_build_object() end)
+                            || jsonb_build_object('tenantId', excluded.headers -> 'tenantId')
+                        where existing.processed_at is null
+                          and existing.headers ->> 'tenantId' is null
+                          and excluded.headers ->> 'tenantId' is not null;
                     """;
                 insert.Parameters.AddWithValue("outbox_message_id", Guid.NewGuid());
                 insert.Parameters.AddWithValue("topic", row.Topic);
                 insert.Parameters.AddWithValue("message_key", row.MessageKey);
                 insert.Parameters.AddWithValue("payload", row.PayloadJson);
-                insert.Parameters.AddWithValue("headers", row.HeadersJson ?? "null");
+                insert.Parameters.AddWithValue("headers", RetainTenant(row.HeadersJson));
                 insert.Parameters.AddWithValue("occurred_at", row.OccurredAt.UtcDateTime);
                 insert.Parameters.AddWithValue("visible_after", (row.VisibleAfter ?? row.OccurredAt).UtcDateTime);
                 if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1 && requireNewArtifacts)
@@ -1240,9 +1330,9 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         }
     }
 
-    private async Task<IReadOnlyList<LoanTermsVersionDto>> LoadTermsVersionProjectionsCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<LoanTermsVersionDto>>> LoadTermsVersionProjectionsCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1276,60 +1366,56 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    effective_rate_cap,
                    prepayment_penalty_rate,
                    pik_capitalization_json::text,
-                   rate_reset_schedule_json::text
+                   rate_reset_schedule_json::text,
+                   loan_id
             from {Qualified("loan_terms_version")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by terms_version desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<LoanTermsVersionDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var terms = new DirectLendingTermsDto(
-                DateOnly.FromDateTime(reader.GetDateTime(5)),
-                DateOnly.FromDateTime(reader.GetDateTime(6)),
-                reader.GetDecimal(7),
-                ParseEnum<CurrencyCode>(reader.GetString(8)),
-                ParseEnum<RateTypeKind>(reader.GetString(9)),
-                reader.IsDBNull(10) ? null : reader.GetDecimal(10),
-                reader.IsDBNull(11) ? null : reader.GetString(11),
-                reader.IsDBNull(12) ? null : reader.GetDecimal(12),
-                reader.IsDBNull(13) ? null : reader.GetDecimal(13),
-                reader.IsDBNull(14) ? null : reader.GetDecimal(14),
-                ParseEnum<DayCountBasis>(reader.GetString(15)),
-                ParseEnum<PaymentFrequency>(reader.GetString(16)),
-                ParseEnum<AmortizationType>(reader.GetString(17)),
-                reader.IsDBNull(18) ? null : reader.GetDecimal(18),
-                reader.IsDBNull(19) ? null : reader.GetDecimal(19),
-                reader.GetBoolean(20),
-                NormalizeJsonText(reader.IsDBNull(21) ? null : reader.GetString(21)),
-                reader.GetInt32(22),
-                reader.IsDBNull(23) ? null : reader.GetInt32(23),
-                reader.IsDBNull(24) ? null : reader.GetDecimal(24),
-                reader.IsDBNull(25) ? null : reader.GetDecimal(25),
-                reader.IsDBNull(26) ? null : reader.GetDecimal(26))
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 29,
+            static reader =>
             {
-                PikCapitalization = ParseNullableJson<PikCapitalizationPolicy>(reader.IsDBNull(27) ? null : reader.GetString(27)),
-                RateResetSchedule = ParseNullableJson<FloatingRateResetSchedule>(reader.IsDBNull(28) ? null : reader.GetString(28))
-            };
+                var terms = new DirectLendingTermsDto(
+                    DateOnly.FromDateTime(reader.GetDateTime(5)),
+                    DateOnly.FromDateTime(reader.GetDateTime(6)),
+                    reader.GetDecimal(7),
+                    ParseEnum<CurrencyCode>(reader.GetString(8)),
+                    ParseEnum<RateTypeKind>(reader.GetString(9)),
+                    reader.IsDBNull(10) ? null : reader.GetDecimal(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11),
+                    reader.IsDBNull(12) ? null : reader.GetDecimal(12),
+                    reader.IsDBNull(13) ? null : reader.GetDecimal(13),
+                    reader.IsDBNull(14) ? null : reader.GetDecimal(14),
+                    ParseEnum<DayCountBasis>(reader.GetString(15)),
+                    ParseEnum<PaymentFrequency>(reader.GetString(16)),
+                    ParseEnum<AmortizationType>(reader.GetString(17)),
+                    reader.IsDBNull(18) ? null : reader.GetDecimal(18),
+                    reader.IsDBNull(19) ? null : reader.GetDecimal(19),
+                    reader.GetBoolean(20),
+                    NormalizeJsonText(reader.IsDBNull(21) ? null : reader.GetString(21)),
+                    reader.GetInt32(22),
+                    reader.IsDBNull(23) ? null : reader.GetInt32(23),
+                    reader.IsDBNull(24) ? null : reader.GetDecimal(24),
+                    reader.IsDBNull(25) ? null : reader.GetDecimal(25),
+                    reader.IsDBNull(26) ? null : reader.GetDecimal(26))
+                {
+                    PikCapitalization = ParseNullableJson<PikCapitalizationPolicy>(reader.IsDBNull(27) ? null : reader.GetString(27)),
+                    RateResetSchedule = ParseNullableJson<FloatingRateResetSchedule>(reader.IsDBNull(28) ? null : reader.GetString(28))
+                };
 
-            results.Add(new LoanTermsVersionDto(
-                reader.GetInt32(0),
-                reader.GetString(1),
-                terms,
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero)));
-        }
-
-        return results;
+                return new LoanTermsVersionDto(
+                    reader.GetInt32(0),
+                    reader.GetString(1),
+                    terms,
+                    reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero));
+            }, ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<DrawdownLotDto>> LoadDrawdownLotsCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DrawdownLotDto>>> LoadDrawdownLotsCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1340,32 +1426,25 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    settle_date,
                    original_principal,
                    remaining_principal,
-                   external_ref
+                   external_ref,
+                   loan_id
             from {Qualified("drawdown_lot_projection")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by drawdown_date, lot_id;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<DrawdownLotDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new DrawdownLotDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 6,
+            static reader => new DrawdownLotDto(
                 reader.GetGuid(0),
                 DateOnly.FromDateTime(reader.GetDateTime(1)),
                 DateOnly.FromDateTime(reader.GetDateTime(2)),
                 reader.GetDecimal(3),
                 reader.GetDecimal(4),
-                reader.IsDBNull(5) ? null : reader.GetString(5)));
-        }
-
-        return results;
+                reader.IsDBNull(5) ? null : reader.GetString(5)), ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<ServicingRevisionDto>> LoadServicingRevisionsCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ServicingRevisionDto>>> LoadServicingRevisionsCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1375,31 +1454,24 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    revision_source_type,
                    effective_as_of_date,
                    created_at,
-                   notes
+                   notes,
+                   loan_id
             from {Qualified("servicing_revision_projection")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by revision_number desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<ServicingRevisionDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new ServicingRevisionDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 5,
+            static reader => new ServicingRevisionDto(
                 reader.GetInt64(0),
                 reader.GetString(1),
                 DateOnly.FromDateTime(reader.GetDateTime(2)),
                 new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
-                reader.GetString(4)));
-        }
-
-        return results;
+                reader.GetString(4)), ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<DailyAccrualEntryDto>> LoadAccrualEntriesCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DailyAccrualEntryDto>>> LoadAccrualEntriesCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1413,18 +1485,14 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    annual_rate_applied,
                    recorded_at,
                    pik_interest_amount,
-                   pik_capitalization_deferred
+                   pik_capitalization_deferred,
+                   loan_id
             from {Qualified("accrual_entry_projection")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by accrual_date desc, accrual_entry_id;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<DailyAccrualEntryDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new DailyAccrualEntryDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 9,
+            static reader => new DailyAccrualEntryDto(
                 reader.GetGuid(0),
                 DateOnly.FromDateTime(reader.GetDateTime(1)),
                 reader.GetDecimal(2),
@@ -1433,10 +1501,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 reader.GetDecimal(5),
                 new DateTimeOffset(reader.GetDateTime(6), TimeSpan.Zero),
                 reader.GetDecimal(7),
-                reader.GetBoolean(8)));
-        }
-
-        return results;
+                reader.GetBoolean(8)), ct).ConfigureAwait(false);
     }
 
     private async Task<long> LoadCurrentVersionAsync(
@@ -1469,6 +1534,29 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         var connection = new NpgsqlConnection(_options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// Runs a query filtered by a set of ids and returns its rows by id, in query order. Every
+    /// requested id has an entry, so an id without rows reads as an empty list.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<T>>> ReadByKeyAsync<T>(
+        NpgsqlCommand command,
+        string parameterName,
+        IReadOnlyCollection<Guid> keys,
+        int keyOrdinal,
+        Func<NpgsqlDataReader, T> readRow,
+        CancellationToken ct)
+    {
+        command.Parameters.AddWithValue(parameterName, keys.ToArray());
+        var rows = keys.Distinct().ToDictionary(static key => key, static _ => new List<T>());
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows[reader.GetGuid(keyOrdinal)].Add(readRow(reader));
+        }
+
+        return rows.ToDictionary(static pair => pair.Key, static pair => (IReadOnlyList<T>)pair.Value);
     }
 
     private string Qualified(string table) => $"{_options.Schema}.{table}";
