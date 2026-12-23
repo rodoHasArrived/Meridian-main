@@ -41,7 +41,7 @@ public sealed class DesignerBacktestService(
 
     public async Task<StrategyRunEntry> RunAsync(
         StrategyDesignDocument document,
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         string actor,
         Guid accountId,
         DateOnly from,
@@ -73,7 +73,7 @@ public sealed class DesignerBacktestService(
 
     private async Task<StrategyRunEntry> ExecuteAsync(
         StrategyDesignDocument document,
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         string actor,
         Guid accountId,
         DateOnly from,
@@ -223,7 +223,7 @@ public sealed class DesignerBacktestService(
     }
 
     private async Task<ReplaySnapshot> CaptureReplayAsync(
-        StrategyRunRepositoryScope scope, string symbol, DateOnly from, DateOnly to, CancellationToken ct)
+        StrategyRunReadScope scope, string symbol, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var end = new DateTimeOffset(to.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var instrument = securities is null ? null : await securities.GetByIdentifierAsync(

@@ -953,7 +953,7 @@ public sealed partial class PromotionService
             !parameters.TryGetValue(DesignerDocumentLiveSource.DesignerDocumentParameterKey, out var documentId))
             return "The Designer run is missing scoped strategy authority.";
 
-        var scope = new StrategyRunRepositoryScope(retainedScope.TenantId, retainedScope.CompanyId);
+        var scope = new StrategyRunReadScope(retainedScope.TenantId, retainedScope.CompanyId);
         var draft = await _scopedDesigns.GetAsync(scope, documentId, revision: null, ct).ConfigureAwait(false);
         return draft is not null &&
             string.Equals(draft.Revision, parameters.GetValueOrDefault(DesignerStrategyVersion.DraftRevisionKey), StringComparison.Ordinal) &&
@@ -1809,9 +1809,8 @@ public sealed partial class PromotionService
             return StrategyRunRepositoryVisibility.IsVisible(run, scope: null);
         }
 
-        var repositoryScope = new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
         return StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retainedScope) &&
-            StrategyRunRepositoryVisibility.TryCreateScopeKey(repositoryScope, out var requestedScope) &&
+            StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out var requestedScope) &&
             retainedScope == requestedScope;
     }
 

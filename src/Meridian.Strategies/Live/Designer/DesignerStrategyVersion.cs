@@ -4,6 +4,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Strategies.Live.Designer;
 
@@ -28,7 +29,7 @@ public static class DesignerStrategyVersion
     public static string ComputeRealismHash(ExecutionRealismDescriptor realism) =>
         Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(realism));
 
-    public static string ComputeStrategyId(StrategyRunRepositoryScope scope, string documentId)
+    public static string ComputeStrategyId(StrategyRunReadScope scope, string documentId)
     {
         if (!StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out _))
             throw new ArgumentException("An authenticated tenant and company are required.", nameof(scope));

@@ -118,7 +118,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return Results.Json(
                 await store.ListScreensAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false),
                 StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderDiscoverySavedScreen);
@@ -142,7 +142,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var saved = await store.SaveScreenAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, request.Screen, context.RequestAborted).ConfigureAwait(false);
             return saved is null
                 ? StrategyBuilderProblem(StatusCodes.Status409Conflict, $"At most {StrategyBuilderDiscoveryStore.MaxScreens} screens can be kept. Delete some before saving another.")
@@ -167,7 +167,7 @@ public static partial class WorkstationEndpoints
                 return StrategyBuilderUnavailable(jsonOptions);
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             if (await store.GetScreenAsync(scope.TenantId!, scope.CompanyId!, screenId, ct).ConfigureAwait(false) is not { } saved)
                 return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
 
@@ -202,7 +202,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.SetMonitorAsync(scope.TenantId!, scope.CompanyId!, screenId, request.Enabled, actor, context.RequestAborted).ConfigureAwait(false) is { } saved
                 ? Results.Json(saved, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen)
                 : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
@@ -228,7 +228,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.MarkReviewedAsync(scope.TenantId!, scope.CompanyId!, screenId, actor, request.Through, context.RequestAborted).ConfigureAwait(false) is { } saved
                 ? Results.Json(saved, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen)
                 : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
@@ -248,7 +248,7 @@ public static partial class WorkstationEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.DeleteScreenAsync(scope.TenantId!, scope.CompanyId!, screenId, context.RequestAborted).ConfigureAwait(false)
                 ? Results.NoContent()
                 : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
@@ -265,7 +265,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return Results.Json(
                 await store.ListPopulationsAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false),
                 StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderResearchPopulation);
@@ -279,7 +279,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.GetPopulationAsync(scope.TenantId!, scope.CompanyId!, populationId, context.RequestAborted).ConfigureAwait(false) is { } population
                 ? Results.Json(population, StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation)
                 : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The research population was not found.");
@@ -335,7 +335,7 @@ public static partial class WorkstationEndpoints
                 sourceCheck = StrategyBuilderDiscoverySourceStability.ForPopulation(check, result);
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var population = await store.CreatePopulationAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, effective, result, sourceCheck, ct).ConfigureAwait(false);
             return population is null
                 ? StrategyBuilderProblem(StatusCodes.Status409Conflict, $"At most {StrategyBuilderDiscoveryStore.MaxPopulations} research populations can be kept.")
@@ -361,7 +361,7 @@ public static partial class WorkstationEndpoints
                 return StrategyBuilderUnavailable(jsonOptions);
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             if (await store.GetPopulationAsync(scope.TenantId!, scope.CompanyId!, populationId, ct).ConfigureAwait(false) is not { } population)
                 return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The research population was not found.");
 
@@ -397,7 +397,7 @@ public static partial class WorkstationEndpoints
                 return StrategyBuilderUnavailable(jsonOptions);
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             if (await store.GetPopulationAsync(scope.TenantId!, scope.CompanyId!, populationId, ct).ConfigureAwait(false) is not { } population)
                 return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The research population was not found.");
 
