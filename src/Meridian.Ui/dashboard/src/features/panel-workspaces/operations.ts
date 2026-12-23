@@ -328,7 +328,9 @@ function applyValue<T extends ContextScope>(scope: T, dimension: ContextDimensio
   return withUnresolved({ ...scope, context }, new Set((scope.unresolved ?? []).filter((entry) => entry !== dimension)));
 }
 
-function withUnresolved<T extends { unresolved?: ContextDimension[] }>(target: T, unresolved: ReadonlySet<ContextDimension>): T {
+type DimensionSet = ReadonlySet<ContextDimension>;
+
+function withUnresolved<T extends { unresolved?: ContextDimension[] }>(target: T, unresolved: DimensionSet): T {
   const { unresolved: _unresolved, ...rest } = target;
   const list = CONTEXT_DIMENSION_IDS.filter((dimension) => unresolved.has(dimension));
   return (list.length ? { ...rest, unresolved: list } : rest) as T;

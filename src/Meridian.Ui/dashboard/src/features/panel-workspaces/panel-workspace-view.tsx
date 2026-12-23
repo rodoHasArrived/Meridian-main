@@ -22,6 +22,7 @@ import {
   resetToTemplate, resizeSplit, setContextValue, setPanelGroup, setTabsCollapsed, splitPanel, toggleMaximized, type Edge
 } from "./operations";
 import { PanelFrame, panelDomId, panelTitle, type PanelContentCache } from "./panel-frame";
+import { utcToday } from "@/lib/local-date";
 import { usePanelWorkspace, type PanelWorkspaceController } from "./use-panel-workspace";
 import { RestoreReviewView, WorkspaceHome } from "./workspace-home";
 import { WorkspaceInspector } from "./workspace-inspector";
@@ -38,7 +39,7 @@ export interface PanelWorkspaceViewProps {
   today?: string;
 }
 
-export function PanelWorkspaceView({ storage, remote, today = new Date().toISOString().slice(0, 10) }: PanelWorkspaceViewProps) {
+export function PanelWorkspaceView({ storage, remote, today = utcToday() }: PanelWorkspaceViewProps) {
   const shellAccountId = useOperatingFundAccountId();
   const controller = usePanelWorkspace({
     shellAccountId,

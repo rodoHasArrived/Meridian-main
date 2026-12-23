@@ -286,6 +286,9 @@ public sealed partial class PanelWorkspaceViewModel : BindableBase, IPanelWorksp
         FocusPanel(Document?.Panels.FirstOrDefault()?.Id);
     }
 
+    /// <summary>Completes once every edit so far has been written to disk, also after disposal.</summary>
+    internal Task FlushAsync() => _session.FlushAsync();
+
     public void Dispose()
     {
         _session.Changed -= OnSessionChanged;

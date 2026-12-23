@@ -12,7 +12,7 @@ using Meridian.Wpf.Views;
 namespace Meridian.Wpf.Tests.ViewModels;
 
 /// <summary>Synthetic data only. The research flow, and the rules a person would notice if they broke.</summary>
-public sealed class PanelWorkspaceViewModelTests : IDisposable
+public sealed class PanelWorkspaceViewModelTests : IAsyncLifetime
 {
     private const string BondId = "11111111-1111-4111-8111-111111111111";
     private const string AccountId = "22222222-2222-4222-8222-222222222222";
@@ -20,7 +20,17 @@ public sealed class PanelWorkspaceViewModelTests : IDisposable
     private readonly string _directory = Directory.CreateTempSubdirectory("panel-view-model-").FullName;
     private readonly List<string> _requests = [];
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    private readonly List<PanelWorkspaceViewModel> _created = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>Drafts are written in the background, and Windows will not delete a file still being written.</summary>
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _created)
+            await viewModel.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Directory.Delete(_directory, recursive: true);
+    }
 
     [Fact]
     public void ChoosingAnInstrument_UpdatesEveryLinkedResearchPanel()
@@ -147,12 +157,17 @@ public sealed class PanelWorkspaceViewModelTests : IDisposable
         });
     }
 
-    private PanelWorkspaceViewModel Create(string? shellAccount = null) => new(
-        new PanelWorkspaceStore(new OfflineHost(), Path.Combine(_directory, "workspaces.json")),
-        new PanelContentLoader(Respond),
-        () => shellAccount,
-        static (_, _) => true,
-        CommandPaletteService.Instance);
+    private PanelWorkspaceViewModel Create(string? shellAccount = null)
+    {
+        var viewModel = new PanelWorkspaceViewModel(
+            new PanelWorkspaceStore(new OfflineHost(), Path.Combine(_directory, "workspaces.json")),
+            new PanelContentLoader(Respond),
+            () => shellAccount,
+            static (_, _) => true,
+            CommandPaletteService.Instance);
+        _created.Add(viewModel);
+        return viewModel;
+    }
 
     private Task<ApiResponse<JsonNode>> Respond(string route, CancellationToken ct)
     {

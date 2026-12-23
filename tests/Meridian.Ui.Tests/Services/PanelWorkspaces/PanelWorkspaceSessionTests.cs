@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Meridian.Ui.Tests.Services.PanelWorkspaces;
 
-public sealed class PanelWorkspaceSessionTests : IDisposable
+public sealed class PanelWorkspaceSessionTests : IAsyncLifetime
 {
     private const string Account = PanelContextDimensions.Account;
     private const string AccountId = "22222222-2222-4222-8222-222222222222";
@@ -17,12 +17,29 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
 
     private PanelWorkspaceStore Store => new(new OfflineHost(), Path.Combine(_directory, "workspaces.json"));
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    private readonly List<PanelWorkspaceSession> _opened = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>Drafts are written in the background, and Windows will not delete a file still being written.</summary>
+    public async Task DisposeAsync()
+    {
+        foreach (var session in _opened)
+            await session.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Directory.Delete(_directory, recursive: true);
+    }
+
+    private PanelWorkspaceSession Open(PanelWorkspaceStore store)
+    {
+        var session = new PanelWorkspaceSession(store);
+        _opened.Add(session);
+        return session;
+    }
 
     [Fact]
     public async Task CreateChangeSaveReopen_KeepsLayoutAndScope()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         session.Create("portfolio-analysis");
         session.Edit(static document => PanelWorkspaceEditor.SetContext(document, Group, Account, new() { Id = AccountId, Label = "Main" }));
         session.Edit(static document => PanelWorkspaceEditor.SetContext(document, PanelContextTarget.Workspace, PanelContextDimensions.AsOf, new() { Date = new(2025, 6, 30) }));
@@ -31,7 +48,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
         session.IsDirty.Should().BeFalse();
         var saved = session.Document!;
 
-        var reopened = new PanelWorkspaceSession(Store);
+        var reopened = Open(Store);
         await reopened.OpenAsync(saved.WorkspaceId, AccountId);
 
         PanelWorkspaceCodec.Encode(reopened.Document!).Should().Be(PanelWorkspaceCodec.Encode(saved));
@@ -42,13 +59,13 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     [Fact]
     public async Task UnsavedEdits_SurviveARestart_AndCanBeDropped()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         session.Create(null);
         await session.SaveAsync();
         session.Edit(static document => PanelWorkspaceEditor.AddPanel(document, "risk-controls", null).Document);
         await session.FlushAsync();
 
-        var restarted = new PanelWorkspaceSession(Store);
+        var restarted = Open(Store);
         await restarted.OpenAsync(session.Document!.WorkspaceId, null);
         restarted.Document!.Panels.Should().ContainSingle();
         restarted.IsDirty.Should().BeTrue();
@@ -61,7 +78,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     [Fact]
     public async Task AnEditMadeAfterAskingToSave_StaysOpenAndUnsaved()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         session.Create(null);
         await session.SaveAsync();
         session.Edit(static document => PanelWorkspaceEditor.AddPanel(document, "risk-controls", null).Document);
@@ -78,7 +95,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     [Fact]
     public async Task AWorkspaceStartedWhileAnotherIsSaved_KeepsItsOwnIdentity()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         session.Create(null);
         var first = session.Document!.WorkspaceId;
         var saving = session.SaveAsync();
@@ -95,7 +112,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     public async Task Reverting_ToAnotherAccount_IsConfirmed()
     {
         var id = await SaveWithAccountAsync();
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         await session.OpenAsync(id, null);
         session.Edit(static document => PanelWorkspaceEditor.AddPanel(document, "risk-controls", null).Document);
         await session.RevertAsync(OtherAccountId);
@@ -107,7 +124,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     public async Task AWorkspaceForAnotherAccount_WaitsForTheUser()
     {
         var id = await SaveWithAccountAsync();
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
 
         await session.OpenAsync(id, OtherAccountId);
         session.Document.Should().BeNull();
@@ -130,7 +147,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
         var damaged = original.Replace(AccountId, "not-an-account", StringComparison.Ordinal);
         await store.WriteDraftAsync(new(id, damaged, original));
 
-        var session = new PanelWorkspaceSession(store);
+        var session = Open(store);
         await session.OpenAsync(id, null);
         session.Review!.Issues.Should().NotBeEmpty();
         session.AcceptReview(withoutAccount: false);
@@ -143,7 +160,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     public async Task SavingACopy_LeavesTheOriginalAsItWasSaved()
     {
         var id = await SaveWithAccountAsync();
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         await session.OpenAsync(id, null);
         session.Edit(static document => PanelWorkspaceEditor.AddPanel(document, "risk-controls", null).Document);
         var panels = session.Document!.Panels.Count;
@@ -162,7 +179,7 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     {
         var store = Store;
         var id = await SaveWithAccountAsync();
-        var session = new PanelWorkspaceSession(store);
+        var session = Open(store);
         await session.OpenAsync(id, null);
         var other = PanelWorkspaceEditor.Create(id, "From elsewhere");
         await store.SaveAsync(other, null, replace: true);
@@ -177,14 +194,14 @@ public sealed class PanelWorkspaceSessionTests : IDisposable
     [Fact]
     public async Task AMissingWorkspace_IsRefusedInWords()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         await session.OpenAsync("gone", null);
         session.Refusal!.Message.Should().Contain("not saved on this computer");
     }
 
     private async Task<string> SaveWithAccountAsync()
     {
-        var session = new PanelWorkspaceSession(Store);
+        var session = Open(Store);
         session.Create("portfolio-analysis");
         session.Edit(static document => PanelWorkspaceEditor.SetContext(document, Group, Account, new() { Id = AccountId, Label = "Main" }));
         await session.SaveAsync();

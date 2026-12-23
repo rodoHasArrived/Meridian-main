@@ -24,7 +24,7 @@ import { getResearchWorkingSets } from "@/lib/api/research-working-sets.api";
 import { getCorporateActions, searchSecurities } from "@/lib/api/security-master.api";
 import { getReconciliationBreakQueue } from "@/lib/api/statement-connectors.api";
 import { getRunEquityCurve } from "@/lib/api/trading-strategy.api";
-import { VALUE_STATE_LABELS, formatCurrencyAmount, formatQuantity, formatRatioAsPercent, pluralizeCount } from "@/lib/format";
+import { VALUE_STATE_LABELS, formatCurrencyAmount, formatNumber as formatSharedNumber, formatQuantity, formatRatioAsPercent, pluralizeCount } from "@/lib/format";
 import { identityKey } from "./context";
 import type { ContextDimension, ContextValues } from "./model";
 
@@ -666,11 +666,11 @@ function formatUtc(value: string): string {
 }
 
 function formatNumber(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? NONE : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return formatSharedNumber(value, { fallback: NONE });
 }
 
 function formatPrice(value: number): string {
-  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return formatSharedNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4, fallback: NONE });
 }
 
 /** "TermsAmended" and "couponRate" become "Terms amended" and "Coupon rate". */
