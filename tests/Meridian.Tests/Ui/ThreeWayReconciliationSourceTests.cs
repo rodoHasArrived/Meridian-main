@@ -191,6 +191,33 @@ public sealed class ThreeWayReconciliationSourceTests : IDisposable
         result.BreakIds.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task RetainedBrokerDividendWithoutAJournal_IsReportedThroughTheRealSourceReader()
+    {
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var history = Path.Combine(_root, "broker", "activity-history", $"{_account:N}.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(history)!);
+        await File.WriteAllTextAsync(history, JsonSerializer.Serialize(new
+        {
+            FundAccountId = _account,
+            ProviderId = "synthetic",
+            ExternalAccountId = "external-1",
+            UpdatedAt = DateTimeOffset.UtcNow,
+            Fills = Array.Empty<FundAccountBrokerageFillDto>(),
+            CashTransactions = Array.Empty<FundAccountBrokerageCashTransactionDto>(),
+            CorporateActions = new[] { new FundAccountBrokerageCorporateActionDto("div-1", "CashDividend", "TEST", today, null, 12m, 10m, null, "USD") }
+        }, JsonOptions));
+
+        var result = await RunAgreeingThreeWayAsync(brokerMarginDebit: 0m);
+
+        result.Status.Should().Be("Breaks");
+        var check = result.Checks.Should().ContainSingle(check => check.Status == "Break").Subject;
+        check.Classification.Should().Be("UnbookedCorporateAction");
+        check.RightAmount.Should().Be(12m);
+        check.EvidenceIds.Should().Equal("broker-activity:div-1");
+        result.AdjustmentProposals.Should().ContainSingle(proposal => proposal.Status == "ManualReview" && proposal.Amount == 12m);
+    }
+
     private async Task<ThreeWayReconciliationResultDto> RunAgreeingThreeWayAsync(decimal? brokerMarginDebit)
     {
         using var services = new ServiceCollection().BuildServiceProvider();

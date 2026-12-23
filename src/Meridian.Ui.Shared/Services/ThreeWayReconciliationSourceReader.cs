@@ -110,11 +110,15 @@ public sealed class ThreeWayReconciliationSourceReader(
                 warning.StartsWith("Activity snapshot failed", StringComparison.Ordinal)
                 || warning.Contains("no activity sync adapter", StringComparison.Ordinal));
             IReadOnlyList<ThreeWayFillDto> brokerFills = [];
+            IReadOnlyList<ThreeWayCorporateActionDto>? brokerActions = null;
             if (period is not null)
             {
                 var history = await brokerage.GetFillHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
                 brokerFills = ThreeWayFillSources.FromBroker(history, provider.Orders, PeriodStartUtc(period),
                     observedAt.ToUniversalTime(), provider.RawSnapshotPath);
+                brokerActions = ThreeWayCorporateActionSources.FromBroker(
+                    await brokerage.GetCorporateActionHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false),
+                    period.StartDate, DateOnly.FromDateTime(observedAt.UtcDateTime), scope.Currency, provider.RawSnapshotPath);
             }
             await evidence.SaveSourceAsync(scope, new ThreeWaySourceSnapshotDto("broker", observedAt.ToUniversalTime(),
                 provider.RawSnapshotPath, provider.Balance.Cash, positions, options.BrokerCostBasisConvention, failures,
@@ -124,6 +128,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                     activity.TransactionId, activity.TransactionType, activity.Amount, activity.Currency,
                     activity.PostedAt.ToUniversalTime(), provider.RawSnapshotPath)).ToArray(),
                 Fills = brokerFills,
+                CorporateActions = brokerActions,
                 FillCoverageComplete = period is not null && failures.Count == 0 && !activityFailed
             }, ct)
                 .ConfigureAwait(false);
@@ -248,6 +253,9 @@ public sealed class ThreeWayReconciliationSourceReader(
         {
             Fills = ledgerFills.Fills,
             FillCoverageComplete = ledgerFills.Complete,
+            CorporateActions = ThreeWayCorporateActionSources.FromLedger(journals, accountId,
+                DateOnly.FromDateTime(periodStartUtc.UtcDateTime).AddDays(-options.CorporateActionDateToleranceDays),
+                scope.Currency, "urn:sha256:" + Sha256Digest.ComputeUtf8(proof)),
             AccountingPeriodVersion = snapshot.Period?.Version,
             PostedExternalTransactionIds = selected.Select(row => row.Journal.Entry).DistinctBy(entry => entry.JournalEntryId)
                 .Select(ExternalIdentity).Where(identity => identity is not null).Select(identity => identity!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
@@ -259,7 +267,7 @@ public sealed class ThreeWayReconciliationSourceReader(
         };
     }
 
-    private static string? ExternalIdentity(JournalEntry entry)
+    internal static string? ExternalIdentity(JournalEntry entry)
     {
         if (entry.Metadata.Tags is { } tags && tags.TryGetValue("externalTransactionId", out var id) && !string.IsNullOrWhiteSpace(id))
             return id;

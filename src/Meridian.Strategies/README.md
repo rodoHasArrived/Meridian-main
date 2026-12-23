@@ -90,9 +90,31 @@ strategy trades against the same book: `Cash`, `PortfolioValue`, `Positions`, `A
 sizing uses the run's capital and a holding that is not the run's is not visible to it. The run
 book's buying power is its cash; it has no margin model. A run that has been active before (an
 open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
-its earlier fills are not retained, so a new book would show it holding nothing it bought and it
-could buy again. Its metrics book starts at that activation. Order routing, pre-trade risk and the
-OMS still use the shared portfolio.
+its journal (below) may lack fills made while the host was down, so it does not rebuild the book,
+and a new book would show the run holding nothing it bought and it could buy again. Its metrics book
+starts at that activation. Order routing, pre-trade risk and the OMS still use the shared portfolio.
+
+Every live or paper run also keeps a double-entry `LiveRunJournal`: its opening capital, then one
+entry per fill, posted by the same `SecurityTradePostingProjector` rules and FIFO lot relief as
+backtests and the paper book. When `ILedgerJournalLogFactory` is registered, each entry is stored in
+the run's hash-chained log (scope: the run id) before the next report is handled.
+
+- **Retry safety.** An entry's id comes from the run, the fill and the posting purpose. A fill
+  delivered again posts nothing, before or after a restart; the same fill id with different
+  economics fails the run. So does a journal write that fails.
+- **Restart.** Reopening verifies the chain and rebuilds the ledger and open lots. Capital is posted
+  once per run, not once per activation.
+- **Scope.** A fill for one of the run's own orders that the current activation is not tracking is
+  journaled, but the strategy and metrics do not see it. A Designer paper run uses its paper
+  session's journal instead. Like the run book, the journal charges the reported commission only,
+  not separate fees or slippage. `BacktestEngineMetadata.CoverageWarnings` names each such gap.
+- **Completion.** A completed run's journal is archived with its metrics (see
+  `JsonlStrategyRunLedgerArchive` below). A failed run keeps only the hash-chained log, so journal
+  size cannot stop its outcome being saved.
+
+The journal is evidence about the run. It grants no authority over a governed accounting book.
+Focused proof: `LiveRunJournalTests`, `LiveStrategyRunSessionJournalTests` and
+`LiveTradingEngineTests.RunJournal`.
 
 Live/paper finalization records financing as `Unavailable` until an explicit complete allocation
 ties account charges to the run. The context's private ledger and an account's expense balance do

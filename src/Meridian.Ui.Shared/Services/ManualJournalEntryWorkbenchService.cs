@@ -134,7 +134,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         var audit = await _auditStore.ListAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
         var bankTransactions = await ListBankTransactionsAsync(ct).ConfigureAwait(false);
         var posted = await BuildPostedPrivateCapitalActivityProjectionAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
-        var reportPackWorkflowRecords = _reportPackWorkflowService?.ListRecords(200) ?? [];
+        var reportPackWorkflowRecords = ListFundReportPacks(normalizedFundProfileId, normalizedTenantId, normalizedCompanyId);
         var privateCapitalActivity = PrivateCapitalActivityProjectionBuilder.Build(
             new PrivateCapitalActivityProjectionInput(
                 normalizedFundProfileId,
@@ -171,7 +171,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         var audit = await _auditStore.ListAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
         var bankTransactions = await ListBankTransactionsAsync(ct).ConfigureAwait(false);
         var posted = await BuildPostedPrivateCapitalActivityProjectionAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
-        var reportPackWorkflowRecords = _reportPackWorkflowService?.ListRecords(200) ?? [];
+        var reportPackWorkflowRecords = ListFundReportPacks(normalizedFundProfileId, normalizedTenantId, normalizedCompanyId);
         return PrivateCapitalActivityProjectionBuilder.Build(
             new PrivateCapitalActivityProjectionInput(
                 normalizedFundProfileId,
@@ -182,6 +182,19 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 posted,
                 reportPackWorkflowRecords));
     }
+
+    /// <summary>
+    /// Every report pack for the fund, limited to the tenant and company when the caller supplies them.
+    /// Fund ids are not unique across tenants, and a cap across funds could drop the fund's own packs.
+    /// </summary>
+    private IReadOnlyList<ReportPackWorkflowRecordDto> ListFundReportPacks(
+        string fundProfileId,
+        string? tenantId,
+        string? companyId) =>
+        (_reportPackWorkflowService?.ListRecordsForFundProfile(fundProfileId) ?? [])
+            .Where(record => (tenantId is null || string.Equals(record.TenantId, tenantId, StringComparison.Ordinal))
+                && (companyId is null || string.Equals(record.CompanyId, companyId, StringComparison.Ordinal)))
+            .ToArray();
 
     private async Task<PostedPrivateCapitalActivityProjection?> BuildPostedPrivateCapitalActivityProjectionAsync(
         string fundProfileId,

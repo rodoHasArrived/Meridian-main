@@ -50,7 +50,8 @@ public sealed class StrategyRunWorkspaceService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         IOperationalCaseHistoryStore history = new FileOperationalCaseHistoryStore(dataRoot);
-        return new StrategyRunStore(history);
+        return new StrategyRunStore(history,
+            new JsonlStrategyRunLedgerArchive(dataRoot, new Meridian.Storage.Archival.AtomicFileWriterAdapter()));
     }
 
     private static string ResolveConfiguredDataRoot()
