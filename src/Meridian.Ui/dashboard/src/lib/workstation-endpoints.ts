@@ -371,6 +371,7 @@ export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 export * from "./workstation-endpoints.obligation-agenda";
 export * from "./workstation-endpoints.activity-exchange";
+export * from "./workstation-endpoints.lot-exchange";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -2032,19 +2033,6 @@ export function holdingsMigrationStageHoldingsExportEndpoint(stageId: string, fo
 
 export function holdingsMigrationStageAcceptEndpoint(stageId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageAccept, "stageId", stageId);
-}
-
-export function holdingsMigrationReconciliationEndpoint(query: {
-  sourceStageId: string;
-  destinationStageId?: string | null;
-  destinationRunId?: string | null;
-}): string {
-  pathSegment(query.sourceStageId, "sourceStageId");
-  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({
-    sourceStageId: query.sourceStageId,
-    destinationStageId: query.destinationStageId,
-    destinationRunId: query.destinationRunId
-  })}`;
 }
 
 export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format: "csv" | "xlsx"): string {

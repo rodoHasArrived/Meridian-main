@@ -174,6 +174,7 @@ public static class UiEndpoints
         app.MapPortfolioImportEndpoints();
         app.MapHoldingsMigrationEndpoints();
         app.MapAccountActivityExchangeEndpoints();
+        app.MapLotExchangeEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);

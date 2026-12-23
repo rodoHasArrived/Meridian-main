@@ -184,6 +184,7 @@ const FixedAssetsScreen = lazy(() => import("@/screens/fixed-assets-screen").the
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
 const PortfolioAccountActivityScreen = lazy(() => import("@/screens/portfolio-account-activity-screen").then((module) => ({ default: module.PortfolioAccountActivityScreen })));
+const PortfolioTaxLotsScreen = lazy(() => import("@/screens/portfolio-tax-lots-screen").then((module) => ({ default: module.PortfolioTaxLotsScreen })));
 const LoanBookScreen = lazy(() => import("@/screens/loan-book-screen").then((module) => ({ default: module.LoanBookScreen })));
 const NavComparisonScreen = lazy(() => import("@/screens/nav-comparison-screen").then((module) => ({ default: module.NavComparisonScreen })));
 const ObligationAgendaScreen = lazy(() => import("@/screens/obligation-agenda-screen").then((module) => ({ default: module.ObligationAgendaScreen })));
@@ -1261,6 +1262,7 @@ function AppShell({
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/holdings-migration" element={<PortfolioHoldingsMigrationScreen />} />
                   <Route path="/portfolio/account-activity" element={<PortfolioAccountActivityScreen />} />
+                  <Route path="/portfolio/tax-lots" element={<PortfolioTaxLotsScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/obligations" element={<ObligationAgendaScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />

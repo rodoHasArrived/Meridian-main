@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Application.UI;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.Archival;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -13,8 +14,11 @@ namespace Meridian.Application.Subscriptions.HoldingsMigration;
 /// The register holds source observations only. Retaining activity grants no posting authority and
 /// changes no position, cash balance, ledger journal or closed period.
 /// </summary>
-public sealed class AccountActivityExchangeService(ConfigStore configuration, HoldingsMigrationService holdings)
+public sealed class AccountActivityExchangeService(
+    ConfigStore configuration, HoldingsMigrationService holdings, ISecurityResolver? securities = null)
 {
+    public const int MaxCancellationReason = 500;
+
     public async Task<AccountActivityProfileRecord> SaveProfileAsync(
         string tenantId, string companyId, AccountActivityProfile profile, string actor, CancellationToken ct = default)
     {
@@ -148,14 +152,16 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         if (!Sha256Digest.FixedEquals(register.HeadHash, stage.RegisterHeadHash))
             return new(stage.StageId, AccountActivityRetentionState.Outdated,
                 "The account's activity register changed after this preview; restage the file so its rows are classified against the current register.", entries, null);
-        return stage.Rows.Any(r => r.IsRetainable)
+        // A stage whose only finding is a transaction the source dropped is still open: the operator may cancel it.
+        return stage.Rows.Any(r => r.IsRetainable) || stage.NotInFile is { Count: > 0 }
             ? new(stage.StageId, AccountActivityRetentionState.Open, "Nothing from this stage has been retained yet.", entries, null)
             : new(stage.StageId, AccountActivityRetentionState.NothingToRetain,
                 "The stage holds no new transaction, correction or higher revision, so retaining it would append nothing.", entries, null);
     }
 
     /// <summary>
-    /// Appends exactly the previewed new transactions and corrections to the account's register.
+    /// Appends exactly the previewed new transactions and corrections to the account's register, and a
+    /// cancellation for each transaction the operator names from the stage's not-in-file list.
     /// The caller's stage hash, the profile's current revision and the register head the preview was
     /// classified against must all still hold; otherwise the file must be restaged and reviewed.
     /// Retrying a retained stage appends nothing.
@@ -173,6 +179,7 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         if (stage.Status == ActivityStageStatus.ReadyWithExclusions && !request.RetainWithExclusions)
             throw new InvalidOperationException(
                 "Some rows are rejected or conflict with retained activity. Retain the other rows explicitly (retainWithExclusions), or correct the file and restage.");
+        var (cancel, reason) = ReadCancellations(stage, request);
         // Lock order: profile, then register. Holding the profile lease through the append keeps a
         // concurrent profile save from landing between the revision check and the write.
         FileStream? profileLease = null;
@@ -194,7 +201,12 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
         var register = await ReadRegisterAsync(path, ct);
         if (PriorReceipt(stage, register) is { } prior)
+        {
+            var recorded = register.Entries.Where(e => e.StageId == stage.StageId && e.Cancellation is not null).Select(e => e.SourceTransactionId);
+            if (cancel.Any(c => !recorded.Contains(c.SourceTransactionId, StringComparer.Ordinal)))
+                throw new InvalidOperationException("This stage is already retained without those cancellations; stage the file again to cancel them.");
             return prior;
+        }
         var retainable = stage.Rows.Where(r => r.IsRetainable).ToArray();
         var (unchanged, excluded) = UnappendedCounts(stage);
         if (!Sha256Digest.FixedEquals(register.HeadHash, stage.RegisterHeadHash))
@@ -204,16 +216,26 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         var entries = register.Entries.ToList();
         var previous = register.HeadHash;
         var at = DateTimeOffset.UtcNow;
-        foreach (var row in retainable)
+        void Append(StagedActivityRow row, string? supersedes, ActivityCancellation? cancellation)
         {
             var entry = new AccountActivityRegisterEntry(entries.Count + 1, row.SourceTransactionId!, row.SourceRevision, row.ContentHash!,
-                row.SupersedesContentHash, row, stage.StageId, stage.StageHash, stage.ProfileId, stage.ProfileRevision,
-                stage.SourceContentHash, actor, at, previous, string.Empty);
+                supersedes, row, stage.StageId, stage.StageHash, stage.ProfileId, stage.ProfileRevision,
+                stage.SourceContentHash, actor, at, previous, string.Empty)
+            { Cancellation = cancellation };
             entry = entry with { EntryHash = EntryHash(entry) };
             entries.Add(entry);
             previous = entry.EntryHash;
         }
-        if (retainable.Length > 0)
+        foreach (var row in retainable)
+            Append(row, row.SupersedesContentHash, null);
+        var latest = register.Latest();
+        foreach (var cancelled in cancel)
+        {
+            // The register head is the one the preview read, so the observation being cancelled is the one reviewed.
+            var observed = latest[cancelled.SourceTransactionId];
+            Append(observed.Row, observed.ContentHash, new ActivityCancellation(reason!));
+        }
+        if (retainable.Length + cancel.Count > 0)
             await AtomicFileWriter.WriteAsync(path, JsonSerializer.Serialize(entries.ToArray(),
                 AccountActivityJsonContext.Default.AccountActivityRegisterEntryArray), ct);
         return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, false,
@@ -221,8 +243,24 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
             retainable.Count(r => r.Classification == ActivityRegisterClassification.Revision),
             unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at)
         {
-            AcknowledgedRevisions = retainable.Count(r => r.Classification == ActivityRegisterClassification.Unchanged)
+            AcknowledgedRevisions = retainable.Count(r => r.Classification == ActivityRegisterClassification.Unchanged),
+            Cancelled = cancel.Count
         };
+    }
+
+    /// <summary>The named cancellations, each of which must be on the reviewed stage's not-in-file list.</summary>
+    private static (IReadOnlyList<RetainedActivityNotInFile> Cancel, string? Reason) ReadCancellations(AccountActivityStage stage, AccountActivityRetainRequest request)
+    {
+        var ids = (request.CancelTransactionIds ?? []).Distinct(StringComparer.Ordinal).ToArray();
+        var reason = request.CancellationReason?.Trim();
+        if (ids.Length == 0)
+            return ([], null);
+        if (string.IsNullOrEmpty(reason) || reason.Length > MaxCancellationReason)
+            throw new ArgumentException($"State why the transactions are cancelled (1-{MaxCancellationReason} characters).");
+        var offered = (stage.NotInFile ?? []).ToDictionary(m => m.SourceTransactionId, StringComparer.Ordinal);
+        if (ids.FirstOrDefault(id => !offered.ContainsKey(id)) is { } other)
+            throw new ArgumentException($"'{other}' is not among the retained transactions this file leaves out, so it cannot be cancelled from this stage.");
+        return (ids.Select(id => offered[id]).ToArray(), reason);
     }
 
     /// <summary>Rows a retention does not append: unchanged observations, and rows excluded by a diagnostic.</summary>
@@ -236,16 +274,18 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
     /// <summary>The receipt of an earlier retention of this stage, rebuilt from its register entries; null when there is none.</summary>
     private static AccountActivityRetentionReceipt? PriorReceipt(AccountActivityStage stage, AccountActivityRegisterSnapshot register)
     {
-        var prior = register.Entries.Where(e => e.StageId == stage.StageId).ToArray();
-        if (prior.Length == 0)
+        var all = register.Entries.Where(e => e.StageId == stage.StageId).ToArray();
+        if (all.Length == 0)
             return null;
+        var prior = all.Where(e => e.Cancellation is null).ToArray();
         var (unchanged, excluded) = UnappendedCounts(stage);
         return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId!, true,
             prior.Count(e => e.Row.Classification == ActivityRegisterClassification.New),
             prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Revision), unchanged, excluded,
-            prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc)
+            all[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, all[0].RetainedBy, all[0].RetainedAtUtc)
         {
-            AcknowledgedRevisions = prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Unchanged)
+            AcknowledgedRevisions = prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Unchanged),
+            Cancelled = all.Length - prior.Length
         };
     }
 
@@ -259,7 +299,8 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
     /// </summary>
     public async Task<AccountActivityRollForwardReport> RollForwardAsync(
         string tenantId, string companyId, string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis,
-        string? activityStageId, string? activitySourceSystem, CancellationToken ct = default)
+        string? activityStageId, string? activitySourceSystem, CancellationToken ct = default,
+        ExchangeIdentityBasis identityBasis = ExchangeIdentityBasis.SourceIdentifiers)
     {
         if ((activityStageId is null) == (activitySourceSystem is null))
             throw new ArgumentException("Name exactly one activity source: an activity stage, or the source system whose retained register to read.");
@@ -271,6 +312,8 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
             throw new ArgumentException("The opening holdings stage has no single account.");
         IReadOnlyCollection<StagedActivityRow> rows;
         string label;
+        var cancelled = 0;
+        var excluded = 0;
         if (activityStageId is not null)
         {
             var stage = await GetStageAsync(tenantId, companyId, activityStageId, ct)
@@ -279,17 +322,36 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
                 throw new ArgumentException("The activity stage is blocked; correct the file and restage.");
             if (stage.AccountId != opening.AccountId)
                 throw new ArgumentException($"The activity stage describes account '{stage.AccountId}', not '{opening.AccountId}'.");
-            rows = stage.Rows.Where(r => r.Disposition == ActivityRowDisposition.Accepted
-                && r.Classification is not (ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale)).ToArray();
+            // The stage keeps the classification it was previewed with; a cancellation recorded since still applies.
+            var latest = (await GetRegisterAsync(tenantId, companyId, stage.SourceSystem, opening.AccountId, ct)).Latest();
+            bool CancelledSince(StagedActivityRow row) => latest.TryGetValue(row.SourceTransactionId!, out var entry)
+                && entry.Cancellation is not null && row.SourceRevision <= entry.SourceRevision;
+            var effective = stage.Rows.Where(r => r.IsEffective).ToArray();
+            rows = effective.Where(r => !CancelledSince(r)).ToArray();
+            cancelled = effective.Length - rows.Count + stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Cancelled);
+            excluded = stage.Rows.Count(r => r.IsExcluded && r.Disposition != ActivityRowDisposition.Duplicate
+                && r.Classification != ActivityRegisterClassification.Cancelled);
             label = $"activity-stage:{stage.StageId} ({stage.SourceSystem}/{stage.SourceFileName})";
         }
         else
         {
             var register = await GetRegisterAsync(tenantId, companyId, activitySourceSystem!, opening.AccountId, ct);
-            rows = register.Latest().Values.Select(e => e.Row).ToArray();
+            rows = register.Effective().Select(e => e.Row).ToArray();
+            cancelled = register.Latest().Count - rows.Count;
             label = $"activity-register:{activitySourceSystem}/{opening.AccountId} (head {register.HeadHash[..12]}, {register.Entries.Count} observations)";
         }
-        return AccountActivityRollForward.Reconcile(opening, label, rows, closing, cashDateBasis);
+        var identities = await ExchangeIdentityResolver.ResolveAsync(securities, identityBasis,
+            opening.ControlTotals.Instruments.Select(i => ((string?)i.InstrumentIdType, (string?)i.InstrumentId, opening.AsOfDate ?? default))
+                .Concat(closing.ControlTotals.Instruments.Select(i => ((string?)i.InstrumentIdType, (string?)i.InstrumentId, closing.AsOfDate ?? default)))
+                .Concat(rows.Where(r => r.PositionDelta is not null && r.TradeDate > opening.AsOfDate && r.TradeDate <= closing.AsOfDate)
+                    .Select(r => (r.InstrumentIdType, r.InstrumentId, r.TradeDate!.Value))), ct);
+        var report = AccountActivityRollForward.Reconcile(opening, label, rows, closing, cashDateBasis, identities);
+        var notes = report.Notes.ToList();
+        if (cancelled > 0)
+            notes.Add($"{cancelled} transactions are recorded as cancelled by the source and are not applied.");
+        if (excluded > 0)
+            notes.Add($"{excluded} rejected, conflicting or stale rows of this file are not applied; see the rejection report.");
+        return report with { Notes = notes };
     }
 
     public static string EntryHash(AccountActivityRegisterEntry entry)
