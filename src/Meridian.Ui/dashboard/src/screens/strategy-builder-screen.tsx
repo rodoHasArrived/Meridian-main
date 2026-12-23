@@ -14,6 +14,8 @@ import { StrategyBuilderDiscoveryPanel } from "@/screens/strategy-builder-discov
 import { useStrategyBuilderDiscovery } from "@/screens/strategy-builder-discovery.state";
 import { StrategyBuilderDividendsPanel } from "@/screens/strategy-builder-dividends";
 import { useStrategyBuilderDividends } from "@/screens/strategy-builder-dividends.state";
+import { StrategyBuilderDraftsPanel } from "@/screens/strategy-builder-drafts";
+import { useStrategyBuilderDrafts } from "@/screens/strategy-builder-drafts.state";
 import { StrategyBuilderEvidencePanel } from "@/screens/strategy-builder-evidence";
 import { useStrategyBuilderEvidence } from "@/screens/strategy-builder-evidence.state";
 import { sectionDomId, StrategyBuilderEditor } from "@/screens/strategy-builder-editor";
@@ -31,6 +33,7 @@ import {
   CONFLICT_TITLE,
   ID_TAKEN_DETAIL,
   ID_TAKEN_TITLE,
+  OFFLINE_DRAFTS_NOTICE,
   RESEARCH_BACKTEST_NOTICE
 } from "@/screens/strategy-builder-screen.copy";
 import { useStrategyBuilder, type StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
@@ -41,6 +44,23 @@ import { StrategyBuilderStudiesPanel } from "@/screens/strategy-builder-studies"
 import { useStrategyBuilderStudies } from "@/screens/strategy-builder-studies.state";
 import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
 import { pluralizeCount } from "@/lib/format";
+
+function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorContextValue {
+  return useMemo<BuilderEditorContextValue>(() => ({
+    definition: builder.definition,
+    diagnostics: builder.diagnostics,
+    aliases: builder.aliases,
+    setField: builder.setField,
+    editStructure: builder.editStructure,
+    noteExpressionFocus: builder.noteExpressionFocus,
+    insertExpressionText: builder.insertExpressionText,
+    instrumentCards: builder.instrumentCards,
+    securityMasterUnavailable: builder.securityMasterUnavailable
+  }), [
+    builder.aliases, builder.definition, builder.diagnostics, builder.editStructure, builder.insertExpressionText,
+    builder.instrumentCards, builder.noteExpressionFocus, builder.securityMasterUnavailable, builder.setField
+  ]);
+}
 
 export function StrategyBuilderScreen() {
   const builder = useStrategyBuilder();
@@ -58,20 +78,8 @@ export function StrategyBuilderScreen() {
   const evidence = useStrategyBuilderEvidence(builder, studies);
   const [jsonView, setJsonView] = useState(false);
   const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
-  const editor = useMemo<BuilderEditorContextValue>(() => ({
-    definition: builder.definition,
-    diagnostics: builder.diagnostics,
-    aliases: builder.aliases,
-    setField: builder.setField,
-    editStructure: builder.editStructure,
-    noteExpressionFocus: builder.noteExpressionFocus,
-    insertExpressionText: builder.insertExpressionText,
-    instrumentCards: builder.instrumentCards,
-    securityMasterUnavailable: builder.securityMasterUnavailable
-  }), [
-    builder.aliases, builder.definition, builder.diagnostics, builder.editStructure, builder.insertExpressionText,
-    builder.instrumentCards, builder.noteExpressionFocus, builder.securityMasterUnavailable, builder.setField
-  ]);
+  const drafts = useStrategyBuilderDrafts(builder);
+  const editor = useBuilderEditorValue(builder);
 
   return (
     <div className="min-w-0 space-y-6" data-testid="strategy-builder-screen">
@@ -90,6 +98,7 @@ export function StrategyBuilderScreen() {
         <Callout tone="info" title="Research only">{RESEARCH_BACKTEST_NOTICE}</Callout>
         <SaveControls definition={builder.definition} identity={builder.identity} dirty={builder.dirty} busy={builder.busy} onSave={builder.save} />
         <CommandFeedback builder={builder} />
+        <StrategyBuilderDraftsPanel drafts={drafts} saved={builder.saved} busy={builder.busy !== null} />
       </section>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
@@ -151,6 +160,48 @@ export function StrategyBuilderScreen() {
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>
+  );
+}
+
+/**
+ * Editing without a host: the operator's own drafts and nothing else. Checking, saving and
+ * backtesting need the host, so they are absent rather than failing one by one. It lives in this
+ * module because a page the browser has not loaded yet cannot be fetched during an outage.
+ */
+export function StrategyBuilderOfflineScreen() {
+  const builder = useStrategyBuilder({ offline: true });
+  const drafts = useStrategyBuilderDrafts(builder, { exchange: false });
+  const editor = useBuilderEditorValue(builder);
+  const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
+  const [jsonView, setJsonView] = useState(false);
+
+  return (
+    <section className="min-w-0 space-y-6" aria-labelledby="strategy-builder-offline-title" data-testid="strategy-builder-offline">
+      <div className="space-y-3">
+        <h2 id="strategy-builder-offline-title" className="text-2xl font-semibold tracking-normal text-foreground">Strategy drafts, offline</h2>
+        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+          {builder.origin}. {OFFLINE_DRAFTS_NOTICE}
+        </p>
+        <CommandFeedback builder={builder} />
+        <StrategyBuilderDraftsPanel drafts={drafts} saved={null} />
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={builder.newBlank}>New blank definition</Button>
+          <Button type="button" variant={jsonView ? "secondary" : "outline"} aria-pressed={jsonView} onClick={() => setJsonView((value) => !value)}>
+            {jsonView ? "Back to the form" : "Edit as JSON"}
+          </Button>
+        </div>
+        <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.importDefinition} />
+      </div>
+      {jsonView ? (
+        <DefinitionJsonView definition={builder.definition} onApply={builder.applyDefinition} />
+      ) : (
+        <BuilderEditorProvider value={editor}>
+          <StrategyBuilderEditor counts={counts} symbolSearch={false} />
+        </BuilderEditorProvider>
+      )}
+    </section>
   );
 }
 

@@ -158,6 +158,9 @@ import { apiGetJson } from "@/lib/api";
 import { closeWorkspaceRedirect } from "@/lib/workstation-close-routing";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
+import { HostUnreachableGate, importStrategyBuilder } from "@/components/meridian/host-unreachable-gate";
+import { hasStoredStrategyDrafts, strategyDraftOwner, StrategyDraftOwnerContext } from "@/lib/strategy-draft-storage";
+import { getLocalStorage } from "@/lib/theme";
 
 // Lazy route modules and data-backed panels often mount hash targets after the
 // shell route change. Wait briefly before falling back to the workbench landmark,
@@ -212,7 +215,7 @@ const QuantLabScreen = lazy(() => import("@/screens/quant-lab-screen").then((mod
 const StrategyRunLedgerScreen = lazy(() => import("@/screens/strategy-run-ledger-screen").then((module) => ({ default: module.StrategyRunLedgerScreen })));
 const ReportingScreen = lazy(() => import("@/screens/reporting-screen").then((module) => ({ default: memo(module.ReportingScreen) })));
 const StrategyScreen = lazy(() => import("@/screens/strategy-screen").then((module) => ({ default: memo(module.StrategyScreen) })));
-const StrategyBuilderScreen = lazy(() => import("@/screens/strategy-builder-screen").then((module) => ({ default: module.StrategyBuilderScreen })));
+const StrategyBuilderScreen = lazy(() => importStrategyBuilder().then((module) => ({ default: module.StrategyBuilderScreen })));
 const StrategyDesignerScreen = lazy(() => import("@/screens/strategy-designer-screen").then((module) => ({ default: module.StrategyDesignerScreen })));
 const SettingsScreen = lazy(() => import("@/screens/settings-screen").then((module) => ({ default: memo(module.SettingsScreen) })));
 const TradingScreen = lazy(() => import("@/screens/trading-screen").then((module) => ({ default: memo(module.TradingScreen) })));
@@ -406,17 +409,27 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
+  const draftOwner = strategyDraftOwner(operator.username, operator.companyId);
+  useEffect(() => {
+    // Offline drafting needs the builder's code, which cannot be fetched once the host is gone.
+    // Only operators who have drafts pay for loading it early.
+    if (hasStoredStrategyDrafts(draftOwner, getLocalStorage())) void importStrategyBuilder().catch(() => undefined);
+  }, [draftOwner]);
   if (!operator.ready && !operator.verificationFailed) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
     <OrderRecoveryProvider key={operator.generation}>
-      {operator.verificationFailed ? (
+      {operator.hostUnreachable ? (
+        <HostUnreachableGate operator={operator} />
+      ) : operator.verificationFailed ? (
         <main className="grid gap-3 p-4">
           <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
           <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
         </main>
       ) : (
         <ActivityLogProvider storage={operator.storage}>
-          <AppShell {...props} operator={operator} />
+          <StrategyDraftOwnerContext.Provider value={draftOwner}>
+            <AppShell {...props} operator={operator} />
+          </StrategyDraftOwnerContext.Provider>
         </ActivityLogProvider>
       )}
     </OrderRecoveryProvider>
