@@ -22,7 +22,7 @@ public sealed class GeneralLedgerExportTests
         var package = await GeneralLedgerExportBuilder.BuildAsync(book, snapshot);
         var files = ReadZip(package.Bytes);
         files.Keys.Should().BeEquivalentTo("general-ledger.v1.csv", "general-ledger.v1.xlsx", "general-ledger.v1.parquet",
-            "symbol-pnl.v1.csv", "symbol-pnl.v1.json", "manifest.json");
+            "account-summary.v1.csv", "account-summary.v1.parquet", "symbol-pnl.v1.csv", "symbol-pnl.v1.json", "manifest.json");
 
         using var manifest = JsonDocument.Parse(files["manifest.json"]);
         var root = manifest.RootElement;
@@ -58,6 +58,35 @@ public sealed class GeneralLedgerExportTests
         debit.Data.Cast<decimal?>().Sum().Should().Be(GeneralLedgerExportTestData.Amount);
         var description = await group.ReadColumnAsync(parquet.Schema.GetDataFields().Single(field => field.Name == "Description"));
         description.Data.Cast<string>().Should().AllBe("=untrusted()");
+    }
+
+    [Fact]
+    public async Task AccountSummary_TotalsEachAccountOnce_InCsvAndParquet()
+    {
+        var (book, snapshot) = GeneralLedgerExportTestData.Create();
+        var first = snapshot.Journals[0];
+        var id = Guid.NewGuid();
+        var at = first.Entry.Timestamp;
+        // Cash: 100.25 + 10 in, 30 out. Capital: 100.25 + 10 - 30.
+        JournalEntry Journal(Guid journal, decimal amount, bool inflow) => new(journal, at, "entry",
+        [
+            new(Guid.NewGuid(), journal, at, new("Assets:Cash", LedgerAccountType.Asset), inflow ? amount : 0m, inflow ? 0m : amount, "entry"),
+            new(Guid.NewGuid(), journal, at, new("Equity:Capital", LedgerAccountType.Equity), inflow ? 0m : amount, inflow ? amount : 0m, "entry")
+        ]);
+        var journals = new[] { Journal(id, 100.25m, true), Journal(Guid.NewGuid(), 10m, true), Journal(Guid.NewGuid(), 30m, false) }
+            .Select((entry, index) => first with { Entry = entry, GlobalSequence = index + 1 }).ToArray();
+
+        var files = ReadZip((await GeneralLedgerExportBuilder.BuildAsync(book, snapshot with { Journals = journals })).Bytes);
+
+        var rows = Encoding.UTF8.GetString(files["account-summary.v1.csv"]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        rows.Should().HaveCount(3);
+        rows[0].Should().EndWith("FunctionalCurrency,PeriodDebit,PeriodCredit,PeriodNetDebit,JournalCount,LineCount");
+        rows[1].Should().Contain("Assets:Cash,Asset").And.EndWith("USD,110.25,30,80.25,3,3");
+        rows[2].Should().Contain("Equity:Capital,Equity").And.EndWith("USD,30,110.25,-80.25,3,3");
+        await using var parquet = await ParquetReader.CreateAsync(new MemoryStream(files["account-summary.v1.parquet"]));
+        using var group = parquet.OpenRowGroupReader(0);
+        var net = await group.ReadColumnAsync(parquet.Schema.GetDataFields().Single(field => field.Name == "PeriodNetDebit"));
+        net.Data.Cast<decimal?>().Should().Equal(80.25m, -80.25m);
     }
 
     [Fact]

@@ -337,7 +337,7 @@ the mapping it used in `AppliedMappingProfileId` and counts the paired accounts 
 | Accept | `POST /api/accounting-system/trial-balance-files/accept` | Retains a receipt, then publishes the file as the scope's latest `trial-balance-file` import. |
 | Reconcile | `GET /api/accounting-system/reconciliation/latest?providerId=trial-balance-file&fundProfileId=…&ledgerBookId=…` | Uses the existing comparison against posted balances. |
 | Receipts | `GET /api/accounting-system/trial-balance-files/receipts` | Lists every accepted file for the scope, newest first, including superseded revisions. |
-| Export | `POST /api/accounting-system/trial-balance-files/export` | Read-only. Writes Meridian's posted balances in the same contract, on the reconciliation basis, with stated limitations. |
+| Export | `POST /api/accounting-system/trial-balance-files/export` | Read-only. Writes Meridian's posted balances in the same contract, on the reconciliation basis, with stated limitations. Set `includeParquet` to also receive the rows as Parquet with exact decimals. |
 
 **Contract.** Each row is one account's balance in one native currency on one as-of date.
 Columns: `account_code`, `account_name`, `account_type`

@@ -174,6 +174,11 @@ describe("AccountingTrialBalanceFileScreen", () => {
     expect(screen.getByText("Amounts are in the book currency.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(await screen.findByText("There is nothing to export")).toBeInTheDocument();
+    expect(mocked.exportMeridianTrialBalance.mock.calls[0][0]).not.toHaveProperty("includeParquet");
+    mocked.exportMeridianTrialBalance.mockResolvedValueOnce({ ...exported, parquet: { fileName: "tb.parquet", contentBase64: btoa("PAR1"), contentSha256: "p" } });
+    fireEvent.click(screen.getByRole("button", { name: "Export Parquet" }));
+    expect(await screen.findByText("Exported 2 accounts to tb.parquet")).toBeInTheDocument();
+    expect(mocked.exportMeridianTrialBalance).toHaveBeenLastCalledWith(expect.objectContaining({ includeParquet: true }));
   });
 
   it("explains a linked book it cannot open and a company without books", async () => {
