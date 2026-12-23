@@ -17518,6 +17518,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementFxConversion"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementImportSummaryDto"
     },
     {
@@ -62985,6 +62991,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementMatchAllocation",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementFxConversion"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceImpactPreviewDto",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
     },
@@ -108190,6 +108202,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementFxConversion",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementFxConversion"
     },
     {
       "classification": "dto",
