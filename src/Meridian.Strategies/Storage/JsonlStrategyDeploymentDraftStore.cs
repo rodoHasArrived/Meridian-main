@@ -29,7 +29,7 @@ public sealed class JsonlStrategyDeploymentDraftStore : IStrategyDeploymentDraft
     public async Task<StrategyDeploymentDraftLoad> LoadAsync(CancellationToken ct = default)
     {
         // Nothing has been recorded: there is nothing to lock, and a read creates no directory.
-        if (HistoryIsAbsent())
+        if (JsonlHistoryFile.IsAbsent(_historyPath))
             return new StrategyDeploymentDraftLoad([], 0);
 
         await using var authorityLock = await JsonlPromotionRecordStore
@@ -79,33 +79,9 @@ public sealed class JsonlStrategyDeploymentDraftStore : IStrategyDeploymentDraft
     private static bool IsWording(Meridian.Contracts.Workstation.StrategyDeploymentDraftRevisionDto? revision) =>
         revision is { Revision: > 0, Name.Length: > 0, PlannedCapital: > 0m, ParameterOverrides: not null, SourceParameterDigest.Length: > 0 };
 
-    /// <summary>
-    /// Opens the history, or returns null when it does not exist. Only a missing file or directory
-    /// is an empty store. A history that exists and cannot be opened might hold a cited wording, so
-    /// that failure is thrown to the caller and never read as "no drafts".
-    /// </summary>
-    private FileStream? OpenHistory()
-    {
-        try
-        {
-            return new FileStream(
-                _historyPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, FileOptions.Asynchronous);
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
-
-    private bool HistoryIsAbsent()
-    {
-        using var stream = OpenHistory();
-        return stream is null;
-    }
-
     private async Task<StrategyDeploymentDraftLoad> LoadCoreAsync(CancellationToken ct)
     {
-        if (OpenHistory() is not { } opened)
+        if (JsonlHistoryFile.OpenOrNull(_historyPath) is not { } opened)
             return new StrategyDeploymentDraftLoad([], 0);
 
         var events = new List<StoredStrategyDeploymentDraftEvent>();

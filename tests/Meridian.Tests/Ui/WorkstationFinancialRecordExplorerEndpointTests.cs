@@ -1305,7 +1305,7 @@ public sealed partial class WorkstationEndpointsTests
 
         public Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
             StrategyRunRepositoryQuery query,
-            StrategyRunRepositoryScope? scope,
+            StrategyRunReadScope? scope,
             CancellationToken ct = default)
         {
             if (query.Limit == int.MaxValue)
