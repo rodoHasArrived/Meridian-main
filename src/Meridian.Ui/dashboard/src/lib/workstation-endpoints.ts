@@ -1290,6 +1290,10 @@ export function promotionEvaluateEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionEvaluate, "runId", runId);
 }
 
+export function promotionWalkForwardReportsEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionWalkForwardReports, "runId", runId);
+}
+
 export function promotionWalkForwardEvidenceEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionWalkForwardEvidence, "runId", runId);
 }

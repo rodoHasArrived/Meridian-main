@@ -66,8 +66,8 @@ public sealed partial class PromotionService
             ? "Run not found, incomplete, or has no metrics."
             : !HasSuccessfulRetainedCompletion(run)
                 ? "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion."
-                : await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker
-                    ? designerBlocker
+                : await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker
+                    ? revisionBlocker
                     : run.RunType == RunType.Live
                         ? "Live runs cannot be promoted further."
                         : null;

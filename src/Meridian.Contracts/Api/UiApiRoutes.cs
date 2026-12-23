@@ -859,6 +859,7 @@ public static class UiApiRoutes
     public const string ExecutionAccounts = "/api/execution/accounts";
     public const string ExecutionAccountById = "/api/execution/accounts/{accountId}";
     public const string ExecutionAccountPositions = "/api/execution/accounts/{accountId}/positions";
+    public const string ExecutionAccountReconciliationReports = "/api/execution/accounts/{accountId}/reconciliation-reports";
     public const string ExecutionPortfolioAggregate = "/api/execution/portfolio/aggregate";
 
     // Cross-strategy portfolio workstation endpoints
@@ -920,6 +921,7 @@ public static class UiApiRoutes
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
+    public const string PromotionWalkForwardReports = "/api/promotion/runs/{runId}/walk-forward-reports";
     public const string PromotionWalkForwardEvidence = "/api/promotion/runs/{runId}/walk-forward-evidence";
 
     // Workstation root and compatibility workspace endpoints

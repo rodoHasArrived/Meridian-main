@@ -26,7 +26,8 @@ public static class PortfolioAccountingReconciliationRegistration
 internal sealed class PortfolioAccountingReconciliationHostedService(
     PositionReconciliationService reconciliation,
     IOptions<PositionSyncOptions> options,
-    ILogger<PortfolioAccountingReconciliationHostedService> logger) : BackgroundService
+    ILogger<PortfolioAccountingReconciliationHostedService> logger,
+    IReconciliationReportStore? reports = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -37,7 +38,8 @@ internal sealed class PortfolioAccountingReconciliationHostedService(
         {
             try
             {
-                await reconciliation.ReconcileAsync(stoppingToken).ConfigureAwait(false);
+                foreach (var report in await reconciliation.ReconcileAsync(stoppingToken).ConfigureAwait(false))
+                    await RetainAsync(report, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -55,6 +57,22 @@ internal sealed class PortfolioAccountingReconciliationHostedService(
             {
                 return;
             }
+        }
+    }
+
+    // One account's write failure must not lose the other accounts' reports.
+    private async Task RetainAsync(ReconciliationReport report, CancellationToken ct)
+    {
+        if (reports is null)
+            return;
+        try
+        {
+            await reports.AppendAsync(report, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Broker reconciliation report for account={AccountId} was not retained; clean={IsClean}",
+                report.AccountId, report.IsClean);
         }
     }
 }

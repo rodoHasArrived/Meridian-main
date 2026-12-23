@@ -817,6 +817,7 @@ public static partial class WorkstationServiceCollectionExtensions
             {
                 new DrawdownGuardrailRule(runtime),
                 orderRateThrottle,
+                CreateRequiredLiveLimitsRule(sp, runtime),
             };
 
             var operatorControls = sp.GetService<Meridian.Execution.Services.ExecutionOperatorControlService>();

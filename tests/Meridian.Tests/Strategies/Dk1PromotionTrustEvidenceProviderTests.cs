@@ -18,15 +18,15 @@ public sealed class Dk1PromotionTrustEvidenceProviderTests
         bool includeMalformedBundle)
     {
         var observedAt = DateTimeOffset.UtcNow.AddHours(-1);
-        var (root, packetReference) = await WritePacketAsync(observedAt, complete: true);
+        var run = StrategyRunEntry.StartWithEvidence(
+            "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
+            retainedEvidenceReferences: [PacketFile]);
+        var (root, packetReference) = await WritePacketAsync(observedAt, complete: true, run.RunId, run.InputHashSha256);
         try
         {
             var options = new Dk1TrustGateReadinessOptions(root);
             var readiness = new Dk1TrustGateReadinessService(options, NullLogger<Dk1TrustGateReadinessService>.Instance);
             var provider = new Dk1PromotionTrustEvidenceProvider(readiness, options);
-            var run = StrategyRunEntry.StartWithEvidence(
-                "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
-                retainedEvidenceReferences: [packetReference]);
             await readiness.GetCurrentAsync();
             var unrelatedDirectory = Path.Combine(root, "unrelated");
             Directory.CreateDirectory(unrelatedDirectory);
@@ -60,7 +60,10 @@ public sealed class Dk1PromotionTrustEvidenceProviderTests
     public async Task GetEvidenceAsync_UsesPacketCompletenessAndObservationTime(bool complete)
     {
         var observedAt = DateTimeOffset.UtcNow.AddHours(-1);
-        var (root, packetReference) = await WritePacketAsync(observedAt, complete);
+        var run = StrategyRunEntry.StartWithEvidence(
+            "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
+            retainedEvidenceReferences: [$"{PromotionApprovalChecklist.Dk1TrustPacketReviewed}:{PacketFile}"]);
+        var (root, packetReference) = await WritePacketAsync(observedAt, complete, run.RunId, run.InputHashSha256);
         try
         {
             var options = new Dk1TrustGateReadinessOptions(root, TimeSpan.FromHours(6));
@@ -70,9 +73,6 @@ public sealed class Dk1PromotionTrustEvidenceProviderTests
                 .AddPromotionTrustEvidenceServices()
                 .BuildServiceProvider();
             var provider = services.GetRequiredService<IPromotionTrustEvidenceProvider>();
-            var run = StrategyRunEntry.StartWithEvidence(
-                "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
-                retainedEvidenceReferences: [$"{PromotionApprovalChecklist.Dk1TrustPacketReviewed}:{packetReference}"]);
 
             var evidence = await provider.GetEvidenceAsync(run);
 
@@ -95,16 +95,16 @@ public sealed class Dk1PromotionTrustEvidenceProviderTests
     [InlineData(true)]
     public async Task GetEvidenceAsync_RejectsPacketNotRetainedBySourceRun(bool retainUnrelatedPacket)
     {
-        var (root, _) = await WritePacketAsync(DateTimeOffset.UtcNow, complete: true);
+        var run = StrategyRunEntry.StartWithEvidence(
+            "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
+            retainedEvidenceReferences: retainUnrelatedPacket ? ["another-packet.json"] : []);
+        var (root, _) = await WritePacketAsync(DateTimeOffset.UtcNow, complete: true, run.RunId, run.InputHashSha256);
         try
         {
             var options = new Dk1TrustGateReadinessOptions(root);
             var provider = new Dk1PromotionTrustEvidenceProvider(
                 new Dk1TrustGateReadinessService(options, NullLogger<Dk1TrustGateReadinessService>.Instance),
                 options);
-            var run = StrategyRunEntry.StartWithEvidence(
-                "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
-                retainedEvidenceReferences: retainUnrelatedPacket ? ["another-packet.json"] : []);
 
             var evidence = await provider.GetEvidenceAsync(run);
 
@@ -116,17 +116,48 @@ public sealed class Dk1PromotionTrustEvidenceProviderTests
         }
     }
 
+    [Theory]
+    [InlineData("another-run", true)]
+    [InlineData("trust-run", false)]
+    [InlineData(null, false)]
+    public async Task GetEvidenceAsync_RejectsACitedPacketGeneratedForAnotherSubject(string? subjectRunId, bool sameInputs)
+    {
+        var run = StrategyRunEntry.StartWithEvidence(
+            "trust-strategy", "Trust Strategy", RunType.Paper, "trust-run",
+            retainedEvidenceReferences: [PacketFile]);
+        var (root, _) = await WritePacketAsync(DateTimeOffset.UtcNow, complete: true,
+            subjectRunId, sameInputs ? run.InputHashSha256 : new string('0', 64));
+        try
+        {
+            var options = new Dk1TrustGateReadinessOptions(root);
+            var provider = new Dk1PromotionTrustEvidenceProvider(
+                new Dk1TrustGateReadinessService(options, NullLogger<Dk1TrustGateReadinessService>.Instance),
+                options);
+
+            (await provider.GetEvidenceAsync(run)).Should().BeNull("the packet has to name the run and inputs it supports");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private const string PacketFile = "dk1-pilot-parity-packet.json";
+
     private static async Task<(string Root, string PacketReference)> WritePacketAsync(
         DateTimeOffset observedAt,
-        bool complete)
+        bool complete,
+        string? subjectRunId,
+        string? subjectInputHash)
     {
         var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        const string packetReference = "dk1-pilot-parity-packet.json";
+        const string packetReference = PacketFile;
         var packet = new
         {
             generatedAtUtc = observedAt,
             status = "ready-for-operator-review",
+            promotionSubject = subjectRunId is null ? null : new { runId = subjectRunId, inputHashSha256 = subjectInputHash },
             sampleReview = new
             {
                 requiredCount = 1,
