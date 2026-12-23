@@ -661,7 +661,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             ActivityCursors: activityCursors,
             TaxLots: taxLots,
             BorrowPositions: borrowPositions)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            ReportedStart = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var start, "fromDate") ? start : null,
+            ReportedEnd = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var end, "toDate") ? end : null
+        };
     }
 
     private static ActivityJournalPreview BondPurchase(

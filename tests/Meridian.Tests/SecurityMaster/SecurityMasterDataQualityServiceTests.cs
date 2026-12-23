@@ -39,6 +39,31 @@ public sealed class SecurityMasterDataQualityServiceTests
     }
 
     [Fact]
+    public async Task RunQualityChecksAsync_ListsStructuredCreditRecordsWhoseCashFlowsAreRefused()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Pool(object terms) => MakeSecurity(Guid.NewGuid(), "StructuredCredit", currency: "USD") with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(terms)
+        };
+        var incomplete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360" });
+        var complete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360", paymentFrequency = "Monthly", issueDate = "2026-01-01" });
+        var inverse = Pool(new { structuredCreditKind = "InverseInterestOnly", tranche = "S", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360", paymentFrequency = "Monthly", issueDate = "2026-01-01" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { incomplete, complete, inverse });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        var findings = report.Violations.Where(v => v.RuleId.StartsWith("SC", StringComparison.Ordinal)).ToArray();
+        findings.Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+        {
+            (incomplete.SecurityId, "SC001"),
+            (inverse.SecurityId, "SC002")
+        });
+        findings.Single(v => v.RuleId == "SC001").Message.Should()
+            .Contain("issueDate is missing").And.Contain("paymentFrequency is missing").And.NotContain("dayCount is missing");
+    }
+
+    [Fact]
     public async Task RunQualityChecksAsync_ReportsListingIdentityInconsistencies_AndNothingForAConsistentRecord()
     {
         var (sut, store) = BuildSut();

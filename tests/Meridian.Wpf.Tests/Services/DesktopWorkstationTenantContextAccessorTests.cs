@@ -34,7 +34,8 @@ public sealed class DesktopWorkstationTenantContextAccessorTests
             scope.EntityId, Arg.Any<CancellationToken>(), "company-alpha", "company-alpha")
             .Returns(new FinancialOperationsCommandCenterDto(now, scope.FundProfileId, scope.LedgerBookId,
                 scope.FundAccountId, scope.PeriodId, "Ready", true, "Complete retained evidence", 0, 0, 0, [], [],
-                ActiveWorkflow: workflow, CloseReadiness: new(scope, now, "Ready", true, true, [], [])));
+                ActiveWorkflow: workflow, CloseReadiness: new(scope, now, "Ready", true, true,
+                    [new("source-coverage", "Reconciliation", "Ready", now, ["coverage:desktop-fixture"])], [])));
         // This session-boundary fixture supplies both evidence ports consumed by the registered
         // guard. Package retention and canonical journal validation are covered by shared tests.
         var reportAuthority = Substitute.For<IOperationsReportPackAuthority>();
