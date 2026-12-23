@@ -243,14 +243,14 @@ module SecurityKindPersistence =
             @ beyond "CouponTerms" [ "CouponRate" ] (coupon terms.CouponTerms)
             @ beyond "ReferenceDataSource" [ "PricingSource" ] (referenceSource terms.ReferenceDataSource)
         | SecurityKind.StructuredCredit terms ->
-            beyond "CouponTerms" [ "CouponType" ] (coupon terms.CouponTerms)
+            beyond "CouponTerms" [ "CouponType"; "PaymentFrequency"; "DayCount" ] (coupon terms.CouponTerms)
             // The interest-only and principal-only flags are derived from the tranche kind and
             // label when the pool module is projected; the record's own flags are never written.
             @ beyond "Pool"
                 [ "Factor"; "WeightedAvgCoupon"; "WeightedAvgMaturityMonths"; "WeightedAvgLoanAgeMos"; "CollateralType"
                   "PoolIdentifier"; "TrancheClass"; "NotionalBalance"; "FactorScheduleReference"; "FactorScheduleEntries" ]
                 (pool terms.Pool)
-            @ beyond "Dates" [ "MaturityDate" ] (maturity terms.Dates)
+            @ beyond "Dates" [ "IssueDate"; "MaturityDate" ] (maturity terms.Dates)
         | SecurityKind.PrivateFundInterest terms ->
             beyond "PrivateAssetValuation" [ "Vintage"; "NavDate"; "Lockup" ] (valuation terms.PrivateAssetValuation)
             @ beyond "Notional" [ "CommittedAmount"; "FundedAmount"; "UnfundedAmount" ] (notional terms.Notional)

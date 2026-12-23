@@ -632,7 +632,10 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         var workspace = await LoadWorkspaceAsync(NormalizeFundProfileId(request.FundProfileId), request.LedgerBookId, ct, request.TenantId, request.CompanyId).ConfigureAwait(false);
-        return DryRunAgainst(workspace, request);
+        var result = DryRunAgainst(workspace, request);
+        return request.IncludeRuleEvidence
+            ? result with { RuleEvidence = await BuildRuleEvidenceAsync(workspace, request, result, ct).ConfigureAwait(false) }
+            : result;
     }
 
     /// <summary>

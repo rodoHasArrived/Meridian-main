@@ -70,7 +70,10 @@ public static class OrderManagementSystemFactory
             gateway,
             logger,
             riskValidator: riskValidator,
-            securityMasterGate: services.GetService<ISecurityMasterGate>(),
+            // Required by the hosted workstation: an unregistered gate used to be silently absent.
+            securityMasterGate: hosted
+                ? services.GetRequiredService<ISecurityMasterGate>()
+                : services.GetService<ISecurityMasterGate>(),
             operatorControls: services.GetService<ExecutionOperatorControlService>(),
             auditTrail: services.GetService<ExecutionAuditTrailService>(),
             portfolioState: portfolioState,

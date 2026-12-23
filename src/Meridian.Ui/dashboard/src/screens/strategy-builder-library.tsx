@@ -325,7 +325,7 @@ export function DefinitionJsonView({ definition, onApply }: {
         <div id={`${textId}-status`} aria-live="polite" className="space-y-1 text-sm">
           {parsed.ok === true ? (
             <>
-              <p className="text-muted-foreground">{changed ? "Valid JSON. Apply it to update the editor." : "Matches the editor."}</p>
+              <p className="text-muted-foreground">{changed ? "Valid JSON. Apply it to update the editor; text you have not applied is lost if you leave." : "Matches the editor."}</p>
               {parsed.ignored.length > 0 ? (
                 <p className="text-warning">
                   These properties are not part of a definition and will be dropped: {parsed.ignored.join(", ")}.

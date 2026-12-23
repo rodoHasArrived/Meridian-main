@@ -58,6 +58,8 @@
       href: operators/holdings-loss-study.md
     - name: Room left before each risk limit
       href: operators/risk-limit-board.md
+    - name: Replay a past period
+      href: operators/holdings-period-replay.md
     - name: What if the market moves
       href: operators/holdings-scenario.md
     - name: Whole quantities for target weights

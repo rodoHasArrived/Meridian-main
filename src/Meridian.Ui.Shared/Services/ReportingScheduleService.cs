@@ -898,9 +898,9 @@ public sealed partial class ReportingScheduleService
             throw new ReportingRunReadinessBlockedException(effectiveReadiness);
         }
 
-        IReadOnlyList<IReadOnlyDictionary<string, string>>? datasetRows = certified is null
+        var (datasetRows, datasetWarning) = certified is null
             ? ResolveDatasetRows(schedule, effectiveAccessContext)
-            : certified.DatasetRows;
+            : (certified.DatasetRows, null);
         var datasetSourceEvidence = certified is null
             ? ResolveDatasetSourceEvidence(schedule, effectiveAccessContext)
             : new DatasetSourceEvidence(
@@ -933,7 +933,10 @@ public sealed partial class ReportingScheduleService
             OperationalScope: certified?.OperationalScope,
             ImmutableAccessScope: certified?.AccessScope,
             CertifiedSnapshot: certified?.Snapshot,
-            AuthoritativeSource: certified?.AuthoritativeSource);
+            AuthoritativeSource: certified?.AuthoritativeSource)
+        {
+            DatasetWarning = datasetWarning
+        };
         var manifest = certified is null
             ? await _orchestrationService.ExecuteAsync(contract, ct).ConfigureAwait(false)
             : ResolveReusableScheduledManifest(contract, certified)
@@ -1181,25 +1184,25 @@ public sealed partial class ReportingScheduleService
             .ToArray();
     }
 
-    private IReadOnlyList<IReadOnlyDictionary<string, string>>? ResolveDatasetRows(
+    private (IReadOnlyList<IReadOnlyDictionary<string, string>>? Rows, string? Warning) ResolveDatasetRows(
         ReportingScheduleRecordDto schedule,
         ReportAccessQueryContext? accessContext)
     {
         if (schedule.DatasetRows is { Count: > 0 })
         {
-            return schedule.DatasetRows;
+            return (schedule.DatasetRows, null);
         }
 
         var template = _governedTemplateCatalog?.Get(schedule.TemplateId, accessContext);
         if (_datasetSourceService is null || template?.ReportWriterGrids is not { Count: > 0 })
         {
-            return schedule.DatasetRows;
+            return (schedule.DatasetRows, null);
         }
 
-        var resolvedRows = _datasetSourceService.BuildDatasetRowsForSource(
+        var dataset = _datasetSourceService.ResolveDataset(
             schedule.DatasetSourceId,
             accessContext);
-        return resolvedRows.Count == 0 ? schedule.DatasetRows : resolvedRows;
+        return (dataset.Rows.Count == 0 ? schedule.DatasetRows : dataset.Rows, dataset.LimitWarning);
     }
 
     private WorkstationReportingRunPayload ProjectRun(

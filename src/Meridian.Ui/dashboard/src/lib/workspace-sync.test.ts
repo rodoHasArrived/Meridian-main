@@ -3,6 +3,7 @@ import {
   captureLayoutState,
   createUserLayout,
   readUserLayouts,
+  SAVED_LAYOUTS_STORAGE_KEY,
   removeUserLayout,
   upsertUserLayout,
   writeUserLayouts,
@@ -16,144 +17,7 @@ import {
   syncSavedLayouts,
   type WorkspaceSyncRemote
 } from "@/lib/workspace-sync";
-import type {
-  HostIdentity,
-  PersonalWorkspaceChangeRequest,
-  PersonalWorkspaceChangeResult,
-  PersonalWorkspaceItem
-} from "@/types/local-first-workspace";
-
-// Deterministic synthetic host following the personal-workspace contract of
-// FilePersonalWorkspaceStore: host-assigned revisions, revision-checked changes, recorded change
-// ids, content convergence, tombstones and installation binding. No clocks, no sleeps.
-class SyntheticHost implements WorkspaceSyncRemote {
-  online = true;
-  /** Accept the next N puts, then drop each acknowledgment (the change is applied). */
-  dropAcknowledgments = 0;
-  /** Fail (unreachable) after this many more accepted puts. */
-  interruptAfter: number | null = null;
-  revision = 0;
-  items = new Map<string, PersonalWorkspaceItem>();
-  changes = new Map<string, { itemId: string }>();
-  putCalls = 0;
-  listCalls = 0;
-  protocol = 1;
-
-  constructor(public installationId = "inst-desk-research", public environment = "research") {}
-
-  async getHostIdentity(): Promise<HostIdentity> {
-    this.ensureOnline();
-    return {
-      installationId: this.installationId,
-      environmentClassification: this.environment,
-      environmentDeclared: true,
-      installationCreatedAt: "2026-12-01T00:00:00Z",
-      applicationVersion: "test",
-      workspaceSyncProtocolVersion: this.protocol,
-      observedAt: "2026-12-07T09:00:00Z"
-    };
-  }
-
-  async list(since: number) {
-    this.ensureOnline();
-    this.listCalls += 1;
-    return {
-      installationId: this.installationId,
-      since,
-      watermark: this.revision,
-      items: [...this.items.values()].filter((item) => item.revision > since).sort((a, b) => a.revision - b.revision)
-    };
-  }
-
-  async put(itemId: string, change: PersonalWorkspaceChangeRequest): Promise<PersonalWorkspaceChangeResult> {
-    this.ensureOnline();
-    this.putCalls += 1;
-    if (this.interruptAfter !== null) {
-      if (this.interruptAfter === 0) {
-        this.online = false;
-        throw new TypeError("Failed to fetch");
-      }
-      this.interruptAfter -= 1;
-    }
-    const result = this.apply(itemId, change);
-    if (this.dropAcknowledgments > 0 && result.outcome === "applied") {
-      this.dropAcknowledgments -= 1;
-      throw new TypeError("Failed to fetch (response lost)");
-    }
-    return result;
-  }
-
-  /** Another device edits directly. */
-  edit(itemId: string, name: string, content: string | null, deleted = false) {
-    const current = this.items.get(itemId);
-    return this.apply(itemId, {
-      changeId: `other-${this.revision + 1}`,
-      kind: "saved-layout",
-      baseRevision: current?.revision ?? 0,
-      deleted,
-      name: deleted ? null : name,
-      content: deleted ? null : content,
-      deviceId: "device-other",
-      expectedInstallationId: this.installationId
-    });
-  }
-
-  private apply(itemId: string, change: PersonalWorkspaceChangeRequest): PersonalWorkspaceChangeResult {
-    if (change.expectedInstallationId !== this.installationId) {
-      return { outcome: "wrong-installation", changeId: change.changeId, item: null, watermark: this.revision };
-    }
-    const current = this.items.get(itemId) ?? null;
-    if (this.changes.has(change.changeId)) {
-      return { outcome: "already-applied", changeId: change.changeId, item: current, watermark: this.revision };
-    }
-    const hash = change.deleted ? "deleted" : `${change.name}|${change.content}`;
-    if (current && current.contentSha256 === hash) {
-      return { outcome: "already-applied", changeId: change.changeId, item: current, watermark: this.revision };
-    }
-    if (!current && change.deleted) {
-      return { outcome: "already-applied", changeId: change.changeId, item: null, watermark: this.revision };
-    }
-    const base = change.baseRevision ?? 0;
-    if (current ? base !== current.revision : base !== 0) {
-      return { outcome: "conflict", changeId: change.changeId, item: current, watermark: this.revision };
-    }
-    this.revision += 1;
-    const item: PersonalWorkspaceItem = {
-      itemId,
-      kind: change.kind,
-      revision: this.revision,
-      deleted: change.deleted,
-      name: change.deleted ? null : change.name,
-      content: change.deleted ? null : change.content,
-      contentSha256: hash,
-      updatedAt: "2026-12-07T09:00:00Z",
-      updatedByDeviceId: change.deviceId
-    };
-    this.items.set(itemId, item);
-    this.changes.set(change.changeId, { itemId });
-    return { outcome: "applied", changeId: change.changeId, item, watermark: this.revision };
-  }
-
-  private ensureOnline() {
-    if (!this.online) {
-      throw new TypeError("Failed to fetch");
-    }
-  }
-}
-
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key: string) => map.get(key) ?? null,
-    key: (index: number) => [...map.keys()][index] ?? null,
-    removeItem: (key: string) => void map.delete(key),
-    setItem: (key: string, value: string) => void map.set(key, value)
-  } satisfies Storage;
-}
+import { memoryStorage, SyntheticHost } from "@/test/synthetic-workspace-host";
 
 let deviceCounter = 0;
 
@@ -338,6 +202,112 @@ describe("saved layout sync", () => {
     expect(rebound.mode).toBe("synced");
     expect(copy.items.size).toBe(2);
     expect(production.items.has("layout-new")).toBe(false);
+  });
+
+  it("does not let an edit queued behind a refused change overwrite the other device's version", async () => {
+    const host = new SyntheticHost();
+    const desktop = device(host);
+    const laptop = device(host);
+    upsertUserLayout(layout("layout-watch", "Watch", "/trading/readiness"), desktop.storage);
+    await desktop.sync();
+    await laptop.sync();
+
+    // The laptop's first edit was attempted (outcome unknown), then the operator edited again offline.
+    upsertUserLayout(layout("layout-watch", "Watch", "/trading/readiness?symbol=MSFT"), laptop.storage);
+    host.interruptAfter = 0;
+    await laptop.sync();
+    upsertUserLayout(layout("layout-watch", "Watch", "/trading/readiness?symbol=NVDA"), laptop.storage);
+    await laptop.sync();
+    expect(readSyncState(laptop.storage).outbox).toHaveLength(2);
+
+    host.online = true;
+    host.interruptAfter = null;
+    upsertUserLayout(layout("layout-watch", "Watch", "/trading/readiness?symbol=AAPL"), desktop.storage);
+    await desktop.sync();
+    const status = await laptop.sync();
+
+    expect(layoutFromItem(host.items.get("layout-watch")!)?.state.route).toBe("/trading/readiness?symbol=AAPL");
+    expect(laptop.layouts().map((entry) => `${entry.name}:${entry.state.route}`).sort()).toEqual([
+      "Watch (conflict copy):/trading/readiness?symbol=NVDA",
+      "Watch:/trading/readiness?symbol=AAPL"
+    ]);
+    expect(status.conflicts).toHaveLength(1);
+  });
+
+  it("keeps an edit made while the previous version of the same layout is being sent", async () => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy"), laptop.storage);
+    host.beforePut = () => {
+      host.beforePut = null;
+      upsertUserLayout(layout("layout-a", "Alpha", "/strategy?view=runs"), laptop.storage);
+    };
+
+    const status = await laptop.sync();
+
+    expect(laptop.layouts().map((entry) => entry.state.route)).toEqual(["/strategy?view=runs"]);
+    expect(layoutFromItem(host.items.get("layout-a")!)?.state.route).toBe("/strategy?view=runs");
+    expect(status.conflicts).toEqual([]);
+  });
+
+  it("keeps both versions when a layout is edited here while another device's edit is being fetched", async () => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    const desktop = device(host);
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy"), laptop.storage);
+    await laptop.sync();
+    await desktop.sync();
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy?from=desktop"), desktop.storage);
+    await desktop.sync();
+    host.beforeList = () => {
+      host.beforeList = null;
+      upsertUserLayout(layout("layout-a", "Alpha", "/strategy?from=laptop"), laptop.storage);
+    };
+
+    await laptop.sync();
+
+    expect(laptop.layouts().map((entry) => `${entry.name}:${entry.state.route}`).sort()).toEqual([
+      "Alpha (conflict copy):/strategy?from=laptop",
+      "Alpha:/strategy?from=desktop"
+    ]);
+    expect(layoutFromItem(host.items.get("layout-a")!)?.state.route).toBe("/strategy?from=desktop");
+  });
+
+  it("does not push an older layout over a newer one this browser has no room to store", async () => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    const desktop = device(host);
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy"), laptop.storage);
+    await laptop.sync();
+    await desktop.sync();
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy?from=desktop"), desktop.storage);
+    await desktop.sync();
+
+    laptop.storage.refuse = SAVED_LAYOUTS_STORAGE_KEY;
+    expect((await laptop.sync()).mode).toBe("storage-full");
+    await laptop.sync();
+    expect(layoutFromItem(host.items.get("layout-a")!)?.state.route).toBe("/strategy?from=desktop");
+
+    laptop.storage.refuse = null;
+    expect((await laptop.sync()).mode).toBe("synced");
+    expect(laptop.layouts()[0].state.route).toBe("/strategy?from=desktop");
+  });
+
+  it("keeps a deletion and sends nothing while it cannot record the exchange", async () => {
+    const host = new SyntheticHost();
+    const laptop = device(host);
+    upsertUserLayout(layout("layout-a", "Alpha", "/strategy"), laptop.storage);
+    await laptop.sync();
+    removeUserLayout("layout-a", laptop.storage);
+
+    laptop.storage.refuse = WORKSPACE_SYNC_STORAGE_KEY;
+    const puts = host.putCalls;
+    expect((await laptop.sync()).mode).toBe("storage-full");
+    expect(host.putCalls).toBe(puts);
+
+    laptop.storage.refuse = null;
+    await laptop.sync();
+    expect(host.items.get("layout-a")?.deleted).toBe(true);
   });
 
   it("does not exchange layouts with a host speaking another protocol version", async () => {

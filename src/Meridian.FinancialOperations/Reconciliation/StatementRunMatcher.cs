@@ -342,11 +342,17 @@ internal static class StatementRunMatcher
     {
         // A stated market value is authoritative: a bond's quantity is face and its price is per
         // 100 face, so quantity x price would overstate value a hundredfold.
-        var marketValueSource = row.MarketValue ?? row.Price * row.Quantity;
-        if (row.MarketValue is null && marketValueSource == 0m && row.CashAmount != 0m)
-        {
-            marketValueSource = row.CashAmount;
-        }
+        // Broker connectors carry the stated value of a position in CashAmount, because their canonical
+        // artifact has no market-value column. It is taken unless it contradicts the position's sign.
+        var quotedValue = row.Price * row.Quantity;
+        var statedValue = row.MarketValue
+            ?? (row.CashAmount != 0m && (row.Quantity == 0m || Math.Sign(row.CashAmount) == Math.Sign(row.Quantity))
+                ? row.CashAmount
+                : null);
+        var marketValueSource = statedValue ?? quotedValue;
+        // When the stated value is quantity x price, the quoted price is per unit and stays comparable.
+        var isUnitPrice = row.MarketValue is null
+            && (statedValue is null || quotedValue == 0m || Math.Abs(statedValue.Value - quotedValue) <= 0.01m);
 
         // Market value can only be compared in the base currency. When the row is foreign and no FX
         // rate is available, drop the market value to null so the engine matches on quantity alone
@@ -366,7 +372,7 @@ internal static class StatementRunMatcher
         {
             // With a stated market value the quoted price may be per 100 face rather than per unit,
             // so the engine derives the comparable unit price from value and quantity instead.
-            Price = marketValue is null || row.MarketValue is not null
+            Price = marketValue is null || !isUnitPrice
                 ? null
                 : NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider)
         };

@@ -1055,6 +1055,15 @@ and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and
 address. The browser parses text and does no pricing. See the
 [operator guide](../../../docs/operators/holdings-scenario.md).
 
+Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of three studies at
+a time: the loss study, the period replay and the scenario. The `riskStudy` query key, or a link to a
+study's section, says which. Hidden studies keep their inputs and send no request.
+
+The period replay (`portfolio-period-replay.tsx`) posts to `POST /api/portfolio/period-replay`. Inputs live
+in the `replay*` query keys. The loss study's worst days link to it, and it links to the scenario with
+each symbol's own move filled in. See the
+[operator guide](../../../docs/operators/holdings-period-replay.md).
+
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what

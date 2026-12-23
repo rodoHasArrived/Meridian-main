@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
+using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.SecurityMaster;
 
@@ -20,16 +21,30 @@ public sealed record SecurityMasterPendingRevisionRow(
     string? Justification,
     bool CanDiscard)
 {
+    /// <summary>The revision proposes a security that does not exist yet, so no security can be selected for it.</summary>
+    public bool IsNewSecurity { get; init; }
+
+    /// <summary>The approval workflow the revision was submitted to; null for a Draft.</summary>
+    public Guid? WorkflowId { get; init; }
+
+    public string? FundProfileId { get; init; }
+
     public static SecurityMasterPendingRevisionRow From(SecurityMasterPendingRevisionDto dto) => new(
         dto.RevisionId,
         dto.SecurityId,
         dto.State,
-        string.IsNullOrWhiteSpace(dto.FieldPath) ? "—" : dto.FieldPath,
-        dto.FieldValue ?? "—",
-        dto.Actor,
+        SecurityMasterSecurityCreation.IsCreationPath(dto.FieldPath) ? "New security"
+            : string.IsNullOrWhiteSpace(dto.FieldPath) ? "—" : dto.FieldPath,
+        dto.ProposedSummary ?? (SecurityMasterSecurityCreation.IsCreationPath(dto.FieldPath) ? null : dto.FieldValue) ?? "—",
+        dto.DraftedBy ?? dto.Actor,
         SecurityMasterReviewQueuePresentation.FormatAge(dto.AgeHours),
         dto.Justification,
-        SecurityMasterReviewQueuePresentation.CanDiscard(dto.State));
+        SecurityMasterReviewQueuePresentation.CanDiscard(dto.State))
+    {
+        IsNewSecurity = SecurityMasterSecurityCreation.IsCreationPath(dto.FieldPath),
+        WorkflowId = dto.WorkflowId,
+        FundProfileId = dto.FundProfileId
+    };
 }
 
 /// <summary>

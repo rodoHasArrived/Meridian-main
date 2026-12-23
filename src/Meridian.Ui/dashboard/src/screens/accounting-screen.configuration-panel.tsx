@@ -14,6 +14,8 @@ import { ChartAccountPathBuilder, ConfigureActivationRail, ConfigureChangePrevie
 import type { AccountingConfigurationViewModel, AccountingRulesStudioPromotionReadinessViewModel } from "@/screens/accounting-screen.view-model";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { statusBadgeVariant, statusPanelClass, statusTextClass } from "@/design-system/status-styles";
+import { PostingRuleActivationBanner } from "./posting-rule-activation";
+import { RuleChangeImpactPanel } from "./accounting-screen.rule-impact";
 import { AutomaticPostingAuthorityPanel } from "./accounting-screen.automation-grant";
 import { RulePromotionReview } from "./accounting-screen.rule-promotion-review-panel";
 
@@ -602,6 +604,9 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
                 </div>
                 <Badge variant={view.journalCandidatePreview.balanceLabel.startsWith("Balanced") ? "success" : "warning"}>{view.journalCandidatePreview.balanceLabel}</Badge>
               </div>
+              {view.journalCandidatePreview.ruleEvidence ? (
+                <div className="mt-3"><PostingRuleActivationBanner evidence={view.journalCandidatePreview.ruleEvidence} /></div>
+              ) : null}
               <div className="mt-3 grid gap-3 xl:grid-cols-3">
                 <RulesStudioList title="Draft command" rows={[view.journalCandidatePreview.commandLabel, view.journalCandidatePreview.approvalLabel, view.journalCandidatePreview.evidenceLabel]} />
                 <RulesStudioList title="Candidate posting lines" rows={view.journalCandidatePreview.generatedLineRows} />
@@ -617,6 +622,8 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
               </div>
             </div>
           ) : null}
+
+          {view.scope ? <RuleChangeImpactPanel scope={view.scope} configurationUpdatedAt={view.scope.updatedAtUtc} /> : null}
 
           <div className="rounded-lg border border-border/70 bg-background p-3" role="region" aria-label="Saved accounting rule test cases">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -196,6 +196,7 @@ public sealed class SourceAgreementProjectorTests
         day.Hours.Should().Equal(new SourceAgreementHour(0, 2, 1), new SourceAgreementHour(23, 251, 0));
 
         var midnight = SourceAgreementProjector.Project(comparison, Window, policy, 0);
+        midnight.Disagreements.Should().OnlyContain(row => row.Inputs == null);
         midnight.UtcHour.Should().Be(0);
         midnight.Hours.Should().Equal(day.Hours);
         midnight.AlertingDisagreementCount.Should().Be(253);
@@ -206,6 +207,48 @@ public sealed class SourceAgreementProjectorTests
         var empty = SourceAgreementProjector.Project(comparison, Window, policy, 12);
         empty.Disagreements.Should().BeEmpty();
         empty.Status.Should().Be(SourceAgreementStatuses.DisagreementRecorded);
+    }
+
+    [Fact]
+    public void ThirdSourceTrade_RechecksTheActualPairAcrossMidnight_WithoutReplacingEitherInput()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var midnight = new DateTimeOffset(2099, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        var first = midnight.AddTicks(-1).ToOffset(TimeSpan.FromHours(2));
+        service.RecordTrade("ABC", "North", first, 0.00003m, 2.00001m);
+        service.RecordTrade("ABC", "South", midnight, 0.00004m, 4m);
+        service.RecordTrade("ABC", "West", midnight.AddSeconds(1), 0.00004m, 4m);
+
+        var result = Project(service, "ABC", new DateOnly(2099, 7, 1), "Trade");
+        var rows = result.Disagreements.Where(row => row.Provider1 == "North" && row.Provider2 == "South").ToArray();
+
+        rows.Should().HaveCount(4);
+        var prices = rows.Where(row => row.Field == "Price").ToArray();
+        prices.Select(row => row.Inputs!.TriggerProvider).Should().Equal("West", "South");
+        prices[0].ObservedAt.Should().Be(midnight.AddSeconds(1));
+        prices[0].RelativeDifferencePercent.Should().Be(25m);
+        prices[0].Inputs.Should().Be(new SourceAgreementInputs("West", midnight.AddTicks(-1), midnight,
+            "0.00003", "0.00004", "0.00001", "0.0001"));
+        prices[0].Inputs!.FirstAt.Offset.Should().Be(TimeSpan.Zero);
+        rows.First(row => row.Field == "Volume").Inputs.Should().Be(new SourceAgreementInputs(
+            "West", midnight.AddTicks(-1), midnight, "2.00001", "4", "1.99999", "0.0001"));
+    }
+
+    [Fact]
+    public void QuoteInputs_PreserveDirectionWhenTheLaterArrivalHasAnEarlierEventTime()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var earlier = new DateTimeOffset(2099, 7, 1, 10, 0, 0, TimeSpan.Zero);
+        var later = earlier.AddMilliseconds(125);
+        service.RecordQuote("ABC", "B", later, 90.012345m, 91.234567m, 1, 1);
+        service.RecordQuote("ABC", "A", earlier, 100m, 101m, 1, 1);
+
+        var result = Project(service, "ABC", new DateOnly(2099, 7, 1), "Quote");
+
+        result.Disagreements.Single(row => row.Field == "BidPrice").Inputs.Should().Be(
+            new SourceAgreementInputs("A", later, earlier, "90.012345", "100", "9.987655", "125"));
+        result.Disagreements.Single(row => row.Field == "AskPrice").Inputs.Should().Be(
+            new SourceAgreementInputs("A", later, earlier, "91.234567", "101", "9.765433", "125"));
     }
 
     private static SourceAgreementResponse Project(CrossProviderComparisonService service, string symbol, DateOnly date, string eventType)

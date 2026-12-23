@@ -443,12 +443,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     [Fact]
     public async Task UpdateSecurityField_ProfileEnvelopeStampedAboveWhatThisNodeReads_IsRefusedWithTheReadReason()
     {
-        // Stamped 7, the envelope is not readable here at all, so the refusal must say so rather than
+        // Stamped 8, the envelope is not readable here at all, so the refusal must say so rather than
         // call it readable but not writable.
         var harness = new Harness(currentVersion: 3);
         harness.SetPassportAssetClass("StructuredCredit");
         var stamped = JsonNode.Parse(ProfileBackedStructuredCreditEnvelope)!.AsObject();
-        stamped[SecurityTermsEnvelope.AssetClassTermsVersionKey] = 7;
+        stamped[SecurityTermsEnvelope.AssetClassTermsVersionKey] = 8;
         harness.SetProjectionAssetTerms("StructuredCredit", AheadOfWriteFixtures.Parse(stamped.ToJsonString()));
 
         var refused = await harness.Service
@@ -457,8 +457,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         refused.Which.Message.Should().Be(
             $"The effective profileFields overlay for security '{SecurityId:D}' could not be reconstructed and validated " +
-            "against the resolved asset class 'StructuredCredit' (Unsupported assetClassTermsVersion '7' for asset class " +
-            "'StructuredCredit'; this node reads versions 1 through 6.); the namespace only accepts validated writes.");
+            "against the resolved asset class 'StructuredCredit' (Unsupported assetClassTermsVersion '8' for asset class " +
+            "'StructuredCredit'; this node reads versions 1 through 7.); the namespace only accepts validated writes.");
         await AssertNothingStagedAsync(harness);
     }
 

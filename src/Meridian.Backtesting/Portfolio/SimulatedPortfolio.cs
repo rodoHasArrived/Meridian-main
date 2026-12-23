@@ -4,6 +4,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using CommissionAllocation = Meridian.FSharp.Ledger.CommissionAllocation;
 using FillAllocation = Meridian.FSharp.Ledger.FillAllocation;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 using TradeAccounting = Meridian.FSharp.Ledger.TradeAccounting;
 
 namespace Meridian.Backtesting.Portfolio;
@@ -1456,13 +1458,7 @@ internal sealed partial class SimulatedPortfolio
         {
             var metadata = fillMetadata with { ActivityType = activity };
             if (posting.Kind is SecurityTradePostingKind.CloseLong or SecurityTradePostingKind.CoverShort)
-            {
-                var tags = new Dictionary<string, string>(metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
-                foreach (var tag in retainedInputs.ToTags())
-                    tags[tag.Key] = tag.Value;
-                tags["marketData.coverage"] = "conservative-position-history";
-                metadata = metadata with { Tags = tags };
-            }
+                metadata = SecurityTradePositionEvidence.WithPositionInputHistory(metadata, retainedInputs.Snapshot());
             return SecurityTradePositionEvidence.WithPostings(metadata, [posting], unit, multiplier);
         }
     }
@@ -1727,32 +1723,26 @@ internal sealed partial class SimulatedPortfolio
     {
         return method switch
         {
-            LotSelectionMethod.Lifo => IterateReverse(lots),
-            LotSelectionMethod.Hifo => lots.EnumerateNodes()
-                .OrderByDescending(n => n.Value.CostBasis() / n.Value.Quantity),
+            LotSelectionMethod.Lifo => InReliefOrder(lots, LotReliefOrder.Lifo),
+            LotSelectionMethod.Hifo => InReliefOrder(lots, LotReliefOrder.Hifo),
             LotSelectionMethod.SpecificId when targetLotId.HasValue =>
                 SpecificIdFirst(lots, targetLotId.Value),
-            _ => lots.EnumerateNodes(),   // Fifo + SpecificId fallback
+            _ => InReliefOrder(lots, LotReliefOrder.Fifo),   // Fifo + SpecificId fallback
         };
     }
 
-    private static IEnumerable<LinkedListNode<OpenLot>> IterateReverse(LinkedList<OpenLot> lots)
-    {
-        var node = lots.Last;
-        while (node is not null)
-        {
-            var prev = node.Previous;
-            yield return node;
-            node = prev;
-        }
-    }
+    // Lot ids here are random per run, so ties resolve by opening time to keep runs repeatable.
+    private static IEnumerable<LinkedListNode<OpenLot>> InReliefOrder(LinkedList<OpenLot> lots, LotReliefOrder order) =>
+        LotReliefOrdering.ByOpeningTime(
+            lots.EnumerateNodes(), order, static node => node.Value.OpenedAt,
+            static node => node.Value.CostBasis() / node.Value.Quantity);
 
     private static IEnumerable<LinkedListNode<OpenLot>> SpecificIdFirst(LinkedList<OpenLot> lots, Guid targetLotId)
     {
         var target = lots.EnumerateNodes().FirstOrDefault(n => n.Value.LotId == targetLotId);
         if (target is not null)
             yield return target;
-        foreach (var node in lots.EnumerateNodes().Where(n => n.Value.LotId != targetLotId))
+        foreach (var node in InReliefOrder(lots, LotReliefOrder.Fifo).Where(n => n.Value.LotId != targetLotId))
             yield return node;
     }
 

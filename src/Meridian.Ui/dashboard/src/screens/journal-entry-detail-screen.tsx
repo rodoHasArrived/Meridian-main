@@ -12,6 +12,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getManualJournalEntryWorkbench, getRunLedgerJournal } from "@/lib/api";
 import { getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-reports-api";
+import { JournalEntryPostingRule } from "@/screens/journal-entry-posting-rule";
 import { JournalEntryTaxResults } from "@/screens/journal-entry-tax-results";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import { readPostedExplanationReturn, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
@@ -395,6 +396,10 @@ function ScopedJournalEntryDetail({ searchParams }: { searchParams: URLSearchPar
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {postedEntry?.ledgerBookId && periodId ? (
+        <JournalEntryPostingRule key={`${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
       ) : null}
 
       {postedEntry?.ledgerBookId && periodId ? (

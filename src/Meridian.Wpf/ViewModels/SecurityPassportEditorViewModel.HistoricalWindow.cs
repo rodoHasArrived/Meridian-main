@@ -180,7 +180,16 @@ public sealed partial class SecurityPassportEditorViewModel
     partial void OnWindowEvidenceReferenceChanged(string value) => RefreshHistoricalWindowState();
     partial void OnWindowJustificationChanged(string value) => RefreshHistoricalWindowState();
     partial void OnSecurityIdChanged(Guid value) => RefreshHistoricalWindowState();
-    partial void OnRevisionIdChanged(Guid? value) => RefreshHistoricalWindowState();
-    partial void OnRevisionStateChanged(SecurityMasterRevisionStateDto? value) => RefreshHistoricalWindowState();
+    partial void OnRevisionIdChanged(Guid? value)
+    {
+        RefreshHistoricalWindowState();
+        ResetReviewForRevision();
+    }
+
+    partial void OnRevisionStateChanged(SecurityMasterRevisionStateDto? value)
+    {
+        RefreshHistoricalWindowState();
+        _ = LoadCorrectionWindowAsync();
+    }
     partial void OnIsBusyChanged(bool value) => RefreshHistoricalWindowState();
 }
