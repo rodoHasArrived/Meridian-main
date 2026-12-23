@@ -8,7 +8,6 @@ import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { currencyMinorUnitPrecision, VALUE_STATE_LABELS } from "@/lib/format";
 import type { ConsolidationSource, ConsolidationView } from "@/types/consolidation";
 
-const cell = "border-b border-border/60 px-3 py-2 text-left align-top";
 const money = (value: number, currency: string) => formatMoney(value, { parens: true, decimals: currencyMinorUnitPrecision(currency) });
 
 function SourceDetails({ sources, currency, label }: { sources: ConsolidationSource[]; currency: string; label: string }) {

@@ -10,6 +10,7 @@ import { defaultBondScreeningFilters, readBondScreeningFilters, saveBondScreenin
 import type { BondScreeningPage, BondScreeningQuery } from "@/types/bond-workflow.types";
 import { TimeText } from "@/components/ui/time-text";
 import { AsOfText } from "@/components/ui/as-of-text";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 export interface BondResearchShortlist {
   criteria: BondScreeningQuery;
@@ -153,16 +154,33 @@ export function BondScreeningPanel({
     {error ? <StatusBanner role="alert" tone="danger" title="Bond screening unavailable" detail={error} /> : null}
     {result ? <section aria-label="Bond screening results" className="space-y-3">
       {result.limitations.length ? <StatusBanner tone="warning" title="Screening evidence scope" detail={<ul>{result.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>} /> : null}
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="sr-only">Server-screened comparison candidates</caption><thead><tr>{["Security / issuer", "Currency", "Maturity", "Coupon", "Agency ratings", "Evidence / comparison"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.rows.map((row, index) => <tr key={`${row.reference.securityId}-${index}`} className="border-t border-border"><th className="max-w-64 break-all p-2 font-normal">{row.reference.displayName || row.reference.issuerName || "Bond"}
-        {row.reference.displayName && row.reference.issuerName ? <span className="block">{row.reference.issuerName}</span> : null}
-        <span className="block font-mono">{row.reference.primaryIdentifier || row.reference.securityId}</span>
-        {row.reference.primaryIdentifier ? <span className="block font-mono">{row.reference.securityId}</span> : null}</th><td className="p-2">{row.reference.currency}</td><td className="p-2">{row.reference.lifecycle?.maturityDate ?? "Unavailable"}</td><td className="p-2">{row.reference.couponStructure?.kind ?? row.reference.accrualConvention?.couponKind ?? "Unavailable"}</td><td className="p-2">{row.ratings.length ? row.ratings.map((rating) => <p key={rating.observationId}>{rating.input.ratingAgency} · {rating.input.rating} · {rating.input.sourceName}</p>) : "No retained rating"}</td><td className="p-2">{row.gaps.map((gap, gapIndex) => <p key={gapIndex}>{gap}</p>)}{onShortlist ? <label className="flex items-center gap-2">
+      <DenseDataTable
+        ariaLabel="Server-screened comparison candidates"
+        caption="Server-screened comparison candidates"
+        emptyText="No matching bonds in this bounded result."
+        maxVisibleRows={null}
+        rows={result.rows.map((row, index) => ({ row, index }))}
+        getRowId={({ row, index }) => `${row.reference.securityId}-${index}`}
+        columns={[
+          {
+            id: "security", label: "Security / issuer", rowHeader: true, className: "max-w-64 break-all", render: ({ row }) => <>{row.reference.displayName || row.reference.issuerName || "Bond"}
+              {row.reference.displayName && row.reference.issuerName ? <span className="block">{row.reference.issuerName}</span> : null}
+              <span className="block font-mono">{row.reference.primaryIdentifier || row.reference.securityId}</span>
+              {row.reference.primaryIdentifier ? <span className="block font-mono">{row.reference.securityId}</span> : null}</>
+          },
+          { id: "currency", label: "Currency", render: ({ row }) => row.reference.currency },
+          { id: "maturity", label: "Maturity", render: ({ row }) => row.reference.lifecycle?.maturityDate ?? "Unavailable" },
+          { id: "coupon", label: "Coupon", render: ({ row }) => row.reference.couponStructure?.kind ?? row.reference.accrualConvention?.couponKind ?? "Unavailable" },
+          { id: "ratings", label: "Agency ratings", render: ({ row }) => row.ratings.length ? row.ratings.map((rating) => <p key={rating.observationId}>{rating.input.ratingAgency} · {rating.input.rating} · {rating.input.sourceName}</p>) : "No retained rating" },
+          { id: "evidence", label: "Evidence / comparison", render: ({ row }) => <>{row.gaps.map((gap, gapIndex) => <p key={gapIndex}>{gap}</p>)}{onShortlist ? <label className="flex items-center gap-2">
         <input type="checkbox" checked={shortlist.includes(row.reference.securityId)}
           disabled={shortlist.length >= MAX_SHORTLIST_SIZE && !shortlist.includes(row.reference.securityId)}
           onChange={() => selectCandidate(row.reference.securityId)} />
         Select {bondLabel(row.reference)}
       </label> : <Button type="button" size="sm" variant="outline" disabled={row.reference.securityId === currentSecurityId}
-        onClick={() => onCandidate?.(row.reference.securityId)}>{row.reference.securityId === currentSecurityId ? "Current bond" : "Add comparison candidate"}</Button>}</td></tr>)}</tbody></table>{!result.rows.length ? <p>No matching bonds in this bounded result.</p> : null}</div>
+        onClick={() => onCandidate?.(row.reference.securityId)}>{row.reference.securityId === currentSecurityId ? "Current bond" : "Add comparison candidate"}</Button>}</> }
+        ]}
+      />
       {query ? <p className="text-xs text-muted-foreground">Economic date <AsOfText value={query.asOf} /> · Knowledge cutoff <TimeText value={query.knownAtUtc} precision="second" /></p> : null}
       {onShortlist && query ? <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={pending || shortlist.length < 2}
