@@ -6,13 +6,16 @@ import type {
   AccountCashReconciliationRequest, AccountCashReconciliationRun, ApproveClosePriceSetRequest,
   ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope
 } from "@/types/account-oversight";
+import type { CashFlowCurvePin } from "@/types/contractual-cash-flow.types";
+import type { ArrangementCashOverlay } from "@/types/financial-arrangement-overlay.types";
+import type { FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 
 const authoritative = (options: ApiRequestOptions) => ({ ...options, allowDevelopmentFallback: false });
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const decimal = /^-?\d+(?:\.\d+)?$/;
 const sha256 = /^(?!0{64}$)[0-9a-f]{64}$/i;
 const decimalFields = new Set([
-  "minimumCash", "additionalFundingRequired", "remainingAmount", "receivedGrossAmount", "expectedAmount", "grossAmount", "netAmount", "withholdingTax", "fees",
+  "minimumCash", "additionalFundingRequired", "additionalFundingChange", "hypotheticalReceipts", "hypotheticalPayments", "remainingAmount", "receivedGrossAmount", "expectedAmount", "grossAmount", "netAmount", "withholdingTax", "fees",
 
   "heldFace", "priorFactor", "currentFactor", "currentFace",
   "amount", "amountBase", "baseAmount", "quantity", "price", "marketValue", "numericDelta",
@@ -379,6 +382,19 @@ export async function previewAccountFunding(scope: OversightScope, snapshotId: s
   }
   if (pending.size) fail("The funding preview omitted a hypothetical payment.");
   array(value.blockers, "Preview blockers");
+  exactDecimals(value);
+  return value;
+}
+
+/** Hypothetical arrangement cash over one retained forecast. The forecast itself is never changed. */
+export async function overlayArrangements(scope: OversightScope, snapshotId: string, definitions: FinancialArrangementDefinition[],
+  curvePins: CashFlowCurvePin[] = [], options: ApiRequestOptions = {}): Promise<ArrangementCashOverlay> {
+  const value = await apiPostJson<ArrangementCashOverlay>(path(UI_API_ROUTES.LedgerAccountArrangementOverlay, scope, { snapshotId }),
+    definitions.map(definition => ({ definition, ...(definition.floating && curvePins.length ? { curvePins } : {}) })), authoritative(options));
+  if (value.snapshotId !== snapshotId) fail("The overlay belongs to a different forecast.");
+  if (value.changesForecast !== false) fail("The overlay must leave the retained forecast unchanged.");
+  array(value.currencies, "Overlay currencies");
+  array(value.diagnostics, "Overlay diagnostics");
   exactDecimals(value);
   return value;
 }
