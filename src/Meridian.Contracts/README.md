@@ -2525,6 +2525,8 @@ or report-output rows, and recomputes account totals and net activity from the r
 rows so multi-account posted events still drill into the selected capital account.
 Report outputs are matched against every report pack the fund retains, limited to the tenant and
 company when the caller supplies them.
+The fund-event command center and the evidence subjects for fund events, payment intents, and journal
+entries pass the signed-in tenant and company to these reads.
 `UiApiRoutes.LedgerPrivateCapitalFundEventRecord` exposes one shared event-level record by
 `fundEventId`, and
 `UiApiRoutes.LedgerPrivateCapitalCapitalAccountSubledger` exposes one capital-account subledger by
