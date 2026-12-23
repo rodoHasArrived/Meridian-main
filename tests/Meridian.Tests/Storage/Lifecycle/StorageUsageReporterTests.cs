@@ -99,6 +99,21 @@ public sealed class StorageUsageReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task Measure_ReportsArchivedAndUndeliveredWalSegmentsSeparately()
+    {
+        Write(Path.Combine(_root, "_wal", "collector", "segment-3.wal"), 50, ageDays: 0);
+        Write(Path.Combine(_root, "_wal", "collector", "archive", "segment-1.wal.gz"), 20, ageDays: 1);
+        Write(Path.Combine(_root, "_wal", "collector", "undelivered", "parquet", "segment-1.wal"), 7, ageDays: 0);
+
+        var report = await new StorageUsageReporter(_options, new FakeTimeProvider(Now)).MeasureAsync();
+
+        Class(report, StoredInformationClass.WriteAheadLog).Contributors.Should().Equal(
+            new StorageUsageBucket("_wal", 50, 1),
+            new StorageUsageBucket("_wal archive", 20, 1),
+            new StorageUsageBucket("_wal undelivered to a sink", 7, 1));
+    }
+
+    [Fact]
     public async Task Measure_StopsAtTheFileLimit_AndSaysTotalsAreLowerBounds()
     {
         for (var i = 0; i < 5; i++)

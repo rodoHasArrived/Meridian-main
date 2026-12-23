@@ -23,6 +23,8 @@ public static class PipelineDurabilityPaths
     /// <summary>Root of every workload's dedup ledger directory; also the pre-workload shared ledger directory.</summary>
     public const string DedupRootName = "_dedup";
 
+    private const string SinkBacklogDirectoryName = "undelivered";
+
     /// <summary>Every workload, in the order tools should visit them.</summary>
     public static IReadOnlyList<PipelineWorkload> AllWorkloads { get; } = [PipelineWorkload.Collector, PipelineWorkload.Backfill];
 
@@ -59,6 +61,13 @@ public static class PipelineDurabilityPaths
     /// <summary>The WAL directory owned by <paramref name="workload"/>.</summary>
     public static string WalDirectory(string dataRoot, PipelineWorkload workload)
         => Path.Combine(LegacyWalDirectory(dataRoot), DirectoryName(workload));
+
+    /// <summary>
+    /// Where <paramref name="workload"/> records events that one of its storage sinks has not
+    /// stored yet. Inside the workload's WAL directory, so both have the same owner.
+    /// </summary>
+    public static string SinkBacklogDirectory(string dataRoot, PipelineWorkload workload)
+        => Path.Combine(WalDirectory(dataRoot, workload), SinkBacklogDirectoryName);
 
     /// <summary>The dedup ledger directory owned by <paramref name="workload"/>.</summary>
     public static string DedupDirectory(string dataRoot, PipelineWorkload workload)

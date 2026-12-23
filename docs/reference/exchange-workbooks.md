@@ -2,10 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-15
+**Reviewed:** 2026-12-23
 
-The [holdings snapshot](holdings-snapshot-exchange.md) and [account activity](account-activity-exchange.md)
-exchanges read and write Excel workbooks (`.xlsx`) as well as CSV. Use a workbook when the data lives
+The [holdings snapshot](holdings-snapshot-exchange.md), [account activity](account-activity-exchange.md)
+and [open lot](open-lot-exchange.md) exchanges read and write Excel workbooks (`.xlsx`) as well as CSV. Use a workbook when the data lives
 in a spreadsheet: there is no need to save it as CSV first, and identifiers such as `000123` or long
 account numbers are not damaged by a CSV round trip through a spreadsheet tool.
 
@@ -55,6 +55,7 @@ rejection export.
 | Holdings of an import run | `GET /api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx` |
 | Activity stage | `GET /api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx` |
 | Activity register | `GET /api/portfolio/activity-exchange/registers/activity.xlsx?sourceSystem=…&accountId=…` |
+| Open lot stage | `GET /api/portfolio/lot-exchange/stages/{stageId}/lots.xlsx` |
 
 A workbook export carries **exactly the cells of the canonical CSV export** of the same stage, run or
 register. The response carries the same `X-Meridian-Exchange-Schema`,
@@ -63,7 +64,7 @@ can be compared) and `X-Meridian-Exchange-Omitted-Fields` headers, plus `X-Merid
 
 | Sheet | Content |
 | --- | --- |
-| 1 (`holdings` or `activity`) | The canonical columns. Quantities, prices and amounts are number cells whose stored literal is the canonical decimal (`1000.10` keeps its scale); a value a spreadsheet cannot hold exactly (more than 15 significant digits, or 10^15 and above) is written as text instead, so it reimports unchanged; dates are date cells (`yyyy-mm-dd`); identifiers are text cells. Text that a spreadsheet could read as a formula keeps the canonical export's neutralizing apostrophe. No cell is a formula. |
+| 1 (`holdings`, `activity` or `lots`) | The canonical columns. Quantities, prices and amounts are number cells whose stored literal is the canonical decimal (`1000.10` keeps its scale); a value a spreadsheet cannot hold exactly (more than 15 significant digits, or 10^15 and above) is written as text instead, so it reimports unchanged; dates are date cells (`yyyy-mm-dd`); identifiers are text cells. Text that a spreadsheet could read as a formula keeps the canonical export's neutralizing apostrophe. No cell is a formula. |
 | 2 (`columns`) | What each column means. |
 | 3 (`about`) | Schema and version, canonical content hash, row count and every omitted field. |
 

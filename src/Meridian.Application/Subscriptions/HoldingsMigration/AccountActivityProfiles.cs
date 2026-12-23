@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
@@ -37,16 +36,8 @@ public static class AccountActivityProfiles
             errors.Add("The delimiter cannot be a quote, line break or null character.");
         if (profile.DecimalConvention == HoldingsDecimalConvention.Comma && profile.Delimiter == ',')
             errors.Add("A comma decimal cannot be read from a comma-delimited file.");
-        try
-        {
-            _ = DateOnly.MinValue.ToString(profile.DateFormat, CultureInfo.InvariantCulture);
-            if (string.IsNullOrWhiteSpace(profile.DateFormat))
-                errors.Add("A date format is required.");
-        }
-        catch (FormatException)
-        {
-            errors.Add("The date format is not a valid .NET exact date format.");
-        }
+        if (ExchangeDateFormat.Problem(profile.DateFormat) is { } dateProblem)
+            errors.Add(dateProblem);
 
         var columns = profile.Columns ?? new Dictionary<string, string>();
         var constants = profile.Constants ?? new Dictionary<string, string>();

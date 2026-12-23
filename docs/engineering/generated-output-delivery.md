@@ -18,7 +18,7 @@ authority and cannot encompass handwritten blocks or reviewed baselines.
 | `docs/{source,roadmap}/generated/MANIFEST.json` | CI artifacts; mechanical registry/output digests. |
 | `docs/generated/repository-structure.md` | CI artifact; the full file tree. Every pull request that added or removed a file changed it, so committing it made each merge to `main` conflict with every other open pull request. The doc-health dashboard skips all `delivery` outputs. |
 | `docs/reference/source-api/` | CI artifact tree; public C# declaration pages regenerated from `src/`, so any public signature change rewrote them and they conflicted between parallel source PRs. |
-| Dashboard `ui-api-routes.generated.ts` and `workspace-catalog.generated.ts` | Generated on npm installation and before development, build and validation commands; included in CI evidence. |
+| Dashboard `ui-api-routes.generated.ts`, `workspace-catalog.generated.ts` and `panel-workspace-catalog.generated.ts` | Generated on npm installation and before development, build and validation commands; included in CI evidence. |
 | `src/Meridian.Ui/wwwroot/workstation/` | Build artifact; the browser lane validates emitted entrypoints/assets, and the hosted `verify-dotnet` job builds and validates its own same-run bundle before project evaluation. Packaging builds from source. The canonical served path is unchanged. |
 | Actual source fingerprints | `artifacts/docs/source-hashes.json`; informational evidence, never acceptance of a review baseline. |
 | `docs/source/generated/source-hashes/` | Committed reviewed source/README baseline, one file per module; regeneration must never mint review evidence. Module-specific review and freshness checks remain. |

@@ -181,6 +181,8 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             await AdoptLegacySegmentsAsync(_options.LegacySegmentDirectory, ct).ConfigureAwait(false);
         }
 
+        await QuarantineStubSegmentsAsync(ct).ConfigureAwait(false);
+
         var recoveryStopwatch = System.Diagnostics.Stopwatch.StartNew();
         long totalRecoveredEvents = 0;
 
@@ -683,6 +685,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             var activeWalPath = _currentWalPath;
 
             var inferredBounds = TryInferSegmentUpperBounds(walFiles, activeWalPath);
+            var archivedNow = false;
 
             foreach (var walFile in walFiles)
             {
@@ -697,6 +700,10 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                     // metadata comparison. Record scanning is not required, but deletion still
                     // requires a valid header so corrupt segments remain available for recovery.
                     fullyCommitted = upperBound <= throughSequence;
+                }
+                else if (await TryQuarantineStubAsync(walFile, ct).ConfigureAwait(false))
+                {
+                    continue;
                 }
                 else
                 {
@@ -715,6 +722,10 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                 // a file — it may still hold the only copy of unreplayed records.
                 if (fullyCommitted && !await HasValidHeaderAsync(walFile, ct))
                 {
+                    // A rotation that failed part-way leaves a stub in a running process too.
+                    if (await TryQuarantineStubAsync(walFile, ct).ConfigureAwait(false))
+                        continue;
+
                     _log.Error(
                         "Refusing to truncate WAL file {File}: header is invalid; file preserved for inspection",
                         walFile);
@@ -726,7 +737,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                     // Archive or delete the WAL file
                     if (_options.ArchiveAfterTruncate)
                     {
-                        var archiveDir = Path.Combine(_walDirectory, "archive");
+                        var archiveDir = Path.Combine(_walDirectory, ArchiveDirectoryName);
                         Directory.CreateDirectory(archiveDir);
                         var archivePath = Path.Combine(archiveDir, Path.GetFileName(walFile) + ".gz");
 
@@ -767,6 +778,8 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                                 walFile, archivePath);
                             continue;
                         }
+
+                        archivedNow = true;
                     }
 
                     File.Delete(walFile);
@@ -775,6 +788,8 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                     _log.Information("Truncated WAL file {File}", walFile);
                 }
             }
+
+            await PruneArchivesAsync(archivedNow, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -1050,6 +1065,9 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                 case WalCorruptionMode.Alert:
                     // Fire the event so monitoring infrastructure can alert operators.
                     // We continue recovery — the valid records are still usable.
+                    // An unreadable header was already signalled when it was read.
+                    if (HasReportedInvalidHeader(walFile))
+                        break;
                     try
                     { CorruptionDetected?.Invoke(corruptedInFile); }
                     catch (Exception ex)
@@ -1106,12 +1124,17 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             // A non-empty file with the wrong magic may still hold records. Header corruption
             // follows the same policy as record corruption; TruncateAsync independently refuses
             // to delete files whose header is invalid, so skipping here cannot cause deletion.
-            Interlocked.Increment(ref _corruptedRecordCount);
-            Interlocked.Increment(ref _skippedRecordCount);
+            // Recovery reads each segment several times; the header is counted and signalled once.
+            var firstReport = TryReportInvalidHeader(walFile);
+            if (firstReport)
+            {
+                Interlocked.Increment(ref _corruptedRecordCount);
+                Interlocked.Increment(ref _skippedRecordCount);
+            }
 
             switch (_options.CorruptionMode)
             {
-                case WalCorruptionMode.Alert:
+                case WalCorruptionMode.Alert when firstReport:
                     _log.Error(
                         "Invalid WAL header in {File}; skipping the file. It is preserved on disk for inspection",
                         walFile);
@@ -1248,7 +1271,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
     // an undamaged WAL keeps contiguous numbering.
     private async Task<long> GetLastSequenceNumberAsync(CancellationToken ct)
     {
-        long maxSequence = 0;
+        long maxSequence = _quarantinedBaseSequence;
         long unanchoredLines = 0;
 
         var walFiles = Directory.GetFiles(_walDirectory, "*.wal");
@@ -1264,7 +1287,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                 maxSequence = Math.Max(maxSequence, record.Sequence);
             }
 
-            if (CorruptedRecordCount == corruptedBefore)
+            if (CorruptedRecordCount == corruptedBefore && !HasReportedInvalidHeader(walFile))
                 continue;
 
             var recordLines = await CountRecordLinesAsync(walFile, ct).ConfigureAwait(false);
@@ -1277,9 +1300,6 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
         return maxSequence + unanchoredLines;
     }
 
-    // Non-empty lines after the first: every line that is, or once was, a record. For a file
-    // whose header is unreadable the first line is still not counted, which is the safe side
-    // only by one; such a file's line count is an upper bound in every other respect.
     // Non-empty lines after the first: every line that is, or once was, a record. For a file
     // whose header is unreadable the first line is still not counted, which is the safe side
     // only by one; such a file's line count is an upper bound in every other respect.
@@ -1448,7 +1468,8 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
     /// Moves segments left by the pre-ownership layout (one shared WAL directory) into this
     /// instance's directory so they are recovered here. Holds the legacy directory's owner lock
     /// while moving so no other adopter, or a WAL still opened directly on that directory, can
-    /// race the move. A segment whose name already exists here is left in place and reported.
+    /// race the move. A segment whose name already exists here is left in place and reported, and
+    /// a legacy history that reuses this directory's sequences is refused as a whole.
     /// </summary>
     private async Task AdoptLegacySegmentsAsync(string legacyDirectory, CancellationToken ct)
     {
@@ -1463,8 +1484,15 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             return;
 
         using var legacyLock = AcquireDirectoryLock(legacyDirectory);
+        if (!await CanAdoptLegacySegmentsAsync(legacyDirectory, legacySegments, ct).ConfigureAwait(false))
+            return;
+
         var moved = 0;
-        foreach (var segment in legacySegments.OrderBy(static f => f, StringComparer.Ordinal))
+        // Lowest sequences first, so an interrupted adoption always leaves later sequences behind
+        // and the overlap check lets the next start finish it.
+        foreach (var segment in legacySegments
+            .OrderBy(static f => TryParseSegmentBaseSequence(f, out var baseSequence) ? baseSequence : 0)
+            .ThenBy(static f => f, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var destination = Path.Combine(_walDirectory, Path.GetFileName(segment));
@@ -1598,6 +1626,26 @@ public sealed class WalOptions
     /// Whether to archive WAL files after truncation.
     /// </summary>
     public bool ArchiveAfterTruncate { get; set; } = true;
+
+    /// <summary>
+    /// How long an archived segment is kept, measured from when it was archived.
+    /// <see langword="null"/> keeps archives regardless of age. Archives that hold damaged
+    /// records are never deleted.
+    /// </summary>
+    public TimeSpan? ArchiveRetention { get; set; }
+
+    /// <summary>
+    /// Most bytes of intact archived segments to keep; the oldest are deleted first.
+    /// <see langword="null"/> sets no limit. Archives that hold damaged records do not count.
+    /// </summary>
+    public long? ArchiveMaxBytes { get; set; }
+
+    /// <summary>
+    /// Tells archive retention whether a checksum-valid record's payload can be read by the
+    /// workload that wrote it. Replay drops unreadable payloads after reporting them, so an
+    /// archive holding one is kept as damaged.
+    /// </summary>
+    public Func<WalRecord, bool>? IsPayloadReadable { get; set; }
 
     /// <summary>
     /// Size threshold (bytes) at which a warning is logged about uncommitted WAL data.

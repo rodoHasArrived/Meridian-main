@@ -110,6 +110,7 @@ describe("workspace nav view model", () => {
       "/portfolio/family-office",
       "/portfolio/holdings-migration",
       "/portfolio/account-activity",
+      "/portfolio/tax-lots",
       "/portfolio/loan-book",
       "/portfolio/obligations",
       "/portfolio/nav"
@@ -334,6 +335,7 @@ describe("workspace nav view model", () => {
 
     expect(strategy?.subItems.map((item) => item.route)).toEqual([
       "/strategy",
+      "/strategy/workspaces",
       "/strategy/designer",
       "/strategy/builder",
       "/strategy/covered-call",

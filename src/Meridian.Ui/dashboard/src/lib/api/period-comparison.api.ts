@@ -160,10 +160,11 @@ function optionalAmountText(value: RawAmount | null | undefined, field: string):
 }
 
 /** Ledger NAV at each recent month-end, ending with NAV now. */
-export async function getNavTrend(query: { fundProfileId: string; months?: number }, options: ApiRequestOptions = {}): Promise<FundNavTrend> {
+export async function getNavTrend(query: { fundProfileId: string; months?: number; asOf?: string }, options: ApiRequestOptions = {}): Promise<FundNavTrend> {
   const raw = await getJson<RawNavTrend>(withQuery(UI_API_ROUTES.FundStructureNavTrend, {
     fundProfileId: query.fundProfileId,
-    months: query.months === undefined ? null : String(query.months)
+    months: query.months === undefined ? null : String(query.months),
+    asOf: query.asOf ?? null
   }), { ...options, allowDevelopmentFallback: false });
   if (!raw || !Array.isArray(raw.points) || !Array.isArray(raw.notes)) throw new Error("The NAV trend response is not recognised.");
   if (raw.fundProfileId?.toLowerCase() !== query.fundProfileId.toLowerCase()

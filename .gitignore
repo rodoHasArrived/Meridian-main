@@ -331,6 +331,7 @@ provider-credentials.json
 /docs/status/wpf-screen-development-tracker.md
 /src/Meridian.Ui/dashboard/src/lib/ui-api-routes.generated.ts
 /src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts
+/src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts
 /src/Meridian.Ui/wwwroot/workstation
 
 # ============================================
