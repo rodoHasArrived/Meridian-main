@@ -56,6 +56,7 @@ reading is not reported as a recovery.
 | SLO-DF-001 | 5 minutes | No live feed, or the market is closed |
 | SLO-ST-001 | 1 minute | Always measured; it counts from start, so it stays violated until a restart |
 | SLO-PC-001 | 2 minutes | No live feed has delivered data since start |
+| SLO-RC-001 | 5 minutes | No three-way reconciliation has run or been restored since start |
 
 Hold times match the `for:` values in `deploy/monitoring/alert-rules.yml`. Change both together.
 SLO-DC-002 and SLO-DF-001 are judged here from the age of each monitored symbol's newest event. A symbol
@@ -299,6 +300,26 @@ resubscriptions drive it. A transport disconnect or provider outage that never p
 integrity event leaves the gauge at 0, so a quiet `MeridianProviderDisconnected` is not evidence
 that every provider is connected; use the connection-health and provider-status surfaces as well.
 
+## Reconciliation Plane
+
+### SLO-RC-001
+
+**Broker fills booked** — every fill the broker reports has a posted Meridian fill.
+
+| Field | Value |
+| --- | --- |
+| Metric | `mdc_reconciliation_health` (gauge per account; 0 = healthy, 1 = blocked or overdue, 2 = broker fill missing from the ledger) |
+| Target | 0 |
+| Critical | 2 |
+| Window | 1 day |
+| Alert | `MeridianReconciliationUnbookedFills` |
+| Runbook | [Reconciliation unbooked fills](./operator-runbook.md#reconciliation-unbooked-fills) |
+
+The in-app check reads the worst account. A value of 1 shows as a warning there and raises
+`MeridianReconciliationDegraded` in Prometheus. Other open breaks do not change this objective; they raise
+`MeridianReconciliationBreaksOpen`. Only accounts with an enabled three-way schedule or a manual run are
+measured.
+
 ## Objectives Awaiting Instrumentation
 
 Recorded here rather than hidden because a metric that exists but is never updated looks identical,
@@ -339,6 +360,7 @@ objective's series over its budget window and records the result in the close ev
 | Availability | Runtime Host |
 | Storage | Storage |
 | Provider Connectivity | Provider Platform |
+| Reconciliation | Accounting |
 | Recovery objectives (RPO/RTO) | SRE/Operations |
 
 Incident ownership, escalation, and severity definitions are in

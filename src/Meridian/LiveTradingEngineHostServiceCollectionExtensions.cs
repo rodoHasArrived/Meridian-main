@@ -97,7 +97,8 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
             sp.GetService<Meridian.Execution.Services.PortfolioRegistry>(),
             sp.GetService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetService<Meridian.Strategies.Services.StrategyLiveAuthorizationService>(),
-            designerPaper: sp.GetService<DesignerPaperExecution>()));
+            designerPaper: sp.GetService<DesignerPaperExecution>(),
+            ledgerJournals: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalLogFactory>()));
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();
         services.TryAddSingleton<DesignerPaperExecution>();
         services.TryAddSingleton<IPromotedRunLauncher>(static sp => sp.GetRequiredService<LiveTradingEngine>());

@@ -10,10 +10,12 @@ import { PeriodComparisonPanel } from "@/components/meridian/period-comparison-p
 import { getFundAccountHeadline, getNavComparison, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
 import { NavTrendChart } from "@/components/meridian/nav-trend-chart";
 import type { ApiRequestOptions } from "@/lib/api";
+import { isIsoDate } from "@/lib/reporting-periods";
 import { formatDecimal } from "@/lib/format";
 import { defaultMaterialityPolicyForClass } from "@/lib/reporting-materiality";
 import { usePeriodComparison } from "@/lib/use-period-comparison";
 import { Button } from "@/components/ui/button";
+import { TechnicalDetails } from "@/components/ui/technical-details";
 import { DatePicker } from "@/components/ui/date-picker";
 
 type NavComparisonService = (query: { fundProfileId: string; baselineAsOf?: string | null }, options?: ApiRequestOptions) => Promise<PeriodComparison>;
@@ -44,9 +46,10 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
     if (value.trim()) next.set(key, value.trim()); else next.delete(key);
     setSearch(next, { replace: true });
   };
-  const baselineAsOf = baselineDate ? `${baselineDate}T23:59:59Z` : null;
+  const invalidDate = Boolean(baselineDate && !isIsoDate(baselineDate));
+  const baselineAsOf = baselineDate ? `${baselineDate}T23:59:59.9999999Z` : null;
   const comparison = usePeriodComparison(
-    fundProfileId ? JSON.stringify({ fundProfileId, baselineAsOf }) : null,
+    fundProfileId && !invalidDate ? JSON.stringify({ fundProfileId, baselineAsOf }) : null,
     (options) => service({ fundProfileId, baselineAsOf }, options)
   );
 
@@ -71,16 +74,20 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
             </FormRow>
             <FormRow label="Prior date" labelFor={dateId} hint="Empty means the end of the previous month.">
               <div className="flex items-center gap-2">
-                <DatePicker id={dateId} value={baselineDate || null} placeholder="End of previous month" onChange={(value) => update("baselineAsOf", value)} />
+                <DatePicker id={dateId} value={invalidDate ? null : baselineDate || null} placeholder="End of previous month" onChange={(value) => update("baselineAsOf", value)} />
                 {baselineDate ? <Button type="button" size="sm" variant="ghost" onClick={() => update("baselineAsOf", "")}>Use previous month-end</Button> : null}
               </div>
             </FormRow>
           </div>
-          {fundProfileId ? <AccountHeadline key={fundProfileId} fundProfileId={fundProfileId} load={headlineService} /> : null}
-          {fundProfileId ? <NavTrendChart fundProfileId={fundProfileId} service={trendService} /> : null}
-          {fundProfileId
-            ? <PeriodComparisonPanel title="NAV comparison" workbenchId="portfolio-nav-comparison" state={comparison} onRetry={comparison.retry} policy={NAV_MATERIALITY} currentLabel="Now" />
-            : <p role="status" className="text-sm text-muted-foreground">Choose a fund profile to compare its NAV with a prior date.</p>}
+          {fundProfileId ? <>
+            {invalidDate ? <p role="alert">Invalid prior date. Choose a calendar date or use the previous month-end.</p>
+              : <PeriodComparisonPanel title="NAV comparison" workbenchId="portfolio-nav-comparison" state={comparison}
+                  onRetry={comparison.retry} policy={NAV_MATERIALITY} currentLabel="Now" />}
+            <AccountHeadline key={fundProfileId} fundProfileId={fundProfileId} load={headlineService} />
+            <NavTrendChart fundProfileId={fundProfileId} service={trendService}
+              baselineDate={baselineDate || comparison.result?.baseline?.end}
+              onBaselineChange={(date) => update("baselineAsOf", date)} />
+          </> : <p role="status" className="text-sm text-muted-foreground">Choose a fund profile to compare its NAV with a prior date.</p>}
         </CardContent>
       </Card>
     </div>
@@ -100,19 +107,29 @@ function AccountHeadline({ fundProfileId, load }: { fundProfileId: string; load:
   }, [fundProfileId, load]);
 
   const amount = headline?.amount;
-  const dates = headline?.observations.map((observation) => observation.asOfDate).sort() ?? [];
+  const dates = headline?.observations?.map((observation) => observation.asOfDate).sort() ?? [];
   const first = dates[0];
   const last = dates.at(-1);
   return (
     <section aria-label="Observed account cash and securities" className="rounded-md border p-3">
       <p className="text-sm font-medium">Observed account cash + securities</p>
+      <p className="text-xs text-muted-foreground">Account balance snapshots are separate from ledger NAV and excluded from its change.</p>
       {headline === undefined ? <p role="status">Loading account balances…</p>
         : amount != null && headline?.source === "AccountBalanceSnapshot" && Number.isFinite(amount)
+          && headline.fundProfileId.toLowerCase() === fundProfileId.toLowerCase() && headline.currency
+          && dates.length > 0 && dates.every(isIsoDate)
           ? <>
             <p>{formatDecimal(amount, 2)} {headline.currency}</p>
             {first && <p className="text-sm text-muted-foreground">
               {first === last ? `Retained account balances for ${first}.` : `Retained account balances dated ${first} through ${last}.`}
             </p>}
+            <TechnicalDetails className="mt-2" label="Account snapshot sources">
+              <ul className="space-y-1 break-words text-xs">
+                {headline.observations.map((observation, index) => <li key={index}>
+                  {observation.asOfDate} · {observation.source || "Source unavailable"} · Account {observation.accountId || "unavailable"} · Snapshot {observation.snapshotId || "unavailable"}
+                </li>)}
+              </ul>
+            </TechnicalDetails>
           </>
           : <p role="status">{headline?.unavailableReason ?? "Account headline evidence is unavailable."}</p>}
     </section>

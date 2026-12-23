@@ -363,3 +363,47 @@ groups:
           runbook_url: "docs/operators/operator-runbook.md#sla-compliance"
           probable_causes: "Multiple provider degradations, systematic processing delays, infrastructure issues"
           immediate_mitigation: "1. Review /api/sla/violations for affected symbols. 2. Check /api/sla/metrics for trends. 3. Evaluate provider health across all active providers."
+
+  - name: mdc_reconciliation
+    rules:
+      # Health 2: the latest run found a broker fill with no posted Meridian fill.
+      - alert: MeridianReconciliationUnbookedFills
+        expr: mdc_reconciliation_health >= 2
+        for: 5m
+        labels:
+          severity: critical
+          incident_priority: P1
+        annotations:
+          summary: "Broker fills are missing from the ledger for account {{ $labels.account }}"
+          description: "The latest three-way comparison found a broker fill with no posted Meridian fill. Cash and positions in the ledger are wrong until it posts."
+          runbook_url: "docs/operators/operator-runbook.md#reconciliation-unbooked-fills"
+          probable_causes: "Fill-to-ledger posting stopped or failed, fill missed while the broker stream was disconnected, trade placed directly at the broker"
+          immediate_mitigation: "1. Load the latest three-way comparison and open the MissingFillInLedger cases. 2. Trace each case through its broker-activity, broker-order and order evidence ids. 3. Replay the retained fill handoff; do not hand-post the trade. 4. Rerun the comparison."
+
+      # Health 1: the latest run was blocked, or no run completed within 36 hours.
+      - alert: MeridianReconciliationDegraded
+        expr: mdc_reconciliation_health == 1
+        for: 30m
+        labels:
+          severity: warning
+          incident_priority: P2
+        annotations:
+          summary: "Three-way reconciliation is blocked or overdue for account {{ $labels.account }}"
+          description: "The ledger, position and broker records were not compared, so drift would not be detected."
+          runbook_url: "docs/operators/operator-runbook.md#reconciliation-degraded"
+          probable_causes: "Broker sync failing or stale, accounting period rolled over without a schedule update, incomplete ledger lot, OMS or currency evidence"
+          immediate_mitigation: "1. Load the latest three-way comparison and read each source's coverage failures. 2. Check the brokerage sync status and rerun the sync. 3. Confirm the schedule names the current accounting period."
+
+      # Breaks other than unbooked fills. Blocked and unhealthy accounts have their own alerts.
+      - alert: MeridianReconciliationBreaksOpen
+        expr: mdc_reconciliation_last_run_breaks > 0 and on(account, instance, job) mdc_reconciliation_health == 0
+        for: 15m
+        labels:
+          severity: warning
+          incident_priority: P2
+        annotations:
+          summary: "{{ $value }} reconciliation breaks open for account {{ $labels.account }}"
+          description: "The ledger, position and broker records disagree beyond tolerance in the latest three-way comparison."
+          runbook_url: "docs/operators/operator-runbook.md#reconciliation-breaks-open"
+          probable_causes: "Unbooked corporate action or dividend, missing broker fee, fill price, quantity or commission difference"
+          immediate_mitigation: "1. Load the latest three-way comparison and group the breaks by classification. 2. Follow each case's recommended action and evidence ids. 3. Submit any correction through journal approval, then rerun the comparison."

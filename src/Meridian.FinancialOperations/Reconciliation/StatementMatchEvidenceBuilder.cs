@@ -15,9 +15,27 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
             StatementMatchKind.Cash => "Cash balance",
             _ => "Net amount"
         };
-        return Build(result, amountMeasure, Order(result.BrokerRecords), Order(result.InternalRecords), result.Kind == StatementMatchKind.Position
+        var evidence = Build(result, amountMeasure, Order(result.BrokerRecords), Order(result.InternalRecords), result.Kind == StatementMatchKind.Position
                 ? result.Variance.MarketValue : result.Variance.Amount);
+        // A one-sided result compared nothing, so only a paired result can have skipped its value check.
+        var notCompared = result.InternalRecords.Count == 0 ? null : result.BrokerRecords
+            .OfType<NormalizedStatementPosition>()
+            .Select(static position => position.MarketValueNotCompared)
+            .FirstOrDefault(static reason => reason is not null);
+        return notCompared is null ? evidence : evidence with
+        {
+            Explanation = $"{evidence.Explanation} {notCompared}",
+            MarketValueNotCompared = notCompared
+        };
     }
+
+    /// <summary>The same evidence as retained before skipped value checks were recorded.</summary>
+    public static RetainedStatementMatchEvidence WithoutSkippedValueNote(RetainedStatementMatchEvidence evidence)
+        => evidence.MarketValueNotCompared is not { } note ? evidence : evidence with
+        {
+            Explanation = evidence.Explanation[..^(note.Length + 1)],
+            MarketValueNotCompared = null
+        };
 
     public static RetainedStatementMatchEvidence AccruedInterest(StatementMatchResult result, CanonicalStatementRow row,
         InternalPortfolioPosition ledger, decimal sourceAmount, string sourceCurrency, string baseCurrency, bool comparable)
