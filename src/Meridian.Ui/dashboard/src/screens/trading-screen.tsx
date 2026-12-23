@@ -3,7 +3,7 @@ import { PageHeading } from "@/components/ui/page-heading";
 import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
-import { Activity, AlertTriangle, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
+import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
 import { BrokerOrderTermsPanel } from "./trading-screen.broker-order-terms";
@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { GuardrailPanelBody } from "@/components/ui/guardrail-utilization";
+import { RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { Input } from "@/components/ui/input";
 import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-authorization-revoke";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
@@ -969,6 +969,15 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             <h3 id="trading-exceptions-heading" className="workspace-section-title">Risk and adapter exceptions</h3>
           </div>
         </div>
+        <Card id="risk-limits" className="panel-surface mb-4 min-w-0 scroll-mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Room left before each limit</CardTitle>
+            <CardDescription>How much of each risk limit is used and how much more fits, nearest limit first.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RiskHeadroomBoard guardrails={data.risk.guardrails} activeGuardrails={data.risk.activeGuardrails} />
+          </CardContent>
+        </Card>
       <section className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Card className="panel-surface min-w-0">
           <CardHeader>
@@ -990,17 +999,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             <Stat label="Buying Power Used" value={data.risk.buyingPowerUsed} />
           </CardContent>
           <CardContent className="pt-0">
-            <div className="rounded-xl border border-border/70 bg-secondary/35 p-4">
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                <AlertTriangle className="h-4 w-4" />
-                Active guardrails
-              </div>
-              <GuardrailPanelBody
-                guardrails={data.risk.guardrails}
-                activeGuardrails={data.risk.activeGuardrails}
-              />
-            </div>
-            <div className="mt-3 rounded-xl border border-border/70 bg-background/80 p-4">
+            <div className="rounded-xl border border-border/70 bg-background/80 p-4">
               <ExecutionControlsHeader
                 executionEvidence={executionEvidence}
                 onConfirm={confirmVm.openConfirm}

@@ -113,6 +113,14 @@ public static partial class LedgerEndpoints
                 return retained is null ? Results.NotFound() : Results.Json(retained, BondWorkflowEndpoints.Json);
             }).ConfigureAwait(false)).WithName("GetAccountBondRisk"));
 
+        OversightRead(app.MapPost(UiApiRoutes.LedgerAccountBondHoldingsOverlap, async (
+            Guid ledgerBookId, Guid accountId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async _ =>
+                Results.Json(await context.RequestServices.GetRequiredService<IBondHoldingsOverlapService>().CompareAsync(accountId,
+                    await BondWorkflowEndpoints.BodyAsync<BondHoldingsOverlapRequest>(context).ConfigureAwait(false),
+                    context.RequestAborted).ConfigureAwait(false), BondWorkflowEndpoints.Json)).ConfigureAwait(false))
+            .WithName("CompareAccountBondHoldingsOverlap"));
+
         OversightMutation(app.MapPost(UiApiRoutes.LedgerAccountBondComparisons, async (
             Guid ledgerBookId, Guid accountId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, true, async scope =>

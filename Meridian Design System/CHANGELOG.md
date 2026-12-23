@@ -6,7 +6,13 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 
 ## [Unreleased] — work after 4.4.0
 
-Nothing yet.
+### Changed
+- **WPF desktop palette follows the package for the 13 colours previously recorded as
+  divergences.** `src/Meridian.Wpf/Styles/ThemeTokens.xaml` now uses the package's light values
+  for the chart border and plot area, the five dimmed accents, the modal scrim, the sidebar
+  active indicator, the status-bar and masthead dividers, and the two quieter masthead text
+  colours. `tokens/wpf-token-map.json` maps all 13 and records no divergences, so
+  `check_token_parity.py` now fails if any of them drifts again. No package token changed.
 
 ## [4.4.0] — 2026-12-22 (stable)
 

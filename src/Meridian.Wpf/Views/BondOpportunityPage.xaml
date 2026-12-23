@@ -1,0 +1,195 @@
+<Page x:Class="Meridian.Wpf.Views.BondOpportunityPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:converters="clr-namespace:Meridian.Wpf.Converters"
+      xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      AutomationProperties.Name="Bond opportunities">
+    <Page.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </Page.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32">
+        <StackPanel MaxWidth="1500">
+            <TextBlock Text="Bond opportunities" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="Find bonds that meet your criteria on prices Meridian already retains. A bond quoted by several providers is read on each one; none is chosen for you. No order is created."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Bonds to consider" Style="{StaticResource FormLabelStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <WrapPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Economic date" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding AsOf}" AutomationProperties.Name="Economic date" AutomationProperties.AutomationId="BondOpportunitiesAsOf" />
+                        </StackPanel>
+                        <StackPanel Width="200" Margin="0,0,16,12">
+                            <TextBlock Text="Issuer name contains" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Issuer, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Issuer name contains" AutomationProperties.AutomationId="BondOpportunitiesIssuer" />
+                        </StackPanel>
+                        <StackPanel Width="90" Margin="0,0,16,12">
+                            <TextBlock Text="Currency" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Currency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Currency" AutomationProperties.AutomationId="BondOpportunitiesCurrency" />
+                        </StackPanel>
+                        <StackPanel Width="160" Margin="0,0,16,12">
+                            <TextBlock Text="Coupon" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding CouponChoices}" SelectedItem="{Binding Coupon}" AutomationProperties.Name="Coupon" AutomationProperties.AutomationId="BondOpportunitiesCoupon" />
+                        </StackPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Maturing from" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding MaturityFrom}" AutomationProperties.Name="Maturing from" AutomationProperties.AutomationId="BondOpportunitiesMaturityFrom" />
+                        </StackPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Maturing to" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding MaturityTo}" AutomationProperties.Name="Maturing to" AutomationProperties.AutomationId="BondOpportunitiesMaturityTo" />
+                        </StackPanel>
+                        <StackPanel Width="140" Margin="0,0,16,12">
+                            <TextBlock Text="Rating agency" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Agency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Rating agency" AutomationProperties.AutomationId="BondOpportunitiesAgency" />
+                        </StackPanel>
+                        <StackPanel Width="240" Margin="0,0,16,12">
+                            <TextBlock Text="Accepted ratings (comma separated)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Ratings, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Accepted ratings (comma separated)" AutomationProperties.AutomationId="BondOpportunitiesRatings" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="Quotes to accept" Style="{StaticResource FormLabelStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <WrapPanel>
+                        <StackPanel Width="170" Margin="0,0,16,12">
+                            <TextBlock Text="Settlement for every bond" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding Settlement}" AutomationProperties.Name="Settlement for every bond" AutomationProperties.AutomationId="BondOpportunitiesSettlement" />
+                        </StackPanel>
+                        <StackPanel Width="140" Margin="0,0,16,12">
+                            <TextBlock Text="Oldest quote (days)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding MaximumAgeDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Oldest quote (days)" AutomationProperties.AutomationId="BondOpportunitiesMaximumAgeDays" />
+                        </StackPanel>
+                        <StackPanel Width="180" Margin="0,0,16,12">
+                            <TextBlock Text="Provider (optional)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Provider, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Provider (optional)" AutomationProperties.AutomationId="BondOpportunitiesProvider" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <CheckBox Content="Evaluated prices" IsChecked="{Binding AcceptEvaluated}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesAcceptEvaluated" />
+                        <CheckBox Content="Indicative quotes" IsChecked="{Binding AcceptIndicative}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesAcceptIndicative" />
+                        <CheckBox Content="Executable quotes" IsChecked="{Binding AcceptExecutable}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesAcceptExecutable" />
+                        <CheckBox Content="Reported trades" IsChecked="{Binding AcceptTrades}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesAcceptTrades" />
+                    </WrapPanel>
+                    <TextBlock Text="Criteria: at least, at most (blank is ignored)" Style="{StaticResource FormLabelStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding Criteria}" Focusable="False" AutomationProperties.Name="Bond criteria">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Width="230" Margin="0,0,16,12">
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource FormLabelStyle}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding Minimum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="{Binding MinimumName}" />
+                                        <TextBox Grid.Column="2" Text="{Binding Maximum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="{Binding MaximumName}" />
+                                    </Grid>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <WrapPanel>
+                        <StackPanel Width="250" Margin="0,0,16,12">
+                            <TextBlock Text="Your funding rate (%, annual effective)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding FundingRate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Your funding rate (%, annual effective)" AutomationProperties.AutomationId="BondOpportunitiesFundingRate" />
+                        </StackPanel>
+                        <StackPanel Width="130" Margin="0,0,16,12">
+                            <TextBlock Text="Funding currency" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding FundingCurrency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Funding currency" AutomationProperties.AutomationId="BondOpportunitiesFundingCurrency" />
+                        </StackPanel>
+                        <StackPanel Width="190" Margin="0,0,16,12">
+                            <TextBlock Text="Order by" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding RankChoices}" SelectedItem="{Binding RankBy}" DisplayMemberPath="Label" AutomationProperties.Name="Order by" AutomationProperties.AutomationId="BondOpportunitiesRankBy" />
+                        </StackPanel>
+                        <StackPanel Width="260" Margin="0,0,16,12">
+                            <TextBlock Text="Issuers to exclude (one per line)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding ExcludedIssuers, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AcceptsReturn="True" MinHeight="52" AutomationProperties.Name="Issuers to exclude (one per line)" AutomationProperties.AutomationId="BondOpportunitiesExcludedIssuers" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <CheckBox Content="Lowest first" IsChecked="{Binding LowestFirst}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesLowestFirst" />
+                        <CheckBox Content="Shortlist bonds with a missing figure, as unverified" IsChecked="{Binding KeepUnverified}" Foreground="{DynamicResource ConsoleTextBrush}" Margin="0,0,24,12"
+                                  AutomationProperties.AutomationId="BondOpportunitiesKeepUnverified" />
+                    </WrapPanel>
+                    <Button Content="Price and order bonds" Command="{Binding ScreenCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesScreenCommand" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource CardHeaderStyle}" TextWrapping="Wrap" Margin="0,4,0,8"
+                       AutomationProperties.Name="Bond opportunities status" AutomationProperties.AutomationId="BondOpportunitiesStatusText" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding CoverageText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,8"
+                       AutomationProperties.Name="Coverage" AutomationProperties.AutomationId="BondOpportunitiesCoverageText" />
+            <workstation:DenseDataGridControl Table="{Binding Table}" Height="420" Margin="0,0,0,8" GridAutomationId="BondOpportunitiesGrid"
+                                              EmptyAutomationId="BondOpportunitiesEmptyState" AutomationProperties.Name="Priced bonds" />
+            <TextBlock Text="{Binding ChangesText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,8"
+                       AutomationProperties.Name="Changes since the study" AutomationProperties.AutomationId="BondOpportunitiesChangesText" />
+            <TextBlock Text="{Binding LimitationsText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,8"
+                       AutomationProperties.Name="What this screen does not establish" AutomationProperties.AutomationId="BondOpportunitiesLimitationsText" />
+            <Border Style="{StaticResource CardStyle}" Margin="0,8,0,14">
+                <StackPanel>
+                    <TextBlock Text="Check against an account’s holdings" Style="{StaticResource FormLabelStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <WrapPanel>
+                        <StackPanel Width="300" Margin="0,0,16,12">
+                            <TextBlock Text="Account ID" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding AccountId, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Account ID" AutomationProperties.AutomationId="BondOpportunitiesAccountId" />
+                        </StackPanel>
+                        <StackPanel Width="300" Margin="0,0,16,12">
+                            <TextBlock Text="Ledger book ID" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding LedgerBookId, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Ledger book ID" AutomationProperties.AutomationId="BondOpportunitiesLedgerBookId" />
+                        </StackPanel>
+                        <StackPanel Width="270" Margin="0,0,16,12">
+                            <TextBlock Text="Flag issuers at or above (% of bond face)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding IssuerLimit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Flag issuers at or above (% of bond face)" AutomationProperties.AutomationId="BondOpportunitiesIssuerLimit" />
+                        </StackPanel>
+                        <Button Content="Compare with holdings" Command="{Binding CompareHoldingsCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesCompareHoldingsCommand" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding HoldingsText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" AutomationProperties.Name="Holdings notes" AutomationProperties.AutomationId="BondOpportunitiesHoldingsText" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="Saved studies" Style="{StaticResource FormLabelStyle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <WrapPanel>
+                        <StackPanel Width="260" Margin="0,0,16,12">
+                            <TextBlock Text="Name for this result" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding StudyName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" AutomationProperties.Name="Name for this result" AutomationProperties.AutomationId="BondOpportunitiesStudyName" />
+                        </StackPanel>
+                        <Button Content="Save study" Command="{Binding SaveCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesSaveCommand" />
+                        <StackPanel Width="420" Margin="0,0,16,12">
+                            <TextBlock Text="Saved study" Style="{StaticResource FormLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding Studies}" SelectedItem="{Binding SelectedStudy}" DisplayMemberPath="Label" AutomationProperties.Name="Saved study" AutomationProperties.AutomationId="BondOpportunitiesSelectedStudy" />
+                        </StackPanel>
+                        <Button Content="Load studies" Command="{Binding LoadStudiesCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesLoadStudiesCommand" />
+                        <Button Content="Open study" Command="{Binding OpenStudyCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesOpenStudyCommand" />
+                    </WrapPanel>
+                    <StackPanel Visibility="{Binding HasStudy, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding StudyText}" Foreground="{DynamicResource ConsoleTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="BondOpportunitiesStudyText" />
+                        <WrapPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Recheck as of" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding RecheckAsOf}" AutomationProperties.Name="Recheck as of" AutomationProperties.AutomationId="BondOpportunitiesRecheckAsOf" />
+                        </StackPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Recheck settlement" Style="{StaticResource FormLabelStyle}" />
+                            <DatePicker SelectedDate="{Binding RecheckSettlement}" AutomationProperties.Name="Recheck settlement" AutomationProperties.AutomationId="BondOpportunitiesRecheckSettlement" />
+                        </StackPanel>
+                        <Button Content="Recheck the same criteria" Command="{Binding RecheckCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesRecheckCommand" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding ScheduleText}" Foreground="{DynamicResource ConsoleTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="BondOpportunitiesScheduleText" />
+                        <WrapPanel>
+                            <Button Content="{Binding ScheduleAction}" Command="{Binding ToggleScheduleCommand}" Style="{StaticResource FormButtonStyle}" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesToggleScheduleCommand" />
+                            <Button Content="Mark reviewed" Command="{Binding MarkReviewedCommand}" Style="{StaticResource FormButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,12,12" AutomationProperties.AutomationId="BondOpportunitiesMarkReviewedCommand" />
+                        </WrapPanel>
+                        <workstation:DenseDataGridControl Table="{Binding RunTable}" Height="220" GridAutomationId="BondOpportunitiesRunGrid"
+                                                          EmptyAutomationId="BondOpportunitiesRunEmptyState" AutomationProperties.Name="Weekday rechecks" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
