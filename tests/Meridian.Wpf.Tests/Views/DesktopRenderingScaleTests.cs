@@ -4,10 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
 using Meridian.Wpf.Tests.Support;
-using Meridian.Wpf.Views;
-using Microsoft.Extensions.DependencyInjection;
 using NavigationService = Meridian.Wpf.Services.NavigationService;
 
 namespace Meridian.Wpf.Tests.Views;
@@ -41,61 +38,55 @@ public sealed class DesktopRenderingScaleTests
     {
         WpfTestThread.Run(() =>
         {
-            RunMatUiAutomationFacade.EnsureApplicationResources();
-            using var services = (ServiceProvider)RunMatUiAutomationFacade.CreateMainPageServiceProvider();
-            var navigation = NavigationService.Instance;
-            navigation.ResetForTests();
-            navigation.SetServiceProvider(services);
-            var frame = new Frame { NavigationUIVisibility = NavigationUIVisibility.Hidden };
-            var window = new Window { Width = width, Height = height, Content = frame, ShowInTaskbar = false };
-            try
+            using var facade = new MainPageUiAutomationFacade();
+            if (pageTag != "Shell")
             {
-                // Load in a real window first so Loaded handlers populate the page.
-                window.Show();
-                if (pageTag == "Shell")
-                {
-                    frame.Navigate(services.GetRequiredService<MainPage>());
-                }
-                else
-                {
-                    navigation.Initialize(frame);
-                    navigation.NavigateTo(pageTag).Should().BeTrue($"{pageTag} must open");
-                }
-
-                RunMatUiAutomationFacade.DrainDispatcher();
-                frame.Content.Should().BeAssignableTo<Page>();
-
-                // A window takes the runner's display scale. Moving the loaded page under a root
-                // with its own scale makes text shaping and pixel snapping use the scale under test.
-                window.Content = null;
-                var root = new Border { Background = Brushes.White };
-                VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
-                root.Child = frame;
-                var size = new Size(width, height);
-                root.Measure(size);
-                root.Arrange(new Rect(size));
-                root.UpdateLayout();
-                VisualTreeHelper.GetDpi(frame).DpiScaleX.Should().Be(scale, "the page must be laid out at the scale under test");
-
-                Save(root, pageTag, scale, width, height);
-
-                var labels = Descendants(frame).OfType<TextBlock>().Where(IsPlainLabel).ToArray();
-                labels.Should().NotBeEmpty();
-                labels.Where(IsClipped).Select(Describe).Distinct().Should().BeEmpty();
+                facade.OpenCommandPalettePage(pageTag);
+                var pageType = NavigationService.Instance.GetPageType(pageTag);
+                pageType.Should().NotBeNull();
+                VisibleDescendants(facade.Page).Should().Contain(
+                    element => pageType!.IsInstanceOfType(element),
+                    "the render must show {0}",
+                    pageTag);
             }
-            finally
-            {
-                window.Close();
-                ((frame.Content as FrameworkElement)?.DataContext as IDisposable)?.Dispose();
-                RunMatUiAutomationFacade.DrainDispatcher();
-                navigation.ResetForTests();
-            }
+
+            var page = facade.Page;
+            var size = new Size(width, height);
+            page.Width = width;
+            page.Height = height;
+            LayOut(page, size, scale);
+            // Layout can create elements, such as list rows, that start at the process scale.
+            LayOut(page, size, scale);
+
+            Save(page, pageTag, scale, width, height);
+
+            var labels = VisibleDescendants(page).OfType<TextBlock>().Where(IsPlainLabel).ToArray();
+            labels.Should().NotBeEmpty();
+            labels.Should().OnlyContain(
+                label => VisualTreeHelper.GetDpi(label).DpiScaleX == scale,
+                "every label must be laid out at the scale under test");
+            labels.Where(IsClipped).Select(Describe).Distinct().Should().BeEmpty();
         });
+    }
+
+    // Outside a per-monitor-aware process an element does not take the scale of the parent it is
+    // added to, so the scale is set on the loaded tree and every element is measured again.
+    private static void LayOut(Page page, Size size, double scale)
+    {
+        VisualTreeHelper.SetRootDpi(page, new DpiScale(scale, scale));
+        foreach (var element in VisibleDescendants(page).OfType<UIElement>())
+        {
+            element.InvalidateMeasure();
+        }
+
+        page.Measure(size);
+        page.Arrange(new Rect(size));
+        page.UpdateLayout();
     }
 
     // Trimmed labels show an ellipsis by design, and text inside a scroll viewport can be scrolled to.
     private static bool IsPlainLabel(TextBlock label)
-        => label.Visibility == Visibility.Visible
+        => label.Opacity > 0
             && label.ActualWidth > 0
             && !string.IsNullOrWhiteSpace(label.Text)
             && label.TextTrimming == TextTrimming.None;
@@ -118,12 +109,18 @@ public sealed class DesktopRenderingScaleTests
         return $"'{label.Text}' in {owner}: needs {label.ActualWidth:F1}x{label.ActualHeight:F1}, shows {clip.Width:F1}x{clip.Height:F1}";
     }
 
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    // The page is never shown in a window, so visibility is read from each element, not IsVisible.
+    private static IEnumerable<DependencyObject> VisibleDescendants(DependencyObject root)
     {
+        if (root is UIElement { Visibility: not Visibility.Visible })
+        {
+            yield break;
+        }
+
         yield return root;
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
         {
-            foreach (var descendant in Descendants(VisualTreeHelper.GetChild(root, index)))
+            foreach (var descendant in VisibleDescendants(VisualTreeHelper.GetChild(root, index)))
             {
                 yield return descendant;
             }

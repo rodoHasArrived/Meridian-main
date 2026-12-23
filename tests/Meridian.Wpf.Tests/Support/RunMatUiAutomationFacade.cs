@@ -2,7 +2,6 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -183,7 +182,7 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
             var dictionaries = System.Windows.Application.Current!.Resources.MergedDictionaries;
             dictionaries.Add(new ResourceDictionary
             {
-                Source = new Uri("pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Light.xaml", UriKind.Absolute)
+                Source = new Uri("pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Dark.xaml", UriKind.Absolute)
             });
             dictionaries.Add(new ResourceDictionary
             {
@@ -251,8 +250,6 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
                 System.Windows.Application.Current.Resources["IntToVisibilityConverter"] = new IntToVisibilityConverter();
             }
 
-            System.Windows.Application.Current.Resources["CommandBarBackground"] = new SolidColorBrush(Color.FromRgb(24, 28, 34));
-            System.Windows.Application.Current.Resources["CommandBarBorderBrush"] = new SolidColorBrush(Color.FromRgb(52, 58, 68));
             _resourcesInitialized = true;
         }
     }

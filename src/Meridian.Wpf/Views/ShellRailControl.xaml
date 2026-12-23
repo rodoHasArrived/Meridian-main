@@ -300,18 +300,21 @@
 
                     <Rectangle Style="{StaticResource HorizontalDividerStyle}" Margin="16,10,16,10" />
 
-                    <DockPanel Margin="16,0,16,6" LastChildFill="False">
+                    <StackPanel Margin="16,0,16,6">
                         <TextBlock Text="Recent"
                                    Style="{StaticResource SidebarShellSectionLabelStyle}" />
-                        <Border DockPanel.Dock="Right"
+                        <!-- Below the label: beside it, the summary is wider than the rail. -->
+                        <Border Margin="0,4,0,0"
+                                HorizontalAlignment="Left"
                                 Style="{StaticResource NeutralBadgeStyle}">
                             <TextBlock x:Name="RecentPagesSummaryText"
                                        Text="{Binding RecentPagesSummaryText}"
+                                       TextWrapping="Wrap"
                                        FontSize="11"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        AutomationProperties.AutomationId="RecentPagesSummaryText" />
                         </Border>
-                    </DockPanel>
+                    </StackPanel>
                     <ItemsControl ItemsSource="{Binding RecentPages}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
