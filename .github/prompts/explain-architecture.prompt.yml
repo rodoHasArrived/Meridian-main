@@ -121,7 +121,6 @@ messages:
         → EventPipeline (System.Threading.Channels, bounded, ADR-013)
             ├─ CanonicalizingPublisher (condition codes, venue MIC — ADR-011)
             ├─ FSharpEventValidator (structural + business rule checks — ADR-009)
-            ├─ HotPathBatchSerializer (batch assembly — ADR-014)
             └─ StorageSinks: JsonlStorageSink + ParquetStorageSink (ADR-008)
                 └─ WriteAheadLog (SHA256, crash recovery — ADR-007)
         → OpenTelemetry activity spans (ADR-004)

@@ -217,6 +217,7 @@ Checked and kept:
 | `CreateManualOverrideCommandRequest`, `ClearManualOverrideCommandRequest` | Unused public aliases documented as "preserved for older callers". | Retain under the route-alias rule. |
 | `IConfigurationProvider.cs` (`Meridian.Core.Config`) and `ServiceRegistryExtensions` | No implementation or caller, but carry `[ImplementsAdr("ADR-001", ...)]`. | Decide together with `ServiceRegistry`. |
 | WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter`; `Meridian.Ui.Services` `ErrorMessages` | Still unreferenced. | The WPF types were removed in the fourth pass below. `ErrorMessages` stays a candidate. |
+| `ReportPackDeliveryService.DeliverLatestForTemplate` | No caller or test. It chose the newest published pack for a template across every tenant, so wiring it up could have delivered another tenant's report. | Removed 2026-12-23. Scheduled delivery uses the release handoffs in `ReportingScheduleService`. |
 
 ### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
 
@@ -559,19 +560,53 @@ Checked and kept:
 | `JsonlPromotionRecordStore.AcquireAuthorityLockAsync`, `ArchiveAppendLock`, the `Meridian.Storage` `AcquireMutationLeaseAsync` helpers | Locks that time out, and the first also creates its directory. | Retain; not the untimed reconciliation lease. |
 | 25 ms retry loops in `BrokerActivityImportService`, `FileEntityLifecycleStore` and `PaperSessionDailyReconciliationStore` | Similar shape in three other projects; not compared line by line. | Candidate. |
 
-### 2026-12-23 pass: shadow types beside a live implementation
+### 2026-12-23 pass: superseded runtime infrastructure
 
-Baseline `fbe444006`. About 140 C# type names are declared in more than one namespace. This pass
+Baseline `2d7a101e`. Earlier passes looked for unreferenced declarations and identical bodies, so they
+missed files that reference only each other or their own tests. This pass walked type and
+extension-method references outward from the host entry points, XAML and attribute-discovered types:
+at `d48a2f10`, 152 of 5,843 C# source files were not reached. The walk is textual. It cannot see `using static`
+(for example `FundStructureCommandRules` and `RecurringJournalDocumentRules` are live), so each
+candidate needs its own check. No order decision, booked amount or stored record changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `GracefulShutdownHandler`, `GracefulShutdownService`, `GracefulShutdownConfig` and `ShutdownContext` / `ShutdownResult` / `ShutdownProgress` / `ShutdownReason` | A second shutdown implementation that no host constructs or registers. ADR-020 allowed it to stay "for one release" as a compatibility adapter. Three agent guides and the observability guide still named it as the shutdown owner. | Removed. `ApplicationLifecycleCoordinator` and `RuntimeShutdownSequence` own shutdown; the guides now say so. |
+| `ShutdownDiagnosticsService` | Registered by the host and read by `GET /api/diagnostics/metrics` and diagnostic bundles, but written only by the handler above, so both always reported `Unavailable`. | Replaced by `ShutdownSequenceDiagnosticSnapshot.FromLifecycle`, a projection of the control plane's operation and receipt. Four fields only the handler could fill are gone: `disposableComponentCount`, `callbackCount`, `duplicateRequestCount`, `lastDuplicateRequestAtUtc`. |
+| `HealthCheckAggregator`, `IHealthCheckAggregator`, `IHealthCheckProvider`, `HealthCheckResult`, `AggregatedHealthReport`, `HealthSeverity` | A pluggable health model with no provider and no registration. | Removed. `RuntimeReadinessService` answers readiness and `DetailedHealthCheck` answers `/health/detailed`. |
+| `HotPathBatchSerializer` | Never constructed. `DualPathEventPipeline` rebuilds each `MarketEvent` and the storage sinks serialize it. An architecture prompt drew it as a live stage. | Removed. |
+| `CompositePublisher` | Never constructed. | Removed. Sink fan-out belongs to `CompositeSink`. |
+| `IFlushableQueueDiagnostics`, `EventPipeline.PendingFlushItemCount` | Read only by the removed handler. | Removed. `EventPipeline.CurrentQueueSize` gives the same number. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `DataLineageService` | Tests only. | Retain: `storage-design.md` and PRD-102 hold it for wiring. |
+| `OperationalScheduler`, `MiddleOfficeOperationsService`, `CredentialValidator` and the other test-only types listed under 2026-12-14 | Unchanged. | Owner decision, as recorded there. |
+| `BadTickFilter`, `SpreadMonitor`, `ClockSkewEstimator`, `PriceContinuityChecker`, `TickSizeValidator`, `TimestampMonotonicityChecker` (about 2,900 lines) | Tests only. | Retain: held for the data-quality activation lane (2026-12-08 entry). |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `QuotaEnforcementService` | Tests only, yet `storage-design.md` marks per-source quotas "Implemented". Wire it or correct the document. |
+| `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
+| `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. |
+| `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
+
+### 2026-12-23 second pass: shadow types beside a live implementation
+
+Baseline `2b6855f5a`. About 140 C# type names are declared in more than one namespace. This pass
 takes the ones where a second type looked like the owner of a job that another type does. Evidence:
 a whole-word search over C#, F#, XAML, TypeScript, JSON, YAML, scripts and docs; a read of every DI
 registration and resolution; and a check of the open pull requests for new uses. No route,
-payload, stored record, ledger amount or shutdown step changes.
+payload, stored record or ledger amount changes.
 
 | Area | Finding | Cleanup decision |
 | --- | --- | --- |
 | `Meridian.Ui.Shared.Services.BackfillCoordinator` | All members forwarded to the Application coordinator. Four endpoint files needed an alias to say which one they meant. | Removed. Endpoints resolve `Meridian.Application.Backfill.BackfillCoordinator`. Hosts composed without backfill services still get one, from the same inputs, registered after the check that decides whether `WorkstationBackfillQueue` is hosted. |
 | `PriorityBackfillQueue` and its request, result, statistics and event types | Built only by its own tests. `BackfillWorkerService` runs `BackfillRequestQueue`. The provider architecture page said the worker dequeued from it. | Removed with its tests. `BackfillPriority` moved unchanged to its own file: saved backfill schedules hold it. |
-| `GracefulShutdownHandler`, `GracefulShutdownService`, `GracefulShutdownConfig`, `ShutdownContext`, `ShutdownProgress` | Built only by one test class. Their own comments called them adapters for callers outside the lifecycle control plane, and there are none. | Removed. `RuntimeShutdownSequence` and `EventPipelineShutdownParticipant` own shutdown and the pipeline flush. ADR-020 allowed the old pair for one release. `RuntimeShutdownSequenceTests` gains the case the removed tests held for the old handler: a participant that hangs is timed out, and the rest still run. |
 | `WorkstationOperationsContracts.cs` in `Meridian.Workstation.Abstractions` (13 types) | A parallel set of operations-continuity contracts. Only 13 type forwards named it. | Removed with the forwards. `Meridian.Contracts.Workstation` owns the contracts. |
 | In-memory `ImmutableAuditLogService` and `ImmutableAuditEvent` in `Meridian.Ui.Shared` | Same name as the durable audit log. Registered outside Production; nothing resolved it. The compliance endpoints use `Meridian.Audit.Compliance`. | Removed. |
 | WPF `Workstation/Tables` controls, the `DataWorkspaceShellViewModel` and `SettingsWorkspaceShellViewModel` stubs, and the Trading, Data and Settings definitions in `ShellNavigationCatalog.Workspaces.cs` | The first had one test and no screen; the live controls have the same names in `Workstation/Controls`. Only the unreferenced Data definition bound a stub; nothing bound the Settings one. The feature modules own the three live definitions. | Removed. |
@@ -585,9 +620,7 @@ Checked and kept:
 | --- | --- | --- |
 | `Meridian.Ui.Shared.Services.ConfigStore` | Looks like a wrapper over the Application store, but adds the credential-ownership write policy and a save guard. | Retain. |
 | `SensitiveActionPolicyEngine` | Registered, and only a test calls it. It states who may release a payment or override an approval. | Retain; the owner decides whether to enforce it or retire it. |
-| `ShutdownDiagnosticsService` | The removed handler was its only writer and no host built that handler, so the `shutdown` block of `GET /api/diagnostics/metrics` reads as unavailable. | Retain the service and the response shape. Recording `RuntimeShutdownSequence` into it is a behaviour change for its own PR. |
 | `BackfillJob.DependsOnJobIds` | A public Provider SDK member. The removed queue was the only code that dealt with job dependencies. | Retain; its comment now says the queue does not order by it. |
-| `GracefulShutdownTests` term in `build/scripts/ci/run-dotnet-ci-tests.py` | Names the removed test class. A filter term that matches nothing is harmless. | Retain until a CI governance change removes it. |
 | `Meridian.Wpf` `WorkspaceViewModelBase` pair, `IProviderCredentialStore` pair, `RateUnitNormalizer` pair, internal `ProductionSafeImplementationAttribute` copy | Both sides are in use and they differ in behaviour, in domain or because of project layering. | Retain. |
 
 Candidates found, not acted on:

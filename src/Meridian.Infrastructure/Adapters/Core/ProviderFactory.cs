@@ -319,17 +319,25 @@ public sealed partial class ProviderFactory
             return null;
 
         var effectiveOptions = cfg ?? new IBOptions();
+        var connectionManager = CreateIbConnectionManager(effectiveOptions, effectiveOptions.ResolveClientIds().Backfill);
+
+        return new IBHistoricalDataProvider(connectionManager, priority: 10, log: _log);
+    }
+
+    /// <summary>Creates the connection behind on-demand IB reads (contract details, scanners, news).</summary>
+    public EnhancedIBConnectionManager CreateIbDataServicesConnection()
+    {
+        var options = _config.IB ?? new IBOptions();
+        return CreateIbConnectionManager(options, options.ResolveClientIds().DataServices);
+    }
+
+    private static EnhancedIBConnectionManager CreateIbConnectionManager(IBOptions options, int clientId)
+    {
         var publisher = new NullMarketEventPublisher();
         var router = new IBCallbackRouter(
             new MarketDepthCollector(publisher, requireExplicitSubscription: false),
             new TradeDataCollector(publisher));
-        var connectionManager = new EnhancedIBConnectionManager(
-            router,
-            host: effectiveOptions.Host,
-            port: effectiveOptions.Port,
-            clientId: effectiveOptions.ClientId);
-
-        return new IBHistoricalDataProvider(connectionManager, priority: 10, log: _log);
+        return new EnhancedIBConnectionManager(router, host: options.Host, port: options.Port, clientId: clientId);
     }
 
     internal IHistoricalDataProvider? CreateAlpacaBackfillProvider(AlpacaBackfillConfig? cfg)

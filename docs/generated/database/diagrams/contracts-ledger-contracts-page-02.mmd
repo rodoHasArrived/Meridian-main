@@ -67,15 +67,16 @@ classDiagram
         +string FundProfileId
         +Guid LedgerBookId
         +IReadOnlyList~string~ Limitations
+        +TrialBalanceFileParquetDto? Parquet
         +DateOnly PeriodEnd
         +DateOnly PeriodStart
-        +int RowCount
     }
     class Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto["TrialBalanceFileExportRequestDto"] {
         +TrialBalanceFileBalanceScopeDto BalanceScope
         +string? CompanyId
         +DateOnly? FiscalYearStart
         +string FundProfileId
+        +bool IncludeParquet
         +Guid LedgerBookId
         +DateOnly PeriodEnd
         +DateOnly PeriodStart
@@ -90,6 +91,11 @@ classDiagram
         +TrialBalanceFileIssueSeverityDto Severity
     }
     class Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto["TrialBalanceFileIssueSeverityDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileParquetDto["TrialBalanceFileParquetDto"] {
+        +string ContentBase64
+        +string ContentSha256
+        +string FileName
     }
     class Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto["TrialBalanceFilePreviewDto"] {
         +TrialBalanceFileBalanceScopeDto BalanceScope
@@ -532,18 +538,13 @@ classDiagram
         +IReadOnlyList~string~? Tags
         +AccountingTreatmentKindDto TreatmentKind
     }
-    class Meridian_Contracts_Ledger_AccountingPolicyRulePackDto["AccountingPolicyRulePackDto"] {
-        +string? Description
-        +string RulePackId
-        +string RulePackVersion
-        +IReadOnlyList~AccountingPolicyRuleDto~ Rules
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
     Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptResultDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileParquetDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto
     Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
@@ -595,7 +596,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto
     Meridian_Contracts_Ledger_AccountingPolicyComparisonFindingDto --> Meridian_Contracts_Ledger_AccountingPolicyComparisonSeverityDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
-    Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingPolicyRulePackDto
     Meridian_Contracts_Ledger_AccountingPolicyQuery --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingPolicyResolutionCandidateDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingPolicyResolutionCandidateDto --> Meridian_Contracts_Ledger_AccountingPolicyCandidateStatusDto
@@ -607,4 +607,3 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyGovernanceEffectDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleChangeKindDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
-    Meridian_Contracts_Ledger_AccountingPolicyRulePackDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto

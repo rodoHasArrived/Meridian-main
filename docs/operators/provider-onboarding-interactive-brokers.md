@@ -187,6 +187,25 @@ In TWS/Gateway:
 - set live port only after explicit operator approval,
 - disable read-only API if order routing is required.
 
+### Client IDs
+
+TWS/Gateway accepts one connection per client ID, so Meridian gives each connection its own:
+
+| Connection | Setting | Default |
+| --- | --- | --- |
+| Orders and account sync | `IB:ClientIds:Brokerage` | `IB:ClientId` (1) |
+| Streaming market data | `IB:ClientIds:Data` | `IB:ClientId` + 1 |
+| Historical backfill | `IB:ClientIds:Backfill` | `IB:ClientId` + 2 |
+| On-demand reads (contract details, scanners, news) | `IB:ClientIds:DataServices` | `IB:ClientId` + 3 |
+
+Orders keep the configured `ClientId`. TWS returns open orders only to the client ID that placed
+them, so change the brokerage ID only when no Meridian orders are working. Keep the other three IDs
+free of other API programs.
+
+If two connections would share an ID, Meridian refuses to start and logs `IB_CLIENT_ID_CONFLICT`
+with the roles and IDs involved. An override can collide with a default, for example `Backfill: 2`
+with `ClientId: 1`. `GET /api/providers/ib/status` shows the assignments under `socket.clientIds`.
+
 ## Required checks
 
 - confirm build mode exposed by status endpoint matches intended mode,

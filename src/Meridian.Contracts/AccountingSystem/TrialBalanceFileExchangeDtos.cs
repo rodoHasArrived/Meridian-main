@@ -224,7 +224,14 @@ public sealed record TrialBalanceFileExportDto(
     string ContentSha256,
     int RowCount,
     IReadOnlyList<TrialBalanceFileCurrencyTotalDto> CurrencyTotals,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations)
+{
+    /// <summary>The same rows as Parquet, when the request asked for it. Import reads the CSV only.</summary>
+    public TrialBalanceFileParquetDto? Parquet { get; init; }
+}
+
+/// <summary>The v1 rows with exact DECIMAL amounts and unescaped text.</summary>
+public sealed record TrialBalanceFileParquetDto(string FileName, string ContentBase64, string ContentSha256);
 
 /// <summary>Which posted Meridian balances to write in the v1 contract.</summary>
 public sealed record TrialBalanceFileExportRequestDto(
@@ -236,4 +243,5 @@ public sealed record TrialBalanceFileExportRequestDto(
     DateOnly? FiscalYearStart = null,
     string? RetainedEarningsAccountCode = null,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null,
+    bool IncludeParquet = false);

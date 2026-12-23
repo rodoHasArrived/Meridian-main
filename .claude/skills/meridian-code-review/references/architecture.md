@@ -463,7 +463,7 @@ public interface IFlushable
 }
 ```
 
-At shutdown, `EventPipelineShutdownParticipant` flushes the event pipeline, which drains its channel and then flushes the underlying sink.
+On shutdown, `RuntimeShutdownSequence` runs `EventPipelineShutdownParticipant`, which completes the pipeline and calls `EventPipeline.FlushAsync`; that drains the channel and then flushes the sink. Do not register a sink as a separate shutdown participant (ADR-020).
 
 ### Storage Sink Registration
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Application.Services;
@@ -262,7 +263,7 @@ public static class DiagnosticsEndpoints
             var eventPipeline = services.GetService<EventPipeline>();
             var hotPathPipeline = services.GetService<DualPathEventPipeline>();
             var jsonlSink = services.GetService<JsonlStorageSink>();
-            var shutdownDiagnostics = services.GetService<ShutdownDiagnosticsService>();
+            var lifecycle = services.GetService<IRuntimeLifecycleControlPlane>();
             var providerRegistry = services.GetService<ProviderRegistry>();
             var stats = errorTracker?.GetStatistics();
             var pipelineStats = eventPipeline?.GetStatistics();
@@ -350,7 +351,9 @@ public static class DiagnosticsEndpoints
                     count = providerConnectionDiagnostics.Count,
                     providers = providerConnectionDiagnostics
                 },
-                shutdown = CreateShutdownDiagnosticsPayload(shutdownDiagnostics?.GetSnapshot()),
+                shutdown = CreateShutdownDiagnosticsPayload(ShutdownSequenceDiagnosticSnapshot.FromLifecycle(
+                    lifecycle?.ActiveShutdownOperation,
+                    lifecycle?.LatestShutdownReceipt)),
                 runtime = CreateRuntimeDiagnosticsSnapshot(),
                 processMemoryBytes = GC.GetTotalMemory(false),
                 gcCollections = new { gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2) },
@@ -671,10 +674,6 @@ public static class DiagnosticsEndpoints
             warningCount = snapshot.WarningCount,
             warningSummary = snapshot.WarningSummary.Select(SanitizeDiagnosticText).ToArray(),
             flushableComponentCount = snapshot.FlushableComponentCount,
-            disposableComponentCount = snapshot.DisposableComponentCount,
-            callbackCount = snapshot.CallbackCount,
-            duplicateRequestCount = snapshot.DuplicateRequestCount,
-            lastDuplicateRequestAtUtc = snapshot.LastDuplicateRequestAtUtc,
             lastUpdatedAtUtc = snapshot.LastUpdatedAtUtc
         };
     }

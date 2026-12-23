@@ -25,8 +25,7 @@ policy, deployment context, runtime mode resolution, startup summary display, op
 performance controls,
 operational scheduling and trading-calendar utilities, cluster lease management, coordinator
 election, split-brain detection, scheduled-work ownership, subscription ownership, shared operation
-result semantics, diagnostic state, diagnostic bundle generation, runtime alert dispatch, health
-aggregation, SLO and alert-runbook registries, runtime error ring-buffer retention, system-health
+result semantics, diagnostic state, diagnostic bundle generation, runtime alert dispatch, SLO and alert-runbook registries, runtime error ring-buffer retention, system-health
 resource snapshots, default event-pipeline metrics counters, domain cutover, and shadow-projection
 conformance.
 
@@ -54,8 +53,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   primitives used by commands, startup validation, diagnostics endpoints, and other cross-domain
   runtime flows.
 - `Diagnostics/` - process-level error tracking, runtime error ring-buffer retention,
-  system-health resource snapshots, diagnostic bundle generation, shutdown-sequence diagnostic
-  snapshots, and shutdown lifecycle DTOs published under `Meridian.Platform.Diagnostics` and
+  system-health resource snapshots, diagnostic bundle generation, and the shutdown-sequence
+  snapshot projected from the lifecycle control plane, published under `Meridian.Platform.Diagnostics` and
   consumed by Application orchestration and shared endpoint projections.
 - `Monitoring/CircuitBreakerStatusService.cs` - runtime circuit-breaker state dashboard,
   transition events, and health snapshot records consumed by Application composition and shared
@@ -63,12 +62,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Monitoring/BackpressureAlertService.cs` - runtime pipeline backpressure detection and alert
   publishing under `Meridian.Platform.Monitoring` over the Contracts-owned pipeline statistics DTO
   and monitoring webhook sink contract.
-- `Monitoring/Core/` - runtime alert dispatcher, health-check aggregator, SLO registry, and
+- `Monitoring/Core/` - runtime alert dispatcher, SLO registry, and
   alert-to-runbook registry implementations under `Meridian.Platform.Monitoring.Core` over the
   Core-owned monitoring contracts. `ServiceObjectiveMonitor` in `Meridian.Application.Monitoring`
   evaluates the registry and publishes through the dispatcher; the workstation host runs it.
-- `Runtime/` - shared deployment context, CLI/runtime mode policy, startup summary display,
-  and console progress display helpers published under `Meridian.Platform.Runtime` and used by startup summaries and
+- `Runtime/` - shared deployment context, CLI/runtime mode policy, startup summary display, and console progress display
+  helpers published under `Meridian.Platform.Runtime` and used by startup summaries and
   diagnostics/connectivity workflows.
 - `Performance/CoLocationProfileActivator.cs` - platform-owned runtime performance profile
   activation for the desktop diagnostics surface and latency-sensitive host startup flows.
@@ -113,22 +112,16 @@ command/startup result semantics. Application composition may register these ser
 Platform diagnostics, monitoring core services, trace context carriers, event metrics counters, and metrics decorators, but it should not own the platform cutover
 contracts, shadow-projection schemas, cluster lease renewal, coordinator election, split-brain
 detection, scheduled-work ownership, subscription ownership, the `Meridian.Platform.Coordination`
-implementation namespace, runtime alert dispatch, health
-aggregation, SLO/runbook registries, trace context carriers, OpenTelemetry setup, market-data
+implementation namespace, runtime alert dispatch, SLO/runbook registries, trace context carriers, OpenTelemetry setup, market-data
 tracing helpers, default event metrics counters, OpenTelemetry-compatible event metrics decoration, trading-hours-aware operational
 scheduling policy, trading-calendar implementation, deployment context and runtime mode resolution
 under `Meridian.Platform.Runtime`, startup summary display, colocation profile activation,
-diagnostic state snapshots and diagnostic bundle generation under `Meridian.Platform.Diagnostics`, shutdown lifecycle DTOs, API documentation model generation, runtime circuit-breaker status dashboards,
+diagnostic state snapshots and diagnostic bundle generation under `Meridian.Platform.Diagnostics`, API documentation model generation, runtime circuit-breaker status dashboards,
 runtime error ring buffers, shared system-health resource snapshots, runtime backpressure alerting
 under `Meridian.Platform.Monitoring`, or shared error-code
 taxonomy.
 
 ### Monitoring cancellation and shutdown
-
-`HealthCheckAggregator` propagates caller cancellation for both single-component and aggregate
-checks, including empty/missing-provider lookups. Its own cooperative probe deadline remains an
-unhealthy timeout result; provider failures retain their exception diagnostics. Providers must
-honor the supplied token for a deadline to interrupt their work.
 
 `AlertDispatcher` records and filters each admitted alert once through the same path for
 `Publish` and `PublishAsync`. Every asynchronous subscriber failure is observed and logged,
@@ -168,10 +161,10 @@ or financial-state changes.
 
 ```bash
 dotnet build src/Meridian.Platform/Meridian.Platform.csproj /p:EnableWindowsTargeting=true
-dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests" /p:EnableWindowsTargeting=true
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests" /p:EnableWindowsTargeting=true
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~TracingIntegrationTests" /p:EnableWindowsTargeting=true
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LeaseManagerTests|FullyQualifiedName~ClusterCoordinatorServiceTests|FullyQualifiedName~SplitBrainDetectorTests|FullyQualifiedName~SubscriptionOrchestratorCoordinationTests|FullyQualifiedName~IngestionJobServiceCoordinationTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
-dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~StartupSummaryTests|FullyQualifiedName~GracefulShutdownIntegrationTests|FullyQualifiedName~ConfigurationUnificationTests|FullyQualifiedName~CommandModeRunnerTests|FullyQualifiedName~DiagnosticBundleServiceTests|FullyQualifiedName~DiagnosticsFeatureRegistrationTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~SloDefinitionRegistryTests|FullyQualifiedName~AlertRunbookRegistryTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~StartupSummaryTests|FullyQualifiedName~GracefulShutdownIntegrationTests|FullyQualifiedName~ConfigurationUnificationTests|FullyQualifiedName~CommandModeRunnerTests|FullyQualifiedName~DiagnosticBundleServiceTests|FullyQualifiedName~DiagnosticsFeatureRegistrationTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~SloDefinitionRegistryTests|FullyQualifiedName~AlertRunbookRegistryTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter FullyQualifiedName~StorageFeatureRegistrationTests --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ErrorCodeMappingTests|FullyQualifiedName~DiagnosticsCommandsTests|FullyQualifiedName~StatementImportCommandsTests|FullyQualifiedName~SimulationCommandsTests|FullyQualifiedName~SecurityMasterCommandsEdgarTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~EventTraceContextTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
@@ -202,7 +195,7 @@ Add only the sections that apply to this module:
 Preserve the module boundary declared in `docs/source/data/source-modules.yml` and update the
 nearest docs when platform cutover, configuration, runtime policy, operational scheduling,
 trading-calendar behavior, runtime mode resolution, startup summary behavior, result/error semantics, runtime diagnostics, diagnostic bundle generation,
-deployment context behavior, shutdown diagnostic DTOs,
+deployment context behavior,
 API documentation model generation, runtime performance profile behavior, runtime circuit-breaker status behavior, runtime error ring-buffer
 behavior, default event metrics counter behavior, cluster coordination behavior, runtime monitoring
 core behavior, shadow-projection, system-health resource snapshot behavior, trace context propagation, or hosted reconciliation

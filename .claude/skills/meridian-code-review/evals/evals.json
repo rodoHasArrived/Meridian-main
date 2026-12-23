@@ -155,7 +155,7 @@
         "Must flag FlushAsync returning Task.CompletedTask as CRITICAL — in-flight events lost on graceful shutdown; must actually flush pending writes",
         "Must flag LogDebug in WriteAsync as WARNING — this runs per-event on the hot path; use Prometheus counters instead",
         "Must flag string interpolation in LogDebug call — use structured logging with semantic parameters",
-        "Must flag missing IFlushable implementation — the shutdown sequence cannot flush this sink through the event pipeline",
+        "Must flag missing IFlushable implementation — EventPipeline.FlushAsync cannot flush this sink during the shutdown sequence",
         "Must flag missing [StorageSink] attribute — StorageSinkRegistry cannot auto-discover this sink",
         "Must flag path construction not using StorageOptions helper — inconsistent file organization across storage modes"
       ],

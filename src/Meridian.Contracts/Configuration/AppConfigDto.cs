@@ -657,6 +657,27 @@ public sealed class IBOptionsDto
 
     [JsonPropertyName("tickByTick")]
     public bool TickByTick { get; set; } = true;
+
+    [JsonPropertyName("clientIds")]
+    public IBClientIdOptionsDto? ClientIds { get; set; }
+}
+
+/// <summary>
+/// Optional Interactive Brokers client ID per connection role. Unset roles derive from the base client ID.
+/// </summary>
+public sealed class IBClientIdOptionsDto
+{
+    [JsonPropertyName("brokerage")]
+    public int? Brokerage { get; set; }
+
+    [JsonPropertyName("data")]
+    public int? Data { get; set; }
+
+    [JsonPropertyName("backfill")]
+    public int? Backfill { get; set; }
+
+    [JsonPropertyName("dataServices")]
+    public int? DataServices { get; set; }
 }
 
 /// <summary>
