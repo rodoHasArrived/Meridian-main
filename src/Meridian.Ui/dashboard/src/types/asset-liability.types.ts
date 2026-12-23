@@ -159,3 +159,17 @@ export interface AssetLiabilityAlternativesResult {
   liabilityProfileContentSha256: string; alternatives: AlmAlternativeResult[]; limitations: string[]; generatedAt: string;
 }
 export interface AssetLiabilityAlternativesRunSummary { runId: string; generatedAt: string; baseRunId: string; analysisStart: string; alternatives: string[] }
+
+/** Liability profile CSV reading and the duplicate-financing check. Neither retains anything or changes a liability. */
+export interface AlmLiabilityCsvImportRequest { csv: string; profileId: string; name: string; version: string; source: string; assumptions?: string[]; defaultCurrency?: string }
+export interface AlmLiabilityCsvIssue { row: number | null; message: string }
+export type AlmFinancingRecordKind = "AccountCashForecast" | "IntercompanyLoan";
+export interface AlmFinancingMatch {
+  flowId: string; paymentDate: string; currency: string; amount: BondDecimal | null; strength: "Likely" | "Possible"; recordKind: AlmFinancingRecordKind;
+  recordId: string; recordName: string; recordDate: string | null; recordAmount: BondDecimal | null; reason: string;
+}
+export interface AlmFinancingCheck {
+  methodologyVersion: string; checkedAt: string; sources: Array<{ kind: AlmFinancingRecordKind; checked: boolean; recordsCompared: number; detail: string }>;
+  matches: AlmFinancingMatch[]; matchesOmitted: number;
+}
+export interface AlmLiabilityCsvImportResult { profile: AlmLiabilityProfile | null; rows: number; errors: AlmLiabilityCsvIssue[]; warnings: AlmLiabilityCsvIssue[]; financingCheck: AlmFinancingCheck | null }

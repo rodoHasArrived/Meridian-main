@@ -18,7 +18,7 @@ digraph UiImplementationFlow {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 88fb3f03cf98\nTransient pages in App.xaml.cs: 5\nRegistry tags: 101"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 70bb28966037\nTransient pages in App.xaml.cs: 5\nRegistry tags: 102"];
   app [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="App.xaml.cs\nHost + DI composition"];
   window [shape=component, fillcolor="#2563eb", color="#93c5fd", label="MainWindow.xaml(.cs)\nRoot frame + global shortcuts"];
   page [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="MainPage.xaml(.cs)\nSidebar shell + command palette"];
@@ -143,361 +143,371 @@ digraph UiImplementationFlow {
   }
 
   subgraph cluster_section_10 {
-    label="Accounting / Launchpad";
+    label="Portfolio / Planning";
     color="#334155";
     style="rounded";
-    section_10 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Launchpad\n1 page classes\n0 transient registrations"];
+    section_10 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Portfolio / Planning\n1 page classes\n0 transient registrations"];
     views -> section_10;
-    section_10_AccountingWorkspaceShellPage [label="Accounting Workspace Shell\nAccountingWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
-    section_10 -> section_10_AccountingWorkspaceShellPage;
+    section_10_WholeUnitAllocationPage [label="Whole Unit Allocation\nWholeUnitAllocationPage\nNot in App DI", fillcolor="#111827"];
+    section_10 -> section_10_WholeUnitAllocationPage;
   }
 
   subgraph cluster_section_11 {
-    label="Accounting / Fund Ops";
+    label="Accounting / Launchpad";
     color="#334155";
     style="rounded";
-    section_11 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Fund Ops\n14 page classes\n0 transient registrations"];
+    section_11 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Launchpad\n1 page classes\n0 transient registrations"];
     views -> section_11;
-    section_11_FundStructureSetupPage [label="Fund Structure Setup\nFundStructureSetupPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_FundStructureSetupPage;
-    section_11_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_FundLedgerPage;
-    section_11_OperationsContinuityPage [label="Operations Continuity\nOperationsContinuityPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_OperationsContinuityPage;
-    section_11_PostedLedgerPage [label="Posted Ledger\nPostedLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_PostedLedgerPage;
-    section_11_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_FundLedgerPage;
-    section_11_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_FundLedgerPage;
-    section_11_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_FundLedgerPage;
-    section_11_AccountingConfigurePage [label="Accounting Configure\nAccountingConfigurePage\nNot in App DI", fillcolor="#111827"];
-    section_11 -> section_11_AccountingConfigurePage;
-    section_11_more [shape=note, fillcolor="#0f172a", color="#64748b", label="+ 6 more page classes"];
-    section_11 -> section_11_more;
+    section_11_AccountingWorkspaceShellPage [label="Accounting Workspace Shell\nAccountingWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
+    section_11 -> section_11_AccountingWorkspaceShellPage;
   }
 
   subgraph cluster_section_12 {
-    label="Accounting / Run Inspectors";
+    label="Accounting / Fund Ops";
     color="#334155";
     style="rounded";
-    section_12 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Run Inspectors\n2 page classes\n0 transient registrations"];
+    section_12 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Fund Ops\n14 page classes\n0 transient registrations"];
     views -> section_12;
-    section_12_RunLedgerPage [label="Run Ledger\nRunLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_12 -> section_12_RunLedgerPage;
-    section_12_RunCashFlowPage [label="Run Cash Flow\nRunCashFlowPage\nNot in App DI", fillcolor="#111827"];
-    section_12 -> section_12_RunCashFlowPage;
+    section_12_FundStructureSetupPage [label="Fund Structure Setup\nFundStructureSetupPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_FundStructureSetupPage;
+    section_12_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_FundLedgerPage;
+    section_12_OperationsContinuityPage [label="Operations Continuity\nOperationsContinuityPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_OperationsContinuityPage;
+    section_12_PostedLedgerPage [label="Posted Ledger\nPostedLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_PostedLedgerPage;
+    section_12_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_FundLedgerPage;
+    section_12_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_FundLedgerPage;
+    section_12_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_FundLedgerPage;
+    section_12_AccountingConfigurePage [label="Accounting Configure\nAccountingConfigurePage\nNot in App DI", fillcolor="#111827"];
+    section_12 -> section_12_AccountingConfigurePage;
+    section_12_more [shape=note, fillcolor="#0f172a", color="#64748b", label="+ 6 more page classes"];
+    section_12 -> section_12_more;
   }
 
   subgraph cluster_section_13 {
-    label="Reporting / Launchpad";
+    label="Accounting / Run Inspectors";
     color="#334155";
     style="rounded";
-    section_13 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Launchpad\n1 page classes\n0 transient registrations"];
+    section_13 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Accounting / Run Inspectors\n2 page classes\n0 transient registrations"];
     views -> section_13;
-    section_13_ReportingWorkspaceShellPage [label="Reporting Workspace Shell\nReportingWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
-    section_13 -> section_13_ReportingWorkspaceShellPage;
+    section_13_RunLedgerPage [label="Run Ledger\nRunLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_13 -> section_13_RunLedgerPage;
+    section_13_RunCashFlowPage [label="Run Cash Flow\nRunCashFlowPage\nNot in App DI", fillcolor="#111827"];
+    section_13 -> section_13_RunCashFlowPage;
   }
 
   subgraph cluster_section_14 {
-    label="Reporting / Report Packs";
+    label="Reporting / Launchpad";
     color="#334155";
     style="rounded";
-    section_14 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Report Packs\n5 page classes\n0 transient registrations"];
+    section_14 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Launchpad\n1 page classes\n0 transient registrations"];
     views -> section_14;
-    section_14_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
-    section_14 -> section_14_FundLedgerPage;
-    section_14_DashboardPage [label="Dashboard\nDashboardPage\nNot in App DI", fillcolor="#111827"];
-    section_14 -> section_14_DashboardPage;
-    section_14_EvidenceWorkbenchPage [label="Evidence Workbench\nEvidenceWorkbenchPage\nNot in App DI", fillcolor="#111827"];
-    section_14 -> section_14_EvidenceWorkbenchPage;
-    section_14_OperationsRecordReleasePage [label="Operations Record Release\nOperationsRecordReleasePage\nNot in App DI", fillcolor="#111827"];
-    section_14 -> section_14_OperationsRecordReleasePage;
-    section_14_FinancialRecordExplorerPage [label="Financial Record Explorer\nFinancialRecordExplorerPage\nNot in App DI", fillcolor="#111827"];
-    section_14 -> section_14_FinancialRecordExplorerPage;
+    section_14_ReportingWorkspaceShellPage [label="Reporting Workspace Shell\nReportingWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
+    section_14 -> section_14_ReportingWorkspaceShellPage;
   }
 
   subgraph cluster_section_15 {
-    label="Reporting / Dashboard";
+    label="Reporting / Report Packs";
     color="#334155";
     style="rounded";
-    section_15 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Dashboard\n1 page classes\n0 transient registrations"];
+    section_15 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Report Packs\n5 page classes\n0 transient registrations"];
     views -> section_15;
+    section_15_FundLedgerPage [label="Fund Ledger\nFundLedgerPage\nNot in App DI", fillcolor="#111827"];
+    section_15 -> section_15_FundLedgerPage;
     section_15_DashboardPage [label="Dashboard\nDashboardPage\nNot in App DI", fillcolor="#111827"];
     section_15 -> section_15_DashboardPage;
+    section_15_EvidenceWorkbenchPage [label="Evidence Workbench\nEvidenceWorkbenchPage\nNot in App DI", fillcolor="#111827"];
+    section_15 -> section_15_EvidenceWorkbenchPage;
+    section_15_OperationsRecordReleasePage [label="Operations Record Release\nOperationsRecordReleasePage\nNot in App DI", fillcolor="#111827"];
+    section_15 -> section_15_OperationsRecordReleasePage;
+    section_15_FinancialRecordExplorerPage [label="Financial Record Explorer\nFinancialRecordExplorerPage\nNot in App DI", fillcolor="#111827"];
+    section_15 -> section_15_FinancialRecordExplorerPage;
   }
 
   subgraph cluster_section_16 {
-    label="Reporting / Exports";
+    label="Reporting / Dashboard";
     color="#334155";
     style="rounded";
-    section_16 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Exports\n3 page classes\n0 transient registrations"];
+    section_16 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Dashboard\n1 page classes\n0 transient registrations"];
     views -> section_16;
-    section_16_AnalysisExportPage [label="Analysis Export\nAnalysisExportPage\nNot in App DI", fillcolor="#111827"];
-    section_16 -> section_16_AnalysisExportPage;
-    section_16_AnalysisExportWizardPage [label="Analysis Export Wizard\nAnalysisExportWizardPage\nNot in App DI", fillcolor="#111827"];
-    section_16 -> section_16_AnalysisExportWizardPage;
-    section_16_ExportPresetsPage [label="Export Presets\nExportPresetsPage\nNot in App DI", fillcolor="#111827"];
-    section_16 -> section_16_ExportPresetsPage;
+    section_16_DashboardPage [label="Dashboard\nDashboardPage\nNot in App DI", fillcolor="#111827"];
+    section_16 -> section_16_DashboardPage;
   }
 
   subgraph cluster_section_17 {
-    label="Strategy / Analysis";
+    label="Reporting / Exports";
     color="#334155";
     style="rounded";
-    section_17 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Analysis\n5 page classes\n0 transient registrations"];
+    section_17 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Reporting / Exports\n3 page classes\n0 transient registrations"];
     views -> section_17;
-    section_17_LeanIntegrationPage [label="Lean Integration\nLeanIntegrationPage\nNot in App DI", fillcolor="#111827"];
-    section_17 -> section_17_LeanIntegrationPage;
-    section_17_EventReplayPage [label="Event Replay\nEventReplayPage\nNot in App DI", fillcolor="#111827"];
-    section_17 -> section_17_EventReplayPage;
-    section_17_ChartingPage [label="Charting\nChartingPage\nNot in App DI", fillcolor="#111827"];
-    section_17 -> section_17_ChartingPage;
-    section_17_AdvancedAnalyticsPage [label="Advanced Analytics\nAdvancedAnalyticsPage\nNot in App DI", fillcolor="#111827"];
-    section_17 -> section_17_AdvancedAnalyticsPage;
-    section_17_QuantScriptPage [label="Quant Script\nQuantScriptPage\nNot in App DI", fillcolor="#111827"];
-    section_17 -> section_17_QuantScriptPage;
+    section_17_AnalysisExportPage [label="Analysis Export\nAnalysisExportPage\nNot in App DI", fillcolor="#111827"];
+    section_17 -> section_17_AnalysisExportPage;
+    section_17_AnalysisExportWizardPage [label="Analysis Export Wizard\nAnalysisExportWizardPage\nNot in App DI", fillcolor="#111827"];
+    section_17 -> section_17_AnalysisExportWizardPage;
+    section_17_ExportPresetsPage [label="Export Presets\nExportPresetsPage\nNot in App DI", fillcolor="#111827"];
+    section_17 -> section_17_ExportPresetsPage;
   }
 
   subgraph cluster_section_18 {
-    label="Strategy / Desk";
+    label="Strategy / Analysis";
     color="#334155";
     style="rounded";
-    section_18 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Desk\n1 page classes\n0 transient registrations"];
+    section_18 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Analysis\n5 page classes\n0 transient registrations"];
     views -> section_18;
-    section_18_WatchlistPage [label="Watchlist\nWatchlistPage\nNot in App DI", fillcolor="#111827"];
-    section_18 -> section_18_WatchlistPage;
+    section_18_LeanIntegrationPage [label="Lean Integration\nLeanIntegrationPage\nNot in App DI", fillcolor="#111827"];
+    section_18 -> section_18_LeanIntegrationPage;
+    section_18_EventReplayPage [label="Event Replay\nEventReplayPage\nNot in App DI", fillcolor="#111827"];
+    section_18 -> section_18_EventReplayPage;
+    section_18_ChartingPage [label="Charting\nChartingPage\nNot in App DI", fillcolor="#111827"];
+    section_18 -> section_18_ChartingPage;
+    section_18_AdvancedAnalyticsPage [label="Advanced Analytics\nAdvancedAnalyticsPage\nNot in App DI", fillcolor="#111827"];
+    section_18 -> section_18_AdvancedAnalyticsPage;
+    section_18_QuantScriptPage [label="Quant Script\nQuantScriptPage\nNot in App DI", fillcolor="#111827"];
+    section_18 -> section_18_QuantScriptPage;
   }
 
   subgraph cluster_section_19 {
-    label="Strategy / Launchpad";
+    label="Strategy / Desk";
     color="#334155";
     style="rounded";
-    section_19 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Launchpad\n3 page classes\n0 transient registrations"];
+    section_19 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Desk\n1 page classes\n0 transient registrations"];
     views -> section_19;
-    section_19_StrategyWorkspaceShellPage [label="Strategy Workspace Shell\nStrategyWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
-    section_19 -> section_19_StrategyWorkspaceShellPage;
-    section_19_HomeWorkspacePage [label="Home Workspace\nHomeWorkspacePage\nNot in App DI", fillcolor="#111827"];
-    section_19 -> section_19_HomeWorkspacePage;
-    section_19_OperatorReadinessConsolePage [label="Operator Readiness Console\nOperatorReadinessConsolePage\nNot in App DI", fillcolor="#111827"];
-    section_19 -> section_19_OperatorReadinessConsolePage;
+    section_19_WatchlistPage [label="Watchlist\nWatchlistPage\nNot in App DI", fillcolor="#111827"];
+    section_19 -> section_19_WatchlistPage;
   }
 
   subgraph cluster_section_20 {
-    label="Strategy / Studio";
+    label="Strategy / Launchpad";
     color="#334155";
     style="rounded";
-    section_20 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Studio\n4 page classes\n0 transient registrations"];
+    section_20 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Launchpad\n3 page classes\n0 transient registrations"];
     views -> section_20;
-    section_20_BacktestPage [label="Backtest\nBacktestPage\nNot in App DI", fillcolor="#111827"];
-    section_20 -> section_20_BacktestPage;
-    section_20_StrategyRunsPage [label="Strategy Runs\nStrategyRunsPage\nNot in App DI", fillcolor="#111827"];
-    section_20 -> section_20_StrategyRunsPage;
-    section_20_RunMatPage [label="Run Mat\nRunMatPage\nNot in App DI", fillcolor="#111827"];
-    section_20 -> section_20_RunMatPage;
-    section_20_BatchBacktestPage [label="Batch Backtest\nBatchBacktestPage\nNot in App DI", fillcolor="#111827"];
-    section_20 -> section_20_BatchBacktestPage;
+    section_20_StrategyWorkspaceShellPage [label="Strategy Workspace Shell\nStrategyWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
+    section_20 -> section_20_StrategyWorkspaceShellPage;
+    section_20_HomeWorkspacePage [label="Home Workspace\nHomeWorkspacePage\nNot in App DI", fillcolor="#111827"];
+    section_20 -> section_20_HomeWorkspacePage;
+    section_20_OperatorReadinessConsolePage [label="Operator Readiness Console\nOperatorReadinessConsolePage\nNot in App DI", fillcolor="#111827"];
+    section_20 -> section_20_OperatorReadinessConsolePage;
   }
 
   subgraph cluster_section_21 {
-    label="Strategy / Inspectors";
+    label="Strategy / Studio";
     color="#334155";
     style="rounded";
-    section_21 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Inspectors\n1 page classes\n0 transient registrations"];
+    section_21 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Studio\n4 page classes\n0 transient registrations"];
     views -> section_21;
-    section_21_RunDetailPage [label="Run Detail\nRunDetailPage\nNot in App DI", fillcolor="#111827"];
-    section_21 -> section_21_RunDetailPage;
+    section_21_BacktestPage [label="Backtest\nBacktestPage\nNot in App DI", fillcolor="#111827"];
+    section_21 -> section_21_BacktestPage;
+    section_21_StrategyRunsPage [label="Strategy Runs\nStrategyRunsPage\nNot in App DI", fillcolor="#111827"];
+    section_21 -> section_21_StrategyRunsPage;
+    section_21_RunMatPage [label="Run Mat\nRunMatPage\nNot in App DI", fillcolor="#111827"];
+    section_21 -> section_21_RunMatPage;
+    section_21_BatchBacktestPage [label="Batch Backtest\nBatchBacktestPage\nNot in App DI", fillcolor="#111827"];
+    section_21 -> section_21_BatchBacktestPage;
   }
 
   subgraph cluster_section_22 {
-    label="Data / Inspectors";
+    label="Strategy / Inspectors";
     color="#334155";
     style="rounded";
-    section_22 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Inspectors\n4 page classes\n0 transient registrations"];
+    section_22 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Strategy / Inspectors\n1 page classes\n0 transient registrations"];
     views -> section_22;
-    section_22_DataBrowserPage [label="Data Browser\nDataBrowserPage\nNot in App DI", fillcolor="#111827"];
-    section_22 -> section_22_DataBrowserPage;
-    section_22_DataCalendarPage [label="Data Calendar\nDataCalendarPage\nNot in App DI", fillcolor="#111827"];
-    section_22 -> section_22_DataCalendarPage;
-    section_22_DataSamplingPage [label="Data Sampling\nDataSamplingPage\nNot in App DI", fillcolor="#111827"];
-    section_22 -> section_22_DataSamplingPage;
-    section_22_TimeSeriesAlignmentPage [label="Time Series Alignment\nTimeSeriesAlignmentPage\nNot in App DI", fillcolor="#111827"];
-    section_22 -> section_22_TimeSeriesAlignmentPage;
+    section_22_RunDetailPage [label="Run Detail\nRunDetailPage\nNot in App DI", fillcolor="#111827"];
+    section_22 -> section_22_RunDetailPage;
   }
 
   subgraph cluster_section_23 {
-    label="Data / Catalog";
+    label="Data / Inspectors";
     color="#334155";
     style="rounded";
-    section_23 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Catalog\n5 page classes\n0 transient registrations"];
+    section_23 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Inspectors\n4 page classes\n0 transient registrations"];
     views -> section_23;
-    section_23_IndexSubscriptionPage [label="Index Subscription\nIndexSubscriptionPage\nNot in App DI", fillcolor="#111827"];
-    section_23 -> section_23_IndexSubscriptionPage;
-    section_23_OptionsPage [label="Options\nOptionsPage\nNot in App DI", fillcolor="#111827"];
-    section_23 -> section_23_OptionsPage;
-    section_23_SymbolsPage [label="Symbols\nSymbolsPage\nNot in App DI", fillcolor="#111827"];
-    section_23 -> section_23_SymbolsPage;
-    section_23_SymbolMappingPage [label="Symbol Mapping\nSymbolMappingPage\nNot in App DI", fillcolor="#111827"];
-    section_23 -> section_23_SymbolMappingPage;
-    section_23_SymbolStoragePage [label="Symbol Storage\nSymbolStoragePage\nNot in App DI", fillcolor="#111827"];
-    section_23 -> section_23_SymbolStoragePage;
+    section_23_DataBrowserPage [label="Data Browser\nDataBrowserPage\nNot in App DI", fillcolor="#111827"];
+    section_23 -> section_23_DataBrowserPage;
+    section_23_DataCalendarPage [label="Data Calendar\nDataCalendarPage\nNot in App DI", fillcolor="#111827"];
+    section_23 -> section_23_DataCalendarPage;
+    section_23_DataSamplingPage [label="Data Sampling\nDataSamplingPage\nNot in App DI", fillcolor="#111827"];
+    section_23 -> section_23_DataSamplingPage;
+    section_23_TimeSeriesAlignmentPage [label="Time Series Alignment\nTimeSeriesAlignmentPage\nNot in App DI", fillcolor="#111827"];
+    section_23 -> section_23_TimeSeriesAlignmentPage;
   }
 
   subgraph cluster_section_24 {
-    label="Data / Operations Queue";
+    label="Data / Catalog";
     color="#334155";
     style="rounded";
-    section_24 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Operations Queue\n6 page classes\n0 transient registrations"];
+    section_24 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Catalog\n5 page classes\n0 transient registrations"];
     views -> section_24;
-    section_24_AddProviderWizardPage [label="Add Provider Wizard\nAddProviderWizardPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_AddProviderWizardPage;
-    section_24_ProviderPage [label="Provider\nProviderPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_ProviderPage;
-    section_24_BackfillPage [label="Backfill\nBackfillPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_BackfillPage;
-    section_24_DataSourcesPage [label="Data Sources\nDataSourcesPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_DataSourcesPage;
-    section_24_ProviderHealthPage [label="Provider Health\nProviderHealthPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_ProviderHealthPage;
-    section_24_CollectionSessionPage [label="Collection Session\nCollectionSessionPage\nNot in App DI", fillcolor="#111827"];
-    section_24 -> section_24_CollectionSessionPage;
+    section_24_IndexSubscriptionPage [label="Index Subscription\nIndexSubscriptionPage\nNot in App DI", fillcolor="#111827"];
+    section_24 -> section_24_IndexSubscriptionPage;
+    section_24_OptionsPage [label="Options\nOptionsPage\nNot in App DI", fillcolor="#111827"];
+    section_24 -> section_24_OptionsPage;
+    section_24_SymbolsPage [label="Symbols\nSymbolsPage\nNot in App DI", fillcolor="#111827"];
+    section_24 -> section_24_SymbolsPage;
+    section_24_SymbolMappingPage [label="Symbol Mapping\nSymbolMappingPage\nNot in App DI", fillcolor="#111827"];
+    section_24 -> section_24_SymbolMappingPage;
+    section_24_SymbolStoragePage [label="Symbol Storage\nSymbolStoragePage\nNot in App DI", fillcolor="#111827"];
+    section_24 -> section_24_SymbolStoragePage;
   }
 
   subgraph cluster_section_25 {
-    label="Data / Assurance";
+    label="Data / Operations Queue";
     color="#334155";
     style="rounded";
-    section_25 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Assurance\n5 page classes\n0 transient registrations"];
+    section_25 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Operations Queue\n6 page classes\n0 transient registrations"];
     views -> section_25;
-    section_25_ArchiveHealthPage [label="Archive Health\nArchiveHealthPage\nNot in App DI", fillcolor="#111827"];
-    section_25 -> section_25_ArchiveHealthPage;
-    section_25_StorageOptimizationPage [label="Storage Optimization\nStorageOptimizationPage\nNot in App DI", fillcolor="#111827"];
-    section_25 -> section_25_StorageOptimizationPage;
-    section_25_RetentionAssurancePage [label="Retention Assurance\nRetentionAssurancePage\nNot in App DI", fillcolor="#111827"];
-    section_25 -> section_25_RetentionAssurancePage;
-    section_25_DataQualityPage [label="Data Quality\nDataQualityPage\nNot in App DI", fillcolor="#111827"];
-    section_25 -> section_25_DataQualityPage;
-    section_25_SecurityMasterPage [label="Security Master\nSecurityMasterPage\nNot in App DI", fillcolor="#111827"];
-    section_25 -> section_25_SecurityMasterPage;
+    section_25_AddProviderWizardPage [label="Add Provider Wizard\nAddProviderWizardPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_AddProviderWizardPage;
+    section_25_ProviderPage [label="Provider\nProviderPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_ProviderPage;
+    section_25_BackfillPage [label="Backfill\nBackfillPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_BackfillPage;
+    section_25_DataSourcesPage [label="Data Sources\nDataSourcesPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_DataSourcesPage;
+    section_25_ProviderHealthPage [label="Provider Health\nProviderHealthPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_ProviderHealthPage;
+    section_25_CollectionSessionPage [label="Collection Session\nCollectionSessionPage\nNot in App DI", fillcolor="#111827"];
+    section_25 -> section_25_CollectionSessionPage;
   }
 
   subgraph cluster_section_26 {
-    label="Data / Launchpad";
+    label="Data / Assurance";
     color="#334155";
     style="rounded";
-    section_26 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Launchpad\n1 page classes\n0 transient registrations"];
+    section_26 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Assurance\n5 page classes\n0 transient registrations"];
     views -> section_26;
-    section_26_DataWorkspaceShellPage [label="Data Workspace Shell\nDataWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
-    section_26 -> section_26_DataWorkspaceShellPage;
+    section_26_ArchiveHealthPage [label="Archive Health\nArchiveHealthPage\nNot in App DI", fillcolor="#111827"];
+    section_26 -> section_26_ArchiveHealthPage;
+    section_26_StorageOptimizationPage [label="Storage Optimization\nStorageOptimizationPage\nNot in App DI", fillcolor="#111827"];
+    section_26 -> section_26_StorageOptimizationPage;
+    section_26_RetentionAssurancePage [label="Retention Assurance\nRetentionAssurancePage\nNot in App DI", fillcolor="#111827"];
+    section_26 -> section_26_RetentionAssurancePage;
+    section_26_DataQualityPage [label="Data Quality\nDataQualityPage\nNot in App DI", fillcolor="#111827"];
+    section_26 -> section_26_DataQualityPage;
+    section_26_SecurityMasterPage [label="Security Master\nSecurityMasterPage\nNot in App DI", fillcolor="#111827"];
+    section_26 -> section_26_SecurityMasterPage;
   }
 
   subgraph cluster_section_27 {
-    label="Data / Platform";
+    label="Data / Launchpad";
     color="#334155";
     style="rounded";
-    section_27 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Platform\n2 page classes\n0 transient registrations"];
+    section_27 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Launchpad\n1 page classes\n0 transient registrations"];
     views -> section_27;
-    section_27_StoragePage [label="Storage\nStoragePage\nNot in App DI", fillcolor="#111827"];
-    section_27 -> section_27_StoragePage;
-    section_27_ScheduleManagerPage [label="Schedule Manager\nScheduleManagerPage\nNot in App DI", fillcolor="#111827"];
-    section_27 -> section_27_ScheduleManagerPage;
+    section_27_DataWorkspaceShellPage [label="Data Workspace Shell\nDataWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
+    section_27 -> section_27_DataWorkspaceShellPage;
   }
 
   subgraph cluster_section_28 {
-    label="Data / Packaging";
+    label="Data / Platform";
     color="#334155";
     style="rounded";
-    section_28 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Packaging\n2 page classes\n0 transient registrations"];
+    section_28 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Platform\n2 page classes\n0 transient registrations"];
     views -> section_28;
-    section_28_DataExportPage [label="Data Export\nDataExportPage\nNot in App DI", fillcolor="#111827"];
-    section_28 -> section_28_DataExportPage;
-    section_28_PackageManagerPage [label="Package Manager\nPackageManagerPage\nNot in App DI", fillcolor="#111827"];
-    section_28 -> section_28_PackageManagerPage;
+    section_28_StoragePage [label="Storage\nStoragePage\nNot in App DI", fillcolor="#111827"];
+    section_28 -> section_28_StoragePage;
+    section_28_ScheduleManagerPage [label="Schedule Manager\nScheduleManagerPage\nNot in App DI", fillcolor="#111827"];
+    section_28 -> section_28_ScheduleManagerPage;
   }
 
   subgraph cluster_section_29 {
-    label="Settings / Notifications";
+    label="Data / Packaging";
     color="#334155";
     style="rounded";
-    section_29 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Notifications\n3 page classes\n0 transient registrations"];
+    section_29 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Data / Packaging\n2 page classes\n0 transient registrations"];
     views -> section_29;
-    section_29_ActivityLogPage [label="Activity Log\nActivityLogPage\nNot in App DI", fillcolor="#111827"];
-    section_29 -> section_29_ActivityLogPage;
-    section_29_MessagingHubPage [label="Messaging Hub\nMessagingHubPage\nNot in App DI", fillcolor="#111827"];
-    section_29 -> section_29_MessagingHubPage;
-    section_29_NotificationCenterPage [label="Notification Center\nNotificationCenterPage\nNot in App DI", fillcolor="#111827"];
-    section_29 -> section_29_NotificationCenterPage;
+    section_29_DataExportPage [label="Data Export\nDataExportPage\nNot in App DI", fillcolor="#111827"];
+    section_29 -> section_29_DataExportPage;
+    section_29_PackageManagerPage [label="Package Manager\nPackageManagerPage\nNot in App DI", fillcolor="#111827"];
+    section_29 -> section_29_PackageManagerPage;
   }
 
   subgraph cluster_section_30 {
-    label="Settings / Support";
+    label="Settings / Notifications";
     color="#334155";
     style="rounded";
-    section_30 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Support\n4 page classes\n0 transient registrations"];
+    section_30 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Notifications\n3 page classes\n0 transient registrations"];
     views -> section_30;
-    section_30_KeyboardShortcutsPage [label="Keyboard Shortcuts\nKeyboardShortcutsPage\nNot in App DI", fillcolor="#111827"];
-    section_30 -> section_30_KeyboardShortcutsPage;
-    section_30_HelpPage [label="Help\nHelpPage\nNot in App DI", fillcolor="#111827"];
-    section_30 -> section_30_HelpPage;
-    section_30_SetupWizardPage [label="Setup Wizard\nSetupWizardPage\nNot in App DI", fillcolor="#111827"];
-    section_30 -> section_30_SetupWizardPage;
-    section_30_WelcomePage [label="Welcome\nWelcomePage\nNot in App DI", fillcolor="#111827"];
-    section_30 -> section_30_WelcomePage;
+    section_30_ActivityLogPage [label="Activity Log\nActivityLogPage\nNot in App DI", fillcolor="#111827"];
+    section_30 -> section_30_ActivityLogPage;
+    section_30_MessagingHubPage [label="Messaging Hub\nMessagingHubPage\nNot in App DI", fillcolor="#111827"];
+    section_30 -> section_30_MessagingHubPage;
+    section_30_NotificationCenterPage [label="Notification Center\nNotificationCenterPage\nNot in App DI", fillcolor="#111827"];
+    section_30 -> section_30_NotificationCenterPage;
   }
 
   subgraph cluster_section_31 {
-    label="Settings / Workspace layouts";
+    label="Settings / Support";
     color="#334155";
     style="rounded";
-    section_31 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Workspace layouts\n2 page classes\n0 transient registrations"];
+    section_31 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Support\n4 page classes\n0 transient registrations"];
     views -> section_31;
-    section_31_WorkspacePage [label="Workspace\nWorkspacePage\nNot in App DI", fillcolor="#111827"];
-    section_31 -> section_31_WorkspacePage;
-    section_31_WorkflowLibraryPage [label="Workflow Library\nWorkflowLibraryPage\nNot in App DI", fillcolor="#111827"];
-    section_31 -> section_31_WorkflowLibraryPage;
+    section_31_KeyboardShortcutsPage [label="Keyboard Shortcuts\nKeyboardShortcutsPage\nNot in App DI", fillcolor="#111827"];
+    section_31 -> section_31_KeyboardShortcutsPage;
+    section_31_HelpPage [label="Help\nHelpPage\nNot in App DI", fillcolor="#111827"];
+    section_31 -> section_31_HelpPage;
+    section_31_SetupWizardPage [label="Setup Wizard\nSetupWizardPage\nNot in App DI", fillcolor="#111827"];
+    section_31 -> section_31_SetupWizardPage;
+    section_31_WelcomePage [label="Welcome\nWelcomePage\nNot in App DI", fillcolor="#111827"];
+    section_31 -> section_31_WelcomePage;
   }
 
   subgraph cluster_section_32 {
-    label="Settings / Launchpad";
+    label="Settings / Workspace layouts";
     color="#334155";
     style="rounded";
-    section_32 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Launchpad\n1 page classes\n0 transient registrations"];
+    section_32 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Workspace layouts\n2 page classes\n0 transient registrations"];
     views -> section_32;
-    section_32_SettingsWorkspaceShellPage [label="Settings Workspace Shell\nSettingsWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
-    section_32 -> section_32_SettingsWorkspaceShellPage;
+    section_32_WorkspacePage [label="Workspace\nWorkspacePage\nNot in App DI", fillcolor="#111827"];
+    section_32 -> section_32_WorkspacePage;
+    section_32_WorkflowLibraryPage [label="Workflow Library\nWorkflowLibraryPage\nNot in App DI", fillcolor="#111827"];
+    section_32 -> section_32_WorkflowLibraryPage;
   }
 
   subgraph cluster_section_33 {
-    label="Settings / Preferences";
+    label="Settings / Launchpad";
     color="#334155";
     style="rounded";
-    section_33 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Preferences\n2 page classes\n0 transient registrations"];
+    section_33 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Launchpad\n1 page classes\n0 transient registrations"];
     views -> section_33;
-    section_33_SettingsPage [label="Settings\nSettingsPage\nNot in App DI", fillcolor="#111827"];
-    section_33 -> section_33_SettingsPage;
-    section_33_CredentialManagementPage [label="Credential Management\nCredentialManagementPage\nNot in App DI", fillcolor="#111827"];
-    section_33 -> section_33_CredentialManagementPage;
+    section_33_SettingsWorkspaceShellPage [label="Settings Workspace Shell\nSettingsWorkspaceShellPage\nNot in App DI", fillcolor="#111827"];
+    section_33 -> section_33_SettingsWorkspaceShellPage;
   }
 
   subgraph cluster_section_34 {
+    label="Settings / Preferences";
+    color="#334155";
+    style="rounded";
+    section_34 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Preferences\n2 page classes\n0 transient registrations"];
+    views -> section_34;
+    section_34_SettingsPage [label="Settings\nSettingsPage\nNot in App DI", fillcolor="#111827"];
+    section_34 -> section_34_SettingsPage;
+    section_34_CredentialManagementPage [label="Credential Management\nCredentialManagementPage\nNot in App DI", fillcolor="#111827"];
+    section_34 -> section_34_CredentialManagementPage;
+  }
+
+  subgraph cluster_section_35 {
     label="Settings / Operations";
     color="#334155";
     style="rounded";
-    section_34 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Operations\n6 page classes\n0 transient registrations"];
-    views -> section_34;
-    section_34_SystemHealthPage [label="System Health\nSystemHealthPage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_SystemHealthPage;
-    section_34_LifecycleControlPage [label="Lifecycle Control\nLifecycleControlPage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_LifecycleControlPage;
-    section_34_DiagnosticsPage [label="Diagnostics\nDiagnosticsPage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_DiagnosticsPage;
-    section_34_ServiceManagerPage [label="Service Manager\nServiceManagerPage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_ServiceManagerPage;
-    section_34_AdminMaintenancePage [label="Admin Maintenance\nAdminMaintenancePage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_AdminMaintenancePage;
-    section_34_EnvironmentDesignerPage [label="Environment Designer\nEnvironmentDesignerPage\nNot in App DI", fillcolor="#111827"];
-    section_34 -> section_34_EnvironmentDesignerPage;
+    section_35 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Operations\n6 page classes\n0 transient registrations"];
+    views -> section_35;
+    section_35_SystemHealthPage [label="System Health\nSystemHealthPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_SystemHealthPage;
+    section_35_LifecycleControlPage [label="Lifecycle Control\nLifecycleControlPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_LifecycleControlPage;
+    section_35_DiagnosticsPage [label="Diagnostics\nDiagnosticsPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_DiagnosticsPage;
+    section_35_ServiceManagerPage [label="Service Manager\nServiceManagerPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_ServiceManagerPage;
+    section_35_AdminMaintenancePage [label="Admin Maintenance\nAdminMaintenancePage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_AdminMaintenancePage;
+    section_35_EnvironmentDesignerPage [label="Environment Designer\nEnvironmentDesignerPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_EnvironmentDesignerPage;
   }
 
   { rank=min; generated; app; }

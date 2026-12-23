@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Text.Json;
 using Meridian.Contracts.CashFlows;
 using Meridian.Storage;
@@ -40,7 +41,7 @@ public sealed class FileContractualCashFlowRunStore(StorageOptions options) : IC
                 file.Flush(flushToDisk: true);
             }
             try
-            { File.Move(staging, path, overwrite: false); }
+            { ExclusiveFilePublisher.PublishNew(staging, path); }
             catch (IOException) when (File.Exists(path))
             {
                 var retained = await GetAsync(run.SubjectKind, run.SubjectId, run.RunId, ct).ConfigureAwait(false);

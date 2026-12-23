@@ -1,4 +1,4 @@
-import { parseDecimalInput, type FundInvestorUnitStatement, type FundUnitDistributionResult } from "@/lib/api/fund-capital.api";
+import { parseDecimalInput, type FundCapitalLiquidityLadder, type FundInvestorUnitStatement, type FundUnitDistributionResult } from "@/lib/api/fund-capital.api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
 export interface UnitRegisterOrder {
@@ -94,13 +94,40 @@ export interface UnitRegisterStatementComparison {
   currentUnavailableReason: string | null;
 }
 
+export interface UnitLedgerTieRow {
+  fundEventId: string;
+  investorId: string | null;
+  dealingDate: string | null;
+  registerAmount: string | null;
+  ledgerAmount: string | null;
+  status: "Matched" | "NotPosted" | "Differs" | "NotInRegister";
+  issue: string | null;
+  kind: "Subscription" | "Redemption" | "Distribution" | null;
+  activityId: string | null;
+  capitalAccountId: string | null;
+  paymentDate: string | null;
+  paid: string | null;
+  outstanding: string | null;
+}
+
 export interface UnitLedgerTieOut {
   registerNetCapital: string;
   ledgerNetCapital: string;
   difference: string;
   isTied: boolean;
-  rows: { fundEventId: string; investorId: string | null; dealingDate: string | null; registerAmount: string | null; ledgerAmount: string | null;
-    status: "Matched" | "NotPosted" | "Differs" | "NotInRegister"; issue: string | null }[];
+  outstandingPayables: string;
+  rows: UnitLedgerTieRow[];
+}
+
+export interface UnitJournalIntakeResult {
+  drafts: { journalEntryId: string; fundEventId: string; investorId: string; amount: string; status: string; alreadyPrepared: boolean; issues: string[] }[];
+}
+
+export interface CapitalLiquidityFromRecords {
+  ladder: FundCapitalLiquidityLadder;
+  postedLedgerCash: string | null;
+  commitmentsIncluded: boolean;
+  notes: string[];
 }
 
 type UnitRegisterRoute = keyof typeof UI_API_ROUTES & `LedgerPrivateCapitalUnitRegister${string}`;

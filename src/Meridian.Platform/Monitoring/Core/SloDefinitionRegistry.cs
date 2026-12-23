@@ -49,6 +49,7 @@ public sealed class SloDefinitionRegistry
             MeasurementWindow = TimeSpan.FromMinutes(5),
             ErrorBudgetPercent = 0.1,
             ErrorBudgetWindow = TimeSpan.FromDays(30),
+            AlertAfter = TimeSpan.FromMinutes(5),
             AlertRuleName = "MeridianHighProviderLatency",
             RunbookSection = "docs/operators/operator-runbook.md#high-latency",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-ing-001"
@@ -67,6 +68,7 @@ public sealed class SloDefinitionRegistry
             MeasurementWindow = TimeSpan.FromHours(24),
             ErrorBudgetPercent = 0.1,
             ErrorBudgetWindow = TimeSpan.FromDays(30),
+            AlertAfter = TimeSpan.FromMinutes(5),
             AlertRuleName = "MeridianHighDropRate",
             RunbookSection = "docs/operators/operator-runbook.md#high-drop-rate",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-ing-002"
@@ -86,6 +88,7 @@ public sealed class SloDefinitionRegistry
             MeasurementWindow = TimeSpan.FromHours(24),
             ErrorBudgetPercent = 5.0,
             ErrorBudgetWindow = TimeSpan.FromDays(30),
+            AlertAfter = TimeSpan.FromMinutes(15),
             AlertRuleName = "MeridianLowDataQuality",
             RunbookSection = "docs/operators/operator-runbook.md#low-data-quality",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-dc-001"
@@ -102,6 +105,7 @@ public sealed class SloDefinitionRegistry
             CriticalThreshold = 600_000.0, // 10 minutes
             Unit = "milliseconds",
             MeasurementWindow = TimeSpan.FromHours(1),
+            AlertAfter = TimeSpan.FromMinutes(1),
             AlertRuleName = "MeridianNoEventsPublished",
             RunbookSection = "docs/operators/operator-runbook.md#no-events",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-dc-002"
@@ -121,6 +125,7 @@ public sealed class SloDefinitionRegistry
             MeasurementWindow = TimeSpan.FromDays(30),
             ErrorBudgetPercent = 0.1,
             ErrorBudgetWindow = TimeSpan.FromDays(30),
+            AlertAfter = TimeSpan.FromMinutes(1),
             AlertRuleName = "MeridianDown",
             RunbookSection = "docs/operators/operator-runbook.md#application-down",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-av-001"
@@ -138,6 +143,7 @@ public sealed class SloDefinitionRegistry
             CriticalThreshold = 300_000.0, // 5 minutes
             Unit = "milliseconds",
             MeasurementWindow = TimeSpan.FromMinutes(5),
+            AlertAfter = TimeSpan.FromMinutes(5),
             AlertRuleName = "MeridianDataFreshnessViolation",
             RunbookSection = "docs/operators/operator-runbook.md#freshness-sla-violation",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-df-001"
@@ -155,6 +161,7 @@ public sealed class SloDefinitionRegistry
             CriticalThreshold = 1.0,
             Unit = "count",
             MeasurementWindow = TimeSpan.FromMinutes(5),
+            AlertAfter = TimeSpan.FromMinutes(1),
             AlertRuleName = "MeridianStorageWriteErrors",
             RunbookSection = "docs/operators/operator-runbook.md#storage-write-errors",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-st-001"
@@ -172,6 +179,7 @@ public sealed class SloDefinitionRegistry
             CriticalThreshold = 1.0,
             Unit = "count",
             MeasurementWindow = TimeSpan.FromDays(30),
+            AlertAfter = TimeSpan.FromMinutes(2),
             AlertRuleName = "MeridianProviderDisconnected",
             RunbookSection = "docs/operators/operator-runbook.md#provider-disconnected",
             SloDocSection = "docs/operators/service-level-objectives.md#slo-pc-001"
@@ -275,7 +283,9 @@ public sealed class SloDefinitionRegistry
         {
             if (value <= def.TargetValue)
                 return SloComplianceState.Healthy;
-            if (value <= def.CriticalThreshold)
+            // The critical value is the one at which the objective is violated, so a single
+            // corrupted record or an open circuit breaker is a violation, not a warning.
+            if (value < def.CriticalThreshold)
                 return SloComplianceState.Warning;
             return SloComplianceState.Violation;
         }
@@ -283,7 +293,7 @@ public sealed class SloDefinitionRegistry
         // For "higher is better" metrics (uptime, completeness)
         if (value >= def.TargetValue)
             return SloComplianceState.Healthy;
-        if (value >= def.CriticalThreshold)
+        if (value > def.CriticalThreshold)
             return SloComplianceState.Warning;
         return SloComplianceState.Violation;
     }
@@ -361,6 +371,12 @@ public sealed class SloDefinition
 
     /// <summary>Error budget window.</summary>
     public TimeSpan ErrorBudgetWindow { get; set; }
+
+    /// <summary>
+    /// How long a violation must last before it raises an alert. Mirrors the <c>for:</c> hold of the
+    /// linked rule in deploy/monitoring/alert-rules.yml.
+    /// </summary>
+    public TimeSpan AlertAfter { get; set; }
 
     /// <summary>Prometheus alert rule name linked to this SLO.</summary>
     public string AlertRuleName { get; set; } = string.Empty;

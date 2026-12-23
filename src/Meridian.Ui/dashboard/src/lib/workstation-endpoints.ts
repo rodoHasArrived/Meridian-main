@@ -249,6 +249,7 @@ export function bankingTransactionsEndpoint(entityId?: string): string {
 
 export const RISK_API_ENDPOINTS = {
   rules: "/api/risk/rules",
+  headroom: "/api/risk/headroom",
   escalations: "/api/risk/escalations"
 } as const;
 

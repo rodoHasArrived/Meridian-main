@@ -434,6 +434,14 @@ python3 build/scripts/docs/validate-docs-structure.py --summary
 WPF Time Series Alignment uses the shared `/api/alignment/preview` and `/api/alignment/create`
 routes. Browser adoption is sequenced under this plan and will consume the same routes.
 
+### Holdings loss study parity
+
+Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/loss-study` route.
+Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
+which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
+order ticket and keeping its inputs. The risk limit board (`GET /api/risk/headroom`) has no desktop
+page yet.
+
 ## Definition of Done for W8-WPF-PARITY-001
 
 - Every browser workstation screen has a WPF equivalent page/view model or an explicitly sequenced

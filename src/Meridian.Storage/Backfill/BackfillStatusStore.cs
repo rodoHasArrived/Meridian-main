@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
@@ -59,7 +60,7 @@ public sealed class BackfillStatusStore
             try
             {
                 // Publish a complete receipt once. Retrying the same write is idempotent.
-                File.Move(temporary, destination, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporary, destination);
             }
             catch (IOException) when (File.Exists(destination))
             {

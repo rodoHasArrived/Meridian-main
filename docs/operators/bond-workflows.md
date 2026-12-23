@@ -35,6 +35,7 @@ posting a journal or executing a payment.
 | Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
 | Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
 | Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
+| Read a liability CSV, check a run for duplicate financing | `POST /asset-liability-profile-import`, `GET /asset-liability/{runId}/financing-check` |
 | Test/list/read portfolio alternatives | `POST /asset-liability-alternatives`, `GET /asset-liability-alternatives`, `GET /asset-liability-alternatives/{runId}` |
 | Explain period performance | `POST /bond-performance` |
 | Import reviewed performance transactions | `POST /bond-performance/transactions/import` |
@@ -489,9 +490,9 @@ accepted bond holdings with a liability profile you supply. The current methodol
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
   unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated
   assumptions; Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
-  external actuarial projections as analysis inputs, never confirmed obligations. Do not re-enter
-  financing liabilities that another Meridian service already owns unless you intend to analyze them
-  here; the analysis does not deduplicate against direct-lending or financing records.
+  external actuarial projections as analysis inputs, never confirmed obligations. The analysis
+  counts only the liabilities in the profile. It warns about payments Meridian already records but never
+  removes one; see [import and duplicate check](#import-liabilities-from-csv-and-check-for-duplicates).
 - **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
   optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
   quarterly or annual buckets. Reserve checks use each dated end-of-day balance, including the
@@ -610,6 +611,37 @@ maturities lower asset value and appear as cash only if the later run's opening 
 
 Nothing in this workflow trades, transfers cash, posts journals or changes
 mandates or limits.
+
+### Import liabilities from CSV and check for duplicates
+
+**Import liabilities from CSV** (inside the asset-liability analysis) fills the liability profile from a file.
+State the profile ID, name, version, source and any assumptions; the panel offers a template.
+
+| Column | Rule |
+|---|---|
+| `paymentDate` | Required, `YYYY-MM-DD` only |
+| `amount` | Required column, positive, such as `1250.50` or `1,250.50`. Blank means unavailable, not zero |
+| `basis` | Required, `Contractual` or `Projected`. Projected rows need a stated assumption |
+| `currency` | ISO code in capitals. Leave the column out only when you state one currency for the file |
+| `flowId`, `category`, `note` | Optional. A missing ID becomes `row-N` |
+
+The file must be UTF-8, comma-separated and at most 5,000 payments. Unknown columns and values that could be
+read two ways, such as `31/01/2027` or `35,00`, are refused. Any error refuses the whole file and lists the rows.
+Rows with the same date, currency, amount and category are reported as possible repeats.
+
+The import and every opened analysis compare the liabilities with two kinds of record
+(`alm-financing-check-v1`):
+
+| Record | Likely | Possible |
+|---|---|---|
+| Outstanding expected payments in this account's retained cash forecasts | Same currency, date and amount | Same amount within five days, rows that add up to the payment on its date, or a liability without an amount on that date |
+| Active or scheduled intercompany loans borrowed by the account's legal entity | Never: agreements record no payment amount | Same currency on a scheduled payment or end date, or a liability that names the agreement code |
+
+A match is a prompt to review. The analysis counts only the profile, so keep the payment there once. A loan
+belongs to the legal entity, so it may relate to another of its accounts. A source that is not configured, cannot
+be read or lacks a legal entity is shown as not checked, which never means there are no duplicates.
+Direct-lending loans are assets and are not compared. The check uses the records you can access at that moment.
+It is not saved with the run, and it changes no liability, record or result.
 
 ### Find dedicated funding for a liability shortfall
 
