@@ -47,6 +47,13 @@ public static class ReportingDeliveryReadModelSecurity
         "code"
     };
 
+    /// <summary>The most delivery attempts any read returns, counted after the access filter.</summary>
+    internal const int MaximumVisibleAttempts = 500;
+
+    /// <summary>
+    /// The first <see cref="MaximumVisibleAttempts"/> attempts the caller may see, in the order given.
+    /// Pass every retained attempt: a list capped across tenants can already have lost the caller's own.
+    /// </summary>
     public static IReadOnlyList<ReportPackDeliveryAttemptDto> FilterVisibleAttempts(
         IReadOnlyList<ReportPackDeliveryAttemptDto> attempts,
         ReportAccessQueryContext? accessContext,
@@ -76,6 +83,7 @@ public static class ReportingDeliveryReadModelSecurity
             .Where(attempt => visibleReportIds.Contains(attempt.ReportId)
                 || (!string.IsNullOrWhiteSpace(attempt.Package?.ReportingRunId)
                     && visibleRunIds.Contains(attempt.Package.ReportingRunId.Trim())))
+            .Take(MaximumVisibleAttempts)
             .Select(SanitizeAttempt)
             .ToArray();
     }
@@ -111,7 +119,7 @@ public static class ReportingDeliveryReadModelSecurity
         var visible = attempts
             .Where(attempt => IsReportVisible(workflow, attempt.ReportId, context!)
                 || IsRunVisible(attempt.Package?.ReportingRunId))
-            .Take(Math.Clamp(limit, 1, 500))
+            .Take(Math.Clamp(limit, 1, MaximumVisibleAttempts))
             .Select(SanitizeAttempt)
             .ToArray();
         return (visible, true);

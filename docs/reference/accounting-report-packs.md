@@ -503,8 +503,9 @@ before the limit. When accessible packs are left out, `recordLimitWarning` on th
 drives a page banner, and uncertified runs keep the same text in each grid's `warnings`. Certified
 tenant-bound runs read ledger rows and are not subject to this limit.
 
-Delivery history used by the evidence graph follows the same order: each attempt is checked against its
-own report pack or run first, and the limit then counts only attempts the caller can see.
+Delivery history follows the same order in the evidence graph, the Reporting page, the report-line
+provenance explorer and the fund operations workspace: access is checked first, and the 500-attempt
+limit then counts only attempts the caller can see.
 
 The limit stays at 200 until the warning shows up in real use. If it does, raise the limit for dataset
 sources rather than paging them: a grid totals its whole dataset, so a page of records would give a
