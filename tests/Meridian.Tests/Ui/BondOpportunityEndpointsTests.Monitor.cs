@@ -11,6 +11,8 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Meridian.Tests.Ui;
@@ -178,6 +180,37 @@ public sealed partial class BondOpportunityEndpointsTests
         await using var other = await AppAsync(company: "other-company");
         (await other.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await other.GetTestClient().PostAsJsonAsync(route, new BondOpportunityMonitorRequest(true), Transport)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task HostedClock_RunsDueStudiesAfterStartup_AndKeepsGoingAfterAFailedPass()
+    {
+        var clock = new FakeTimeProvider(Noon);
+        var passes = new SemaphoreSlim(0);
+        var monitors = Substitute.For<IBondOpportunityMonitorStore>();
+        monitors.ListEnabledAsync(Arg.Any<CancellationToken>()).Returns<BondOpportunityMonitorList>(_ =>
+        {
+            passes.Release();
+            throw new IOException("synthetic outage");
+        });
+        var services = new ServiceCollection().AddSingleton(new BondOpportunityMonitorService(
+            Substitute.For<IBondOpportunityService>(), Substitute.For<IBondOpportunityStudyStore>(), monitors, clock)).BuildServiceProvider();
+        using var hosted = new BondOpportunityMonitorHostedService(services, clock, NullLogger<BondOpportunityMonitorHostedService>.Instance);
+        await hosted.StartAsync(default);
+        (await passes.WaitAsync(TimeSpan.Zero)).Should().BeFalse("nothing runs while the host is still starting");
+
+        // The timer may be created just after a step, so step until each pass is seen.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var seen = false;
+            for (var step = 0; step < 100 && !seen; step++)
+            {
+                clock.Advance(pass == 0 ? BondOpportunityMonitorHostedService.StartupDelay : BondOpportunityMonitorHostedService.PollInterval);
+                seen = await passes.WaitAsync(TimeSpan.FromMilliseconds(100));
+            }
+            seen.Should().BeTrue();
+        }
+        await hosted.StopAsync(default);
     }
 
     [Theory]

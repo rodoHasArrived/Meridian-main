@@ -1,18 +1,17 @@
-using Meridian.Instruments.FixedIncome;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Instruments.FixedIncome;
 
 /// <summary>
 /// Looks every hour for saved bond studies whose weekday recheck is due. The operator inbox then
 /// shows the changes. Research only: nothing is ordered or staged.
 /// </summary>
-internal sealed class BondOpportunityMonitorHostedService(IServiceProvider services, TimeProvider clock,
+public sealed class BondOpportunityMonitorHostedService(IServiceProvider services, TimeProvider clock,
     ILogger<BondOpportunityMonitorHostedService> logger) : BackgroundService
 {
-    internal static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(3);
-    internal static readonly TimeSpan PollInterval = TimeSpan.FromHours(1);
+    public static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan PollInterval = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

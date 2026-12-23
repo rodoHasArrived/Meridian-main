@@ -32,7 +32,7 @@ public static partial class WorkstationServiceCollectionExtensions
             return accessor.TryGetCurrent(out var scope) && !string.IsNullOrWhiteSpace(scope.TenantId)
                 && !string.IsNullOrWhiteSpace(scope.CompanyId) ? (scope.TenantId, scope.CompanyId) : null;
         }).AddMeridianStrategyBuilderDiscoveryMonitor();
-        services.AddHostedService<BondOpportunityMonitorHostedService>();
+        services.AddHostedService<Meridian.Instruments.FixedIncome.BondOpportunityMonitorHostedService>();
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
