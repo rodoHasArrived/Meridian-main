@@ -38,7 +38,7 @@ public static class LedgerChartEnforcement
 
     /// <summary>Applies <paramref name="mode"/> to one journal. Returns the unresolved lines found.</summary>
     /// <exception cref="LedgerValidationException">In Enforce mode, when any line is unresolved.</exception>
-    public static IReadOnlyList<LedgerEntry> Apply(LedgerChartEnforcementMode mode, JournalEntry entry, IChartOfAccounts? standardChart = null)
+    public static IReadOnlyList<LedgerEntry> Apply(LedgerChartEnforcementMode mode, JournalEntry entry, IChartOfAccounts? standardChart = null, Guid? sourceEventId = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (mode == LedgerChartEnforcementMode.Off)
@@ -54,7 +54,7 @@ public static class LedgerChartEnforcement
                 .Select(static line => $"'{line.Account.Name}' ({line.Account.AccountType})")
                 .Distinct(StringComparer.Ordinal));
             throw new LedgerValidationException(
-                $"Journal entry '{entry.JournalEntryId}' posts to accounts no chart of accounts vouches for: {accounts}. " +
+                $"Journal entry '{entry.JournalEntryId}' (source event '{sourceEventId?.ToString("D") ?? "none"}') posts to accounts no chart of accounts vouches for: {accounts}. " +
                 "Resolve each account through the book's configured chart or the standard posting chart.");
         }
 
