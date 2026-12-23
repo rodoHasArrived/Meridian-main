@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-23
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -558,6 +558,41 @@ Checked and kept:
 | --- | --- | --- |
 | `JsonlPromotionRecordStore.AcquireAuthorityLockAsync`, `ArchiveAppendLock`, the `Meridian.Storage` `AcquireMutationLeaseAsync` helpers | Locks that time out, and the first also creates its directory. | Retain; not the untimed reconciliation lease. |
 | 25 ms retry loops in `BrokerActivityImportService`, `FileEntityLifecycleStore` and `PaperSessionDailyReconciliationStore` | Similar shape in three other projects; not compared line by line. | Candidate. |
+
+### 2026-12-23 pass: superseded runtime infrastructure
+
+Baseline `2d7a101e`. Earlier passes looked for unreferenced declarations and identical bodies, so they
+missed files that reference only each other or their own tests. This pass walked type and
+extension-method references outward from the host entry points, XAML and attribute-discovered types:
+at `d48a2f10`, 152 of 5,843 C# source files were not reached. The walk is textual. It cannot see `using static`
+(for example `FundStructureCommandRules` and `RecurringJournalDocumentRules` are live), so each
+candidate needs its own check. No order decision, booked amount or stored record changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `GracefulShutdownHandler`, `GracefulShutdownService`, `GracefulShutdownConfig` and `ShutdownContext` / `ShutdownResult` / `ShutdownProgress` / `ShutdownReason` | A second shutdown implementation that no host constructs or registers. ADR-020 allowed it to stay "for one release" as a compatibility adapter. Three agent guides and the observability guide still named it as the shutdown owner. | Removed. `ApplicationLifecycleCoordinator` and `RuntimeShutdownSequence` own shutdown; the guides now say so. |
+| `ShutdownDiagnosticsService` | Registered by the host and read by `GET /api/diagnostics/metrics` and diagnostic bundles, but written only by the handler above, so both always reported `Unavailable`. | Replaced by `ShutdownSequenceDiagnosticSnapshot.FromLifecycle`, a projection of the control plane's operation and receipt. Four fields only the handler could fill are gone: `disposableComponentCount`, `callbackCount`, `duplicateRequestCount`, `lastDuplicateRequestAtUtc`. |
+| `HealthCheckAggregator`, `IHealthCheckAggregator`, `IHealthCheckProvider`, `HealthCheckResult`, `AggregatedHealthReport`, `HealthSeverity` | A pluggable health model with no provider and no registration. | Removed. `RuntimeReadinessService` answers readiness and `DetailedHealthCheck` answers `/health/detailed`. |
+| `HotPathBatchSerializer` | Never constructed. `DualPathEventPipeline` rebuilds each `MarketEvent` and the storage sinks serialize it. An architecture prompt drew it as a live stage. | Removed. |
+| `CompositePublisher` | Never constructed. | Removed. Sink fan-out belongs to `CompositeSink`. |
+| `IFlushableQueueDiagnostics`, `EventPipeline.PendingFlushItemCount` | Read only by the removed handler. | Removed. `EventPipeline.CurrentQueueSize` gives the same number. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `DataLineageService` | Tests only. | Retain: `storage-design.md` and PRD-102 hold it for wiring. |
+| `OperationalScheduler`, `MiddleOfficeOperationsService`, `CredentialValidator` and the other test-only types listed under 2026-12-14 | Unchanged. | Owner decision, as recorded there. |
+| `BadTickFilter`, `SpreadMonitor`, `ClockSkewEstimator`, `PriceContinuityChecker`, `TickSizeValidator`, `TimestampMonotonicityChecker` (about 2,900 lines) | Tests only. | Retain: held for the data-quality activation lane (2026-12-08 entry). |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `QuotaEnforcementService` | Tests only, yet `storage-design.md` marks per-source quotas "Implemented". Wire it or correct the document. |
+| `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
+| `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. |
+| `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
 
 ## Removal Rules
 
