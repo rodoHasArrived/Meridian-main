@@ -2,6 +2,7 @@
 // exactly one module under ./types/; add new declarations there, not here.
 export type * from "./types/financial-value";
 export type * from "./types/configuration-change";
+export type * from "./types/posting-rule-evidence";
 export type * from "./types/export-usage-rights";
 export * from "./types/accounting-onboarding";
 export * from "./types/accounting-integration";

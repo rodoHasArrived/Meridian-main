@@ -2506,6 +2506,7 @@ export function useAccountingConfigurationViewModel(
       : null;
 
     return {
+      scope: workspace && { fundProfileId: workspace.fundProfileId, ledgerBookId: workspace.ledgerBookId ?? null, updatedAtUtc: workspace.updatedAtUtc },
       title: "Configure accounting",
       description: "Set up books, chart accounts, journal templates, posting rules, validation, and audit evidence before accounting actions are activated.",
       statusLabel: workspace ? `Current saved version: ${workspace.status}` : "Current saved version not loaded",
@@ -4541,6 +4542,7 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
   return {
     title: "Journal draft candidate",
     resolvedAccountRows: (result.resolvedAccounts ?? []).map(formatBoundPostingAccount),
+    ruleEvidence: result.ruleEvidence ?? null,
     selectedRuleLabel: result.selectedRuleId
       ? `Selected rule ${result.selectedRuleId}${result.selectedRuleVersion ? ` version ${result.selectedRuleVersion}` : ""}`
       : "No selected posting rule",
