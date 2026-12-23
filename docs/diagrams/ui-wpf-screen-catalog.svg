@@ -52,7 +52,7 @@
 <polygon fill="#1d4ed8" stroke="#60a5fa" points="1640.19,-442.4 1407.81,-442.4 1407.81,-384 1646.19,-384 1646.19,-436.4 1640.19,-442.4"/>
 <polyline fill="none" stroke="#60a5fa" points="1640.19,-442.4 1640.19,-436.4"/>
 <polyline fill="none" stroke="#60a5fa" points="1646.19,-436.4 1640.19,-436.4"/>
-<text xml:space="preserve" text-anchor="middle" x="1527" y="-425.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: e3bc2bd24fd7</text>
+<text xml:space="preserve" text-anchor="middle" x="1527" y="-425.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: 9d20274e3485</text>
 <text xml:space="preserve" text-anchor="middle" x="1527" y="-409" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Screens: 104</text>
 <text xml:space="preserve" text-anchor="middle" x="1527" y="-392.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source: src/Meridian.Wpf shell registry</text>
 </g>
@@ -1145,7 +1145,7 @@
 <g id="node75" class="node">
 <title>workspace_5_section_1_PanelWorkspace</title>
 <path fill="#312e81" stroke="#475569" d="M13367.43,-74.4C13367.43,-74.4 13142.57,-74.4 13142.57,-74.4 13136.57,-74.4 13130.57,-68.4 13130.57,-62.4 13130.57,-62.4 13130.57,-28 13130.57,-28 13130.57,-22 13136.57,-16 13142.57,-16 13142.57,-16 13367.43,-16 13367.43,-16 13373.43,-16 13379.43,-22 13379.43,-28 13379.43,-28 13379.43,-62.4 13379.43,-62.4 13379.43,-68.4 13373.43,-74.4 13367.43,-74.4"/>
-<text xml:space="preserve" text-anchor="middle" x="13255" y="-57.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Workspaces</text>
+<text xml:space="preserve" text-anchor="middle" x="13255" y="-57.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Panel workspaces</text>
 <text xml:space="preserve" text-anchor="middle" x="13255" y="-41" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PanelWorkspace → PanelWorkspacePage</text>
 <text xml:space="preserve" text-anchor="middle" x="13255" y="-24.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 55</text>
 </g>
