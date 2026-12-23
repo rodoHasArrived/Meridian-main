@@ -26530,6 +26530,90 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelActionDefinition"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelCapability"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensionDefinition"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextValue"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelInstance"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelSplitNode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelTabsNode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceTemplate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ParameterDiff"
     },
     {
@@ -71699,6 +71783,84 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelCapability",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelActionDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextValue"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelInstance",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelSplitNode",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelTabsNode",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelCapability"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensionDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceTemplate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelInstance"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "target": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
     },
     {
       "kind": "contract-reference",
@@ -116980,6 +117142,90 @@
       "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelActionDefinition",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelActionDefinition"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelCapability",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelCapability"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensionDefinition",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensionDefinition"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensions",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextDimensions"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextValue",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelContextValue"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelGroup"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelInstance",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelInstance"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelLayoutNode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelSplitNode",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelSplitNode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelTabsNode",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelTabsNode"
+    },
+    {
+      "classification": "catalog",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceCatalog"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceDocument"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceTemplate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PanelWorkspaces.PanelWorkspaceTemplate"
     },
     {
       "classification": "record",
