@@ -365,14 +365,7 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         ProviderBindingConfig binding,
         ProviderSafetyPolicy policy)
     {
-        var strictAccountCapability =
-            policy.Capability is ProviderCapabilityKind.OrderExecution or
-            ProviderCapabilityKind.ExecutionHistory or
-            ProviderCapabilityKind.AccountBalances or
-            ProviderCapabilityKind.AccountPositions or
-            ProviderCapabilityKind.CashTransactions or
-            ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream;
+        var strictAccountCapability = ProviderSafetyModes.IsAccountCapability(policy.Capability);
 
         if (policy.RequireExplicitBinding && strictAccountCapability && context.AccountId is not null && binding.Target?.AccountId is null)
             return $"Capability '{policy.Capability}' requires an account-scoped binding.";

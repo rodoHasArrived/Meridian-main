@@ -373,6 +373,8 @@ Each row is one capability:
 | Not routed: not production ready | The capability's policy requires a production-ready connection and this one is not. |
 | Binding skipped | A binding names a capability the connection does not offer. |
 | Connection disabled | Nothing is routed to a disabled connection. |
+| Reported only | Settlement status, margin and financing, or securities borrow: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
+| Not offered | The provider's adapter does not read that settlement, margin or borrow fact. This is not a statement that there is none. |
 
 **Offered because** says where the capability comes from. *Declared by the provider adapter*
 means the provider's code in this build implements it; for an account capability the row names the
@@ -386,7 +388,9 @@ the adapter does not implement is not offered, whatever the connection's type. A
 Brokers Flex connection reads statements and never offers order execution; Plaid offers balances,
 cash transactions, bank lines and the reconciliation feed, and no positions, execution history or
 orders. The Interactive Brokers gateway offers no cash transactions: it reads executions only, and
-Flex statements are the source for its cash activity. The connection's type is still a ceiling on
+Flex statements are the source for its cash activity. Margin and financing is declared for Alpaca,
+Interactive Brokers, Robinhood and Flex; settlement status for the same providers except Alpaca;
+securities borrow for Robinhood and Flex only. A short position alone is not a borrow term. The connection's type is still a ceiling on
 any declaration: a data-vendor connection offers no account capability, only a brokerage connection
 offers order execution, a bank connection offers no positions or execution history, and a custodian
 connection offers no balances or cash transactions. A provider with no declaration keeps the
@@ -407,12 +411,15 @@ the caller may see):
 | Reported blocked on some accounts | Linked accounts disagree, or one is blocked and another unreported. |
 | Not reported | An account is linked but the institution did not say, or said "not blocked" in a read that was not complete. This is never read as permission. |
 | No linked account observed | No linked account that you may see has a sync naming this connection. An account outside your access, or one linked before connections were recorded, is not included. |
+| Reported by broker at *time* | For settlement status, margin and financing, and securities borrow: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
+| Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
+| Not offered | The connection does not read that settlement, margin or borrow fact, so nothing about it is known. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
 report is older than the account sync's staleness limit (30 minutes by default) or dated more than
 five minutes in the future. The verdict itself does not change: it is still what the institution
-last said. Each account in the response carries `freshness` (`Current`, `Stale` or `NotReported`),
+last said. The three reported-only facts are marked stale by the same rule, for the accounts that reported them. Each account in the response carries `freshness` (`Current`, `Stale` or `NotReported`),
 the capability carries `staleEvidence`, and the report carries `staleAfterMinutes`. Sync the account
 to learn what the institution says now. The same rule marks reports stale on the borrowing and
 margin room read, so a report is never current on one screen and stale on another.
