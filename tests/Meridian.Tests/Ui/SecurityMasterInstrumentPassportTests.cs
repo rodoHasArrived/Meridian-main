@@ -769,6 +769,9 @@ public sealed class SecurityMasterInstrumentPassportTests
         public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct) =>
             Task.FromResult(conflicts);
 
+        public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+            => (await GetOpenConflictsAsync(ct)).Where(conflict => conflict.SecurityId == securityId).ToArray();
+
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct) =>
             Task.FromResult(conflicts.FirstOrDefault(conflict => conflict.ConflictId == conflictId));
 

@@ -107,7 +107,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         var economicTask = _queryService.GetEconomicDefinitionByIdAsync(securityId, ct);
         var tradingTask = _queryService.GetTradingParametersAsync(securityId, nowUtc, ct);
         var corporateActionsTask = _queryService.GetCorporateActionsAsync(securityId, ct);
-        var conflictsTask = _conflictService.GetOpenConflictsAsync(ct);
+        var conflictsTask = _conflictService.GetStoredOpenConflictsAsync(securityId, ct);
         var validationTask = _validationService.ValidateSecurityAsync(securityId, ct);
 
         await Task.WhenAll(
@@ -142,12 +142,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
             .ProjectEffectiveActions(corporateActions, nowUtc)
             .OrderByDescending(static action => action.ExDate)
             .ToArray();
-        var selectedConflicts = (await conflictsTask.ConfigureAwait(false))
-            .Where(conflict =>
-                conflict.SecurityId == securityId &&
-                string.Equals(conflict.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(static conflict => conflict.DetectedAt)
-            .ToArray();
+        var selectedConflicts = await conflictsTask.ConfigureAwait(false);
         var validationReport = await validationTask.ConfigureAwait(false);
 
         var winningSource = ParseWinningSource(economic?.Provenance);

@@ -20,6 +20,14 @@ public interface ISecurityMasterConflictService
     /// <summary>Refreshes conflict detection and returns all open conflicts.</summary>
     Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Returns the open conflicts already recorded for one security, newest first, without the
+    /// full detection refresh (the durable store scans, writes and locks nothing). An identifier claimed by two securities is
+    /// returned for both of them. Writes record their own conflicts; only a change that no write
+    /// announced waits for the next <see cref="GetOpenConflictsAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct);
+
     /// <summary>Returns a specific conflict by ID, or null if not found.</summary>
     Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct);
 
@@ -150,6 +158,19 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
             _identifierConflictGate.Release();
         }
     }
+
+    // This store starts empty in every process, so it must detect before it can answer.
+    public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+        => (await GetOpenConflictsAsync(ct).ConfigureAwait(false))
+            .Where(conflict => Involves(conflict, securityId))
+            .OrderByDescending(static conflict => conflict.DetectedAt)
+            .ToArray();
+
+    /// <summary>Whether the conflict concerns the security, as its subject or as the other claimant of an identifier.</summary>
+    internal static bool Involves(SecurityMasterConflict conflict, Guid securityId)
+        => conflict.SecurityId == securityId
+            || (conflict.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity
+                && string.Equals(conflict.ValueB, securityId.ToString(), StringComparison.OrdinalIgnoreCase));
 
     public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
     {

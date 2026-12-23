@@ -106,7 +106,8 @@
     "docs/status/wpf-screen-development-tracker.json",
     "docs/status/wpf-screen-development-tracker.md",
     "src/Meridian.Ui/dashboard/src/lib/ui-api-routes.generated.ts",
-    "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts"
+    "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts",
+    "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts"
   ],
   "whole_trees": [
     "docs/generated/database",
@@ -361,6 +362,11 @@
         "generator": "build/scripts/generate-workspace-catalog-ts.py",
         "required": true
       },
+      "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts": {
+        "strategy": "regenerate",
+        "generator": "build/scripts/generate-panel-workspace-catalog-ts.py",
+        "required": true
+      },
       "docs/generated/configuration-schema.md": {
         "strategy": "regenerate",
         "generator": "build/scripts/docs/generate-configuration-reference.py",
@@ -470,7 +476,8 @@
       "docs/status/wpf-screen-development-tracker.json",
       "docs/status/wpf-screen-development-tracker.md",
       "src/Meridian.Ui/dashboard/src/lib/ui-api-routes.generated.ts",
-      "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts"
+      "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts",
+      "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts"
     ],
     "ci_trees": [
       "docs/reference/source-api",

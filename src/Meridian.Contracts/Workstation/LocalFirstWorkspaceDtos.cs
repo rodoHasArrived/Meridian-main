@@ -64,13 +64,19 @@ public static class PersonalWorkspaceItemKinds
     public const string SavedLayout = "saved-layout";
 
     /// <summary>
+    /// A saved panel workspace (which panels, their arrangement, and the context they share). The
+    /// document grants nothing: every panel's figures are read under the operator's own permissions.
+    /// </summary>
+    public const string PanelWorkspace = "panel-workspace";
+
+    /// <summary>
     /// Unsaved Strategy Builder work, with the saved revision it started from. A proposal only: the
     /// host stores it for the operator's other devices and never runs it or writes it over a saved
     /// definition. Saving goes through the definition store's own revision check.
     /// </summary>
     public const string StrategyDraft = "strategy-draft";
 
-    public static IReadOnlyList<string> All { get; } = [SavedLayout, StrategyDraft];
+    public static IReadOnlyList<string> All { get; } = [SavedLayout, StrategyDraft, PanelWorkspace];
 }
 
 /// <summary>Outcomes of a personal workspace change. Conflicts are an expected outcome, not an error.</summary>
