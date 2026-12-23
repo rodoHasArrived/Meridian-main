@@ -444,7 +444,10 @@ router skips what the provider does not declare.
 
 The provider list in Settings ends with **Connections set up through an integration manifest**. It
 lists your organization's manifest connections, whether each import is active, and what it imports,
-in the same capability words as other connections. It is read-only. These connections import records
+in the same capability words as other connections. If one is the same relationship as a connection
+above, choose that connection under **Same relationship as**; reports then group both under one
+institution. The link changes nothing else, and needs credential, provider and configuration
+administration. These connections import records
 on their own path: provider routing never selects them, and they cannot be backups. A connection
 saved without an organization has no owner and is not listed.
 

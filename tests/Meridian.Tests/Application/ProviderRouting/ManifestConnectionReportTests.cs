@@ -176,6 +176,76 @@ public sealed class ManifestConnectionReportTests : IDisposable
         await FluentActions.Awaiting(() => Institutions(empty).GetRelationshipsForTenantAsync(Tenant)).Should().ThrowAsync<JsonException>();
     }
 
+    [Fact]
+    public async Task LinkedConnection_JoinsTheRoutedConnectionsInstitution_AndNothingElseChanges()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var store = await ConfigAsync(Broker("desk", "Broker One"));
+        var configuration = await File.ReadAllTextAsync(Path.Combine(_root, "appsettings.json"));
+
+        var link = await Links(store).SetForTenantAsync("bank", Tenant, "DESK", "operator");
+
+        link.Should().Match<ManifestConnectionLinkDto>(value => value.RoutingConnectionId == "desk" && value.ChangedBy == "operator");
+        (await File.ReadAllTextAsync(Path.Combine(_root, "appsettings.json"))).Should().Be(configuration);
+        (await _manifests.ForTenant(Tenant).GetConnectionAsync("bank")).Should().BeEquivalentTo(Bank());
+        var institution = (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+        institution.InstitutionLabel.Should().Be("Broker One");
+        institution.Connections.Should().HaveCount(2).And.ContainSingle(row => row.RoutingConnectionId == "desk");
+        institution.ExternalAccounts.Should().ContainSingle().Which.ConnectionIds.Should().Equal("desk");
+        var report = (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Single(row => row.Source is not null);
+        report.RoutingConnectionId.Should().Be("desk");
+        report.Capabilities.Should().OnlyContain(row => row.State == "NotRouted");
+
+        (await Links(store).SetForTenantAsync("bank", Tenant, " ", "operator"))!.RoutingConnectionId.Should().BeNull();
+        (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().HaveCount(2);
+    }
+
+    // Setup resets an active import to Draft, so the link must survive it without being part of it.
+    [Fact]
+    public async Task Link_SurvivesTheConnectionBeingSavedAgain()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var store = await ConfigAsync(Broker("desk", null));
+        await Links(store).SetForTenantAsync("bank", Tenant, "desk", "operator");
+
+        await SaveManifestConnectionAsync(Bank() with { State = ProviderIntegrationActivationStateDto.Draft });
+
+        var report = (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Single(row => row.Source is not null);
+        (report.Enabled, report.RoutingConnectionId).Should().Be((false, "desk"));
+        var institution = (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+        institution.InstitutionStated.Should().BeFalse("the routed connection states none, so the link supplies none");
+        institution.Connections.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Link_RefusesTargetsTheTenantDoesNotHave_InTheSameWords()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var store = await ConfigAsync(Broker("foreign", null) with { TenantId = "tenant-b" }, Broker("twice", null), Broker("twice", null));
+
+        var refusals = new List<string>();
+        foreach (var target in new[] { "foreign", "twice", "missing" })
+            refusals.Add((await FluentActions.Awaiting(() => Links(store).SetForTenantAsync("bank", Tenant, target, "operator"))
+                .Should().ThrowAsync<InvalidOperationException>()).Which.Message);
+
+        refusals.Distinct().Should().ContainSingle();
+        (await _manifests.ForTenant(Tenant).ListConnectionLinksAsync()).Should().BeEmpty();
+        (await Links(store).SetForTenantAsync("bank", "tenant-b", "foreign", "operator")).Should().BeNull("the manifest connection belongs to another tenant");
+    }
+
+    [Fact]
+    public async Task LinkToAConnectionThatIsGone_IsSaid_AndSuppliesNoInstitution()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        await Links(await ConfigAsync(Broker("desk", "Broker One"))).SetForTenantAsync("bank", Tenant, "desk", "operator");
+        var store = await ConfigAsync();
+
+        var report = (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+        report.RoutingConnectionId.Should().BeNull();
+        report.Notes.Should().Contain(note => note.Contains("'desk', which is no longer available"));
+        (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Which.InstitutionStated.Should().BeFalse();
+    }
+
     // The store is an optional dependency, so a host that failed to supply it would report nothing.
     [Fact]
     public async Task ComposedHost_SuppliesTheManifestStoreToBothReports()
@@ -200,6 +270,7 @@ public sealed class ManifestConnectionReportTests : IDisposable
 
         (await provider.GetRequiredService<ProviderConnectionCapabilityService>().GetReportsForTenantAsync(Tenant)).Should().ContainSingle();
         (await provider.GetRequiredService<ProviderInstitutionRelationshipService>().GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle();
+        (await provider.GetRequiredService<ManifestConnectionLinkService>().SetForTenantAsync("bank", Tenant, null, "operator")).Should().NotBeNull();
     }
 
     private static ManifestConnection Bank() => new("bank", "first-bank", "manifest-first-bank", "First Bank operating", "production",
@@ -216,6 +287,8 @@ public sealed class ManifestConnectionReportTests : IDisposable
     private Task SaveManifestConnectionAsync(ManifestConnection connection) => _manifests.ForTenant(Tenant).SaveConnectionAsync(connection);
 
     private ProviderConnectionCapabilityService Capabilities(ConfigStore store) => new(store, new NoFamilies(), manifests: _manifests);
+
+    private ManifestConnectionLinkService Links(ConfigStore store) => new(store, _manifests);
 
     private ProviderInstitutionRelationshipService Institutions(ConfigStore store) => new(store, new NoFamilies(), manifests: _manifests);
 

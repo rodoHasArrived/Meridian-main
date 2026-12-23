@@ -263,6 +263,8 @@ export interface ProviderConnectionCapabilityReport {
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
   source?: string | null;
+  /** For a manifest connection, the routed connection an operator linked it to. */
+  routingConnectionId?: string | null;
 }
 
 /** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
@@ -299,6 +301,8 @@ export interface ProviderInstitutionConnection {
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
   source?: string | null;
+  /** For a manifest connection, the routed connection an operator linked it to. */
+  routingConnectionId?: string | null;
 }
 
 /** One external account at the institution in one environment, and the connections that reach it. */
@@ -355,6 +359,18 @@ export interface ProviderInstitutionRelationship {
   retiredConnectionCount: number;
   observations: string[];
   notes: string[];
+}
+
+export interface SetManifestConnectionLinkRequest {
+  /** The routed connection. Null removes the link. */
+  routingConnectionId: string | null;
+}
+
+export interface ManifestConnectionLink {
+  connectionId: string;
+  routingConnectionId: string | null;
+  changedBy: string;
+  changedAt: string;
 }
 
 export interface SetProviderConnectionInstitutionRequest {
