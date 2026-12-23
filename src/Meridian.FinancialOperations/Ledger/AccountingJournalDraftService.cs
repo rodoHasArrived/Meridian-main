@@ -22,7 +22,11 @@ public sealed record AccountingJournalDraftLineRequest(
     decimal Credit,
     string? Description = null,
     IReadOnlyList<string>? EvidenceLinks = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    /// <summary>Configured chart account this line was resolved from, when its book has one.</summary>
+    public LedgerAccountChartReference? ChartAccount { get; init; }
+}
 
 public sealed record AccountingJournalDraftRequest(
     Guid AggregateId,
@@ -395,7 +399,10 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
                 line.Debit,
                 line.Credit,
                 description,
-                ToLedgerLineDimensions(line.Dimensions)));
+                ToLedgerLineDimensions(line.Dimensions))
+            {
+                ChartAccount = line.ChartAccount
+            });
             lineDimensionScopes.Add((lineEntryId, line.Dimensions));
         }
 

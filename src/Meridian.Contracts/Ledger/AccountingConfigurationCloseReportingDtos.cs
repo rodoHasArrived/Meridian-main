@@ -1145,7 +1145,9 @@ public interface IPrivateCapitalFundEventCommandCenterService
         string? fundProfileId,
         Guid? ledgerBookId,
         string fundEventId,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null);
 }
 
 /// <summary>

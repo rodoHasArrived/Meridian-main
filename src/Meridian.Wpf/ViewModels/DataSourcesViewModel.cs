@@ -794,7 +794,8 @@ public sealed class DataSourcesViewModel : BindableBase
                     UsePaperTrading = IBPaperTrading,
                     SubscribeDepth = IBSubscribeDepth,
                     TickByTick = IBTickByTick,
-                    DepthLevels = _editingSource?.IB?.DepthLevels ?? 10
+                    DepthLevels = _editingSource?.IB?.DepthLevels ?? 10,
+                    ClientIds = _editingSource?.IB?.ClientIds
                 };
                 break;
             case "Alpaca":
