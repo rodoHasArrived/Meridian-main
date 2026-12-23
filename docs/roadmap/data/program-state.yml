@@ -7,7 +7,7 @@ program:
   id: meridian-program
   title: Meridian Financial Operations, Order Management, and Strategy Execution
   owner: Core Team
-  snapshot_date: 2026-11-25
+  snapshot_date: 2026-12-23
   status: active
   active_scope:
     roadmap_items:
