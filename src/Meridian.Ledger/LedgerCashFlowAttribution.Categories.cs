@@ -29,6 +29,24 @@ public static partial class LedgerCashFlowAttribution
     }
 
     /// <summary>
+    /// Attributes a compound draft whose lines belong to several activities, one activity per line
+    /// in the draft's line order. An activity with a category is classified as a whole, as in
+    /// <see cref="WithClassifiedActivity"/>; one without is attributed by its counterpart account,
+    /// as in <see cref="WithGroups"/>. Every activity must balance on its own.
+    /// </summary>
+    public static JournalEntry WithActivities(
+        JournalEntry draft, IReadOnlyList<(string Activity, LedgerCashFlowCategory? Category)> lineActivities)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(lineActivities);
+        if (lineActivities.Any(static line => line.Category is not (null or LedgerCashFlowCategory.Investing)))
+            throw new ArgumentOutOfRangeException(nameof(lineActivities), "Only investing activities can be classified.");
+        return WithCategories(
+            WithGroups(draft, lineActivities.Select(static line => line.Activity).ToArray()),
+            lineActivities.Select(static line => line.Category?.ToString()).ToArray());
+    }
+
+    /// <summary>
     /// Tags every line of a not-yet-attributed draft with one activity and category. The journal's
     /// constructor already guarantees at least one line and distinct line ids, and the tags are
     /// generated here from those ids, so what is left of the ReadGroups contract is a non-blank
