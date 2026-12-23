@@ -1210,12 +1210,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.ApplyProviderPresetRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ApplyProviderRuntimeCredentialRequest"
     },
     {
@@ -2705,12 +2699,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.RoutePreviewResponse"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.RunCertificationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -5908,18 +5896,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderBindingConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderCertificationConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ProviderConfigAuditEntryDto"
     },
     {
@@ -5932,19 +5908,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionRowDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto"
     },
     {
       "kind": "contract-set-member",
@@ -6022,25 +5986,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPolicyConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderScopeDto"
     },
     {
       "kind": "contract-set-member",
@@ -6215,12 +6161,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Credentials.ISecretProvider"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Credentials.OAuthProviderConfig"
     },
     {
       "kind": "contract-set-member",
@@ -50619,18 +50559,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderBindingConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderScopeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderScopeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionRowDto",
       "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionCapabilityDto"
     },
@@ -50669,36 +50597,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionRowDto",
       "target": "contract:Meridian.Contracts.Configuration.ProviderVerificationStateDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderBindingConfigDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderCertificationConfigDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionConfigDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPolicyConfigDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto"
     },
     {
       "kind": "contract-reference",
@@ -50747,12 +50645,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.ProviderCredentialVerificationResultDto",
       "target": "contract:Meridian.Contracts.Configuration.ProviderVerificationStateDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPolicyConfigDto"
     },
     {
       "kind": "contract-reference",
@@ -91885,12 +91777,6 @@
     },
     {
       "classification": "request",
-      "id": "contract:Meridian.Contracts.Api.ApplyProviderPresetRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.ApplyProviderPresetRequest"
-    },
-    {
-      "classification": "request",
       "id": "contract:Meridian.Contracts.Api.ApplyProviderRuntimeCredentialRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ApplyProviderRuntimeCredentialRequest"
@@ -93382,12 +93268,6 @@
       "id": "contract:Meridian.Contracts.Api.RoutePreviewResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.RoutePreviewResponse"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Api.RunCertificationRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.RunCertificationRequest"
     },
     {
       "classification": "catalog",
@@ -96583,18 +96463,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderBindingConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderBindingConfigDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderCertificationConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderCertificationConfigDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Configuration.ProviderConfigAuditEntryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ProviderConfigAuditEntryDto"
@@ -96607,21 +96475,9 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderConnectionConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderConnectionConfigDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Configuration.ProviderConnectionRowDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ProviderConnectionRowDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderConnectionsConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderConnectionsConfigDto"
     },
     {
       "classification": "enum",
@@ -96697,27 +96553,9 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderPolicyConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderPolicyConfigDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderPresetConfigDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ProviderPricingPlanDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderScopeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderScopeDto"
     },
     {
       "classification": "dto",
@@ -96892,12 +96730,6 @@
       "id": "contract:Meridian.Contracts.Credentials.ISecretProvider",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Credentials.ISecretProvider"
-    },
-    {
-      "classification": "configuration",
-      "id": "contract:Meridian.Contracts.Credentials.OAuthProviderConfig",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Credentials.OAuthProviderConfig"
     },
     {
       "classification": "response",
