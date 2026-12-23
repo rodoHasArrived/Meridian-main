@@ -492,6 +492,16 @@ export function isDefinitionDirty(definition: StrategyDefinition, baseline: stri
   return baseline === null || definitionFingerprint(definition) !== baseline;
 }
 
+/** True when two definitions say the same thing, whichever order their properties were written in. */
+export function sameDefinition(left: StrategyDefinition, right: StrategyDefinition): boolean {
+  const canonical = (definition: StrategyDefinition) => {
+    const parsed = normalizeDefinition(definition);
+    return parsed.ok ? definitionFingerprint(parsed.definition) : null;
+  };
+  const leftKey = canonical(left);
+  return leftKey !== null && leftKey === canonical(right);
+}
+
 // --- Diagnostics ---
 
 type SchemaNode =

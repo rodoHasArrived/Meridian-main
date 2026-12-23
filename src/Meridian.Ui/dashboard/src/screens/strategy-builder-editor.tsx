@@ -140,7 +140,7 @@ function BasicsSection({ counts }: SectionProps) {
   );
 }
 
-function InstrumentsSection({ counts }: SectionProps) {
+function InstrumentsSection({ counts, symbolSearch }: SectionProps & { symbolSearch: boolean }) {
   const { definition, securityMasterUnavailable } = useBuilderEditor();
   const list = useList("instruments");
   const rows = definition.instruments;
@@ -163,7 +163,7 @@ function InstrumentsSection({ counts }: SectionProps) {
               actions={<RowActions subject={`instrument ${index + 1}`} onRemove={() => list.remove(index)} />}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <TextField path={`${path}.alias`} label="Alias" context={context} placeholder="A" />
-                <InstrumentSymbolField index={index} context={context} searchBlocked={searchBlocked !== null} onSearchBlocked={setSearchBlocked} />
+                <InstrumentSymbolField index={index} context={context} searchBlocked={!symbolSearch || searchBlocked !== null} onSearchBlocked={setSearchBlocked} />
               </div>
               <InstrumentReferenceCard index={index} />
               <NameValueRows mapPath={`${path}.constants`} title="Constants" addLabel="Add constant" prefix="constant"
@@ -431,11 +431,12 @@ interface SectionProps {
 }
 
 /** Every section of the definition, in model order. Must render inside `BuilderEditorProvider`. */
-export function StrategyBuilderEditor({ counts }: SectionProps) {
+/** @param symbolSearch False when the host must not be asked anything; symbols are then typed. */
+export function StrategyBuilderEditor({ counts, symbolSearch = true }: SectionProps & { symbolSearch?: boolean }) {
   return (
     <div className="min-w-0 space-y-4" data-testid="strategy-builder-editor">
       <BasicsSection counts={counts} />
-      <InstrumentsSection counts={counts} />
+      <InstrumentsSection counts={counts} symbolSearch={symbolSearch} />
       <ParametersSection counts={counts} />
       <SeriesSection counts={counts} />
       <BaseAllocationsSection counts={counts} />
