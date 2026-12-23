@@ -284,7 +284,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null)
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
-            factorAwareEconomics: false, requireStatedConventions: false);
+            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false);
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
         SecurityDetailDto security,
@@ -297,7 +297,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false, bool requireStatedConventions = true)
+        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -317,9 +317,29 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).SupportsCashflowScheduleByDefault)
             return Empty($"Calculated cash flows are unsupported for {security.AssetClass}; provide an authoritative schedule.");
 
-        // Admission only: a receipt retained before these refusals replays the calculation it captured.
-        if (requireStatedConventions && SecurityStructuredCreditSupport.EvaluateStrip(security) is { } stripBlocker)
-            return Empty(stripBlocker.Reason) with { Blocker = stripBlocker };
+        // A receipt retained before strips had their own calculation replays the one it captured.
+        if (stripEconomics && SecurityStructuredCreditSupport.ResolveStripKind(security) is { } stripKind)
+        {
+            if (SecurityStructuredCreditSupport.EvaluateStripProjection(stripKind, terms) is { } stripBlocker)
+                return Empty(stripBlocker.Reason) with { Blocker = stripBlocker };
+            // A principal-only strip has no rate for a scenario to move.
+            var principalOnly = stripKind == StructuredCreditStripKind.PrincipalOnly;
+            var pool = BuildCalculatedProjectionCore(security, sourceKind,
+                principalOnly ? StructuredCashFlowScenario.Base : scenario, staleness, sourceLastUpdatedUtc, asOf,
+                calendars, forwardCurves, principalOnly ? terms with { CouponRate = 0m } : terms, unifiedEconomics,
+                rejectNegativeInterest, factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
+                retainLegIntervals, requireStatedConventions, stripEconomics: false);
+            return pool with
+            {
+                Scenario = scenario,
+                TermsUsed = terms,
+                StripKind = stripKind,
+                Schedule = pool.Schedule
+                    .Select(row => principalOnly ? row : row with { PrincipalAmount = 0m })
+                    .Where(static row => row.PrincipalAmount != 0m || row.InterestAmount != 0m)
+                    .ToArray()
+            };
+        }
 
         var accrualPolicy = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy;
         var reviewedBullet = reviewedAccrualProfiles && SecurityRecurringAccrualPolicies.IsProfileDeclared(security, accrualPolicy);

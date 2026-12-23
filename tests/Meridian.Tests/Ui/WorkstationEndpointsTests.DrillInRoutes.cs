@@ -722,6 +722,12 @@ public sealed partial class WorkstationEndpointsTests
                     .OrderBy(conflict => conflict.DetectedAt)
                     .ToArray());
 
+        public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+            => (await GetOpenConflictsAsync(ct))
+                .Where(conflict => conflict.SecurityId == securityId)
+                .OrderByDescending(conflict => conflict.DetectedAt)
+                .ToArray();
+
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
         {
             _conflicts.TryGetValue(conflictId, out var conflict);
