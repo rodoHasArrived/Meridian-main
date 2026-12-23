@@ -85,8 +85,8 @@ stage and order sequence:
 5. release the host termination token.
 
 `EventPipeline` is registered exactly once because its flush already drains its channel and flushes
-its storage sink. Legacy graceful-shutdown services may exist as compatibility adapters for one
-release but must never be registered alongside the authoritative sequence.
+its storage sink. Legacy graceful-shutdown services were allowed to exist as compatibility adapters
+for one release. They had no caller and were removed on 2026-12-23.
 
 ### Receipts and deadlines
 

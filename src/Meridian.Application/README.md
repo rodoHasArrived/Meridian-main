@@ -1632,8 +1632,7 @@ Core workstation host. Do not introduce a second listener or independent monitor
   named-pipe bridge, and participant ordering. The participants consume Core-owned
   `Meridian.Core.Services.IFlushable` and `IFlushableQueueDiagnostics` contracts, while shared DTOs
   remain in Contracts and the installed process/database owner remains the Lifecycle Supervisor.
-  The former Platform Runtime graceful-shutdown services are compatibility-only and are not newly
-  registered. Diagnostic bundle generation lives in
+  This is the only shutdown implementation. Diagnostic bundle generation lives in
   `Meridian.Platform.Diagnostics`; Application composition and endpoints consume it with Core-owned
   redaction/masking helpers, Platform-owned error tracking, and friendly error formatting rather
   than Application-local utility services. Sample market-event

@@ -224,7 +224,6 @@ Located in `src/Meridian.DataIntegration/Monitoring/DataQuality/`.
 ### Platform Services (`src/Meridian.Platform/`)
 | Service | Location | Purpose |
 |---------|----------|---------|
-| `GracefulShutdownService` | `Runtime/` | Graceful shutdown coordination |
 | `DiagnosticBundleService` | `Diagnostics/` | Comprehensive diagnostics |
 | `ErrorTracker` | `Diagnostics/` | Error categorization |
 | `BackpressureAlertService` | `Monitoring/` | Backpressure alerts |

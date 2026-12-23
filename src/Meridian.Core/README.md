@@ -119,8 +119,8 @@ This layer provides low-level reusable infrastructure. It must stay independent 
   `Meridian.Core.Serialization`.
 - `Pipeline/`, `Scheduling/`, `Services/`, and `Monitoring/` - reusable runtime primitives,
   including shared alert/health-check monitoring contracts, the `IFlushable` shutdown/flush
-  contract, and optional flush queue-diagnostics contract used by storage sinks, Platform runtime
-  shutdown handlers, and Application pipeline components.
+  contract, and optional flush queue-diagnostics contract used by storage sinks and Application
+  pipeline components.
   `Scheduling/CronExpressionParser` is the shared five-field cron evaluator (time-zone and
   daylight-saving aware) with two Meridian extensions: `d#n` in the day-of-week field for the nth
   weekday of the month, and a lone `L` in the day-of-month field for the last day of the month.
@@ -184,8 +184,8 @@ Application consumers do not carry local masking helpers.
 objects and log context, before Serilog dispatches to sinks. Sanitize upstream error text
 before logging or including it in exceptions. Keep secrets out of message templates.
 `Services/IFlushable.cs` is the shared flush contract for buffered components and optional queue
-diagnostics. Storage sinks, Application pipeline components, and Platform runtime shutdown handlers
-consume these Core-owned contracts so durable persistence layers do not depend on Application
+diagnostics. Storage sinks and Application pipeline components
+implement these Core-owned contracts so durable persistence layers do not depend on Application
 service namespaces.
 `IO/RootedPathGuard.cs` validates portable single-component identifiers, rejects rooted and dot
 segments, reserved device names, mixed separators, and identity-colliding trailing characters,

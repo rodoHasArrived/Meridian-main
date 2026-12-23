@@ -463,7 +463,7 @@ public interface IFlushable
 }
 ```
 
-This allows the shutdown coordinator (`GracefulShutdownService`) to call `FlushAsync` in the correct order on all sinks.
+At shutdown, `EventPipelineShutdownParticipant` flushes the event pipeline, which drains its channel and then flushes the underlying sink.
 
 ### Storage Sink Registration
 
