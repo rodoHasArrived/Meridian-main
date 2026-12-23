@@ -222,7 +222,9 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
             }
             else if (face is > 0m)
             {
-                diagnostics.Add(outstanding == 0m
+                diagnostics.Add(projection.StripKind == StructuredCreditStripKind.InterestOnly
+                    ? "NoPriceBasis: an interest-only strip repays no principal, so no percent-of-par price is derived; the present value stands on its own."
+                    : outstanding == 0m
                     ? "NoPriceBasis: the projection repays no principal from the valuation date (the pool is fully repaid, factor 0), so no per-unit price is derived; the present value stands on its own."
                     : string.Create(CultureInfo.InvariantCulture, $"NoPriceBasis: the projection's net principal from the valuation date is {outstanding}, not a positive outstanding face, so no per-unit price is derived; the present value stands on its own."));
                 priceUnit = SecurityPriceUnit.Unspecified;

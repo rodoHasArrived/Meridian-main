@@ -225,9 +225,6 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IStrategyDeploymentDraftStore>(),
             sp.GetService<IPromotionRecordStore>()));
         services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
-        // The desktop promotion gate resolves walk-forward reports from the same store as the host.
-        services.AddSingleton<IWalkForwardReportStore>(sp =>
-            new JsonlWalkForwardReportStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
         services.AddSingleton<PromotionService>();
         services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
         services.AddTransient<StrategyPromotionReviewViewModel>();

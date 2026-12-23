@@ -1645,24 +1645,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>(),
                 sp.GetService<IntercompanyBalanceScheduleService>()));
-        services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
-        services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
-        services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
-            () => sp.GetService<IFinancialOperationsCommandCenterReadService>(),
-            sp.GetService<IWorkstationTenantContextAccessor>(),
-            () => sp.GetService<IOperationsReportPackAuthority>(),
-            () => sp.GetService<IBookOfRecordGuard>()));
-        services.TryAddSingleton<IFinancialOperationsCommandCenterReadService>(sp =>
-            new FinancialOperationsCommandCenterReadService(
-                sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
-                sp.GetService<IOperationsCloseCalendarService>(),
-                sp.GetService<IPrivateCapitalCloseCockpitService>(),
-                sp.GetService<ILedgerBookService>(),
-                sp.GetService<IAccountingCloseManagementService>(),
-                sp.GetService<ICloseReadinessSubjectSource>(),
-                sp.GetService<IIntercompanyCloseAdvisorySource>(),
-                () => sp.GetService<IBookOfRecordGuard>(),
-                sp.GetService<IIntercompanyConfirmationCloseGate>()));
+        services.AddCloseReadinessReadServices();
         services.TryAddSingleton<SecurityMasterExceptionSlaConfig>();
         services.TryAddSingleton<IReconciliationSlaPolicyProvider>(sp =>
             new SecurityMasterReconciliationSlaPolicyProvider(

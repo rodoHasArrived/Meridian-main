@@ -847,6 +847,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             }
         }
 
+        IReadOnlyList<string> coverage = [];
         var result = await ApplyCommandAsync(
             workflowId,
             request.ExpectedVersion,
@@ -859,12 +860,20 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             precondition: workflow => workflow.GetCloseTransitionBlocker(request),
             command: (workflow, evidence, now) =>
             {
-                workflow.MarkClosed(request, evidence, now);
+                var links = evidence.Where(link => !link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase)
+                    && !link.EvidenceId.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase))
+                    .Concat(coverage.Select(id => new OperationsEvidenceLinkDto(id, "Source coverage", null, "Reconciliation", now)));
+                var pinned = evidence.Where(link => link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase))
+                    .Select(link => link.EvidenceId).ToArray();
+                if (pinned.Length > 0 && (pinned.Length != 1 || !coverage.Contains(pinned[0])))
+                    return new OperationsWorkflowBlockerDto("SOURCE_COVERAGE_CHANGED",
+                        "Coverage changed after the period lock review. Refresh close evidence.", null, "Critical", []);
+                workflow.MarkClosed(request, links.ToArray(), now);
                 return null;
             },
             requireIntactAuditChain: true,
             boundaryPrecondition: (workflow, cancellationToken) =>
-                ValidatePublicationReadinessAsync(workflow.WorkflowId, request, cancellationToken),
+                ValidatePublicationReadinessAsync(workflow.WorkflowId, request, ids => coverage = ids, cancellationToken),
             auditPrecondition: (workflow, timeline) => ValidateRetainedChecklistControls(workflow, timeline, request.ChecklistControlApprovals),
             ct: ct).ConfigureAwait(false);
 

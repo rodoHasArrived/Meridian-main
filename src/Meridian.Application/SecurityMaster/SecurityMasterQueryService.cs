@@ -181,15 +181,33 @@ public sealed partial class SecurityMasterQueryService :
                 ct,
                 asOfUtc)
             .ConfigureAwait(false);
-        if (detail is null)
-        {
-            return null;
-        }
+        return detail is null
+            ? null
+            : await BuildReportingReferenceAsync(detail.SecurityId, detail, asOfUtc, ct).ConfigureAwait(false);
+    }
 
-        var events = await _eventStore.LoadAsync(detail.SecurityId, ct).ConfigureAwait(false);
+    public Task<SecurityMasterReportingReference?> GetReportingReferenceByIdAsOfAsync(
+        Guid securityId,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct = default)
+        => BuildReportingReferenceAsync(securityId, resolved: null, asOfUtc, ct);
+
+    private async Task<SecurityMasterReportingReference?> BuildReportingReferenceAsync(
+        Guid securityId,
+        SecurityDetailDto? resolved,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct)
+    {
+        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
         if (events.Count == 0)
         {
-            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(detail.SecurityId, ct)
+            var detail = resolved ?? await GetByIdAsync(securityId, ct).ConfigureAwait(false);
+            if (detail is null)
+            {
+                return null;
+            }
+
+            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(securityId, ct)
                 .ConfigureAwait(false);
             return new SecurityMasterReportingReference(
                 detail,
@@ -204,9 +222,9 @@ public sealed partial class SecurityMasterQueryService :
             return null;
         }
 
-        var currentProjection = await _store.GetProjectionAsync(detail.SecurityId, ct).ConfigureAwait(false);
+        var currentProjection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
         var historicalProjection = await _rebuilder
-            .RebuildAsOfAsync(detail.SecurityId, asOfUtc, currentProjection, ct)
+            .RebuildAsOfAsync(securityId, asOfUtc, currentProjection, ct)
             .ConfigureAwait(false);
         if (historicalProjection is null)
         {
