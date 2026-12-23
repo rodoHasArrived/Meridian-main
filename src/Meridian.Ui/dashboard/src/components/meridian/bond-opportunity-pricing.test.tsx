@@ -213,7 +213,7 @@ describe("Priced bond screen", () => {
     fill("Study name", "Two-year carry");
     fireEvent.click(screen.getByRole("button", { name: "Save study" }));
     await screen.findByText(/Saved “/);
-    fireEvent.click(screen.getByRole("button", { name: "Show saved studies" }));
+    // Saving loads the list by itself, which also renames "Show saved studies", so there is nothing to click first.
     fireEvent.click(await screen.findByRole("button", { name: /Open study/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Recheck every weekday" }));
     expect(await screen.findByText("No recheck has run yet.")).toBeInTheDocument();
