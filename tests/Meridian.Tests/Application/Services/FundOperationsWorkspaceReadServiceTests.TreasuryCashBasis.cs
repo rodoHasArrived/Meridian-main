@@ -71,6 +71,63 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     }
 
     [Fact]
+    public async Task GetWorkspaceAsync_MixedCurrencyAccountsAndRuns_TotalsOneCurrencyAndNamesTheRest()
+    {
+        var fundProfileId = $"fund-{Guid.NewGuid():N}";
+        var runs = new StrategyRunStore();
+        var (service, accounts) = CreateTreasuryCashService(runs);
+        var usd = await CreateTreasuryAccountAsync(accounts, fundProfileId, "CUST-USD", "USD");
+        var eur = await CreateTreasuryAccountAsync(accounts, fundProfileId, "CUST-EUR", "EUR");
+        await CreateTreasuryAccountAsync(accounts, fundProfileId, "CUST-NEW", "USD");
+        var date = new DateOnly(2026, 4, 11);
+        await accounts.RecordBalanceSnapshotAsync(new(usd.AccountId, date, "USD", 100m, "bank", SecuritiesMarketValue: 400m));
+        await accounts.RecordBalanceSnapshotAsync(new(eur.AccountId, date, "EUR", 50m, "bank", SecuritiesMarketValue: 70m));
+        // Each run has 750 cash, 400 long and 1,150 equity in its own ledger currency.
+        await runs.RecordRunAsync(BuildRun("run-usd", "usd-1", "Dollar", fundProfileId, "Fund", realizedPnl: 10m));
+        await runs.RecordRunAsync(InLedgerCurrency(
+            BuildRun("run-eur", "eur-1", "Euro", fundProfileId, "Fund", realizedPnl: 1_000m), "EUR"));
+        var asOf = new DateTimeOffset(2026, 4, 11, 16, 0, 0, TimeSpan.Zero);
+
+        var workspace = await service.GetWorkspaceAsync(new FundOperationsWorkspaceQuery(fundProfileId, AsOf: asOf, Currency: "USD"));
+
+        workspace.CashFinancing.TotalEquity.Should().Be(1_150m);
+        workspace.CashFinancing.RealizedPnl.Should().Be(10m);
+        workspace.CashFinancing.Highlights.Should().Contain(
+            "Run equity in other currencies (1,150.00 EUR from 1 source(s)) is not converted and is left out of the USD totals.");
+
+        // Account 100 + 400 = 500 and run 1,150 give 1,650. Adding EUR 120 and EUR 1,150 gave 2,920.
+        var company = workspace.Reporting.CrossFundConsolidations!.Single(row => row.ConsolidationId == "cross-fund:company");
+        company.ShadowNav.Should().Be(1_650m);
+        company.TotalCash.Should().Be(850m);
+        company.NetExposure.Should().Be(800m);
+        company.TotalPnl.Should().Be(10m);
+        company.ReadinessSummary.Should().Contain("1,270.00 EUR from 2 source(s)")
+            .And.Contain("1 account(s) have no balance observation");
+
+        var tag = workspace.Reporting.PortfolioCuts!.Single(cut => cut.Kind == PortfolioReportingCutKindDto.UserTag);
+        tag.ShadowNav.Should().Be(500m, "the tag's cash was already USD only, so its NAV must be too");
+        tag.NetExposure.Should().Be(400m);
+        tag.ShadowNavNote.Should().Contain("120.00 EUR");
+        workspace.Reporting.PortfolioCuts!.Where(cut => cut.Kind == PortfolioReportingCutKindDto.Strategy)
+            .Should().ContainSingle().Which.Label.Should().Be("Dollar");
+        workspace.Reporting.PnlSlices!.Should().OnlyContain(slice => slice.TotalPnl == 10m);
+
+        var euros = await service.GetWorkspaceAsync(new FundOperationsWorkspaceQuery(fundProfileId, AsOf: asOf, Currency: "EUR"));
+        // The dollar run declares no ledger currency, so it keeps counting in whatever is requested.
+        euros.Reporting.CrossFundConsolidations!.Single(row => row.ConsolidationId == "cross-fund:company")
+            .ShadowNav.Should().Be(120m + 1_150m + 1_150m);
+    }
+
+    private static StrategyRunEntry InLedgerCurrency(StrategyRunEntry run, string currency)
+        => run with
+        {
+            Metrics = run.Metrics! with
+            {
+                Snapshots = run.Metrics.Snapshots.Select(snapshot => snapshot with { FunctionalCurrency = currency }).ToArray()
+            }
+        };
+
+    [Fact]
     public async Task GetWorkspaceAsync_SameAccountsReportedInEur_TotalsTheEurBalanceAndItsPendingSettlement()
     {
         var fundProfileId = $"fund-{Guid.NewGuid():N}";

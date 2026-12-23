@@ -128,10 +128,9 @@ public sealed partial class ProviderLedgerReconciliationService
                 "provider-sync");
         }
 
-        var internalEquity = internalSnapshot.CashBalance
-            + (internalSnapshot.SecuritiesMarketValue ?? 0m)
-            + (internalSnapshot.AccruedInterest ?? 0m)
-            + (internalSnapshot.PendingSettlement ?? 0m);
+        // Without a securities value the ledger side is cash only, not equity. Comparing it would
+        // report the whole portfolio as a break. An empty provider portfolio establishes the zero.
+        var internalEquity = InternalEquity(internalSnapshot, positions.Count == 0);
         if (balanceCurrencyConflict is not null)
         {
             AddBreak(
@@ -150,6 +149,14 @@ public sealed partial class ProviderLedgerReconciliationService
                 internalEquity,
                 null,
                 $"Total equity is not compared across currencies: {balanceCurrencyConflict}");
+        }
+        else if (internalEquity is not { } ledgerEquity)
+        {
+            AddBreak(runId, lifecycle, checks, breaks, "total-equity", "Total equity",
+                ProviderLedgerReconciliationCheckStatusDto.Blocked, "INTERNAL_TOTAL_EQUITY_INCOMPLETE",
+                ReconciliationBreakCategory.MissingLedgerCoverage, ReconciliationBreakSeverity.High,
+                "internal-ledger", "provider-sync", null, balance.Equity,
+                "Internal total equity is unavailable because the account snapshot does not include securities market value.");
         }
         else if (balance.Equity is not { } equity)
         {
@@ -170,7 +177,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 "Total equity",
                 ReconciliationBreakCategory.AmountMismatch,
                 "TOTAL_EQUITY_MISMATCH",
-                internalEquity,
+                ledgerEquity,
                 equity,
                 tolerance,
                 ReconciliationBreakSeverity.High,
@@ -178,6 +185,18 @@ public sealed partial class ProviderLedgerReconciliationService
                 "provider-sync");
         }
     }
+
+    /// <summary>
+    /// Ledger-side equity, or <see langword="null"/> when the snapshot reports no securities value
+    /// and nothing establishes that the account holds none.
+    /// </summary>
+    private static decimal? InternalEquity(AccountBalanceSnapshotDto snapshot, bool holdsNoPositions)
+        => snapshot.SecuritiesMarketValue is null && !holdsNoPositions
+            ? null
+            : snapshot.CashBalance
+                + (snapshot.SecuritiesMarketValue ?? 0m)
+                + (snapshot.AccruedInterest ?? 0m)
+                + (snapshot.PendingSettlement ?? 0m);
 
     /// <summary>
     /// Describes a conflict between two declared currency codes, or returns <c>null</c> when they
@@ -218,5 +237,42 @@ public sealed partial class ProviderLedgerReconciliationService
         return foreign.Length == 0
             ? null
             : $"the internal ledger snapshot is in {ledger} and the provider reports positions in {string.Join(", ", foreign)}.";
+    }
+
+    /// <summary>
+    /// Describes provider income movements declared in a currency other than the ledger snapshot's,
+    /// or returns <c>null</c> when every declared currency agrees.
+    /// </summary>
+    private static string? DescribeIncomeCurrencyConflict(
+        string? internalCurrency,
+        FundAccountBrokerageSyncActivityDto? projection)
+        => projection?.CashTransactions
+            .Where(static transaction => IsIncomeTransaction(transaction.TransactionType))
+            .Select(transaction => DescribeCurrencyConflict(internalCurrency, transaction.Currency))
+            .FirstOrDefault(static conflict => conflict is not null);
+
+    /// <summary>
+    /// Describes a conflict between the currencies the custodian and the provider declare for one
+    /// instrument, or returns <c>null</c> when all declared currencies agree.
+    /// </summary>
+    private static string? DescribeCustodianCurrencyConflict(
+        string positionKey,
+        IReadOnlyList<CustodianPositionLineDto> custodianPositions,
+        FundAccountBrokerageSyncActivityDto? projection)
+    {
+        var currencies = custodianPositions
+            .Where(position => string.Equals(NormalizePositionKey(position.Identifier), positionKey, StringComparison.OrdinalIgnoreCase))
+            .Select(static position => (string?)position.Currency)
+            .Concat((projection?.Positions ?? [])
+                .Where(position => string.Equals(NormalizePositionKey(position.Symbol), positionKey, StringComparison.OrdinalIgnoreCase))
+                .Select(static position => position.Currency))
+            .Where(static currency => !string.IsNullOrWhiteSpace(currency))
+            .Select(static currency => currency!.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        return currencies.Length < 2
+            ? null
+            : $"the custodian statement and the provider report this position in {string.Join(" and ", currencies)}.";
     }
 }
