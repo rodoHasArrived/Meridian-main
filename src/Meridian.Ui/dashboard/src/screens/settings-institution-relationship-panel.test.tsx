@@ -76,6 +76,21 @@ describe("institution relationship panel", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it("shows beside each connection whether the running host uses it", async () => {
+    const load = vi.fn().mockResolvedValue([stated({ connections: [
+      member({ runtime: [{ path: "AccountSync", state: "Serving", reason: "Connected to its account." }] }),
+      member({ connectionId: "second", displayName: "Second account", runtime: [
+        { path: "AccountSync", state: "ConfiguredNotServed", reason: "Selected for 'Gateway'." }] }),
+      member({ connectionId: "old", displayName: "Older host" })] })]);
+    render(<InstitutionRelationshipPanel displayName="Interactive Brokers" connection={connection("gateway")} api={{ load }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Connections at Prime Broker" });
+    expect(within(table).getByRole("row", { name: /Gateway/ })).toHaveTextContent("Account sync: In use");
+    expect(within(table).getByRole("row", { name: /Second account/ })).toHaveTextContent("Account sync: Not in use");
+    expect(within(table).getByRole("row", { name: /Older host/ })).toHaveTextContent("Not reported");
+  });
+
   it("shows the selected connection's institution, counting a shared account once", async () => {
     const load = vi.fn().mockResolvedValue([unstated(), stated()]);
     render(<InstitutionRelationshipPanel displayName="Interactive Brokers" connection={connection("GATEWAY")} api={{ load }} />);
