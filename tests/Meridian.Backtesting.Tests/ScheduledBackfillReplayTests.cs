@@ -1,0 +1,221 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Backtesting.StrategyBuilder;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Storage;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Meridian.Backtesting.Tests;
+
+/// <summary>
+/// Bars stored by a deployment-scheduled backfill replay through a Strategy Builder backtest, in
+/// the current form and in the bare form earlier versions stored.
+/// </summary>
+public sealed class ScheduledBackfillReplayTests : IDisposable
+{
+    private static readonly DateOnly First = new(2026, 1, 5);
+    private const int Sessions = 40;
+
+    private readonly string _base = Path.Combine(Path.GetTempPath(), $"meridian-scheduled-replay-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_base))
+            Directory.Delete(_base, recursive: true);
+    }
+
+    [Fact]
+    public async Task Backtest_OverScheduledBackfillBars_MatchesTheSameBarsStoredByTheWorkstation()
+    {
+        var scheduled = Root("scheduled");
+        var workstation = Root("workstation");
+        await WriteScheduledAsync(scheduled, Bars());
+        await WriteWorkstationAsync(workstation, Bars());
+
+        var actual = await RunAsync(scheduled);
+        var expected = await RunAsync(workstation);
+
+        actual.Error.Should().BeNull();
+        actual.Summary!.TradingDays.Should().Be(Sessions);
+        actual.Fills.Should().NotBeEmpty().And.Equal(expected.Fills);
+        actual.Summary.Should().Be(expected.Summary);
+        actual.DataSources.Should().Equal(new StrategyBuilderDataSource("SPY", "STOOQ", Sessions));
+    }
+
+    [Fact]
+    public async Task Backtest_OverFilesInTheRetiredBareForm_MatchesCurrentForm_AndLeavesTheFilesUnchanged()
+    {
+        var current = Root("current");
+        var retired = Root("retired");
+        await WriteScheduledAsync(current, Bars());
+        await WriteRetiredAsync(retired, Bars());
+        var before = Snapshot(retired);
+
+        var actual = await RunAsync(retired);
+
+        actual.Error.Should().BeNull();
+        actual.Summary.Should().Be((await RunAsync(current)).Summary);
+        Snapshot(retired).Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task ScheduledFiles_InEitherForm_DoNotBreakAnInstrumentReadFromTheSharedRoot()
+    {
+        // SPY has no directory of its own, so replay reads, and validates, every file in the root.
+        var root = Root("shared");
+        await WriteWorkstationAsync(root, Bars(), Path.Combine("2026-01-05", "SPY", "HistoricalBar.jsonl"));
+        await WriteRetiredAsync(root, Bars("AAPL").Take(20));
+        await WriteScheduledAsync(root, Bars("AAPL").Skip(20));
+
+        var response = await RunAsync(root);
+
+        response.Error.Should().BeNull();
+        response.DataSources.Should().Equal(new StrategyBuilderDataSource("SPY", "STOOQ", Sessions));
+    }
+
+    [Fact]
+    public async Task DamagedRecord_InAScheduledFile_IsStillRefused()
+    {
+        var root = Root("damaged");
+        await WriteRetiredAsync(root, Bars());
+        var file = Directory.EnumerateFiles(root, "*.jsonl", SearchOption.AllDirectories).Order().First();
+        await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace("\"close\"", "\"cl\"", StringComparison.Ordinal));
+
+        (await RunAsync(root)).Error.Should().Contain("Malformed JSONL record").And.Contain(Path.GetFileName(file));
+    }
+
+    [Theory]
+    [InlineData(DataGranularity.Weekly, true, "Weekly")]
+    [InlineData(DataGranularity.Weekly, false, "Weekly")]
+    [InlineData(DataGranularity.Minute15, false, "15 Minutes")]
+    public async Task NonDailyFiles_AreNotReplayedAsDailyBars_AndTheRunSaysSo(DataGranularity granularity, bool retired, string name)
+    {
+        var root = Root("granularity");
+        var daily = Root("daily");
+        await WriteScheduledAsync(root, Bars());
+        await WriteScheduledAsync(daily, Bars());
+        var other = Bars().Take(3).Select(bar => new HistoricalBar("SPY", bar.SessionDate, 500m, 510m, 490m, 505m, 9_000_000, "stooq"));
+        if (retired)
+            await WriteRetiredAsync(root, other, granularity);
+        else
+            await WriteScheduledAsync(root, other, granularity);
+
+        var response = await RunAsync(root);
+
+        response.Error.Should().BeNull();
+        response.Summary.Should().Be((await RunAsync(daily)).Summary);
+        response.Warnings.Should().Contain($"3 {name} bars stored for SPY were left out: the replay reads daily bars.");
+    }
+
+    [Fact]
+    public async Task IdenticalSessionsStoredByTwoBackfills_AreReplayedOnce()
+    {
+        var root = Root("identical");
+        await WriteScheduledAsync(root, Bars());
+        await WriteScheduledAsync(root, Bars().Take(5));
+        // Another load numbers its bars differently and may spell the source differently.
+        await WriteWorkstationAsync(root, Bars().Select(bar => new HistoricalBar(
+            bar.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, "STOOQ", bar.SequenceNumber + 900)));
+        var once = Root("once");
+        await WriteScheduledAsync(once, Bars());
+
+        var response = await RunAsync(root);
+
+        response.Error.Should().BeNull();
+        response.Summary.Should().Be((await RunAsync(once)).Summary);
+        response.DataSources.Should().Equal(new StrategyBuilderDataSource("SPY", "STOOQ", Sessions));
+        response.RepeatedSessions.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("alpaca", 0)]
+    [InlineData("stooq", 1)]
+    public async Task SessionsThatDifferBySourceOrValue_AreBothKept_AndDisclosed(string source, int priceChange)
+    {
+        var root = Root("different");
+        await WriteScheduledAsync(root, Bars());
+        await WriteWorkstationAsync(root, Bars().Take(5).Select(bar => new HistoricalBar(bar.Symbol, bar.SessionDate,
+            bar.Open + priceChange, bar.High + priceChange, bar.Low + priceChange, bar.Close + priceChange, bar.Volume, source)));
+
+        var response = await RunAsync(root);
+
+        response.RepeatedSessions.Should().BeTrue();
+        response.Warnings.Should().Contain(warning => warning.Contains("5 sessions were replayed more than once", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Discovery_ReadsRetiredDailyBars_AndSaysWhichBarsItLeftOut()
+    {
+        var root = Root("discovery");
+        await WriteRetiredAsync(root, Bars());
+        await WriteRetiredAsync(root, Bars().Take(2), DataGranularity.Weekly);
+
+        var history = await new StrategyBuilderDiscoveryService(root).LoadAsync(
+            "SPY", First.AddDays(90), StrategyBuilderDiscoveryPriceBasis.AsTraded, null, 365, CancellationToken.None);
+
+        history.Bars.Should().HaveCount(Sessions);
+        history.Quality.Findings.Should().Contain("2 stored bars are not daily and were left out.");
+    }
+
+    private string Root(string name) => Directory.CreateDirectory(Path.Combine(_base, name)).FullName;
+
+    /// <summary>A flat series with sharp dips, so the example strategy trades.</summary>
+    private static IReadOnlyList<HistoricalBar> Bars(string symbol = "SPY") =>
+        [.. Enumerable.Range(0, Sessions * 2)
+            .Select(First.AddDays)
+            .Where(date => date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            .Take(Sessions)
+            .Select((date, index) =>
+            {
+                var close = 100m + (index % 3) - (index % 13 == 12 ? 20m : 0m);
+                return new HistoricalBar(symbol, date, close, close + 1m, close - 1m, close, 1_000_000, "stooq", index + 1);
+            })];
+
+    // The scheduled worker writes one batch per session date.
+    private static async Task WriteScheduledAsync(string root, IEnumerable<HistoricalBar> bars, DataGranularity granularity = DataGranularity.Daily)
+    {
+        var writer = new JsonlBackfillBarWriter(root);
+        foreach (var bar in bars)
+            await writer.WriteAsync(granularity, [bar], "stooq");
+    }
+
+    /// <summary>What <see cref="JsonlBackfillBarWriter"/> stored before it wrote events.</summary>
+    private static async Task WriteRetiredAsync(string root, IEnumerable<HistoricalBar> bars, DataGranularity granularity = DataGranularity.Daily)
+    {
+        foreach (var bar in bars)
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(root, bar.Symbol, "HistoricalBar"));
+            await File.AppendAllTextAsync(
+                Path.Combine(directory.FullName, $"{BackfillBarFiles.Prefix(granularity)}_{bar.SessionDate:yyyy-MM-dd}.jsonl"),
+                JsonSerializer.Serialize(bar, MarketDataJsonContext.Default.HistoricalBar) + "\n");
+        }
+    }
+
+    private static async Task WriteWorkstationAsync(string root, IEnumerable<HistoricalBar> bars, string? relativePath = null)
+    {
+        var path = Path.Combine(root, relativePath ?? Path.Combine("SPY", "HistoricalBar", "2026-01.jsonl"));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllLinesAsync(path, bars.Select(bar => JsonSerializer.Serialize(
+            MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, bar.Source, bar.SequenceNumber),
+            MarketDataJsonContext.HighPerformanceOptions)));
+    }
+
+    private static string[] Snapshot(string root) =>
+        [.. Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(file => $"{file}\n{File.ReadAllText(file)}")];
+
+    private static Task<StrategyBuilderBacktestResponse> RunAsync(string root) =>
+        new StrategyBuilderBacktestService(
+                _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions())), root)
+            .RunAsync(new StrategyBuilderBacktestRequest(
+                StrategyDefinitionExamples.MeanReversionDip(), First, First.AddDays(60),
+                CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly));
+}

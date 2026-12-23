@@ -709,7 +709,7 @@ public sealed class StorageSearchService : IStorageSearchService
             MarketEvent? evt = null;
             try
             {
-                evt = JsonSerializer.Deserialize(line, MarketDataJsonContext.Default.MarketEvent);
+                evt = StoredMarketEventJson.Deserialize(line);
             }
             catch (JsonException) { /* Skip malformed lines */ }
 

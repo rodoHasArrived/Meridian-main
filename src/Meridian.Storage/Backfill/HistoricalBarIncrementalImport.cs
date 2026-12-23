@@ -291,7 +291,7 @@ public static class HistoricalBarIncrementalImport
         var policy = CreatePolicy(dataRoot);
         var probe = MarketEvent.HistoricalBar(incoming[0].ToTimestampUtc(), incoming[0].Symbol, incoming[0], source, 0);
         var barDirectory = Path.GetDirectoryName(policy.GetPath(probe))!;
-        var stored = await ReadStoredAsync(barDirectory, ct).ConfigureAwait(false);
+        var (stored, excluded) = await ReadStoredAsync(barDirectory, ct).ConfigureAwait(false);
         var storedHash = HashStored(stored);
 
         var storedByDate = stored
@@ -352,6 +352,9 @@ public static class HistoricalBarIncrementalImport
         if (parsed.IgnoredColumns.Count > 0)
             warnings.Add($"Columns not read: {string.Join(", ", parsed.IgnoredColumns)}.");
 
+        if (excluded > 0)
+            warnings.Add($"{excluded} stored bar(s) are not daily and were not compared.");
+
         var newInsideRange = storedFirst is { } first && storedLast is { } last
             ? newBars.Count(bar => bar.SessionDate > first && bar.SessionDate < last)
             : 0;
@@ -396,19 +399,20 @@ public static class HistoricalBarIncrementalImport
         return (plan, newBars, barDirectory);
     }
 
-    private static async Task<IReadOnlyList<HistoricalBar>> ReadStoredAsync(string barDirectory, CancellationToken ct)
+    private static async Task<(IReadOnlyList<HistoricalBar> Bars, long NonDailyExcluded)> ReadStoredAsync(string barDirectory, CancellationToken ct)
     {
         if (!Directory.Exists(barDirectory))
-            return [];
+            return ([], 0);
 
         var bars = new List<HistoricalBar>();
-        await foreach (var evt in new JsonlReplayer(barDirectory).ReadEventsAsync(ct).ConfigureAwait(false))
+        var replayer = new JsonlReplayer(barDirectory);
+        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
         {
             if (evt.Payload is HistoricalBar bar)
                 bars.Add(bar);
         }
 
-        return bars;
+        return (bars, replayer.NonDailyBarsExcluded.Sum(row => row.Bars));
     }
 
     private static string HashStored(IReadOnlyList<HistoricalBar> stored)
