@@ -43,6 +43,8 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<IAccountingPolicyService, AccountingPolicyService>();
         services.TryAddSingleton<IAccountingBasisProjectionService, AccountingBasisProjectionService>();
         services.TryAddSingleton<IAccountingJournalDraftService, AccountingJournalDraftService>();
+        services.TryAddSingleton(sp => PostingRuleActivationOptions.Parse(
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?[PostingRuleActivationOptions.ConfigurationKey]));
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton(sp => new CanonicalLotAmortizationService(
             sp.GetService<ILedgerJournalStore>(),
@@ -112,7 +114,8 @@ internal sealed class LedgerFeatureRegistration : IServiceFeatureRegistration
                 sp.GetService<Meridian.Application.SecurityMaster.ISecurityMasterTermsCapabilityVerifier>() is { } floor
                     ? floor.VerifyAsync
                     : null,
-                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>()));
+                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>(),
+                activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
 
         // Security Master review F2: plans and executes the governed re-key of legacy ticker-keyed

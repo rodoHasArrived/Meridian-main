@@ -123,7 +123,7 @@ public sealed record StrategyBuilderReferenceResult(
 public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService? securityMaster)
 {
     /// <summary>Asset classes whose positions are plain share counts, which is what the engine can hold.</summary>
-    private static readonly HashSet<string> ShareLikeAssetClasses = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly IReadOnlySet<string> ShareLikeAssetClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "Equity", "InvestmentFund", "Fund", "Etf", "DepositaryReceipt"
     };

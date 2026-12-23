@@ -6,7 +6,7 @@ module_id: SRC-DESIGN-FINANCIAL-OPERATIONS
 path: src/Meridian.FinancialOperations
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-22
 ---
 
 # src/Meridian.FinancialOperations
@@ -17,6 +17,12 @@ broker observations. `FileBrokerStatementCashStore` retains comparisons and clai
 It compares original signed amounts within currency, preserves ambiguous and unmatched legs,
 and separates trade, settlement and UTC posting dates. It never creates an accounting instruction.
 See the [matching rules](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
+Rule-generated journals keep the rule that produced them. `AccountingPostingCandidatePostService` stores
+`PostingRuleEvidenceDto` (rule version, definition digest and whether the rule was activated) on first
+posting, and `PostingRuleActivationOptions` can refuse rules nobody has activated. `PostedJournalRuleLineageReader`
+reads the evidence back and never substitutes today's rule. See
+[the rule behind a journal](../../docs/reference/accounting-configuration.md#the-rule-behind-a-journal).
 
 `FinancingCostReadService` can retain the latest 50 events per visible account and currency
 from the same population as the full-period totals. Only charged events affect charged net.

@@ -1766,6 +1766,7 @@ export interface PostingLineAccountBinding {
 
 export interface PostingRuleJournalCandidateResult {
   resolvedAccounts?: PostingLineAccountBinding[] | null;
+  ruleEvidence?: import("./posting-rule-evidence").PostingRuleEvidence | null;
   dryRunResult: RuleDryRunResult;
   selectedRuleId?: string | null;
   selectedRuleVersion?: string | null;
