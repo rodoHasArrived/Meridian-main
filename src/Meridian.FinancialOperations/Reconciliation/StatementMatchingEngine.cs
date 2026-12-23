@@ -923,6 +923,9 @@ public sealed record NormalizedStatementPosition(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    /// <summary>Why a stated market value could not be normalized for comparison; evidence only, never a match input.</summary>
+    internal string? MarketValueNotCompared { get; init; }
+
     string IStatementMatchItem.MatchId => PositionId;
 }
 

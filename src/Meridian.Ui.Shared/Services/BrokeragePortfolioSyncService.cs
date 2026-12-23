@@ -331,7 +331,7 @@ public sealed partial class BrokeragePortfolioSyncService
             {
                 Fills = MapFills(retainedActivity.Fills),
                 CashTransactions = retainedCash
-            }, coveredIntervals, ct).ConfigureAwait(false);
+            }, MapCorporateActions(activity, retainedActivity), coveredIntervals, ct).ConfigureAwait(false);
         }
 
         if (portfolio is not null &&
@@ -929,6 +929,7 @@ public sealed partial class BrokeragePortfolioSyncService
     /// read or write it is logged and never fails the sync or alters the projection.
     /// </summary>
     private async Task AppendActivityHistoryAsync(FundAccountBrokerageSyncActivityDto projection,
+        IReadOnlyList<FundAccountBrokerageCorporateActionDto>? corporateActions,
         IReadOnlyList<BrokerageActivityCoverageDto> coveredIntervals, CancellationToken ct)
     {
         try
@@ -970,7 +971,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     projection.Link.ConnectionId,
                     projection.Link.Environment,
                     projection.Link.LinkId,
-                    coveredIntervals),
+                    coveredIntervals,
+                    MergeCorporateActions(sameAccount ? existing!.CorporateActions : null, corporateActions)),
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1903,7 +1905,8 @@ public sealed partial class BrokeragePortfolioSyncService
         string? ConnectionId = null,
         string? Environment = null,
         Guid? LinkId = null,
-        IReadOnlyList<BrokerageActivityCoverageDto>? CoveredIntervals = null);
+        IReadOnlyList<BrokerageActivityCoverageDto>? CoveredIntervals = null,
+        IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null);
 
     private sealed record BrokerageSyncCursor(
         Guid FundAccountId,

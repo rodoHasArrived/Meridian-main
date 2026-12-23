@@ -12,7 +12,8 @@ Use `Meridian.Storage.Ledger.LedgerJournalStoreOptions`:
 | --- | --- | --- |
 | `ConnectionString` | empty | Postgres connection string. Required before store methods open a connection. |
 | `SchemaName` | `ledger` | Schema that owns journal and period tables. |
-| `EnablePeriodLocking` | `true` | Adds `FOR UPDATE` when period records are saved inside serializable transactions. |
+| `EnablePeriodLocking` | `true` | Adds `FOR UPDATE` when period records are saved inside serializable transactions. A hard close is refused when it is `false`. |
+| `ChartEnforcement` | `Report` | What an append does with a line whose account neither the book's configured chart nor the standard posting chart knows: `Report` logs and accepts it, `Enforce` refuses the journal, `Off` skips the check. |
 
 Production composition also recognizes these environment variables:
 
@@ -20,7 +21,8 @@ Production composition also recognizes these environment variables:
 | --- | --- |
 | `MERIDIAN_LEDGER_CONNECTION_STRING` | Enables PostgreSQL ledger journal persistence and PostgreSQL-backed Operations Continuity workflow/audit storage. |
 | `MERIDIAN_LEDGER_SCHEMA` | Overrides the schema used by ledger and Operations Continuity tables; defaults to `ledger`. |
-| `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Enables or disables explicit period row locking; defaults to `true`. |
+| `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Enables or disables explicit period row locking; defaults to `true`. It does not change whether a period is open or closed. |
+| `MERIDIAN_LEDGER_CHART_ENFORCEMENT` | Sets `ChartEnforcement`; defaults to `Report`, and an unknown value also means `Report`. By default an unrecognized account is therefore a log warning, not a refusal. |
 
 `LedgerStoreExtensions.AddLedgerJournalStore(string connStr)` registers
 `ILedgerJournalStore`, `ITransactionalLedgerJournalStore`, `PostgresLedgerJournalStore`,
@@ -198,8 +200,11 @@ remain ordinary journal-workbench actions. The atomic posting boundary rechecks 
 cutoff and rejects overlapping originating activity. The cutoff is a calendar date: same-day
 post-snapshot trading requires a future timestamp-cutover treatment.
 
-`Ledger:DailyReconciliation` configures `UtcHour`, `RetryMinutes` and explicit `Targets` containing
-tenant, company, fund and account identities. With no targets the worker is idle. Each daily run
+`Ledger:DailyReconciliation` is designed to configure `UtcHour`, `RetryMinutes` and explicit `Targets`
+containing tenant, company, fund and account identities. **The shipped host does not load this section
+today** ([settings the shipped host ignores](appsettings-schema.md#settings-the-shipped-host-ignores)),
+so no account is compared automatically; run the comparison for each account instead. The same worker
+still checks retained paper sessions once a day, with or without targets. When targets are supplied, each daily run
 reauthorizes retained ownership, uses a stable operation ID across restart, and compares through
 the existing persistent break queue. It never resolves or signs off a break. Posted cash and
 canonical lot quantities/costs are separate comparison evidence; missing or unsupported lot

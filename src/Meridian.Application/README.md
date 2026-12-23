@@ -354,7 +354,9 @@ account roles resolve through the shared `IChartOfAccounts` registry while prese
 account names, instrument symbols and loan account scope. The outbox produces the same economic
 lines as authoritative posting, including reversal, principal receipt, amortization and restructuring.
 Unknown roles, unbalanced projections, missing required amounts and negative source amounts fail
-before posting or draft creation. Public compatibility line helpers use registry definitions without
+before posting or draft creation, and the error names the journal entry, loan and source event. A new
+loan event type must be mapped to accounts or listed as non-accounting in `ForEvent`; any other type is
+refused instead of being recorded without a journal. Public compatibility line helpers use registry definitions without
 inventing a posting scope; zero-line filtering cannot discard a malformed monetary component.
 
 Loan restructuring uses shared haircut validation against outstanding principal in both the in-memory

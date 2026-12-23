@@ -57,7 +57,7 @@ public sealed class ThreeWayAdjustmentDraftService(
         await sources.CaptureAsync(scope, ct).ConfigureAwait(false);
         var cutoff = _time.GetUtcNow();
         var latestSources = await sources.ReadAsync(scope, cutoff, ct).ConfigureAwait(false);
-        var checks = ThreeWayReconciliationComparer.Compare(latestSources, cutoff, options.MaximumSourceAge, options.MaximumSourceDrift);
+        var checks = ThreeWayReconciliationComparer.Compare(latestSources, cutoff, options);
         var fresh = ThreeWayAdjustmentProposalBuilder.Build(latestSources, checks, cutoff)
             .SingleOrDefault(candidate => candidate.CheckId == proposal.CheckId && candidate.Status == "Ready");
         if (fresh is null || fresh.EvidenceHash != proposal.EvidenceHash || fresh.Amount != proposal.Amount ||

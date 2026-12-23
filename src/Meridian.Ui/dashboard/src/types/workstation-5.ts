@@ -66,6 +66,8 @@ export interface BankActivityMatchEvidence {
 
 export interface RetainedStatementMatchEvidence {
   bankActivity?: BankActivityMatchEvidence | null;
+  /** Why the stated market value was not compared; absent when nothing was skipped. */
+  marketValueNotCompared?: string | null;
   tier: "Exact" | "Tolerance" | "Candidate" | "Unmatched";
   explanation: string;
   confidence: string | null;

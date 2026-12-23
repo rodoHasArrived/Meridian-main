@@ -20,6 +20,16 @@ public sealed record PanelContextTarget(PanelContextSource Level, string? Id = n
     public static PanelContextTarget Panel(string id) => new(PanelContextSource.Panel, id);
 }
 
+/// <summary>What a client with windows shows: the panels docked in the page, and those in windows of their own.</summary>
+/// <param name="Docked">Null when nothing is docked.</param>
+public sealed record PanelArrangement(PanelLayoutNode? Docked, IReadOnlyList<PanelFloatingWindow> Windows)
+{
+    /// <summary>Every tab group on screen, in reading order.</summary>
+    public IEnumerable<PanelTabsNode> Tabs => PanelWorkspaceEditor.ListTabs(Docked).Concat(Windows.SelectMany(static window => PanelWorkspaceEditor.ListTabs(window.Layout)));
+
+    public PanelTabsNode? FindTabsOf(string panelId) => Tabs.FirstOrDefault(tabs => tabs.PanelIds.Contains(panelId));
+}
+
 /// <summary>
 /// Pure edits to a panel workspace, matching the browser's <c>operations.ts</c>. Each returns a new
 /// document, or the same one when nothing changes.
@@ -100,6 +110,7 @@ public static class PanelWorkspaceEditor
             {
                 Panels = [.. document.Panels.Where(panel => panel.Id != panelId)],
                 Layout = document.Layout is null ? null : Detach(document.Layout, panelId),
+                Windows = WithoutWindow(document.Windows, panelId),
                 MaximizedPanelId = document.MaximizedPanelId == panelId ? null : document.MaximizedPanelId
             };
 
@@ -113,6 +124,20 @@ public static class PanelWorkspaceEditor
         if (document.Layout is null || FindTabsOf(document.Layout, panelId) is not { } tabs)
             return document;
         var maximized = document.MaximizedPanelId is null ? null : panelId;
+        if (document.Windows.FirstOrDefault(window => FindTabsOf(window.Layout, panelId) is not null) is { } window)
+        {
+            // Its docked place is out of sight, so the tab in front there stays as it is.
+            var group = FindTabsOf(window.Layout, panelId)!;
+            return group.ActivePanelId == panelId && maximized == document.MaximizedPanelId
+                ? document
+                : document with
+                {
+                    MaximizedPanelId = maximized,
+                    Windows = [.. document.Windows.Select(entry => ReferenceEquals(entry, window)
+                        ? window with { Layout = MapTabs(window.Layout, group.Id, node => node with { ActivePanelId = panelId }) }
+                        : entry)]
+                };
+        }
         return tabs.ActivePanelId == panelId && !tabs.Collapsed && maximized == document.MaximizedPanelId
             ? document
             : document with
@@ -122,18 +147,26 @@ public static class PanelWorkspaceEditor
             };
     }
 
-    /// <summary>Adds the panel to another tab group, or reorders it inside its own.</summary>
+    /// <summary>Puts a panel shown in its own window back in the main window, in front.</summary>
+    public static PanelWorkspaceDocument Dock(PanelWorkspaceDocument document, string panelId)
+        => IsInWindow(document, panelId) ? Activate(document with { Windows = WithoutWindow(document.Windows, panelId) }, panelId) : document;
+
+    public static bool IsInWindow(PanelWorkspaceDocument document, string panelId)
+        => document.Windows.Any(window => FindTabsOf(window.Layout, panelId) is not null);
+
+    /// <summary>Adds the panel to another docked tab group, or reorders it inside its own.</summary>
     public static PanelWorkspaceDocument MoveToTabs(PanelWorkspaceDocument document, string panelId, string tabsId, int? index = null)
     {
         var target = ListTabs(document.Layout).FirstOrDefault(tabs => tabs.Id == tabsId);
         var source = FindTabsOf(document.Layout, panelId);
-        if (document.Layout is null || target is null || source is null)
+        if (target is null || source is null)
             return document;
+        document = Dock(document, panelId);
         var panelIds = target.PanelIds.Where(id => id != panelId).ToList();
         panelIds.Insert(Math.Clamp(index ?? panelIds.Count, 0, panelIds.Count), panelId);
         if (source.Id == tabsId && panelIds.SequenceEqual(target.PanelIds))
             return document;
-        var remaining = source.Id == tabsId ? document.Layout : Detach(document.Layout, panelId);
+        var remaining = source.Id == tabsId || document.Layout is null ? document.Layout : Detach(document.Layout, panelId);
         return remaining is null
             ? document
             : document with { Layout = MapTabs(remaining, tabsId, node => node with { PanelIds = panelIds, ActivePanelId = panelId, Collapsed = false }) };
@@ -150,9 +183,13 @@ public static class PanelWorkspaceEditor
             return document;
         var horizontal = edge is PanelEdge.Left or PanelEdge.Right;
         var added = new PanelTabsNode(
-            PanelWorkspaceCodec.NextTabsId(ListTabs(document.Layout).Select(static tabs => tabs.Id).ToHashSet()), [panelId], panelId);
+            PanelWorkspaceCodec.NextTabsId(ListTabs(document.Layout).Concat(document.Windows.SelectMany(static window => ListTabs(window.Layout))).Select(static tabs => tabs.Id).ToHashSet()),
+            [panelId],
+            panelId);
         var layout = Insert(remaining);
-        return Depth(layout) > PanelWorkspaceCodec.MaxLayoutDepth ? document : document with { Layout = layout };
+        return Depth(layout) > PanelWorkspaceCodec.MaxLayoutDepth
+            ? document
+            : document with { Layout = layout, Windows = WithoutWindow(document.Windows, panelId) };
 
         PanelLayoutNode[] Pair(PanelTabsNode target)
             => edge is PanelEdge.Left or PanelEdge.Top ? [added, target with { Collapsed = false }] : [target with { Collapsed = false }, added];
@@ -210,19 +247,42 @@ public static class PanelWorkspaceEditor
             ? document with { MaximizedPanelId = null }
             : Activate(document, panelId) with { MaximizedPanelId = panelId };
 
+    /// <summary>What is on screen when no panel is maximized.</summary>
+    public static PanelArrangement ArrangementOf(PanelWorkspaceDocument document)
+        => new(
+            document.Windows.SelectMany(static window => ListTabs(window.Layout)).SelectMany(static tabs => tabs.PanelIds)
+                .Aggregate(document.Layout, static (node, panelId) => node is null ? null : Detach(node, panelId)),
+            document.Windows);
+
     /// <summary>
     /// Takes the arrangement a docking control reports after the user drags or resizes. Panels it does
-    /// not place, such as ones floating in their own window, stay in the workspace and reopen docked.
+    /// not dock, such as those in their own window, keep a place in the main layout: their old tab
+    /// group if it is still there, otherwise the first one.
     /// </summary>
-    public static PanelWorkspaceDocument WithArrangement(PanelWorkspaceDocument document, PanelLayoutNode? arrangement)
+    public static PanelWorkspaceDocument WithArrangement(PanelWorkspaceDocument document, PanelArrangement arrangement)
     {
-        if (document.Panels.Count == 0 || arrangement is null)
+        if (document.Panels.Count == 0 || document.Layout is not { } previous || (arrangement.Docked is null && arrangement.Windows.Count == 0))
             return document;
-        var placed = ListTabs(arrangement).SelectMany(static tabs => tabs.PanelIds).ToHashSet();
-        var layout = document.Panels.Where(panel => !placed.Contains(panel.Id))
-            .Aggregate(arrangement, static (node, panel) => PanelWorkspaceCodec.AppendToFirstTabs(node, panel.Id));
-        return Depth(layout) > PanelWorkspaceCodec.MaxLayoutDepth ? document : document with { Layout = layout };
+        // With nothing docked there is no new layout to read, so every panel keeps its last docked place.
+        var layout = arrangement.Docked ?? previous;
+        var placed = ListTabs(layout).SelectMany(static tabs => tabs.PanelIds).ToHashSet();
+        foreach (var panel in document.Panels.Where(panel => !placed.Contains(panel.Id)))
+        {
+            var home = FindTabsOf(previous, panel.Id);
+            var index = home?.PanelIds.ToList().IndexOf(panel.Id) ?? 0;
+            layout = home is not null && ListTabs(layout).Any(tabs => tabs.Id == home.Id)
+                ? MapTabs(layout, home.Id, tabs => tabs with { PanelIds = [.. tabs.PanelIds.Take(index), panel.Id, .. tabs.PanelIds.Skip(index)] })
+                : PanelWorkspaceCodec.AppendToFirstTabs(layout, panel.Id);
+        }
+
+        return arrangement.Windows.Select(static window => window.Layout).Append(layout).Any(static node => Depth(node) > PanelWorkspaceCodec.MaxLayoutDepth)
+            ? document
+            : document with { Layout = layout, Windows = arrangement.Windows };
     }
+
+    private static IReadOnlyList<PanelFloatingWindow> WithoutWindow(IReadOnlyList<PanelFloatingWindow> windows, string panelId)
+        => [.. windows.Select(window => (Window: window, Layout: Detach(window.Layout, panelId)))
+            .Where(static entry => entry.Layout is not null).Select(static entry => entry.Window with { Layout = entry.Layout! })];
 
     // --- Linking and context -------------------------------------------------------------
 

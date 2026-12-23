@@ -91,24 +91,7 @@ internal sealed class FileReconciliationBreakQueueStateStore : IReconciliationBr
         CancellationToken ct)
     {
         // Ordinary and close-scope mutations share one exclusive lock file.
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    _mutationLockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(25), ct).ConfigureAwait(false);
-            }
-        }
+        return await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
     }
 
     public object? AttachCommittedState(object? stamp, ReconciliationBreakQueueRepository.RepositoryState state) => stamp;

@@ -57,8 +57,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
 
-        var repositoryScope = new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
-        var run = await GetVisibleRunAsync(runId, repositoryScope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -71,7 +70,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         StrategyRunEntry? research;
         if (!string.IsNullOrWhiteSpace(researchRunId))
         {
-            research = await GetVisibleRunAsync(researchRunId, repositoryScope, ct).ConfigureAwait(false);
+            research = await repository.GetVisibleRunAsync(researchRunId, scope, ct).ConfigureAwait(false);
             if (research is null)
                 return null;
             if (research.RunType != RunType.Backtest)
@@ -82,7 +81,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         }
         else
         {
-            research = await FindResearchParentAsync(run, repositoryScope, ct).ConfigureAwait(false);
+            research = await FindResearchParentAsync(run, scope, ct).ConfigureAwait(false);
             if (research is null)
             {
                 return Unavailable(run, null, Tokens.StatusNoResearchRun,
@@ -440,14 +439,14 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
 
     private async Task<StrategyRunEntry?> FindResearchParentAsync(
         StrategyRunEntry run,
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         CancellationToken ct)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal) { run.RunId };
         var parentId = run.ParentRunId;
         for (var depth = 0; depth < MaxLineageDepth && !string.IsNullOrWhiteSpace(parentId) && seen.Add(parentId); depth++)
         {
-            var parent = await GetVisibleRunAsync(parentId, scope, ct).ConfigureAwait(false);
+            var parent = await repository.GetVisibleRunAsync(parentId, scope, ct).ConfigureAwait(false);
             if (parent is null)
                 return null;
             if (parent.RunType == RunType.Backtest)
@@ -456,15 +455,6 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         }
 
         return null;
-    }
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(
-        string runId,
-        StrategyRunRepositoryScope scope,
-        CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null && StrategyRunRepositoryVisibility.IsVisible(run, scope) ? run : null;
     }
 
     private static StrategyRunResearchComparisonDto Unavailable(

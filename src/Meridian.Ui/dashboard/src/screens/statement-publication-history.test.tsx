@@ -38,3 +38,47 @@ describe("bank statement recovery", () => {
       expect(screen.queryByText("Retryable")).not.toBeInTheDocument();
     });
 });
+
+describe("retained statement comparisons", () => {
+  const prior = { ...staged, status: "Published" as const, receiptId: "prior", batchId: "original", closingBalance: "9007199254740993.10" };
+  const later = { ...prior, revision: 2, runId: "later", receiptId: "corrected", batchId: "replacement",
+    replacesBatchId: prior.batchId, profileVersion: 2, sourceDigest: "new-digest", closingBalance: "9007199254740993.01" };
+
+  async function compare(other: StatementDelivery) {
+    const records = [other, prior];
+    const original = structuredClone(records);
+    const retry = vi.fn();
+    const view = render(<StatementPublicationHistory accountId="bank" service={{ list: vi.fn().mockResolvedValue(records), retry }} />);
+    fireEvent.click(screen.getByText("Load bank statement history"));
+    fireEvent.click(await screen.findByText(/Rev 1/));
+    fireEvent.click(screen.getByRole("button", { name: "Compare revisions" }));
+    fireEvent.click(screen.getByText(/Rev 2/));
+    expect(records).toEqual(original);
+    expect(retry).not.toHaveBeenCalled();
+    return view;
+  }
+
+  it("compares retained metadata in revision order without overwriting either delivery", async () => {
+    const { container, rerender } = await compare(later);
+    const table = screen.getByRole("table", { name: "Retained statement metadata" });
+    expect(table).toHaveTextContent("Prior · Rev 1Later · Rev 2");
+    expect(table).toHaveTextContent("new-digest");
+    expect(screen.getByText("Closing balance change · -0.09 USD")).toBeVisible();
+    expect(screen.getByText(/Row differences unavailable/)).toBeVisible();
+    expect((await axe(container)).violations).toEqual([]);
+    rerender(<StatementPublicationHistory accountId="other" />);
+    expect(screen.queryByText("new-digest")).not.toBeInTheDocument();
+  });
+
+  it.each([{ currency: "EUR" }, { statementDate: "2026-02-28" }, { status: "Conflict" as const }, { batchId: "original" }])(
+    "refuses incompatible or unconfirmed deliveries %o", async change => {
+      await compare({ ...later, ...change });
+      expect(screen.getByText(/Incompatible statements/)).toBeVisible();
+      expect(screen.queryByText(/Closing balance change/)).not.toBeInTheDocument();
+    });
+
+  it("never subtracts an absent balance from a retained amount", async () => {
+    await compare({ ...later, closingBalance: null });
+    expect(screen.getByText("Closing balance change · Not available")).toBeVisible();
+  });
+});

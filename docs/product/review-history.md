@@ -56,6 +56,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Recurring Opportunity Review (2026-12-23)](reviews/recurring-opportunity-review-2026-12-23.md) checks the 2026-12-03 recommendations against current code, ranks four new findings from rarely changed projects led by the live-promotion gate accepting untraceable walk-forward evidence, and repeats the shared decision-record proposal with new evidence. Changes no roadmap status.
 - [Replaying a past period on current holdings (2026-12-23)](reviews/holdings-period-replay-2026-12-23.md) compares the three loss studies, ranks 26 opportunities and records why the period replay was built. Changes no roadmap status.
 - [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.

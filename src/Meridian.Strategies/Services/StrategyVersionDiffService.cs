@@ -35,8 +35,7 @@ public sealed class StrategyVersionDiffService(
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
 
-        var repositoryScope = new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
-        var run = await GetVisibleRunAsync(runId, repositoryScope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -50,7 +49,7 @@ public sealed class StrategyVersionDiffService(
 
         if (!string.IsNullOrWhiteSpace(againstRunId))
         {
-            var other = await GetVisibleRunAsync(againstRunId, repositoryScope, ct).ConfigureAwait(false);
+            var other = await repository.GetVisibleRunAsync(againstRunId, scope, ct).ConfigureAwait(false);
             if (other is null)
                 return null;
 
@@ -62,7 +61,7 @@ public sealed class StrategyVersionDiffService(
         }
 
         if (baseArtifact.Route != StrategyAuthoringRoute.Designer || baseArtifact.DesignerDocument is null ||
-            designs is null || !StrategyRunRepositoryVisibility.TryCreateScopeKey(repositoryScope, out _) ||
+            designs is null || !StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out _) ||
             run.ParameterSet is not { } parameters ||
             !parameters.TryGetValue(DesignerDocumentLiveSource.DesignerDocumentParameterKey, out var documentId))
         {
@@ -70,7 +69,7 @@ public sealed class StrategyVersionDiffService(
                 "Choose a second run of this strategy to compare versions. Only saved Designer strategies have a current design to compare against.");
         }
 
-        var draft = await designs.GetAsync(repositoryScope, documentId, revision: null, ct).ConfigureAwait(false);
+        var draft = await designs.GetAsync(scope, documentId, revision: null, ct).ConfigureAwait(false);
         if (draft is null)
         {
             return Unavailable(run, StrategyVersionDiffTokens.StatusNoComparison, baseLabel, CurrentDraftLabel,
@@ -129,13 +128,6 @@ public sealed class StrategyVersionDiffService(
         StrategyRunEntry run, string status, string baseLabel, string targetLabel, string summary) =>
         new(run.RunId, status, run.StrategyArtifactId, baseLabel, null, targetLabel, null,
             IsIdentical: false, ApprovalReusable: false, summary, []);
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(
-        string runId, StrategyRunRepositoryScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null && StrategyRunRepositoryVisibility.IsVisible(run, scope) ? run : null;
-    }
 
     private async Task<StrategyArtifact?> GetArtifactAsync(StrategyRunEntry run, CancellationToken ct) =>
         StrategyArtifact.IsValidId(run.StrategyArtifactId)

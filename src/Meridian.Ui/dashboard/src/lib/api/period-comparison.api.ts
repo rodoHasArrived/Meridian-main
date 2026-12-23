@@ -2,6 +2,7 @@
 // one shape (PeriodComparisonDto in Meridian.Contracts): a status, the two windows compared, lines with
 // current, prior, change and change %, and notes on what the figures include. Amounts arrive as JSON
 // numbers or decimal strings; they are kept as decimal text so the variance columns format them exactly.
+import { isIsoDate } from "@/lib/reporting-periods";
 import { getJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
@@ -82,7 +83,7 @@ interface FundAccountHeadline {
   currency: string;
   amount: number | null;
   unavailableReason: string | null;
-  observations: { asOfDate: string }[];
+  observations: { asOfDate: string; accountId: string; snapshotId: string; source: string }[];
 }
 
 export async function getFundAccountHeadline(fundProfileId: string, options: ApiRequestOptions = {}) {
@@ -91,7 +92,7 @@ export async function getFundAccountHeadline(fundProfileId: string, options: Api
     { ...options, allowDevelopmentFallback: false }
   );
   const headline = result?.workspace?.accountHeadline;
-  return headline?.interpretationVersion === 1 && headline.fundProfileId.toLowerCase() === fundProfileId.toLowerCase()
+  return headline?.interpretationVersion === 1 && Array.isArray(headline.observations) && headline.fundProfileId?.toLowerCase() === fundProfileId.toLowerCase()
     ? headline
     : null;
 }
@@ -99,7 +100,14 @@ export async function getFundAccountHeadline(fundProfileId: string, options: Api
 /** Ledger NAV now against NAV at a prior date (default: the end of the previous month). */
 export async function getNavComparison(query: { fundProfileId: string; asOf?: string | null; baselineAsOf?: string | null; currency?: string | null }, options: ApiRequestOptions = {}) {
   const raw = await getJson<RawComparison>(withQuery(UI_API_ROUTES.FundStructureNavComparison, query), { ...options, allowDevelopmentFallback: false });
-  return normalizePeriodComparison(raw);
+  const comparison = normalizePeriodComparison(raw);
+  if (comparison.status === "Ready" && (!comparison.baseline || !isIsoDate(comparison.current.end)
+      || !isIsoDate(comparison.baseline.end) || comparison.baseline.end >= comparison.current.end
+      || (query.baselineAsOf && comparison.baseline.end !== query.baselineAsOf.slice(0, 10))
+      || (query.currency && comparison.currency !== query.currency))) {
+    throw new Error("The ledger comparison does not match the requested periods or currency.");
+  }
+  return comparison;
 }
 
 /** A run's per-symbol P&L for the month containing `periodEnd` (default: its last day) against the month before. */
@@ -159,6 +167,10 @@ export async function getNavTrend(query: { fundProfileId: string; months?: numbe
     asOf: query.asOf ?? null
   }), { ...options, allowDevelopmentFallback: false });
   if (!raw || !Array.isArray(raw.points) || !Array.isArray(raw.notes)) throw new Error("The NAV trend response is not recognised.");
+  if (raw.fundProfileId?.toLowerCase() !== query.fundProfileId.toLowerCase()
+      || raw.points.some((point, i) => !isIsoDate(point.asOf) || (i > 0 && point.asOf <= raw.points[i - 1]!.asOf))) {
+    throw new Error("The NAV trend does not match the fund or its dates are ambiguous.");
+  }
   return {
     ...raw,
     points: raw.points.map((point) => ({
