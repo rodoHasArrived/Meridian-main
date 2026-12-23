@@ -1,0 +1,195 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Application.ProviderRouting;
+using Meridian.Application.UI;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
+using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
+using Meridian.ProviderSdk;
+using Meridian.Storage.Integrations;
+using Xunit;
+using ManifestConnection = Meridian.Contracts.Integrations.ProviderConnectionDto;
+
+namespace Meridian.Tests.Application.ProviderRouting;
+
+/// <summary>
+/// A bank or custodian set up through an integration manifest appears in the same reports as a
+/// routed connection, in the same capability words, without ever reading as routable.
+/// </summary>
+public sealed class ManifestConnectionReportTests : IDisposable
+{
+    private const string Tenant = "tenant-a";
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-manifest-reports-{Guid.NewGuid():N}");
+    private readonly FileProviderIntegrationManifestStore _manifests;
+
+    public ManifestConnectionReportTests()
+    {
+        Directory.CreateDirectory(_root);
+        _manifests = new(_root);
+    }
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    // Every name is decided here on purpose: a new manifest capability fails this test until it is
+    // given a canonical kind or recorded as having none.
+    [Fact]
+    public void EveryManifestCapability_HasACanonicalKind_OrIsRecordedAsHavingNone()
+    {
+        var expected = new Dictionary<ProviderCapabilityKindDto, ProviderCapabilityKind?>
+        {
+            [ProviderCapabilityKindDto.Accounts] = null,
+            [ProviderCapabilityKindDto.Balances] = ProviderCapabilityKind.AccountBalances,
+            [ProviderCapabilityKindDto.Positions] = ProviderCapabilityKind.AccountPositions,
+            [ProviderCapabilityKindDto.Holdings] = ProviderCapabilityKind.AccountPositions,
+            [ProviderCapabilityKindDto.Transactions] = ProviderCapabilityKind.CashTransactions,
+            [ProviderCapabilityKindDto.TaxLots] = ProviderCapabilityKind.TaxLots,
+            [ProviderCapabilityKindDto.SecurityReferenceData] = ProviderCapabilityKind.ReferenceData,
+            [ProviderCapabilityKindDto.MarketPrices] = null,
+            [ProviderCapabilityKindDto.CorporateActions] = ProviderCapabilityKind.CorporateActions,
+            [ProviderCapabilityKindDto.Documents] = ProviderCapabilityKind.Documents,
+            [ProviderCapabilityKindDto.Alerts] = null,
+            [ProviderCapabilityKindDto.Events] = null,
+            [ProviderCapabilityKindDto.OrderPreview] = ProviderCapabilityKind.OrderPreview,
+            [ProviderCapabilityKindDto.OrderPlacement] = ProviderCapabilityKind.OrderExecution,
+            [ProviderCapabilityKindDto.OrderCancellation] = ProviderCapabilityKind.OrderCancellation,
+            [ProviderCapabilityKindDto.OrderStatus] = ProviderCapabilityKind.OrderStatus,
+            [ProviderCapabilityKindDto.Executions] = ProviderCapabilityKind.ExecutionHistory
+        };
+
+        Enum.GetValues<ProviderCapabilityKindDto>().ToDictionary(name => name, IntegrationCapabilityMap.ToCanonical)
+            .Should().BeEquivalentTo(expected);
+    }
+
+    // The new kinds must not change what an existing connection offers.
+    [Theory]
+    [InlineData(ProviderCapabilityKind.TaxLots)]
+    [InlineData(ProviderCapabilityKind.Documents)]
+    [InlineData(ProviderCapabilityKind.OrderPreview)]
+    [InlineData(ProviderCapabilityKind.OrderCancellation)]
+    [InlineData(ProviderCapabilityKind.OrderStatus)]
+    public void NewKinds_AreNotAssumedForAnyConnectionType(ProviderCapabilityKind capability)
+    {
+        foreach (var type in Enum.GetValues<ProviderConnectionType>())
+        {
+            var connection = new ProviderConnectionConfig("c", "some-family", "c", type, ProviderConnectionMode.Live, TenantId: Tenant);
+            ProviderConnectionCapabilitySupport.Evaluate(connection, adapter: null, capability).IsSupported.Should().BeFalse($"{type}");
+        }
+
+        ProviderSafetyModes.IsAccountCapability(capability).Should().BeTrue();
+        ProviderConnectionCapabilitySupport.IsInstructionCapability(capability)
+            .Should().Be(capability is ProviderCapabilityKind.OrderCancellation);
+    }
+
+    [Fact]
+    public async Task ManifestBank_AppearsInBothReports_InCanonicalWords_AndIsNeverRouted()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var store = await ConfigAsync();
+
+        var report = (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+        report.Source.Should().Be("IntegrationManifest");
+        report.Capabilities.Select(row => row.Capability).Should().Equal("AccountBalances", "AccountPositions");
+        report.Capabilities.Should().OnlyContain(row => row.State == "NotRouted" && row.Support == "DeclaredByManifest" && row.EnabledBindingCount == 0);
+        report.Capabilities[1].DeclaredBy.Should().Contain("Positions, Holdings");
+        report.Notes.Should().Contain(note => note.Contains("Accounts, MarketPrices"));
+        (report.ConnectionType, report.ConnectionMode, report.ProductionReady).Should().Be(("NotStated", "NotStated", false));
+
+        var institution = (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+        institution.InstitutionStated.Should().BeFalse("a manifest names a provider, not an institution");
+        institution.Connections.Should().ContainSingle(row => row.ConnectionId == "bank" && row.Source == "IntegrationManifest");
+        institution.Capabilities.Single(row => row.Capability == "AccountBalances").Sources
+            .Should().ContainSingle(source => source.State == "NotRouted" && source.Source == "IntegrationManifest");
+        institution.Notes.Should().Contain(ProviderInstitutionRelationshipService.ManifestNote);
+    }
+
+    [Fact]
+    public async Task ManifestConnections_LeaveRoutedConnectionsAndTheirInstitutionsUnchanged()
+    {
+        var store = await ConfigAsync(Broker("desk", "Broker One"));
+        var before = JsonSerializer.Serialize((await Capabilities(store).GetReportsForTenantAsync(Tenant)).Single());
+        var institutionBefore = JsonSerializer.Serialize((await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Single());
+        await SaveManifestConnectionAsync(Bank());
+
+        JsonSerializer.Serialize((await Capabilities(store).GetReportsForTenantAsync(Tenant)).Single(row => row.Source is null)).Should().Be(before);
+        var institutions = await Institutions(store).GetRelationshipsForTenantAsync(Tenant);
+        institutions.Should().HaveCount(2);
+        JsonSerializer.Serialize(institutions[0]).Should().Be(institutionBefore);
+    }
+
+    [Fact]
+    public async Task OtherTenantsAndUnownedManifestConnections_AreNotReported()
+    {
+        await _manifests.ForTenant("tenant-b").SaveConnectionAsync(Bank());
+        await _manifests.SaveConnectionAsync(Bank() with { ConnectionId = "unowned" });
+        var store = await ConfigAsync();
+
+        (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().BeEmpty();
+        (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().BeEmpty();
+    }
+
+    // Connection identifiers are chosen separately in the two places, so they can be equal.
+    [Fact]
+    public async Task SameIdentifierOnBothKinds_AccountEvidenceStaysWithTheRoutedConnection()
+    {
+        await SaveManifestConnectionAsync(Bank() with { ConnectionId = "desk", ProviderId = "broker-family" });
+        var store = await ConfigAsync(Broker("desk", null));
+        var reports = await Capabilities(store).GetReportsForTenantAsync(Tenant);
+        var now = DateTimeOffset.Parse("2026-12-23T12:00:00Z");
+        var state = new BrokerReportedAccountStateDto(Guid.NewGuid(), "broker-family", "ACC-1", "desk", now, now, "ACTIVE", null,
+            TradingBlocked: false, AccountBlocked: false, TransfersBlocked: false, ShortingEnabled: null, OptionsApprovedLevel: null,
+            OptionsTradingLevel: null, Restrictions: [], Currency: "USD", Cash: 1m, Equity: 1m, BuyingPower: 1m, MarginDebit: null,
+            MaintenanceMargin: null, ExcessLiquidity: null, IsComplete: true, CompletenessIssues: []);
+
+        var entitlements = ProviderConnectionEntitlementReportBuilder.Build(reports, [state], now, TimeSpan.FromHours(1));
+
+        entitlements.Single(row => row.Source is null).Accounts.Should().ContainSingle();
+        var manifest = entitlements.Single(row => row.Source == "IntegrationManifest");
+        manifest.Accounts.Should().BeEmpty();
+        manifest.UnmatchedAccounts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UnreadableManifestRecord_IsSaid_AndTheRoutedReportsStillLoad()
+    {
+        await SaveManifestConnectionAsync(Bank());
+        var file = Directory.EnumerateFiles(_root, "*.json", SearchOption.AllDirectories).Single(path => path.Contains("connections"));
+        await File.WriteAllTextAsync(file, "{ not json");
+        var store = await ConfigAsync(Broker("desk", "Broker One"));
+
+        (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle()
+            .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
+        (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle()
+            .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
+    }
+
+    private static ManifestConnection Bank() => new("bank", "first-bank", "manifest-first-bank", "First Bank operating", "production",
+        ProviderIntegrationActivationStateDto.Active, "vault://first-bank",
+        [
+            ProviderCapabilityKindDto.Accounts, ProviderCapabilityKindDto.Balances, ProviderCapabilityKindDto.Positions,
+            ProviderCapabilityKindDto.Holdings, ProviderCapabilityKindDto.MarketPrices
+        ],
+        "operator", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
+
+    private static ProviderConnectionConfig Broker(string id, string? institution) => new(id, "broker-family", id,
+        ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly, InstitutionId: institution, ExternalAccountId: "ACC-1", TenantId: Tenant);
+
+    private Task SaveManifestConnectionAsync(ManifestConnection connection) => _manifests.ForTenant(Tenant).SaveConnectionAsync(connection);
+
+    private ProviderConnectionCapabilityService Capabilities(ConfigStore store) => new(store, new NoFamilies(), manifests: _manifests);
+
+    private ProviderInstitutionRelationshipService Institutions(ConfigStore store) => new(store, new NoFamilies(), manifests: _manifests);
+
+    private async Task<ConfigStore> ConfigAsync(params ProviderConnectionConfig[] connections)
+    {
+        var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
+        await store.SaveAsync(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: connections)));
+        return store;
+    }
+
+    private sealed class NoFamilies : IProviderFamilyCatalogService
+    {
+        public IReadOnlyList<IProviderFamilyAdapter> GetFamilies() => [];
+        public IProviderFamilyAdapter? GetFamily(string providerFamilyId) => null;
+    }
+}

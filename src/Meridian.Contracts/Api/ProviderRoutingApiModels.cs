@@ -247,7 +247,15 @@ public sealed record ProviderConnectionCapabilityReportDto(
     ProviderConnectionCertificationSummaryDto? Certification,
     IReadOnlyList<ProviderConnectionCapabilityRowDto> Capabilities,
     IReadOnlyList<string> Notes,
-    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null);
+    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null)
+{
+    /// <summary>
+    /// <c>IntegrationManifest</c> for a connection set up through an integration manifest, which the
+    /// router never selects; null for a routed connection. The two kinds are identified separately,
+    /// so the same <c>ConnectionId</c> on each does not mean one connection.
+    /// </summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>
 /// Whether the adapter this host is running for one path acts for a connection. The host runs one
@@ -281,11 +289,13 @@ public sealed record ProviderConnectionCertificationSummaryDto(
 /// <param name="Capability">The <c>ProviderCapabilityKind</c> name.</param>
 /// <param name="Support">
 /// <c>DeclaredByAdapter</c>, <c>AssumedFromConnectionType</c>, <c>NotSupported</c>,
-/// <c>NotRequestedByTemplate</c> or <c>RefusedByConnectionMode</c>.
+/// <c>NotRequestedByTemplate</c>, <c>RefusedByConnectionMode</c> or, for a connection set up through
+/// an integration manifest, <c>DeclaredByManifest</c>.
 /// </param>
 /// <param name="State">
 /// <c>Configured</c> (the router would consider it), <c>NotBound</c>, <c>BlockedByConnectionMode</c>, <c>NeedsAccountScopedBinding</c>,
-/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c> or <c>BoundButNotSupported</c>. For settlement, margin and
+/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c>, <c>BoundButNotSupported</c> or <c>NotRouted</c>
+/// (a manifest connection, which the router never selects). For settlement, margin and
 /// stock borrow without a binding: <c>ReportedOnly</c> (read with the account; nothing is routed by it) or
 /// <c>NotOffered</c> (the provider's adapters do not read it).
 /// </param>
@@ -340,6 +350,9 @@ public sealed record ProviderConnectionEntitlementReportDto(
 {
     /// <summary>The age, in minutes, beyond which an account report is marked stale. Zero when the report predates the limit being stated.</summary>
     public int StaleAfterMinutes { get; init; }
+
+    /// <summary>As <see cref="ProviderConnectionCapabilityReportDto.Source"/>.</summary>
+    public string? Source { get; init; }
 }
 
 /// <summary>
@@ -466,7 +479,13 @@ public sealed record ProviderInstitutionConnectionDto(
     string? ExternalAccountId,
     string? CredentialEnvironment,
     string? StatedInstitution = null,
-    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null);
+    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null)
+{
+    /// <summary>
+    /// As <see cref="ProviderConnectionCapabilityReportDto.Source"/>.
+    /// </summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>
 /// One external account at the institution in one environment, and the connections that reach it.
@@ -496,7 +515,11 @@ public sealed record ProviderInstitutionCapabilitySourceDto(
     string ConnectionId,
     string? ExternalAccountId,
     string Support,
-    string State);
+    string State)
+{
+    /// <summary>As <see cref="ProviderConnectionCapabilityReportDto.Source"/>.</summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>
 /// What the routing policy decides about one backup listed on a binding whose primary is at this

@@ -73,7 +73,8 @@ public static class ProviderConnectionEntitlementReportBuilder
         return capabilityReports
             .Select(report => BuildOne(
                 report,
-                statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
+                // Account sync names routed connections. A manifest connection with the same identifier is another connection.
+                report.Source is null && statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
                 generatedAt,
                 staleAfter))
             .ToArray();
@@ -148,7 +149,8 @@ public static class ProviderConnectionEntitlementReportBuilder
             capabilities,
             notes)
         {
-            StaleAfterMinutes = limitMinutes
+            StaleAfterMinutes = limitMinutes,
+            Source = report.Source
         };
     }
 

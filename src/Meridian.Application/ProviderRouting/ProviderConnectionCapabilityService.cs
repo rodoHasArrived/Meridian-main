@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
 
@@ -31,21 +32,24 @@ public sealed class ProviderConnectionCapabilityService
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
     private readonly ProviderConnectionRuntimeService? _runtime;
+    private readonly IProviderIntegrationManifestStore? _manifests;
 
     public ProviderConnectionCapabilityService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
         TimeProvider? timeProvider = null,
-        ProviderConnectionRuntimeService? runtime = null)
+        ProviderConnectionRuntimeService? runtime = null,
+        IProviderIntegrationManifestStore? manifests = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
         _runtime = runtime;
+        _manifests = manifests;
     }
 
-    /// <summary>Reports every connection retained for the authorized tenant.</summary>
-    public Task<IReadOnlyList<ProviderConnectionCapabilityReportDto>> GetReportsForTenantAsync(
+    /// <summary>Reports every connection retained for the authorized tenant, routed or set up through an integration manifest.</summary>
+    public async Task<IReadOnlyList<ProviderConnectionCapabilityReportDto>> GetReportsForTenantAsync(
         string tenantId,
         CancellationToken ct = default)
     {
@@ -63,8 +67,9 @@ public sealed class ProviderConnectionCapabilityService
             .Select(group => group.Single())
             .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
             .ToArray();
-        if (connections.Length == 0)
-            return Task.FromResult<IReadOnlyList<ProviderConnectionCapabilityReportDto>>([]);
+        var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, ct).ConfigureAwait(false);
+        if (connections.Length == 0 && manifests is not { Count: > 0 })
+            return [];
 
         var bindings = ProviderRoutingConfigExtensions.GetEffectiveBindings(cfg)
             .Where(binding => binding.Enabled)
@@ -97,10 +102,12 @@ public sealed class ProviderConnectionCapabilityService
                     with
                 { Runtime = _runtime?.Describe(cfg, connection) };
             })
+            .Select(report => manifests is null ? report with { Notes = [.. report.Notes, ManifestConnectionReports.UnreadableNote] } : report)
+            .Concat((manifests ?? []).Select(connection => ManifestConnectionReports.Build(connection, policies, configuredPolicies)))
             .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
             .ToArray();
-        return Task.FromResult<IReadOnlyList<ProviderConnectionCapabilityReportDto>>(reports);
+        return reports;
     }
 
     internal static ProviderConnectionCapabilityReportDto BuildReport(

@@ -52,7 +52,7 @@ public static class ProviderConnectionCapabilitySupport
     /// type says. This governs routing only; it is not the order gateway's own control.
     /// </summary>
     public static bool IsInstructionCapability(ProviderCapabilityKind capability)
-        => capability is ProviderCapabilityKind.OrderExecution;
+        => capability is ProviderCapabilityKind.OrderExecution or ProviderCapabilityKind.OrderCancellation;
 
     /// <summary>True when the connection's mode allows instructions to be sent to the institution.</summary>
     public static bool ModeAllowsInstructions(ProviderConnectionMode mode)
