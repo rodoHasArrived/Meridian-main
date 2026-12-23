@@ -173,7 +173,7 @@ public sealed class SetupPriceHistoryTests
         await StoredBars.WriteScheduledBackfillAsync(root, "SPY", DataGranularity.Weekly);
 
         SetupPriceHistoryInspector.Inspect(root).State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
-        (await RunAsync(root)).Error.Should().NotBeNull();
+        (await RunAsync(root)).Error.Should().StartWith("No stored daily bars for SPY");
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class SetupPriceHistoryTests
 
         history.State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
         history.UnreplayableSymbols.Should().Equal("SPY");
-        (await RunAsync(root)).Error.Should().NotBeNull("the engine reads only the SPY folder once it exists");
+        (await RunAsync(root)).Error.Should().StartWith("No stored daily bars for SPY", "the engine reads only the SPY folder once it exists");
     }
 
     /// <summary>

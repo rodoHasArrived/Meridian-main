@@ -582,7 +582,7 @@ replayed twice: orders can fill against either copy and the copy read last sets 
 backtest now says so, per instrument, with the number of repeated sessions.
 Copies of a session with the same source, prices, volume and price basis (two backfills of the same
 days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
-says how many.
+says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and

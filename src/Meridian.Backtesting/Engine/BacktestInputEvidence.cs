@@ -40,10 +40,17 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     public IReadOnlyList<string> ExclusionWarnings => _exclusions;
 
     private readonly List<string> _exclusions = [];
+    private readonly SortedSet<string> _excludedSymbols = new(StringComparer.OrdinalIgnoreCase);
 
-    public void RecordExcluded(IEnumerable<NonDailyBarExclusion> exclusions) =>
-        _exclusions.AddRange(exclusions.Select(static row => FormattableString.Invariant(
-            $"{row.Bars} {row.Granularity.ToDisplayName()} bars stored for {row.Symbol} were left out: the replay reads daily bars.")));
+    public void RecordExcluded(IEnumerable<NonDailyBarExclusion> exclusions)
+    {
+        foreach (var row in exclusions)
+        {
+            _excludedSymbols.Add(row.Symbol);
+            _exclusions.Add(FormattableString.Invariant(
+                $"{row.Bars} {row.Granularity.ToDisplayName()} bars stored for {row.Symbol} were left out: the replay reads daily bars."));
+        }
+    }
 
     public async IAsyncEnumerable<MarketEvent> VerifyAsync(
         IAsyncEnumerable<MarketEvent> events, [EnumeratorCancellation] CancellationToken ct)
@@ -265,7 +272,8 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 ? _sourceCounts.OrderBy(static item => item.Key.Symbol, StringComparer.Ordinal)
                     .ThenBy(static item => item.Key.Source, StringComparer.Ordinal)
                     .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray()
-                : null
+                : null,
+            NonDailyBarSymbols = _excludedSymbols.ToArray()
         };
     }
 
