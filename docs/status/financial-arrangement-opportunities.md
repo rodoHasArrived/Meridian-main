@@ -668,6 +668,31 @@ Scores use the same eight criteria as the previous runs.
 
 **Next batch:** retain a recorded history in evidence and let the terms in force be saved, then dated floor and cap changes.
 
+### Follow-on: the form states nearly every saved term
+
+A second session worked from the same baseline and independently built the event fees, the cancellation amendment and reopening above. That work was dropped in favor of this branch. Its unmodified test model was run against this branch instead: a day-by-day Python model of an irregular Actual/360 facility with three draws, two cancellations and five fees matched all 29 lines.
+
+**Decision.** Close the gap that run left in the form. Reopening is only as useful as the set of terms the form can state, and a bond with an exit fee, a second call date or a rate change could be calculated but not edited. Opportunity 13 above is included.
+
+| Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- |
+| Author periodic, exit and fixed fees (loan structurers) | Rows limited to the charges a template calculates | Selected |
+| Author several calls, puts and dated rate changes (bond analysts) | The existing repeating-row component | Selected |
+| Edit reproduced evidence terms (reviewers) | One action on verified evidence | Selected |
+| Edit a copy of a compared or solved arrangement (structurers) | One action per alternative | Selected |
+| Author calendars (operators) | Picker over installed calendars | Next: needs a calendar list route |
+| Name the prepayment fee (loan structurers) | One field | Deferred: no reported need |
+
+| Component | Browser authoring before | Browser authoring now |
+| --- | --- | --- |
+| Periodic and exit fees, fixed upfront fees | Hidden | Demonstrated |
+| Event fees | Demonstrated (percent only) | Demonstrated |
+| Several calls or puts | One of each | Demonstrated |
+| Dated fixed-rate changes | Hidden | Demonstrated |
+| Declared calendars | Hidden | Hidden (named when a file is opened) |
+
+No calculation, contract or route changed.
+
 ### Second part of this run: remaining amendments, and value, risk, treasury and accounting
 
 The owner asked for the items listed above as unsupported. They were built on existing owners, not on new engines.

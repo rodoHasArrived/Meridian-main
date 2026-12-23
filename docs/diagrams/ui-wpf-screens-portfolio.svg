@@ -8,311 +8,311 @@
  viewBox="0.00 0.00 1093.00 1252.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(28.8 1222.8)">
 <title>WpfPortfolioScreens</title>
-<polygon fill="#0f172a" stroke="none" points="-28.8,28.8 -28.8,-1222.8 1063.72,-1222.8 1063.72,28.8 -28.8,28.8"/>
-<text xml:space="preserve" text-anchor="middle" x="517.46" y="-1172" font-family="Segoe UI" font-size="20.00">Meridian WPF Portfolio screens</text>
-<text xml:space="preserve" text-anchor="middle" x="517.46" y="-1148" font-family="Segoe UI" font-size="20.00">(auto&#45;generated from live shell registry)</text>
+<polygon fill="#0f172a" stroke="none" points="-28.8,28.8 -28.8,-1222.8 1064.51,-1222.8 1064.51,28.8 -28.8,28.8"/>
+<text xml:space="preserve" text-anchor="middle" x="517.85" y="-1172" font-family="Segoe UI" font-size="20.00">Meridian WPF Portfolio screens</text>
+<text xml:space="preserve" text-anchor="middle" x="517.85" y="-1148" font-family="Segoe UI" font-size="20.00">(auto&#45;generated from live shell registry)</text>
 <g id="clust1" class="cluster">
 <title>cluster_section_1</title>
-<path fill="#0f172a" stroke="#334155" d="M392.75,-941C392.75,-941 997.04,-941 997.04,-941 1003.04,-941 1009.04,-947 1009.04,-953 1009.04,-953 1009.04,-1118 1009.04,-1118 1009.04,-1124 1003.04,-1130 997.04,-1130 997.04,-1130 392.75,-1130 392.75,-1130 386.75,-1130 380.75,-1124 380.75,-1118 380.75,-1118 380.75,-953 380.75,-953 380.75,-947 386.75,-941 392.75,-941"/>
-<text xml:space="preserve" text-anchor="middle" x="694.89" y="-1108" font-family="Segoe UI" font-size="20.00">Specialty</text>
+<path fill="#0f172a" stroke="#334155" d="M393.54,-941C393.54,-941 997.82,-941 997.82,-941 1003.82,-941 1009.82,-947 1009.82,-953 1009.82,-953 1009.82,-1118 1009.82,-1118 1009.82,-1124 1003.82,-1130 997.82,-1130 997.82,-1130 393.54,-1130 393.54,-1130 387.54,-1130 381.54,-1124 381.54,-1118 381.54,-1118 381.54,-953 381.54,-953 381.54,-947 387.54,-941 393.54,-941"/>
+<text xml:space="preserve" text-anchor="middle" x="695.68" y="-1108" font-family="Segoe UI" font-size="20.00">Specialty</text>
 </g>
 <g id="clust2" class="cluster">
 <title>cluster_section_2</title>
-<path fill="#0f172a" stroke="#334155" d="M569.31,-827C569.31,-827 1003.66,-827 1003.66,-827 1009.66,-827 1015.66,-833 1015.66,-839 1015.66,-839 1015.66,-921 1015.66,-921 1015.66,-927 1009.66,-933 1003.66,-933 1003.66,-933 569.31,-933 569.31,-933 563.31,-933 557.31,-927 557.31,-921 557.31,-921 557.31,-839 557.31,-839 557.31,-833 563.31,-827 569.31,-827"/>
-<text xml:space="preserve" text-anchor="middle" x="786.49" y="-911" font-family="Segoe UI" font-size="20.00">Launchpad</text>
+<path fill="#0f172a" stroke="#334155" d="M570.1,-827C570.1,-827 1004.44,-827 1004.44,-827 1010.44,-827 1016.44,-833 1016.44,-839 1016.44,-839 1016.44,-921 1016.44,-921 1016.44,-927 1010.44,-933 1004.44,-933 1004.44,-933 570.1,-933 570.1,-933 564.1,-933 558.1,-927 558.1,-921 558.1,-921 558.1,-839 558.1,-839 558.1,-833 564.1,-827 570.1,-827"/>
+<text xml:space="preserve" text-anchor="middle" x="787.27" y="-911" font-family="Segoe UI" font-size="20.00">Launchpad</text>
 </g>
 <g id="clust3" class="cluster">
 <title>cluster_section_3</title>
-<path fill="#0f172a" stroke="#334155" d="M573.97,-630C573.97,-630 1001.7,-630 1001.7,-630 1007.7,-630 1013.7,-636 1013.7,-642 1013.7,-642 1013.7,-807 1013.7,-807 1013.7,-813 1007.7,-819 1001.7,-819 1001.7,-819 573.97,-819 573.97,-819 567.97,-819 561.97,-813 561.97,-807 561.97,-807 561.97,-642 561.97,-642 561.97,-636 567.97,-630 573.97,-630"/>
-<text xml:space="preserve" text-anchor="middle" x="787.84" y="-797" font-family="Segoe UI" font-size="20.00">Accounts</text>
+<path fill="#0f172a" stroke="#334155" d="M574.76,-630C574.76,-630 1002.49,-630 1002.49,-630 1008.49,-630 1014.49,-636 1014.49,-642 1014.49,-642 1014.49,-807 1014.49,-807 1014.49,-813 1008.49,-819 1002.49,-819 1002.49,-819 574.76,-819 574.76,-819 568.76,-819 562.76,-813 562.76,-807 562.76,-807 562.76,-642 562.76,-642 562.76,-636 568.76,-630 574.76,-630"/>
+<text xml:space="preserve" text-anchor="middle" x="788.62" y="-797" font-family="Segoe UI" font-size="20.00">Accounts</text>
 </g>
 <g id="clust4" class="cluster">
 <title>cluster_section_4</title>
-<path fill="#0f172a" stroke="#334155" d="M558.22,-433C558.22,-433 1013.75,-433 1013.75,-433 1019.75,-433 1025.75,-439 1025.75,-445 1025.75,-445 1025.75,-610 1025.75,-610 1025.75,-616 1019.75,-622 1013.75,-622 1013.75,-622 558.22,-622 558.22,-622 552.22,-622 546.22,-616 546.22,-610 546.22,-610 546.22,-445 546.22,-445 546.22,-439 552.22,-433 558.22,-433"/>
-<text xml:space="preserve" text-anchor="middle" x="785.99" y="-600" font-family="Segoe UI" font-size="20.00">Run Inspectors</text>
+<path fill="#0f172a" stroke="#334155" d="M559.01,-433C559.01,-433 1014.53,-433 1014.53,-433 1020.53,-433 1026.53,-439 1026.53,-445 1026.53,-445 1026.53,-610 1026.53,-610 1026.53,-616 1020.53,-622 1014.53,-622 1014.53,-622 559.01,-622 559.01,-622 553.01,-622 547.01,-616 547.01,-610 547.01,-610 547.01,-445 547.01,-445 547.01,-439 553.01,-433 559.01,-433"/>
+<text xml:space="preserve" text-anchor="middle" x="786.77" y="-600" font-family="Segoe UI" font-size="20.00">Run Inspectors</text>
 </g>
 <g id="clust5" class="cluster">
 <title>cluster_section_5</title>
-<path fill="#0f172a" stroke="#334155" d="M574.56,-236C574.56,-236 975.28,-236 975.28,-236 981.28,-236 987.28,-242 987.28,-248 987.28,-248 987.28,-413 987.28,-413 987.28,-419 981.28,-425 975.28,-425 975.28,-425 574.56,-425 574.56,-425 568.56,-425 562.56,-419 562.56,-413 562.56,-413 562.56,-248 562.56,-248 562.56,-242 568.56,-236 574.56,-236"/>
-<text xml:space="preserve" text-anchor="middle" x="774.92" y="-403" font-family="Segoe UI" font-size="20.00">Fund</text>
+<path fill="#0f172a" stroke="#334155" d="M575.35,-236C575.35,-236 976.07,-236 976.07,-236 982.07,-236 988.07,-242 988.07,-248 988.07,-248 988.07,-413 988.07,-413 988.07,-419 982.07,-425 976.07,-425 976.07,-425 575.35,-425 575.35,-425 569.35,-425 563.35,-419 563.35,-413 563.35,-413 563.35,-248 563.35,-248 563.35,-242 569.35,-236 575.35,-236"/>
+<text xml:space="preserve" text-anchor="middle" x="775.71" y="-403" font-family="Segoe UI" font-size="20.00">Fund</text>
 </g>
 <g id="clust6" class="cluster">
 <title>cluster_section_6</title>
-<path fill="#0f172a" stroke="#334155" d="M574.56,-122C574.56,-122 981.5,-122 981.5,-122 987.5,-122 993.5,-128 993.5,-134 993.5,-134 993.5,-216 993.5,-216 993.5,-222 987.5,-228 981.5,-228 981.5,-228 574.56,-228 574.56,-228 568.56,-228 562.56,-222 562.56,-216 562.56,-216 562.56,-134 562.56,-134 562.56,-128 568.56,-122 574.56,-122"/>
-<text xml:space="preserve" text-anchor="middle" x="778.03" y="-206" font-family="Segoe UI" font-size="20.00">Import</text>
+<path fill="#0f172a" stroke="#334155" d="M575.35,-122C575.35,-122 982.29,-122 982.29,-122 988.29,-122 994.29,-128 994.29,-134 994.29,-134 994.29,-216 994.29,-216 994.29,-222 988.29,-228 982.29,-228 982.29,-228 575.35,-228 575.35,-228 569.35,-228 563.35,-222 563.35,-216 563.35,-216 563.35,-134 563.35,-134 563.35,-128 569.35,-122 575.35,-122"/>
+<text xml:space="preserve" text-anchor="middle" x="778.82" y="-206" font-family="Segoe UI" font-size="20.00">Import</text>
 </g>
 <g id="clust7" class="cluster">
 <title>cluster_section_7</title>
-<path fill="#0f172a" stroke="#334155" d="M574.56,-8C574.56,-8 1014.92,-8 1014.92,-8 1020.92,-8 1026.92,-14 1026.92,-20 1026.92,-20 1026.92,-102 1026.92,-102 1026.92,-108 1020.92,-114 1014.92,-114 1014.92,-114 574.56,-114 574.56,-114 568.56,-114 562.56,-108 562.56,-102 562.56,-102 562.56,-20 562.56,-20 562.56,-14 568.56,-8 574.56,-8"/>
-<text xml:space="preserve" text-anchor="middle" x="794.74" y="-92" font-family="Segoe UI" font-size="20.00">Planning</text>
+<path fill="#0f172a" stroke="#334155" d="M575.35,-8C575.35,-8 1015.71,-8 1015.71,-8 1021.71,-8 1027.71,-14 1027.71,-20 1027.71,-20 1027.71,-102 1027.71,-102 1027.71,-108 1021.71,-114 1015.71,-114 1015.71,-114 575.35,-114 575.35,-114 569.35,-114 563.35,-108 563.35,-102 563.35,-102 563.35,-20 563.35,-20 563.35,-14 569.35,-8 575.35,-8"/>
+<text xml:space="preserve" text-anchor="middle" x="795.53" y="-92" font-family="Segoe UI" font-size="20.00">Planning</text>
 </g>
 <!-- generated -->
 <g id="node1" class="node">
 <title>generated</title>
-<polygon fill="#1d4ed8" stroke="#60a5fa" points="201.28,-540.2 0,-540.2 0,-481.8 207.28,-481.8 207.28,-534.2 201.28,-540.2"/>
-<polyline fill="none" stroke="#60a5fa" points="201.28,-540.2 201.28,-534.2"/>
-<polyline fill="none" stroke="#60a5fa" points="207.28,-534.2 201.28,-534.2"/>
-<text xml:space="preserve" text-anchor="middle" x="103.64" y="-523.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: 8a6c951655a5</text>
-<text xml:space="preserve" text-anchor="middle" x="103.64" y="-506.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio screens: 11</text>
-<text xml:space="preserve" text-anchor="middle" x="103.64" y="-490" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Sections: 7</text>
+<polygon fill="#1d4ed8" stroke="#60a5fa" points="202.06,-540.2 0,-540.2 0,-481.8 208.06,-481.8 208.06,-534.2 202.06,-540.2"/>
+<polyline fill="none" stroke="#60a5fa" points="202.06,-540.2 202.06,-534.2"/>
+<polyline fill="none" stroke="#60a5fa" points="208.06,-534.2 202.06,-534.2"/>
+<text xml:space="preserve" text-anchor="middle" x="104.03" y="-523.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: 6653a7e6d3b2</text>
+<text xml:space="preserve" text-anchor="middle" x="104.03" y="-506.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio screens: 11</text>
+<text xml:space="preserve" text-anchor="middle" x="104.03" y="-490" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Sections: 7</text>
 </g>
 <!-- workspace -->
 <g id="node2" class="node">
 <title>workspace</title>
-<polygon fill="#0f766e" stroke="#2dd4bf" points="493.22,-531.8 490.22,-535.8 469.22,-535.8 466.22,-531.8 268.28,-531.8 268.28,-490.2 493.22,-490.2 493.22,-531.8"/>
-<text xml:space="preserve" text-anchor="middle" x="380.75" y="-515.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio workspace</text>
-<text xml:space="preserve" text-anchor="middle" x="380.75" y="-498.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 4 | Secondary 6 | Overflow 1</text>
+<polygon fill="#0f766e" stroke="#2dd4bf" points="494.01,-531.8 491.01,-535.8 470.01,-535.8 467.01,-531.8 269.06,-531.8 269.06,-490.2 494.01,-490.2 494.01,-531.8"/>
+<text xml:space="preserve" text-anchor="middle" x="381.54" y="-515.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio workspace</text>
+<text xml:space="preserve" text-anchor="middle" x="381.54" y="-498.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 4 | Secondary 6 | Overflow 1</text>
 </g>
 <!-- generated&#45;&gt;workspace -->
 <g id="edge1" class="edge">
 <title>generated&#45;&gt;workspace</title>
-<path fill="none" stroke="#38bdf8" stroke-width="1.2" d="M207.47,-511C224.24,-511 241.74,-511 258.89,-511"/>
-<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.2" points="258.5,-513.63 266,-511 258.5,-508.38 258.5,-513.63"/>
+<path fill="none" stroke="#38bdf8" stroke-width="1.2" d="M208.4,-511C225.18,-511 242.68,-511 259.82,-511"/>
+<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.2" points="259.43,-513.63 266.93,-511 259.43,-508.38 259.43,-513.63"/>
 </g>
 <!-- section_1 -->
 <g id="node3" class="node">
 <title>section_1</title>
-<polygon fill="#172554" stroke="#93c5fd" points="638.46,-998.8 635.46,-1002.8 614.46,-1002.8 611.46,-998.8 570.36,-998.8 570.36,-957.2 638.46,-957.2 638.46,-998.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-982.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Specialty</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-965.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="639.25,-998.8 636.25,-1002.8 615.25,-1002.8 612.25,-998.8 571.15,-998.8 571.15,-957.2 639.25,-957.2 639.25,-998.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-982.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Specialty</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-965.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_1 -->
 <g id="edge2" class="edge">
 <title>workspace&#45;&gt;section_1</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M385.21,-531.92C397.01,-598.04 440.99,-806.06 546.22,-939 550.89,-944.89 556.69,-950.23 562.78,-954.94"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="560.94,-956.85 568.56,-959.11 564.01,-952.59 560.94,-956.85"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M385.99,-531.92C397.8,-598.04 441.77,-806.06 547.01,-939 551.67,-944.89 557.47,-950.23 563.57,-954.94"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="561.73,-956.85 569.35,-959.11 564.8,-952.59 561.73,-956.85"/>
 </g>
 <!-- section_2 -->
 <g id="node6" class="node">
 <title>section_2</title>
-<polygon fill="#172554" stroke="#93c5fd" points="643.51,-880.8 640.51,-884.8 619.51,-884.8 616.51,-880.8 565.31,-880.8 565.31,-839.2 643.51,-839.2 643.51,-880.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-864.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Launchpad</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-847.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="644.29,-880.8 641.29,-884.8 620.29,-884.8 617.29,-880.8 566.1,-880.8 566.1,-839.2 644.29,-839.2 644.29,-880.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-864.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Launchpad</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-847.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_2 -->
 <g id="edge5" class="edge">
 <title>workspace&#45;&gt;section_2</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M388.34,-532.05C406.16,-586.23 459.83,-732.64 546.22,-825 549.6,-828.61 553.44,-831.99 557.48,-835.11"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="555.83,-837.16 563.46,-839.39 558.89,-832.89 555.83,-837.16"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M389.13,-532.05C406.94,-586.23 460.62,-732.64 547.01,-825 550.39,-828.61 554.22,-831.99 558.27,-835.11"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="556.62,-837.16 564.24,-839.39 559.67,-832.89 556.62,-837.16"/>
 </g>
 <!-- section_3 -->
 <g id="node8" class="node">
 <title>section_3</title>
-<polygon fill="#172554" stroke="#93c5fd" points="638.85,-687.8 635.85,-691.8 614.85,-691.8 611.85,-687.8 569.97,-687.8 569.97,-646.2 638.85,-646.2 638.85,-687.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-671.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Accounts</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-654.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="639.64,-687.8 636.64,-691.8 615.64,-691.8 612.64,-687.8 570.76,-687.8 570.76,-646.2 639.64,-646.2 639.64,-687.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-671.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Accounts</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-654.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_3 -->
 <g id="edge7" class="edge">
 <title>workspace&#45;&gt;section_3</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M411.04,-532.1C443.84,-555.66 498.64,-594.85 546.22,-628 552.12,-632.11 558.38,-636.42 564.51,-640.62"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="563,-642.77 570.67,-644.83 565.96,-638.43 563,-642.77"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M411.83,-532.1C444.62,-555.66 499.42,-594.85 547.01,-628 552.9,-632.11 559.16,-636.42 565.29,-640.62"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="563.78,-642.77 571.46,-644.83 566.75,-638.43 563.78,-642.77"/>
 </g>
 <!-- section_4 -->
 <g id="node11" class="node">
 <title>section_4</title>
-<polygon fill="#172554" stroke="#93c5fd" points="654.6,-531.8 651.6,-535.8 630.6,-535.8 627.6,-531.8 554.22,-531.8 554.22,-490.2 654.6,-490.2 654.6,-531.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-515.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run Inspectors</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-498.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="655.39,-531.8 652.39,-535.8 631.39,-535.8 628.39,-531.8 555.01,-531.8 555.01,-490.2 655.39,-490.2 655.39,-531.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-515.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run Inspectors</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-498.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_4 -->
 <g id="edge10" class="edge">
 <title>workspace&#45;&gt;section_4</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M493.55,-511C511.27,-511 528.96,-511 544.8,-511"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="544.58,-513.63 552.08,-511 544.58,-508.38 544.58,-513.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M494.34,-511C512.06,-511 529.75,-511 545.59,-511"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="545.37,-513.63 552.87,-511 545.37,-508.38 545.37,-513.63"/>
 </g>
 <!-- section_5 -->
 <g id="node14" class="node">
 <title>section_5</title>
-<polygon fill="#172554" stroke="#93c5fd" points="638.26,-376.8 635.26,-380.8 614.26,-380.8 611.26,-376.8 570.56,-376.8 570.56,-335.2 638.26,-335.2 638.26,-376.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-360.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-343.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="639.05,-376.8 636.05,-380.8 615.05,-380.8 612.05,-376.8 571.35,-376.8 571.35,-335.2 639.05,-335.2 639.05,-376.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-360.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-343.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">2 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_5 -->
 <g id="edge13" class="edge">
 <title>workspace&#45;&gt;section_5</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M412.11,-489.77C452.04,-461.85 522.21,-412.78 565.56,-382.47"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="566.94,-384.71 571.58,-378.26 563.93,-380.41 566.94,-384.71"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M412.89,-489.77C452.82,-461.85 522.99,-412.78 566.35,-382.47"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="567.72,-384.71 572.36,-378.26 564.71,-380.41 567.72,-384.71"/>
 </g>
 <!-- section_6 -->
 <g id="node17" class="node">
 <title>section_6</title>
-<polygon fill="#172554" stroke="#93c5fd" points="638.26,-183.8 635.26,-187.8 614.26,-187.8 611.26,-183.8 570.56,-183.8 570.56,-142.2 638.26,-142.2 638.26,-183.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-167.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Import</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-150.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="639.05,-183.8 636.05,-187.8 615.05,-187.8 612.05,-183.8 571.35,-183.8 571.35,-142.2 639.05,-142.2 639.05,-183.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-167.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Import</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-150.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_6 -->
 <g id="edge16" class="edge">
 <title>workspace&#45;&gt;section_6</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M392.51,-489.77C417.18,-441.82 480.71,-322.14 546.22,-230 555.69,-216.68 567.21,-202.82 577.43,-191.17"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="579.37,-192.94 582.39,-185.59 575.44,-189.46 579.37,-192.94"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M393.3,-489.77C417.96,-441.82 481.5,-322.14 547.01,-230 556.48,-216.68 568,-202.82 578.22,-191.17"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="580.15,-192.94 583.17,-185.59 576.23,-189.46 580.15,-192.94"/>
 </g>
 <!-- section_7 -->
 <g id="node19" class="node">
 <title>section_7</title>
-<polygon fill="#172554" stroke="#93c5fd" points="638.26,-69.8 635.26,-73.8 614.26,-73.8 611.26,-69.8 570.56,-69.8 570.56,-28.2 638.26,-28.2 638.26,-69.8"/>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-53.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Planning</text>
-<text xml:space="preserve" text-anchor="middle" x="604.41" y="-36.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="639.05,-69.8 636.05,-73.8 615.05,-73.8 612.05,-69.8 571.35,-69.8 571.35,-28.2 639.05,-28.2 639.05,-69.8"/>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-53.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Planning</text>
+<text xml:space="preserve" text-anchor="middle" x="605.2" y="-36.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_7 -->
 <g id="edge18" class="edge">
 <title>workspace&#45;&gt;section_7</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M388,-489.76C406.5,-428.72 464.81,-248.63 546.22,-116 554.64,-102.29 565.79,-88.54 576.01,-77.09"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="577.88,-78.94 581,-71.63 574,-75.4 577.88,-78.94"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M388.79,-489.76C407.28,-428.72 465.59,-248.63 547.01,-116 555.42,-102.29 566.58,-88.54 576.8,-77.09"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="578.67,-78.94 581.78,-71.63 574.79,-75.4 578.67,-78.94"/>
 </g>
 <!-- screen_DirectLending -->
 <g id="node4" class="node">
 <title>screen_DirectLending</title>
-<path fill="#431407" stroke="#475569" d="M967.25,-1007.2C967.25,-1007.2 767.27,-1007.2 767.27,-1007.2 761.27,-1007.2 755.27,-1001.2 755.27,-995.2 755.27,-995.2 755.27,-960.8 755.27,-960.8 755.27,-954.8 761.27,-948.8 767.27,-948.8 767.27,-948.8 967.25,-948.8 967.25,-948.8 973.25,-948.8 979.25,-954.8 979.25,-960.8 979.25,-960.8 979.25,-995.2 979.25,-995.2 979.25,-1001.2 973.25,-1007.2 967.25,-1007.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-990.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Direct lending</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-973.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">DirectLending → DirectLendingPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-957" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 70</text>
+<path fill="#431407" stroke="#475569" d="M968.04,-1007.2C968.04,-1007.2 768.05,-1007.2 768.05,-1007.2 762.05,-1007.2 756.05,-1001.2 756.05,-995.2 756.05,-995.2 756.05,-960.8 756.05,-960.8 756.05,-954.8 762.05,-948.8 768.05,-948.8 768.05,-948.8 968.04,-948.8 968.04,-948.8 974.04,-948.8 980.04,-954.8 980.04,-960.8 980.04,-960.8 980.04,-995.2 980.04,-995.2 980.04,-1001.2 974.04,-1007.2 968.04,-1007.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-990.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Direct lending</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-973.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">DirectLending → DirectLendingPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-957" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 70</text>
 </g>
 <!-- section_1&#45;&gt;screen_DirectLending -->
 <g id="edge3" class="edge">
 <title>section_1&#45;&gt;screen_DirectLending</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.71,-978C666.1,-978 706.68,-978 746.01,-978"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="745.59,-980.63 753.09,-978 745.59,-975.38 745.59,-980.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.5,-978C666.89,-978 707.46,-978 746.79,-978"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="746.37,-980.63 753.87,-978 746.37,-975.38 746.37,-980.63"/>
 </g>
 <!-- screen_ObligationAgenda -->
 <g id="node5" class="node">
 <title>screen_ObligationAgenda</title>
-<path fill="#312e81" stroke="#475569" d="M989.04,-1090.2C989.04,-1090.2 745.48,-1090.2 745.48,-1090.2 739.48,-1090.2 733.48,-1084.2 733.48,-1078.2 733.48,-1078.2 733.48,-1043.8 733.48,-1043.8 733.48,-1037.8 739.48,-1031.8 745.48,-1031.8 745.48,-1031.8 989.04,-1031.8 989.04,-1031.8 995.04,-1031.8 1001.04,-1037.8 1001.04,-1043.8 1001.04,-1043.8 1001.04,-1078.2 1001.04,-1078.2 1001.04,-1084.2 995.04,-1090.2 989.04,-1090.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-1073.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Obligations</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-1056.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">ObligationAgenda → ObligationAgendaPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-1040" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 65</text>
+<path fill="#312e81" stroke="#475569" d="M989.82,-1090.2C989.82,-1090.2 746.27,-1090.2 746.27,-1090.2 740.27,-1090.2 734.27,-1084.2 734.27,-1078.2 734.27,-1078.2 734.27,-1043.8 734.27,-1043.8 734.27,-1037.8 740.27,-1031.8 746.27,-1031.8 746.27,-1031.8 989.82,-1031.8 989.82,-1031.8 995.82,-1031.8 1001.82,-1037.8 1001.82,-1043.8 1001.82,-1043.8 1001.82,-1078.2 1001.82,-1078.2 1001.82,-1084.2 995.82,-1090.2 989.82,-1090.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-1073.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Obligations</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-1056.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">ObligationAgenda → ObligationAgendaPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-1040" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 65</text>
 </g>
 <!-- section_1&#45;&gt;screen_ObligationAgenda -->
 <g id="edge4" class="edge">
 <title>section_1&#45;&gt;screen_ObligationAgenda</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.86,-991.73C660.55,-1000.39 689.52,-1011.5 715.6,-1020 724.78,-1022.99 734.31,-1025.94 743.93,-1028.81"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="743.11,-1031.3 751.04,-1030.9 744.59,-1026.26 743.11,-1031.3"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.65,-991.73C661.33,-1000.39 690.3,-1011.5 716.39,-1020 725.56,-1022.99 735.1,-1025.94 744.72,-1028.81"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="743.89,-1031.3 751.83,-1030.9 745.38,-1026.26 743.89,-1031.3"/>
 </g>
 <!-- screen_PortfolioShell -->
 <g id="node7" class="node">
 <title>screen_PortfolioShell</title>
-<path fill="#1e293b" stroke="#475569" d="M995.66,-893.2C995.66,-893.2 738.86,-893.2 738.86,-893.2 732.86,-893.2 726.86,-887.2 726.86,-881.2 726.86,-881.2 726.86,-846.8 726.86,-846.8 726.86,-840.8 732.86,-834.8 738.86,-834.8 738.86,-834.8 995.66,-834.8 995.66,-834.8 1001.66,-834.8 1007.66,-840.8 1007.66,-846.8 1007.66,-846.8 1007.66,-881.2 1007.66,-881.2 1007.66,-887.2 1001.66,-893.2 995.66,-893.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-876.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio Workspace</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-859.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioShell → PortfolioWorkspaceShellPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-843" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 0</text>
+<path fill="#1e293b" stroke="#475569" d="M996.44,-893.2C996.44,-893.2 739.65,-893.2 739.65,-893.2 733.65,-893.2 727.65,-887.2 727.65,-881.2 727.65,-881.2 727.65,-846.8 727.65,-846.8 727.65,-840.8 733.65,-834.8 739.65,-834.8 739.65,-834.8 996.44,-834.8 996.44,-834.8 1002.44,-834.8 1008.44,-840.8 1008.44,-846.8 1008.44,-846.8 1008.44,-881.2 1008.44,-881.2 1008.44,-887.2 1002.44,-893.2 996.44,-893.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-876.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio Workspace</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-859.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioShell → PortfolioWorkspaceShellPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-843" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 0</text>
 </g>
 <!-- section_2&#45;&gt;screen_PortfolioShell -->
 <g id="edge6" class="edge">
 <title>section_2&#45;&gt;screen_PortfolioShell</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M643.9,-860.59C664.02,-860.9 690.07,-861.3 717.23,-861.71"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="717.11,-864.34 724.65,-861.83 717.19,-859.09 717.11,-864.34"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M644.69,-860.59C664.8,-860.9 690.86,-861.3 718.01,-861.71"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="717.9,-864.34 725.44,-861.83 717.98,-859.09 717.9,-864.34"/>
 </g>
 <!-- screen_AccountPortfolio -->
 <g id="node9" class="node">
 <title>screen_AccountPortfolio</title>
-<path fill="#1e293b" stroke="#475569" d="M982.82,-696.2C982.82,-696.2 751.7,-696.2 751.7,-696.2 745.7,-696.2 739.7,-690.2 739.7,-684.2 739.7,-684.2 739.7,-649.8 739.7,-649.8 739.7,-643.8 745.7,-637.8 751.7,-637.8 751.7,-637.8 982.82,-637.8 982.82,-637.8 988.82,-637.8 994.82,-643.8 994.82,-649.8 994.82,-649.8 994.82,-684.2 994.82,-684.2 994.82,-690.2 988.82,-696.2 982.82,-696.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-679.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Account portfolio</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-662.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AccountPortfolio → AccountPortfolioPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-646" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 10</text>
+<path fill="#1e293b" stroke="#475569" d="M983.61,-696.2C983.61,-696.2 752.48,-696.2 752.48,-696.2 746.48,-696.2 740.48,-690.2 740.48,-684.2 740.48,-684.2 740.48,-649.8 740.48,-649.8 740.48,-643.8 746.48,-637.8 752.48,-637.8 752.48,-637.8 983.61,-637.8 983.61,-637.8 989.61,-637.8 995.61,-643.8 995.61,-649.8 995.61,-649.8 995.61,-684.2 995.61,-684.2 995.61,-690.2 989.61,-696.2 983.61,-696.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-679.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Account portfolio</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-662.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AccountPortfolio → AccountPortfolioPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-646" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 10</text>
 </g>
 <!-- section_3&#45;&gt;screen_AccountPortfolio -->
 <g id="edge8" class="edge">
 <title>section_3&#45;&gt;screen_AccountPortfolio</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.25,-667C662.97,-667 696.4,-667 730.33,-667"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="730.11,-669.63 737.61,-667 730.11,-664.38 730.11,-669.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M640.03,-667C663.76,-667 697.19,-667 731.11,-667"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="730.9,-669.63 738.4,-667 730.9,-664.38 730.9,-669.63"/>
 </g>
 <!-- screen_AggregatePortfolio -->
 <g id="node10" class="node">
 <title>screen_AggregatePortfolio</title>
-<path fill="#1e293b" stroke="#475569" d="M993.7,-779.2C993.7,-779.2 740.82,-779.2 740.82,-779.2 734.82,-779.2 728.82,-773.2 728.82,-767.2 728.82,-767.2 728.82,-732.8 728.82,-732.8 728.82,-726.8 734.82,-720.8 740.82,-720.8 740.82,-720.8 993.7,-720.8 993.7,-720.8 999.7,-720.8 1005.7,-726.8 1005.7,-732.8 1005.7,-732.8 1005.7,-767.2 1005.7,-767.2 1005.7,-773.2 999.7,-779.2 993.7,-779.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-762.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Aggregate portfolio</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-745.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AggregatePortfolio → AggregatePortfolioPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-729" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 20</text>
+<path fill="#1e293b" stroke="#475569" d="M994.49,-779.2C994.49,-779.2 741.61,-779.2 741.61,-779.2 735.61,-779.2 729.61,-773.2 729.61,-767.2 729.61,-767.2 729.61,-732.8 729.61,-732.8 729.61,-726.8 735.61,-720.8 741.61,-720.8 741.61,-720.8 994.49,-720.8 994.49,-720.8 1000.49,-720.8 1006.49,-726.8 1006.49,-732.8 1006.49,-732.8 1006.49,-767.2 1006.49,-767.2 1006.49,-773.2 1000.49,-779.2 994.49,-779.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-762.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Aggregate portfolio</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-745.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AggregatePortfolio → AggregatePortfolioPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-729" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 20</text>
 </g>
 <!-- section_3&#45;&gt;screen_AggregatePortfolio -->
 <g id="edge9" class="edge">
 <title>section_3&#45;&gt;screen_AggregatePortfolio</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.35,-680.93C660.98,-689.56 689.71,-700.57 715.6,-709 724.78,-711.99 734.31,-714.94 743.93,-717.81"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="743.11,-720.3 751.04,-719.9 744.59,-715.26 743.11,-720.3"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M640.14,-680.93C661.77,-689.56 690.5,-700.57 716.39,-709 725.56,-711.99 735.1,-714.94 744.72,-717.81"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="743.89,-720.3 751.83,-719.9 745.38,-715.26 743.89,-720.3"/>
 </g>
 <!-- screen_RunPortfolio -->
 <g id="node12" class="node">
 <title>screen_RunPortfolio</title>
-<path fill="#1e293b" stroke="#475569" d="M958.73,-499.2C958.73,-499.2 775.79,-499.2 775.79,-499.2 769.79,-499.2 763.79,-493.2 763.79,-487.2 763.79,-487.2 763.79,-452.8 763.79,-452.8 763.79,-446.8 769.79,-440.8 775.79,-440.8 775.79,-440.8 958.73,-440.8 958.73,-440.8 964.73,-440.8 970.73,-446.8 970.73,-452.8 970.73,-452.8 970.73,-487.2 970.73,-487.2 970.73,-493.2 964.73,-499.2 958.73,-499.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-482.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run portfolio</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-465.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunPortfolio → RunPortfolioPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-449" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 30</text>
+<path fill="#1e293b" stroke="#475569" d="M959.52,-499.2C959.52,-499.2 776.57,-499.2 776.57,-499.2 770.57,-499.2 764.57,-493.2 764.57,-487.2 764.57,-487.2 764.57,-452.8 764.57,-452.8 764.57,-446.8 770.57,-440.8 776.57,-440.8 776.57,-440.8 959.52,-440.8 959.52,-440.8 965.52,-440.8 971.52,-446.8 971.52,-452.8 971.52,-452.8 971.52,-487.2 971.52,-487.2 971.52,-493.2 965.52,-499.2 959.52,-499.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-482.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run portfolio</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-465.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunPortfolio → RunPortfolioPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-449" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 30</text>
 </g>
 <!-- section_4&#45;&gt;screen_RunPortfolio -->
 <g id="edge11" class="edge">
 <title>section_4&#45;&gt;screen_RunPortfolio</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M655.09,-503.19C683.3,-498.76 719.81,-493.02 754.52,-487.56"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="754.51,-490.22 761.51,-486.46 753.69,-485.04 754.51,-490.22"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M655.88,-503.19C684.08,-498.76 720.6,-493.02 755.31,-487.56"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="755.3,-490.22 762.3,-486.46 754.48,-485.04 755.3,-490.22"/>
 </g>
 <!-- screen_PortfolioExplorer -->
 <g id="node13" class="node">
 <title>screen_PortfolioExplorer</title>
-<path fill="#312e81" stroke="#475569" d="M1005.75,-582.2C1005.75,-582.2 728.77,-582.2 728.77,-582.2 722.77,-582.2 716.77,-576.2 716.77,-570.2 716.77,-570.2 716.77,-535.8 716.77,-535.8 716.77,-529.8 722.77,-523.8 728.77,-523.8 728.77,-523.8 1005.75,-523.8 1005.75,-523.8 1011.75,-523.8 1017.75,-529.8 1017.75,-535.8 1017.75,-535.8 1017.75,-570.2 1017.75,-570.2 1017.75,-576.2 1011.75,-582.2 1005.75,-582.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-565.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio explorer</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-548.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioExplorer → FinancialRecordExplorerPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-532" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 35</text>
+<path fill="#312e81" stroke="#475569" d="M1006.53,-582.2C1006.53,-582.2 729.56,-582.2 729.56,-582.2 723.56,-582.2 717.56,-576.2 717.56,-570.2 717.56,-570.2 717.56,-535.8 717.56,-535.8 717.56,-529.8 723.56,-523.8 729.56,-523.8 729.56,-523.8 1006.53,-523.8 1006.53,-523.8 1012.53,-523.8 1018.53,-529.8 1018.53,-535.8 1018.53,-535.8 1018.53,-570.2 1018.53,-570.2 1018.53,-576.2 1012.53,-582.2 1006.53,-582.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-565.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio explorer</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-548.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioExplorer → FinancialRecordExplorerPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-532" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 35</text>
 </g>
 <!-- section_4&#45;&gt;screen_PortfolioExplorer -->
 <g id="edge12" class="edge">
 <title>section_4&#45;&gt;screen_PortfolioExplorer</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M655.09,-519C670.59,-521.5 688.61,-524.4 707.45,-527.43"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="706.85,-529.99 714.67,-528.59 707.68,-524.81 706.85,-529.99"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M655.88,-519C671.38,-521.5 689.39,-524.4 708.24,-527.43"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="707.63,-529.99 715.46,-528.59 708.47,-524.81 707.63,-529.99"/>
 </g>
 <!-- screen_FundPortfolio -->
 <g id="node15" class="node">
 <title>screen_FundPortfolio</title>
-<path fill="#312e81" stroke="#475569" d="M959.11,-302.2C959.11,-302.2 775.41,-302.2 775.41,-302.2 769.41,-302.2 763.41,-296.2 763.41,-290.2 763.41,-290.2 763.41,-255.8 763.41,-255.8 763.41,-249.8 769.41,-243.8 775.41,-243.8 775.41,-243.8 959.11,-243.8 959.11,-243.8 965.11,-243.8 971.11,-249.8 971.11,-255.8 971.11,-255.8 971.11,-290.2 971.11,-290.2 971.11,-296.2 965.11,-302.2 959.11,-302.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-285.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund portfolio</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-268.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">FundPortfolio → FundLedgerPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-252" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 40</text>
+<path fill="#312e81" stroke="#475569" d="M959.9,-302.2C959.9,-302.2 776.19,-302.2 776.19,-302.2 770.19,-302.2 764.19,-296.2 764.19,-290.2 764.19,-290.2 764.19,-255.8 764.19,-255.8 764.19,-249.8 770.19,-243.8 776.19,-243.8 776.19,-243.8 959.9,-243.8 959.9,-243.8 965.9,-243.8 971.9,-249.8 971.9,-255.8 971.9,-255.8 971.9,-290.2 971.9,-290.2 971.9,-296.2 965.9,-302.2 959.9,-302.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-285.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund portfolio</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-268.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">FundPortfolio → FundLedgerPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-252" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 40</text>
 </g>
 <!-- section_5&#45;&gt;screen_FundPortfolio -->
 <g id="edge14" class="edge">
 <title>section_5&#45;&gt;screen_FundPortfolio</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.38,-342.46C660.12,-333.77 689.32,-322.56 715.6,-314 728.07,-309.94 741.22,-305.94 754.33,-302.14"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="754.7,-304.76 761.19,-300.17 753.26,-299.72 754.7,-304.76"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.16,-342.46C660.9,-333.77 690.11,-322.56 716.39,-314 728.86,-309.94 742,-305.94 755.12,-302.14"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="755.49,-304.76 761.97,-300.17 754.04,-299.72 755.49,-304.76"/>
 </g>
 <!-- screen_FundAccounts -->
 <g id="node16" class="node">
 <title>screen_FundAccounts</title>
-<path fill="#312e81" stroke="#475569" d="M967.28,-385.2C967.28,-385.2 767.24,-385.2 767.24,-385.2 761.24,-385.2 755.24,-379.2 755.24,-373.2 755.24,-373.2 755.24,-338.8 755.24,-338.8 755.24,-332.8 761.24,-326.8 767.24,-326.8 767.24,-326.8 967.28,-326.8 967.28,-326.8 973.28,-326.8 979.28,-332.8 979.28,-338.8 979.28,-338.8 979.28,-373.2 979.28,-373.2 979.28,-379.2 973.28,-385.2 967.28,-385.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-368.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund accounts</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-351.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">FundAccounts → FundAccountsPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-335" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 50</text>
+<path fill="#312e81" stroke="#475569" d="M968.07,-385.2C968.07,-385.2 768.03,-385.2 768.03,-385.2 762.03,-385.2 756.03,-379.2 756.03,-373.2 756.03,-373.2 756.03,-338.8 756.03,-338.8 756.03,-332.8 762.03,-326.8 768.03,-326.8 768.03,-326.8 968.07,-326.8 968.07,-326.8 974.07,-326.8 980.07,-332.8 980.07,-338.8 980.07,-338.8 980.07,-373.2 980.07,-373.2 980.07,-379.2 974.07,-385.2 968.07,-385.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-368.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Fund accounts</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-351.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">FundAccounts → FundAccountsPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-335" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 50</text>
 </g>
 <!-- section_5&#45;&gt;screen_FundAccounts -->
 <g id="edge15" class="edge">
 <title>section_5&#45;&gt;screen_FundAccounts</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.71,-356C666.1,-356 706.68,-356 746.01,-356"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="745.59,-358.63 753.09,-356 745.59,-353.38 745.59,-358.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.5,-356C666.89,-356 707.46,-356 746.79,-356"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="746.37,-358.63 753.87,-356 746.37,-353.38 746.37,-358.63"/>
 </g>
 <!-- screen_PortfolioImport -->
 <g id="node18" class="node">
 <title>screen_PortfolioImport</title>
-<path fill="#312e81" stroke="#475569" d="M973.5,-188.2C973.5,-188.2 761.02,-188.2 761.02,-188.2 755.02,-188.2 749.02,-182.2 749.02,-176.2 749.02,-176.2 749.02,-141.8 749.02,-141.8 749.02,-135.8 755.02,-129.8 761.02,-129.8 761.02,-129.8 973.5,-129.8 973.5,-129.8 979.5,-129.8 985.5,-135.8 985.5,-141.8 985.5,-141.8 985.5,-176.2 985.5,-176.2 985.5,-182.2 979.5,-188.2 973.5,-188.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-171.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio import</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-154.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioImport → PortfolioImportPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-138" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 60</text>
+<path fill="#312e81" stroke="#475569" d="M974.29,-188.2C974.29,-188.2 761.81,-188.2 761.81,-188.2 755.81,-188.2 749.81,-182.2 749.81,-176.2 749.81,-176.2 749.81,-141.8 749.81,-141.8 749.81,-135.8 755.81,-129.8 761.81,-129.8 761.81,-129.8 974.29,-129.8 974.29,-129.8 980.29,-129.8 986.29,-135.8 986.29,-141.8 986.29,-141.8 986.29,-176.2 986.29,-176.2 986.29,-182.2 980.29,-188.2 974.29,-188.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-171.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Portfolio import</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-154.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">PortfolioImport → PortfolioImportPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-138" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 60</text>
 </g>
 <!-- section_6&#45;&gt;screen_PortfolioImport -->
 <g id="edge17" class="edge">
 <title>section_6&#45;&gt;screen_PortfolioImport</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.71,-162.49C664.65,-162.09 702.42,-161.51 739.75,-160.94"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="739.44,-163.57 746.9,-160.83 739.36,-158.32 739.44,-163.57"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.5,-162.49C665.44,-162.09 703.2,-161.51 740.54,-160.94"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="740.23,-163.57 747.69,-160.83 740.15,-158.32 740.23,-163.57"/>
 </g>
 <!-- screen_WholeUnitAllocation -->
 <g id="node20" class="node">
 <title>screen_WholeUnitAllocation</title>
-<path fill="#312e81" stroke="#475569" d="M1006.92,-74.2C1006.92,-74.2 727.6,-74.2 727.6,-74.2 721.6,-74.2 715.6,-68.2 715.6,-62.2 715.6,-62.2 715.6,-27.8 715.6,-27.8 715.6,-21.8 721.6,-15.8 727.6,-15.8 727.6,-15.8 1006.92,-15.8 1006.92,-15.8 1012.92,-15.8 1018.92,-21.8 1018.92,-27.8 1018.92,-27.8 1018.92,-62.2 1018.92,-62.2 1018.92,-68.2 1012.92,-74.2 1006.92,-74.2"/>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-57.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Whole quantities</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-40.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">WholeUnitAllocation → WholeUnitAllocationPage</text>
-<text xml:space="preserve" text-anchor="middle" x="867.26" y="-24" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 62</text>
+<path fill="#312e81" stroke="#475569" d="M1007.71,-74.2C1007.71,-74.2 728.39,-74.2 728.39,-74.2 722.39,-74.2 716.39,-68.2 716.39,-62.2 716.39,-62.2 716.39,-27.8 716.39,-27.8 716.39,-21.8 722.39,-15.8 728.39,-15.8 728.39,-15.8 1007.71,-15.8 1007.71,-15.8 1013.71,-15.8 1019.71,-21.8 1019.71,-27.8 1019.71,-27.8 1019.71,-62.2 1019.71,-62.2 1019.71,-68.2 1013.71,-74.2 1007.71,-74.2"/>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-57.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Whole quantities</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-40.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">WholeUnitAllocation → WholeUnitAllocationPage</text>
+<text xml:space="preserve" text-anchor="middle" x="868.05" y="-24" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 62</text>
 </g>
 <!-- section_7&#45;&gt;screen_WholeUnitAllocation -->
 <g id="edge19" class="edge">
 <title>section_7&#45;&gt;screen_WholeUnitAllocation</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M638.71,-48.49C656.84,-48.21 680.73,-47.85 706.22,-47.45"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="706.01,-50.08 713.47,-47.34 705.93,-44.83 706.01,-50.08"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M639.5,-48.49C657.62,-48.21 681.51,-47.85 707,-47.45"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="706.8,-50.08 714.26,-47.34 706.72,-44.83 706.8,-50.08"/>
 </g>
 </g>
 </svg>

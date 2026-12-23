@@ -62,7 +62,8 @@ public sealed record AssetAccountingCandidateAuthorityContext(
 
 public sealed record AccountingPostingCandidateWriteResult(
     PostingRuleJournalCandidateResultDto Candidate,
-    LedgerJournalEntryWrite? Write);
+    LedgerJournalEntryWrite? Write,
+    PostingRuleEvidenceDto? RuleEvidence = null);
 
 /// <summary>
 /// Builds reviewable journal candidates and candidate writes from accounting-event evidence.
@@ -80,6 +81,7 @@ public sealed partial class AccountingPostingCandidateService :
     private readonly IFactorPaydownProjectionService? _factorPaydownProjector;
     private readonly ILedgerJournalStore? _taxLotStore;
     private readonly Meridian.Storage.AssetOperations.IInstrumentPositionProjectionStore? _instrumentPositions;
+    private readonly PostingRuleActivationOptions _activationOptions;
 
     public AccountingPostingCandidateService(
         IAccountingConfigurationService configurationService,
@@ -89,7 +91,8 @@ public sealed partial class AccountingPostingCandidateService :
         IAssetOperationsQueryService? assetOperationsQueryService = null,
         IFactorPaydownProjectionService? factorPaydownProjector = null,
         ILedgerJournalStore? taxLotStore = null,
-        Meridian.Storage.AssetOperations.IInstrumentPositionProjectionStore? instrumentPositions = null)
+        Meridian.Storage.AssetOperations.IInstrumentPositionProjectionStore? instrumentPositions = null,
+        PostingRuleActivationOptions? activationOptions = null)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _journalDraftService = journalDraftService ?? throw new ArgumentNullException(nameof(journalDraftService));
@@ -99,12 +102,13 @@ public sealed partial class AccountingPostingCandidateService :
         _factorPaydownProjector = factorPaydownProjector;
         _taxLotStore = taxLotStore;
         _instrumentPositions = instrumentPositions;
+        _activationOptions = activationOptions ?? new PostingRuleActivationOptions();
     }
 
     public async Task<PostingRuleJournalCandidateResultDto> BuildCandidateAsync(
         PostingRuleJournalCandidateRequestDto request,
         CancellationToken ct = default)
-        => (await BuildCandidateWriteAsync(request, ct).ConfigureAwait(false)).Candidate;
+        => WithActivationRequirement((await BuildCandidateWriteAsync(request, ct).ConfigureAwait(false)).Candidate);
 
     public async Task<AccountingPostingCandidateWriteResult> BuildCandidateWriteAsync(
         PostingRuleJournalCandidateRequestDto request,
@@ -188,10 +192,15 @@ public sealed partial class AccountingPostingCandidateService :
                     // fee) from its calculation owner. The rule maps them to accounts; it never derives them.
                     EconomicComponents: economicComponents)
                 {
-                    EconomicComponentSource = economicComponentSource
+                    EconomicComponentSource = economicComponentSource,
+                    IncludeRuleEvidence = true
                 },
                 ct)
             .ConfigureAwait(false);
+
+        // Detached so the returned dry run equals the retained one, which never carries it.
+        var ruleEvidence = dryRun.RuleEvidence;
+        dryRun = dryRun with { RuleEvidence = null };
 
         if (adoptedOwner is { } owner && request.AssetLotMutation?.Acquisition is { } adopted)
             dryRun = dryRun with
@@ -288,6 +297,11 @@ public sealed partial class AccountingPostingCandidateService :
 
         var workspace = await _configurationService.GetWorkspaceAsync(request.FundProfileId, request.LedgerBookId, ct, request.TenantId, request.CompanyId)
             .ConfigureAwait(false);
+        if (ConfigurationChangedIssue(ruleEvidence, workspace) is { } configurationChanged)
+        {
+            issues.Add(configurationChanged);
+            return new AccountingPostingCandidateWriteResult(BuildBlockedResult(request, dryRun, selectedRuleVersion, issues), Write: null);
+        }
         var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         LedgerTaxLotRecord? predecessorLot = null;
         if (request.AssetLotMutation?.CorporateAction is { } successorInstruction)
@@ -562,9 +576,13 @@ public sealed partial class AccountingPostingCandidateService :
                 BookPositionId = request.BookPositionId,
                 EconomicEvent = request.EconomicEvent,
                 ProjectionLineage = request.ProjectionLineage,
-                RulePackReference = request.RulePackReference
+                RulePackReference = request.RulePackReference,
+                // A drafted asset candidate is fingerprinted over this record, so its rule evidence
+                // travels beside it and is recorded on the journal only.
+                RuleEvidence = authority is null ? ruleEvidence : null
             },
-            write);
+            write,
+            ruleEvidence);
     }
 
     private async Task<decimal?> ResolveTypedInstrumentProjectionAsync(
