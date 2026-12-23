@@ -82,7 +82,7 @@ export function InstrumentDossierScreen({ portfolio, trading, accounting, broker
     </header>
     {record ? <RecordIdentitySpine record={record} context={recordContext} /> : null}
     <p className="text-sm text-muted-foreground">{accountId ? `Account ${accountId}` : "All loaded authorized accounts"} · {periodId ? `Period ${periodId}` : "No ledger period selected"}. Source quantities and values are shown per account without combining currencies or positions.</p>
-    <Tabs value={tab} onValueChange={changeTab} tabs={[{ id: "reference", label: "Reference" }, { id: "positions", label: "Positions" }, { id: "sources", label: "Source agreement" }, { id: "ledger", label: "Ledger lines" }, { id: "cases", label: "Cases" }]}>
+    <Tabs className="grid-cols-1" value={tab} onValueChange={changeTab} tabs={[{ id: "reference", label: "Reference" }, { id: "positions", label: "Positions" }, { id: "sources", label: "Source agreement" }, { id: "ledger", label: "Ledger lines" }, { id: "cases", label: "Cases" }]}>
       <TabPanel>{tab === "reference" ? <AssetDetailPanel securityId={id} embedded /> : null}</TabPanel>
       <TabPanel><Card><CardHeader><h2 className="card-title font-semibold">Positions by account</h2><CardDescription>Only retained Security Master identities establish an association.</CardDescription></CardHeader><CardContent>
         {positionState.unlinkedCount > 0 ? <p className="mb-3 text-sm text-muted-foreground">{positionState.unlinkedCount} loaded position(s) have no retained instrument identity and are excluded from this dossier.</p> : null}

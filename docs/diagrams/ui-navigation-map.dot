@@ -18,7 +18,7 @@ digraph UiNavigationMap {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: fe61dfb10f6d\nWorkspaces: 7\nRegistry pages: 103"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ba218188a32d\nWorkspaces: 7\nRegistry pages: 104"];
   shell [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellNavigationCatalog\nWorkspace registry"];
   navigation [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="NavigationService\nBuildDefault registry"];
   shell -> navigation [label="resolve canonical page tags", color="#38bdf8"];
@@ -151,7 +151,7 @@ digraph UiNavigationMap {
     label="Strategy workspace";
     color="#334155";
     style="rounded";
-    workspace_5 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Strategy\n14 shell entries"];
+    workspace_5 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Strategy\n15 shell entries"];
     shell -> workspace_5 [color="#22d3ee"];
     page_LeanIntegration [label="Lean integration\nLeanIntegration → LeanIntegrationPage", fillcolor="#1e293b"];
     workspace_5 -> page_LeanIntegration;
@@ -171,6 +171,8 @@ digraph UiNavigationMap {
     workspace_5 -> page_Charts;
     page_RunMat [label="Run scripts\nRunMat → RunMatPage", fillcolor="#1e293b"];
     workspace_5 -> page_RunMat;
+    page_PanelWorkspace [label="Panel workspaces\nPanelWorkspace → PanelWorkspacePage", fillcolor="#1e293b"];
+    workspace_5 -> page_PanelWorkspace;
     page_BatchBacktest [label="Batch backtest\nBatchBacktest → BatchBacktestPage", fillcolor="#1e293b"];
     workspace_5 -> page_BatchBacktest;
     page_AdvancedAnalytics [label="Advanced analytics\nAdvancedAnalytics → AdvancedAnalyticsPage", fillcolor="#1e293b"];

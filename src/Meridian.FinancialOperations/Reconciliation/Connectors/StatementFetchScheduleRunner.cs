@@ -112,10 +112,11 @@ public sealed class StatementFetchScheduleRunner(
         return RunScheduleCoreAsync(schedule, nowUtc, ct);
     }
 
+    public Task<StatementImportCommitResultDto?> BackfillAsync(StatementFetchSchedule schedule, CancellationToken ct)
+        => RunScheduleCoreAsync(schedule, DateTimeOffset.UtcNow, ct, backfill: true);
+
     private async Task<StatementImportCommitResultDto?> RunScheduleCoreAsync(
-        StatementFetchSchedule schedule,
-        DateTimeOffset nowUtc,
-        CancellationToken ct)
+        StatementFetchSchedule schedule, DateTimeOffset nowUtc, CancellationToken ct, bool backfill = false)
     {
         try
         {
@@ -186,7 +187,7 @@ public sealed class StatementFetchScheduleRunner(
                         schedule.PeriodStart!.Value,
                         schedule.PeriodEnd!.Value,
                         schedule.ToleranceProfileId,
-                        "statement-fetch-scheduler",
+                        backfill ? StatementImportService.BackfillActor : "statement-fetch-scheduler",
                         schedule.TenantId!,
                         schedule.CompanyId!,
                         authorizedScope),

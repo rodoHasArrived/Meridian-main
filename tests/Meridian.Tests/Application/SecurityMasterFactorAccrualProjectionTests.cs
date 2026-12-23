@@ -255,7 +255,8 @@ public sealed partial class SecurityMasterFactorAccrualProjectionTests
         Dictionary<string, object?> terms,
         StructuredCashFlowSourceKind sourceKind = StructuredCashFlowSourceKind.CalculatedBullet,
         DateOnly? asOf = null,
-        string assetClass = "StructuredCredit")
+        string assetClass = "StructuredCredit",
+        StructuredCashFlowScenario scenario = StructuredCashFlowScenario.Base)
     {
         var security = Security(terms, assetClass);
         var securityId = security.SecurityId;
@@ -266,7 +267,7 @@ public sealed partial class SecurityMasterFactorAccrualProjectionTests
         query.GetByIdAsync(securityId, Arg.Any<CancellationToken>()).Returns(security);
         var service = new SecurityMasterCashFlowService(store, [], query,
             NullLogger<SecurityMasterCashFlowService>.Instance);
-        return (await service.GetProjectionAsOfAsync(securityId, StructuredCashFlowScenario.Base,
+        return (await service.GetProjectionAsOfAsync(securityId, scenario,
             new DateTimeOffset((asOf ?? new DateOnly(2026, 1, 1)).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)))!;
     }
 }

@@ -24,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -1434,6 +1435,60 @@ public sealed class ReportPackWorkflowServiceTests
         payload.AccessAudit!.VisibleReportPackCount.Should().Be(1);
         payload.AccessAudit.HiddenReportPackCount.Should().Be(0, "a bound caller must not learn other tenants hold packs");
     }
+
+    [Fact]
+    public void ReportingReads_KeepTenantDeliveryAttempts_WhenOtherTenantsHoldTheNewestFiveHundred()
+    {
+        var workflow = new ReportPackWorkflowService();
+        var caller = BoundAccessContext("report.viewer");
+        var owned = CreatePublishedSourcePack(workflow, "fund-owned", caller);
+        var now = DateTimeOffset.UtcNow;
+        var ownedAttempt = DeliveredAttempt(owned.ReportId, now.AddDays(-1));
+        var delivery = new ReportPackDeliveryService(workflow, new InMemoryReportPackDeliveryRecordStore(
+        [
+            .. Enumerable.Range(0, 500).Select(i => DeliveredAttempt(Guid.NewGuid(), now.AddSeconds(i))),
+            ownedAttempt
+        ]));
+        delivery.ListAttempts(500).Should().NotContain(
+            attempt => attempt.AttemptId == ownedAttempt.AttemptId,
+            "the fixture must reproduce the crowding-out that a pre-filter cap causes");
+
+        var payload = new ReportPackRunReadService(
+            new DefaultReportingTemplateCatalog(), workflowService: workflow, deliveryService: delivery).BuildPayload(caller);
+        payload.DeliveryAttempts.Should().ContainSingle().Which.AttemptId.Should().Be(ownedAttempt.AttemptId);
+    }
+
+    [Fact]
+    public async Task ReportLineProvenance_KeepsTenantDeliveryAttempts_WhenOtherTenantsHoldTheNewestFiveHundred()
+    {
+        var workflow = new ReportPackWorkflowService();
+        var caller = BoundAccessContext("report.viewer");
+        var owned = CreatePublishedSourcePack(workflow, "fund-owned", caller);
+        var now = DateTimeOffset.UtcNow;
+        var delivery = new ReportPackDeliveryService(workflow, new InMemoryReportPackDeliveryRecordStore(
+        [
+            .. Enumerable.Range(0, 500).Select(i => DeliveredAttempt(Guid.NewGuid(), now.AddSeconds(i))),
+            DeliveredAttempt(owned.ReportId, now.AddDays(-1))
+        ]));
+        var savedViews = Substitute.For<IFinancialRecordExplorerSavedViewStore>();
+        savedViews.LoadAsync(default!, default!, default).ReturnsForAnyArgs([]);
+
+        var explorer = await new FinancialRecordExplorerReadService(
+                savedViews, reportPackWorkflowService: workflow, reportPackDeliveryService: delivery)
+            .GetExplorerAsync(
+                FinancialRecordExplorerReadService.ReportLineProvenanceExplorerId,
+                TestTenantId,
+                TestCompanyId,
+                query: null,
+                FinancialRecordExplorerReadScope.All,
+                caller);
+
+        explorer!.SummaryItems.Should().ContainSingle(item => item.Label == "Deliveries").Which.Value.Should().Be("1");
+    }
+
+    private static ReportPackDeliveryAttemptDto DeliveredAttempt(Guid reportId, DateTimeOffset attemptedAtUtc) =>
+        new(Guid.NewGuid(), reportId, "board", "Board", "Board", "Portal", ReportPackDeliveryStateDto.Delivered,
+            attemptedAtUtc, "report.viewer", 1, "delivery-ref");
 
     [Fact]
     public async Task ReportingReads_WarnWhenTheRecordCapDropsAccessiblePacks()

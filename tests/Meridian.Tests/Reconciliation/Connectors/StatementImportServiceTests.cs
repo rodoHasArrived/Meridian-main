@@ -1929,6 +1929,131 @@ public sealed partial class StatementImportServiceTests : IDisposable
         (await runner.RunDueSchedulesAsync(failedAt.AddHours(24))).Should().Be(1);
     }
 
+    [Fact]
+    public async Task SourceCoverageBackfill_ReplayUsesDuplicateControlAndChangedEnvelopeCannotDuplicateEvent()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-123";
+        var first = await runner.BackfillAsync(schedule, default);
+        first.Should().NotBeNull();
+        var replay = await runner.BackfillAsync(schedule, default);
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        _fetchingConnector.Revised = true;
+        (await runner.BackfillAsync(schedule, default)).Should().BeNull();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_ExactReplayIgnoresUnrelatedRetainedImportsWithoutActivityIds()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var account = Guid.NewGuid().ToString("D");
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-replay", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = account });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-456";
+        var first = await runner.BackfillAsync(schedule, default);
+        first.Should().NotBeNull();
+
+        // A manual CSV for a disjoint period carries no provider activity identifiers.
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-05-20,USD\n";
+        await _service.CommitAsync(CommitRequest(new StatementSourceDocument("may.csv", Encoding.UTF8.GetBytes(csv)),
+            fundAccountId: account, externalAccountId: "EXT-001") with
+        {
+            PeriodStart = new DateOnly(2026, 5, 1),
+            PeriodEnd = new DateOnly(2026, 5, 31)
+        });
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+
+        var replay = await runner.BackfillAsync(schedule, default);
+        replay.Should().NotBeNull("an exact replay resolves to the retained run before unrelated imports are inspected");
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_FirstDeliveryIgnoresDisjointRetainedImportsWithoutActivityIds()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var account = Guid.NewGuid().ToString("D");
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-disjoint", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = account });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+
+        // A manual CSV for an earlier, disjoint period carries no provider activity identifiers.
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-05-20,USD\n";
+        await _service.CommitAsync(CommitRequest(new StatementSourceDocument("may.csv", Encoding.UTF8.GetBytes(csv)),
+            fundAccountId: account, externalAccountId: "EXT-001") with
+        {
+            PeriodStart = new DateOnly(2026, 5, 1),
+            PeriodEnd = new DateOnly(2026, 5, 31)
+        });
+
+        _fetchingConnector.EventId = "provider-disjoint";
+        var first = await runner.BackfillAsync(schedule, default);
+
+        first.Should().NotBeNull("a retained import outside the backfill window cannot hold the same activity");
+        first!.Duplicate.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_ReplayWithChangedProviderEnvelopeResolvesToRetainedRun()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-envelope", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-789";
+        _fetchingConnector.EnvelopeStamp = "2026-07-01T00:00:00Z";
+        var first = await runner.BackfillAsync(schedule, default);
+        first.Should().NotBeNull();
+
+        // A refetch of the same activity carries a new retrieval stamp, so the raw bytes differ.
+        _fetchingConnector.EnvelopeStamp = "2026-07-02T00:00:00Z";
+        var replay = await runner.BackfillAsync(schedule, default);
+
+        replay.Should().NotBeNull("a refetch of the same activity is a replay, not an overlapping delivery");
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CommitAsync_WaitsForConcurrentAccountLeaseInsteadOfFailing()
+    {
+        var account = Guid.NewGuid();
+        var lockDirectory = Path.Combine(_root, "reconciliation", "statement-import-locks");
+        Directory.CreateDirectory(lockDirectory);
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-06-20,USD\n";
+
+        Task<StatementImportCommitResultDto> commit;
+        using (new FileStream(Path.Combine(lockDirectory, $"{account:N}.lock"), FileMode.OpenOrCreate,
+                   FileAccess.ReadWrite, FileShare.None))
+        {
+            commit = _service.CommitAsync(CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv)),
+                fundAccountId: account.ToString("D"), externalAccountId: "EXT-001"));
+            await Task.Delay(200);
+            commit.IsCompleted.Should().BeFalse("the import waits while another import holds the account lease");
+        }
+
+        var result = await commit.WaitAsync(TimeSpan.FromSeconds(20));
+        result.Duplicate.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
     private static StatementFetchSchedule CreateScopedSchedule(
         string scheduleId,
         DateOnly periodStart,
@@ -2046,6 +2171,12 @@ public sealed partial class StatementImportServiceTests : IDisposable
     private sealed class FakeFetchingConnector : IFetchingStatementConnector
     {
         public const string FakeConnectorId = "fake-fetch";
+        private const string EnvelopePrefix = "#retrieved=";
+        public string? EventId { get; set; }
+        public bool Revised { get; set; }
+        // Simulates a provider envelope field (such as a retrieval timestamp) that changes the raw
+        // document on every fetch without changing the activity it carries.
+        public string? EnvelopeStamp { get; set; }
 
         public StatementFetchRequest? LastRequest { get; private set; }
         public string? ReturnedAccountId { get; set; }
@@ -2068,14 +2199,31 @@ public sealed partial class StatementImportServiceTests : IDisposable
             const string content =
                 "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency\n" +
                 "EXT-001,AAPL,5,100,-500,trade,2026-06-20,,USD\n";
-            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(content), ExternalAccountId: ReturnedAccountId));
+            var body = (Revised ? content.Replace("100", "101") : content)
+                + (EnvelopeStamp is null ? string.Empty : $"{EnvelopePrefix}{EnvelopeStamp}\n");
+            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(body), ExternalAccountId: ReturnedAccountId));
         }
 
         public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
         {
             // Delegate to the CSV pipeline shape by parsing canonical CSV inline.
             var catalog = new StatementMappingProfileCatalog(new NullProfileStore());
-            return await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            var text = Encoding.UTF8.GetString(document.Content.Span);
+            if (text.Contains(EnvelopePrefix, StringComparison.Ordinal))
+            {
+                document = document with
+                {
+                    Content = Encoding.UTF8.GetBytes(text[..text.IndexOf(EnvelopePrefix, StringComparison.Ordinal)])
+                };
+            }
+
+            var parsed = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            return EventId == null ? parsed : parsed with
+            {
+                ConnectorId = FakeConnectorId,
+                Records = parsed.Records.Select(r => r with { ExternalTransactionId = EventId }).ToArray(),
+                ActivityCursors = [new(EventId, null, 1, 1, true)]
+            };
         }
 
         private sealed class NullProfileStore : IStatementMappingProfileStore

@@ -184,6 +184,7 @@ const FixedAssetsScreen = lazy(() => import("@/screens/fixed-assets-screen").the
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
 const PortfolioAccountActivityScreen = lazy(() => import("@/screens/portfolio-account-activity-screen").then((module) => ({ default: module.PortfolioAccountActivityScreen })));
+const PortfolioTaxLotsScreen = lazy(() => import("@/screens/portfolio-tax-lots-screen").then((module) => ({ default: module.PortfolioTaxLotsScreen })));
 const LoanBookScreen = lazy(() => import("@/screens/loan-book-screen").then((module) => ({ default: module.LoanBookScreen })));
 const NavComparisonScreen = lazy(() => import("@/screens/nav-comparison-screen").then((module) => ({ default: module.NavComparisonScreen })));
 const ObligationAgendaScreen = lazy(() => import("@/screens/obligation-agenda-screen").then((module) => ({ default: module.ObligationAgendaScreen })));
@@ -212,6 +213,7 @@ const EntitySetupWizard = lazy(() => import("@/features/fund-structure/entity-se
 const PortfolioScreen = lazy(() => import("@/screens/portfolio-screen").then((module) => ({ default: memo(module.PortfolioScreen) })));
 const CoveredCallScreen = lazy(() => import("@/screens/covered-call-screen").then((module) => ({ default: module.CoveredCallScreen })));
 const QuantLabScreen = lazy(() => import("@/screens/quant-lab-screen").then((module) => ({ default: module.QuantLabScreen })));
+const PanelWorkspaceScreen = lazy(() => import("@/screens/panel-workspace-screen").then((module) => ({ default: module.PanelWorkspaceScreen })));
 const StrategyRunLedgerScreen = lazy(() => import("@/screens/strategy-run-ledger-screen").then((module) => ({ default: module.StrategyRunLedgerScreen })));
 const ReportingScreen = lazy(() => import("@/screens/reporting-screen").then((module) => ({ default: memo(module.ReportingScreen) })));
 const StrategyScreen = lazy(() => import("@/screens/strategy-screen").then((module) => ({ default: memo(module.StrategyScreen) })));
@@ -1261,6 +1263,7 @@ function AppShell({
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/holdings-migration" element={<PortfolioHoldingsMigrationScreen />} />
                   <Route path="/portfolio/account-activity" element={<PortfolioAccountActivityScreen />} />
+                  <Route path="/portfolio/tax-lots" element={<PortfolioTaxLotsScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/obligations" element={<ObligationAgendaScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
@@ -1317,6 +1320,7 @@ function AppShell({
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
+                  <Route path="/strategy/workspaces" element={<PanelWorkspaceScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
                   {STRATEGY_WORKSTATION_SCREEN_ROUTES.map((route) => (
                     <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />

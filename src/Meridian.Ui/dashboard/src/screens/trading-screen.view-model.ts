@@ -1,3 +1,4 @@
+import { toggleAcknowledgement } from "@/screens/strategy-screen.promotion-review";
 import { buildOrderPreview } from "./trading-screen.order-impact";
 import { presentMarkFreshness, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
 import { formatAuthorityRefusal, manualOrderEntryDisabledReason, orderOriginLabel } from "@/screens/trading-screen.order-authority";
@@ -3891,8 +3892,15 @@ export function usePromotionGateViewModel(
 
     if (field === "runId") {
       setEvaluation(null);
-      setForm((current) => ({ ...current, approvalChecklist: [], liveSymbols: "", liveNotional: "", liveExpiry: "" }));
+      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveExpiry: "" }));
     }
+  }, []);
+
+  const acknowledgeDisclosure = useCallback((id: string, checked: boolean) => {
+    setForm((current) => ({
+      ...current, acknowledgedDisclosures: toggleAcknowledgement(current.acknowledgedDisclosures ?? [], id, checked)
+    }));
+    setErrorText(null);
   }, []);
 
   const evaluateGateChecks = useCallback(async () => {
@@ -3923,7 +3931,8 @@ export function usePromotionGateViewModel(
       setEvaluation(result);
       setForm((current) => ({
         ...current,
-        approvalChecklist: []
+        approvalChecklist: [],
+        acknowledgedDisclosures: []
       }));
     } catch (err) {
       if (isCurrentCommandRevision(commandRevision)) {
@@ -4021,6 +4030,7 @@ export function usePromotionGateViewModel(
   return {
     ...state,
     updateField,
+    acknowledgeDisclosure,
     evaluateGateChecks,
     promoteToPaper,
     rejectPromotion: rejectPromotionDecision,

@@ -207,7 +207,19 @@ public sealed record ProviderDiscrepancy(
     /// measured when the discrepancy was detected. Null for discrepancies created without it.
     /// </summary>
     public decimal? RelativeDifferencePercent { get; init; }
+
+    /// <summary>Only the scoped source agreement projection publishes these inputs.</summary>
+    [JsonIgnore]
+    internal ComparisonInputs? Inputs { get; init; }
 }
+
+/// <summary>The actual pair used in the check, in provider order. A third source can trigger it.</summary>
+internal sealed record ComparisonInputs(
+    string TriggerProvider,
+    DateTimeOffset FirstAt,
+    DateTimeOffset SecondAt,
+    decimal FirstValue,
+    decimal SecondValue);
 
 /// <summary>
 /// Discrepancy severity.

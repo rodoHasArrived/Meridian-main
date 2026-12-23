@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGetJson } from "@/lib/api";
 import type { WorkstationFinancialValueDto } from "@/types";
@@ -12,6 +12,28 @@ interface ParityReport {
   checks: Array<{ code: string; status: string; message: string }>; journalRoute: string;
   /** Present when a slippage assumption is retained for the run or its parent. */
   cost?: ParityCostComparison | null;
+  /** Present when the parent run has the same strategy and parameters. */
+  fills?: ParityFillComparison | null;
+}
+/** Filled orders of both runs, paired by symbol and side over the dates both cover. */
+interface ParityFillComparison {
+  status: "unassessed" | "agrees" | "differences" | string; detail: string;
+  from?: string | null; to?: string | null;
+  matched: number; backtestOnly: number; observedOnly: number; quantityDifferences: number;
+  medianDelaySeconds?: number | null; largestDelaySeconds?: number | null;
+  priceEffectBasisPoints?: number | null; commissionDifference?: number | null;
+  symbols?: Array<{ symbol: string; matched: number; backtestOnly: number; observedOnly: number }> | null;
+}
+const FILL_STATUS_LABELS: Record<string, string> = {
+  agrees: "Every filled order matches the parent backtest",
+  differences: "Filled orders differ from the parent backtest"
+};
+function delay(seconds: number | null | undefined): string {
+  if (seconds == null) return VALUE_STATE_LABELS.unavailable;
+  const size = Math.abs(seconds);
+  if (size < 1) return "Same time";
+  const amount = size < 120 ? `${formatDecimal(size, 0)} s` : size < 7200 ? `${formatDecimal(size / 60, 0)} min` : `${formatDecimal(size / 3600, 1)} h`;
+  return `${amount} ${seconds > 0 ? "later" : "earlier"}`;
 }
 /** Basis points of traded value, excluding commissions and fees. Evidence only. */
 interface ParityCostComparison {
@@ -60,6 +82,21 @@ export function StrategyRunParityPanel({ accountId, runId }: { accountId?: strin
           <dt>Against dispatch quotes only (not compared)</dt><dd>{basisPoints(report.cost.dispatchToFillBasisPoints)} · {report.cost.measuredOrders} of {report.cost.filledOrders} filled orders</dd>
         </dl>
         <p className="text-muted-foreground">Price cost{report.cost.explicitSlippageIncluded ? " plus slippage charged as separate cash" : report.cost.decisionMeasuredOrders > 0 ? "; not every order reports a separate slippage charge, so none is added" : ""}. Commissions and fees are excluded.{report.cost.assumedMarketImpactCoefficient !== 0 ? " The retained assumptions also model size-dependent impact, which the flat figure leaves out." : ""} This changes no assumption, limit or approval.</p>
+      </div> : null}
+      {report.fills && report.fills.status !== "unassessed" ? <div className="space-y-1 border-t border-border pt-2" data-testid="parity-fills">
+        <p className="font-semibold">Fill timing and prices</p>
+        <p>{FILL_STATUS_LABELS[report.fills.status] ?? report.fills.status}, {report.fills.from} to {report.fills.to}.</p>
+        <dl className="grid grid-cols-2 gap-1 tabular-nums">
+          <dt>Orders in both runs</dt><dd>{report.fills.matched}{report.fills.quantityDifferences > 0 ? ` · ${report.fills.quantityDifferences} with different quantities` : ""}</dd>
+          <dt>Only in the backtest / only in this run</dt><dd>{report.fills.backtestOnly} / {report.fills.observedOnly}</dd>
+          <dt>Median fill time against the backtest</dt><dd>{delay(report.fills.medianDelaySeconds)}</dd>
+          <dt>Largest time difference</dt><dd>{delay(report.fills.largestDelaySeconds)}</dd>
+          <dt>Price cost against the backtest</dt><dd>{basisPoints(report.fills.priceEffectBasisPoints, true)}</dd>
+          <dt>Commission less the backtest's</dt><dd>{report.fills.commissionDifference == null ? VALUE_STATE_LABELS.unavailable : formatDecimal(report.fills.commissionDifference, 2, { signed: true })}</dd>
+          {(report.fills.symbols ?? []).filter((row) => row.backtestOnly + row.observedOnly > 0).map((row) => <Fragment key={row.symbol}>
+            <dt>{row.symbol} without a counterpart</dt><dd>{row.backtestOnly} backtest / {row.observedOnly} this run</dd>
+          </Fragment>)}
+        </dl>
       </div> : null}
       <ul>{report.checks.map((check) => <li key={check.code}><strong>{check.status}: </strong>{check.message}</li>)}</ul>
       <Link className="underline" to={report.journalRoute}>Inspect run orders, fills and alert evidence</Link>

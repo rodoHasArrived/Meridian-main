@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -52,6 +53,30 @@ public sealed record ExchangeCellConventions(string DateFormat, HoldingsDecimalC
             WholeNumberColumns = fields.Where(columns.ContainsKey)
                 .Select(field => columns[field].Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase)
         };
+}
+
+/// <summary>Checks a profile's date format when the profile is saved. Profiles saved earlier stay readable.</summary>
+internal static class ExchangeDateFormat
+{
+    /// <summary>
+    /// Why the format cannot be used, or null. A format without a day, month or year still parses: the missing
+    /// part is filled in with the first of the month or the current year, which would invent dates.
+    /// </summary>
+    public static string? Problem(string? format)
+    {
+        if (string.IsNullOrWhiteSpace(format))
+            return "A date format is required.";
+        var probe = new DateOnly(1987, 11, 23);
+        try
+        {
+            return DateOnly.TryParseExact(probe.ToString(format, CultureInfo.InvariantCulture), format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var read)
+                && read == probe ? null : "The date format must state a day, a month and a year.";
+        }
+        catch (FormatException)
+        {
+            return "The date format is not a valid .NET exact date format.";
+        }
+    }
 }
 
 /// <summary>

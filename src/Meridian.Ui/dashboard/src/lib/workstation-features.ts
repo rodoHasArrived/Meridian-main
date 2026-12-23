@@ -71,6 +71,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("portfolioFamilyOffice", "Family office", "Review family net worth, entity ownership, asset-class exposure, commitments, breaks, and stale valuations.", ["net worth", "household", "family assets"]),
     feature("portfolioHoldingsMigration", "Holdings migration", "Stage a holdings file from another system, review it, and accept it into an account.", ["import holdings", "opening positions", "migrate holdings", "holdings file", "opening balances"]),
     feature("portfolioAccountActivity", "Account activity", "Bring in a broker or custodian transaction file, keep what is new or corrected, and check it against holdings snapshots.", ["import transactions", "transaction history", "activity file", "broker statement activity", "trade history", "roll-forward", "holdings roll forward", "activity register"]),
+    feature("portfolioTaxLots", "Tax lots", "Bring in open lots with their acquisition dates and costs, tie them to holdings, and compare them with another system.", ["import tax lots", "open lots", "cost basis", "acquisition dates", "holding period", "lot file", "lot reconciliation"]),
     feature("portfolioLoanBook", "Loan book", "Review lending exposure, loan balances, and servicing activity.", ["loans", "loan portfolio", "lending", "debt"]),
     feature("portfolioObligations", "Obligations", "See what is due, overdue or soon due across loans, bond income, dividends and intercompany deadlines.", ["obligation agenda", "debt service", "coupon income", "dividend dates", "overdue receipts", "intercompany deadlines", "financial calendar"]),
     feature("portfolioNav", "NAV", "Compare net asset value with a prior date, in total and by asset class.", ["net asset value", "nav change", "prior period", "month over month"])
@@ -91,6 +92,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
   ],
   strategy: [
     feature("strategy", "Overview", "Review strategy runs, comparisons, and research progress.", [], { match: "exact" }),
+    feature("strategyWorkspaces", "Panel workspaces", "Arrange linked panels for instrument research, strategy formulation, portfolio analysis, trading supervision and accounting investigations.", ["panel workspace", "linked panels", "dock panels", "split layout", "instrument research", "research workspace"]),
     feature("strategyDesigner", "Designer", "Build and review a strategy definition before testing it.", ["design strategy", "create strategy", "strategy builder"]),
     feature("strategyBuilder", "Builder", "Describe a strategy as data, check it as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder", "strategy builder"]),
     feature("strategyCoveredCall", "Covered call", "Configure covered-call chain preview, run backtests, and review payoff evidence.", ["covered call backtest", "options strategy", "payoff"]),
