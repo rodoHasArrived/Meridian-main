@@ -421,6 +421,12 @@ the same validation path: the sale quantity must be positive, sale price cannot 
 open lots must cover the requested relief quantity. SpecificId requires explicit lot identifiers
 and rejects unknown or duplicate selections.
 
+FIFO, LIFO and HIFO order is defined once, in the F# `LotReliefOrdering`
+(`src/Meridian.FSharp.Ledger/LotReliefOrdering.fs`), and shared with `OpenLotReliefService`, paper
+positions and backtest portfolios. Lots with a durable identity order by acquisition date, then
+ascending lot identity. Simulated lots have identities that are random per run, so they order by exact opening
+time instead; the two agree whenever lots were acquired on different dates.
+
 The projector permits partial-lot relief, rounds proceeds, per-lot cost basis and wash-sale
 disallowed amounts to **2 decimal places** (half away from zero) whatever the lot currency, debits
 scoped cash for proceeds, credits the security carrying account for cost basis, and posts the
