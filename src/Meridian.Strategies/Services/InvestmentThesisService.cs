@@ -102,7 +102,7 @@ public sealed class InvestmentThesisService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -166,7 +166,7 @@ public sealed class InvestmentThesisService(
         StrategyRunEntry? candidateRun = null;
         if (!string.IsNullOrWhiteSpace(request.CandidateRunId))
         {
-            candidateRun = await GetVisibleRunAsync(request.CandidateRunId.Trim(), scope, ct).ConfigureAwait(false);
+            candidateRun = await repository.GetVisibleRunAsync(request.CandidateRunId.Trim(), scope, ct).ConfigureAwait(false);
             if (candidateRun is null)
                 errors.Add("The run named as the first candidate was not found.");
             else if (candidateRun.RunType != RunType.Backtest)
@@ -270,7 +270,7 @@ public sealed class InvestmentThesisService(
         if (errors.Count > 0)
             return InvestmentThesisResult.Invalid(errors);
 
-        var run = await GetVisibleRunAsync(request.RunId!.Trim(), scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(request.RunId!.Trim(), scope, ct).ConfigureAwait(false);
         if (run is null)
             return InvestmentThesisResult.Invalid("The run named as the candidate was not found.");
         if (run.RunType != RunType.Backtest)
@@ -562,7 +562,7 @@ public sealed class InvestmentThesisService(
         // criteria were written.
         foreach (var candidate in withdrawn)
         {
-            var seen = await GetVisibleRunAsync(candidate.RunId, scope, ct).ConfigureAwait(false);
+            var seen = await repository.GetVisibleRunAsync(candidate.RunId, scope, ct).ConfigureAwait(false);
             if (seen?.EndedAt is { } ended && (earliestResearchEnd is null || ended < earliestResearchEnd))
                 earliestResearchEnd = ended;
         }
@@ -981,27 +981,17 @@ public sealed class InvestmentThesisService(
         return trimmed;
     }
 
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null && StrategyRunRepositoryVisibility.IsVisible(run, ToRepositoryScope(scope)) ? run : null;
-    }
-
     private async Task<IReadOnlyList<StrategyRunEntry>> GetVisibleRunsAsync(string strategyId, StrategyRunReadScope scope, CancellationToken ct)
     {
-        var repositoryScope = ToRepositoryScope(scope);
         var runs = new List<StrategyRunEntry>();
         await foreach (var run in repository.GetRunsAsync(strategyId, ct).ConfigureAwait(false))
         {
-            if (StrategyRunRepositoryVisibility.IsVisible(run, repositoryScope))
+            if (StrategyRunRepositoryVisibility.IsVisible(run, scope))
                 runs.Add(run);
         }
 
         return runs;
     }
-
-    private static StrategyRunRepositoryScope ToRepositoryScope(StrategyRunReadScope scope) =>
-        new(scope.TenantId, scope.CompanyId);
 
     /// <summary>
     /// Folds events into theses, reading only those recorded in the caller's tenant and company.

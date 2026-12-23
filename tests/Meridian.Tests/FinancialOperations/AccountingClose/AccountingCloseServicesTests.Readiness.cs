@@ -37,7 +37,7 @@ public sealed partial class AccountingCloseServicesTests
         IReadOnlyList<OperationsWorkflowBlockerDto> blockers =
             [new($"CLOSE_EVIDENCE_{failure}", $"Retained close evidence is {failure}.", null, "Critical", [])];
         var guard = Substitute.For<IClosePublicationReadinessGuard>();
-        guard.ValidateAsync(workflow.WorkflowId, workflow.Version, scope, "tenant-alpha", "company-alpha", Arg.Any<CancellationToken>())
+        guard.ValidateWithEvidenceAsync(workflow.WorkflowId, workflow.Version, scope, Arg.Any<Action<IReadOnlyList<string>>>(), "tenant-alpha", "company-alpha", Arg.Any<CancellationToken>())
             .Returns(_ => blockers);
         var service = new AccountingCloseManagementService(workflows, posting,
             failure == "AuthorityUnavailable" ? null : guard);
@@ -63,7 +63,7 @@ public sealed partial class AccountingCloseServicesTests
         }
         var repaired = await LockClosePeriodScopedAsync(service, request, "controller-reviewer");
         repaired!.IsLocked.Should().BeTrue();
-        await guard.Received().ValidateAsync(workflow.WorkflowId, workflow.Version, scope,
+        await guard.Received().ValidateWithEvidenceAsync(workflow.WorkflowId, workflow.Version, scope, Arg.Any<Action<IReadOnlyList<string>>>(),
             "tenant-alpha", "company-alpha", Arg.Any<CancellationToken>());
         await workflows.Received(1).CloseWorkflowAsync(workflow.WorkflowId,
             Arg.Is<OperationsCloseWorkflowRequestDto>(close => close.CloseScope == scope && close.ExpectedVersion == workflow.Version),
@@ -77,7 +77,7 @@ public sealed partial class AccountingCloseServicesTests
     private static IClosePublicationReadinessGuard CreateApprovedCloseReadinessGuard()
     {
         var guard = Substitute.For<IClosePublicationReadinessGuard>();
-        guard.ValidateAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CloseReadinessScopeDto?>(),
+        guard.ValidateWithEvidenceAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CloseReadinessScopeDto?>(), Arg.Any<Action<IReadOnlyList<string>>>(),
                 Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<OperationsWorkflowBlockerDto>());
         return guard;

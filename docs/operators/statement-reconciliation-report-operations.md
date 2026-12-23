@@ -403,6 +403,41 @@ tenant/company. A scheduled run verifies the retained scope before remote fetch 
 same statement reconciliation report workflow. It never commits through a separate raw-import
 path.
 
+### Review source coverage before period close
+
+Use `/api/workstation/reconciliation/source-coverage` with the authenticated tenant and company.
+Declare the accounts and datasets independently of what arrived. The review covers **every declared
+account in the fund, book and period**. An undeclared selected account blocks close.
+
+1. With `ManageLedgerReports`, POST to `/expectations` under that route with query parameters
+   `fundProfileId`, `ledgerBookId` and `periodId` (the ledger period GUID). Supply `accountId`,
+   `institution`, `externalAccountId`, `dataset` (`Activity`, `Positions` or `Cash`), inclusive
+   `start` and `end` dates within the period and an ISO 8601 `deadlineUtc`. Optionally pin the executed
+   `mappingFingerprint` or bind an activity `scheduleId`. Exact repeats reuse the declaration.
+   Declarations remain in force for that period even if a schedule disappears.
+2. GET the base route with the same query parameters and `fundAccountId`. Ledger readers can
+   inspect import IDs, cursor evidence, exceptions and dispositions. A missing declaration returns
+   HTTP 404 with incomplete coverage. The shared close decision lists the affected accounts,
+   datasets and dates. Missing or incomplete windows block immediately and become stale after
+   the deadline. A late arrival retains its deadline exception.
+3. POST `snapshotId` and `exceptionId` as JSON to `/backfill` for a scheduled activity gap.
+   This requires ledger management and reconciliation mutation authority. The server reauthorizes
+   the bound schedule and requests its exact ledger period. Exact retries reuse the import.
+   Changed documents with overlapping or ambiguous provider event IDs are refused as a whole.
+   Resolve those against the original run. For file sources, use governed statement intake.
+4. Refresh the snapshot. To accept a remaining exception, a ledger manager posts the current
+   `snapshotId`, `exceptionId` and nonblank `rationale` to `/accept`. The server retains the actor
+   and time. Changed source evidence requires fresh decisions. An accepted exception leaves
+   `complete` false even when `canClose` becomes true. No zero balance or transaction is created.
+5. Use the close package's `coverage:` and `coverage-disposition:` references for review.
+   Add `snapshotId` to the scoped GET to read the retained decision. Preserve
+   `reconciliation/source-coverage.json` alongside the statement artifacts when backing up the workstation.
+
+The WPF desktop evaluates the same coverage in its close readiness. It reads the declarations, imports
+and dispositions under its configured data root, so point the desktop at the workstation's storage root.
+A desktop that cannot bind a declared source to its accounting scope reports the source as unbound and
+close stays blocked.
+
 ### Continue the browser close handoff
 
 After a successful file import, the browser shows a **Trusted close handoff** only when the server
