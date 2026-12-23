@@ -386,6 +386,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             ReconciliationBreakId = existing is null
                 ? (trustedAutomatedIntake ? NormalizeOptional(request.Draft.ReconciliationBreakId) : null)
                 : existing.ReconciliationBreakId,
+            BankMovement = existing is null
+                ? (trustedAutomatedIntake ? request.Draft.BankMovement : null)
+                : existing.BankMovement,
             TreasuryContext = existing is not null &&
                 (existing.PrivateCapitalAuthorityJson is not null ||
                  DistributionDeclarationDraftProducer.IsDeclarationDraft(existing) ||
@@ -539,6 +542,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             // A read-only validation request is not authority to invent a policy or source receipt.
             PrivateCapitalAuthorityJson = existing?.PrivateCapitalAuthorityJson,
             PriorPeriodAdjustmentSource = existing?.PriorPeriodAdjustmentSource,
+            BankMovement = existing?.BankMovement,
             DistributionDeclarationJson = existing?.DistributionDeclarationJson,
             RecurringJournalEvidenceJson = existing?.RecurringJournalEvidenceJson,
             RecurringJournalEvidenceDigest = existing?.RecurringJournalEvidenceDigest,
@@ -1275,6 +1279,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             AddMetadataTag(tags, "externalTransactionId", correction.FeeTransactionId);
             AddMetadataTag(tags, "threeWayFeeEconomicKey", correction.EconomicKey);
         }
+        AddBankMovementTags(tags, draft);
         AddMetadataTag(tags, "securityMasterProvenance", securityLineage?.Provenance);
         AddMetadataTag(tags, "securityMasterLineage", securityLineage?.Lineage);
         if (securityLineage?.PerLine is { } perLine)
@@ -1762,6 +1767,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         {
             JournalEntryId = correctionId,
             ThreeWayFeeCorrection = null,
+            BankMovement = null,
             Status = ManualJournalEntryStatusDto.Draft,
             Memo = string.IsNullOrWhiteSpace(request.Notes)
                 ? $"{(reverseSides ? "Reversal" : "Rebook")} for journal entry {posted.JournalEntryId:D}"
@@ -1829,6 +1835,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = FundUnitCapitalJournals.CorrectionKey(posted.JournalEntryId, correctionId) }
             };
         }
+        if (posted.ReconciliationBreakId is not null)
+            correction = WithBreakCorrectionIdentity(correction);
         if (posted.ThreeWayFeeCorrection is not null)
             correction = correction with
             {

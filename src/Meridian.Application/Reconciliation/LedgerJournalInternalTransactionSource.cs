@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
@@ -429,6 +430,15 @@ public sealed class LedgerJournalInternalTransactionSource(
     /// </summary>
     private static string ClassifyTransactionType(JournalEntry entry)
     {
+        // A journal prepared from a verified bank line retains that line's own type. Account shape
+        // cannot tell interest from a fee or another receipt.
+        if (entry.Metadata.Tags is { } tags
+            && tags.TryGetValue(BankMovementJournalSource.TransactionTypeTag, out var statementType)
+            && !string.IsNullOrWhiteSpace(statementType))
+        {
+            return statementType.Trim();
+        }
+
         if (entry.Metadata.ActivityType is { } activity)
         {
             if (TradeActivityTypes.Contains(activity))

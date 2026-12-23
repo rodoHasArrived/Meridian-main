@@ -776,6 +776,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
             intercompanyCounterpart: draft.IntercompanyProposalId is not null);
         await ValidateAgreementDraftAsync(draft, lines, chartByPath, issues, ct).ConfigureAwait(false);
 
+        ValidateBankMovement(draft with { Lines = lines, TreasuryContext = treasuryContext }, issues);
+
         var totalDebits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
         var totalCredits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);
         var imbalance = totalDebits - totalCredits;

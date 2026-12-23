@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
@@ -71,6 +72,7 @@ public sealed class ReconciliationBreakAdjustmentService
     private readonly IManualJournalEntryDraftStore _drafts;
     private readonly Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> _saveDraft;
     private readonly Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>> _applyCasework;
+    private readonly Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason)>>? _reviewBank;
 
     /// <param name="saveDraft">
     /// The workbench save that may state the server-retained break link. The host supplies its
@@ -79,16 +81,21 @@ public sealed class ReconciliationBreakAdjustmentService
     /// <param name="applyCasework">
     /// The host's authoritative casework path. Defaults to the break queue's own command handler.
     /// </param>
+    /// <param name="reviewBank">
+    /// Re-derives the bank journal proposal from current evidence. Bank cases cannot be drafted without it.
+    /// </param>
     public ReconciliationBreakAdjustmentService(
         IReconciliationBreakQueueRepository breaks,
         IManualJournalEntryDraftStore drafts,
         Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> saveDraft,
-        Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>>? applyCasework = null)
+        Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>>? applyCasework = null,
+        Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason)>>? reviewBank = null)
     {
         _breaks = breaks ?? throw new ArgumentNullException(nameof(breaks));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
         _saveDraft = saveDraft ?? throw new ArgumentNullException(nameof(saveDraft));
         _applyCasework = applyCasework ?? ((scope, command, ct) => breaks.ApplyCaseworkCommandAsync(scope, command, ct));
+        _reviewBank = reviewBank;
     }
 
     public static string BuildJournalLink(string fundProfileId, Guid journalEntryId)
@@ -132,8 +139,10 @@ public sealed class ReconciliationBreakAdjustmentService
             throw new ReconciliationBreakAdjustmentConflictException(
                 $"Break '{item.BreakId}' does not retain a fund profile and ledger book, so no journal can be bound to it.");
 
+        // A missing bank movement has no residual, so its amount comes only from the re-derived proposal.
+        var isBankProposal = !string.IsNullOrWhiteSpace(request.ProposalFingerprint);
         var amount = request.Amount ?? Math.Abs(item.Variance);
-        if (amount <= 0m)
+        if (amount <= 0m && !isBankProposal)
             throw new ArgumentException("The adjustment amount must be positive; this break has no variance to default to.", nameof(request));
 
         var fundProfileId = item.FundProfileId.Trim();
@@ -162,15 +171,28 @@ public sealed class ReconciliationBreakAdjustmentService
                     $"Break '{item.BreakId}' changed (version {item.Version}, expected {request.ExpectedVersion}); review it again before preparing an adjustment.");
 
             var currency = request.Currency.Trim().ToUpperInvariant();
-            if (AdjustmentUnavailableReason(item) is { } unavailable)
-                throw new ReconciliationBreakAdjustmentConflictException(unavailable);
-            var retainedCurrency = ComparisonCurrency(item);
-            if (!IsCurrency(currency) || retainedCurrency is not null && currency != retainedCurrency)
-                throw new ReconciliationBreakAdjustmentConflictException("Select the currency of the retained monetary comparison.");
-            if (item.AccountingPeriodId is { Length: > 0 } period && !string.Equals(period, request.PeriodId.Trim(), StringComparison.OrdinalIgnoreCase)
-                || item.AsOfDate is { } date && request.AccountingDate != date)
-                throw new ReconciliationBreakAdjustmentConflictException("Review the case accounting date and period before preparing an adjustment.");
+            BankMovementJournalSource? movement = null;
             var memo = $"Adjustment for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
+            if (isBankProposal)
+            {
+                (movement, amount) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+                memo = $"Bank transaction {movement.ExternalTransactionId} for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
+            }
+            else
+            {
+                if (AdjustmentUnavailableReason(item) is { } unavailable)
+                    throw new ReconciliationBreakAdjustmentConflictException(unavailable);
+                var retainedCurrency = ComparisonCurrency(item);
+                if (!IsCurrency(currency) || retainedCurrency is not null && currency != retainedCurrency)
+                    throw new ReconciliationBreakAdjustmentConflictException("Select the currency of the retained monetary comparison.");
+                if (item.AccountingPeriodId is { Length: > 0 } period && !string.Equals(period, request.PeriodId.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || item.AsOfDate is { } date && request.AccountingDate != date)
+                    throw new ReconciliationBreakAdjustmentConflictException("Review the case accounting date and period before preparing an adjustment.");
+            }
+
+            // The bank's own cash leg carries its account, or that account's comparison cannot see the posting.
+            string? CashAccount(string path) => movement is not null && path.Trim() == movement.CashAccountPath
+                ? movement.FinancialAccountId.ToString("D") : null;
             var entityId = string.IsNullOrWhiteSpace(request.EntityId) ? null : request.EntityId.Trim();
             var prepared = new ManualJournalEntryDraftDto(
                 JournalEntryId: draftId,
@@ -192,10 +214,12 @@ public sealed class ReconciliationBreakAdjustmentService
                 [
                     new ManualJournalEntryLineDto(
                         "adjustment-debit", AccountingTemplateLineSideDto.Debit, amount, currency,
-                        request.DebitAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink),
+                        request.DebitAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
+                        LedgerAccountFinancialAccountId: CashAccount(request.DebitAccountPath)),
                     new ManualJournalEntryLineDto(
                         "adjustment-credit", AccountingTemplateLineSideDto.Credit, amount, currency,
-                        request.CreditAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink)
+                        request.CreditAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
+                        LedgerAccountFinancialAccountId: CashAccount(request.CreditAccountPath))
                 ],
                 EvidenceLinks: [breakLink],
                 ValidationIssues: [],
@@ -203,12 +227,13 @@ public sealed class ReconciliationBreakAdjustmentService
                 TreasuryContext: new TreasuryLedgerContextDto(
                     EffectiveDate: request.AccountingDate,
                     IdempotencyKey: idempotencyKey,
-                    SettlementReference: "reconciliation-break:" + item.BreakId),
+                    SettlementReference: movement?.ExternalTransactionId ?? "reconciliation-break:" + item.BreakId),
                 TenantId: tenantId,
                 CompanyId: companyId)
             {
                 IsAdjustingEntry = true,
                 ReconciliationBreakId = item.BreakId,
+                BankMovement = movement,
                 DataProvenanceToken = item.DataProvenanceToken
             };
             var save = new SaveManualJournalEntryDraftRequest(
@@ -243,6 +268,38 @@ public sealed class ReconciliationBreakAdjustmentService
         }
 
         return new ReconciliationBreakAdjustmentResult(draft, item, alreadyExisted);
+    }
+
+    // The operator approved specific terms. Re-derive them now and refuse anything else: the browser
+    // confirms a proposal, it never supplies the amount, dates or cash side.
+    private async Task<(BankMovementJournalSource Movement, decimal Amount)> ConfirmBankProposalAsync(
+        ReconciliationBreakQueueItem item, PrepareReconciliationBreakAdjustmentRequest request, string currency, CancellationToken ct)
+    {
+        if (_reviewBank is null)
+            throw new ReconciliationBreakAdjustmentConflictException("Bank evidence review is unavailable. Refresh the case before preparing an adjustment.");
+        var (proposal, blocked) = await _reviewBank(item, ct).ConfigureAwait(false);
+        if (proposal is null)
+            throw new ReconciliationBreakAdjustmentConflictException(blocked ?? "This case has no supported bank journal proposal.");
+        if (!string.Equals(proposal.Fingerprint, request.ProposalFingerprint?.Trim(), StringComparison.Ordinal))
+            throw new ReconciliationBreakAdjustmentConflictException(
+                "The bank evidence or chart of accounts changed after this proposal was shown. Reload the case and review the current proposal.");
+
+        var debitsCash = proposal.CashSide == AccountingTemplateLineSideDto.Debit;
+        var (cash, offset) = debitsCash
+            ? (request.DebitAccountPath.Trim(), request.CreditAccountPath.Trim())
+            : (request.CreditAccountPath.Trim(), request.DebitAccountPath.Trim());
+        if (!TryAmount(proposal.Amount, out var amount) || amount <= 0m || request.Amount is { } stated && stated != amount ||
+            cash != proposal.CashAccountPath || !proposal.OffsetAccountPaths.Contains(offset, StringComparer.Ordinal) ||
+            request.AccountingDate != proposal.AccountingDate || currency != proposal.Currency ||
+            !string.Equals(request.PeriodId.Trim(), item.AccountingPeriodId, StringComparison.OrdinalIgnoreCase) ||
+            item.StatementEvidence?.Match is not { SourceAllocations: [var source], BankActivity: { } bank } ||
+            string.IsNullOrWhiteSpace(source.ExternalTransactionId) || string.IsNullOrWhiteSpace(source.TransactionType))
+            throw new ReconciliationBreakAdjustmentConflictException(
+                "The journal must use the proposed bank terms and one of its eligible offset accounts.");
+
+        return (new BankMovementJournalSource(proposal.Fingerprint, proposal.StatementLineId, proposal.BankLineId, bank.AccountId,
+            source.ExternalTransactionId, source.TransactionType, proposal.AccountingDate, source.SettlementDate ?? proposal.AccountingDate,
+            (debitsCash ? amount : -amount).ToString(CultureInfo.InvariantCulture), proposal.Currency, proposal.CashAccountPath), amount);
     }
 
     /// <summary>
@@ -335,6 +392,10 @@ public sealed class ReconciliationBreakAdjustmentService
             // Drafts can be edited before posting. Verify what actually posted at Resolve and SignOff.
             if (draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked))
                 blocked = "The linked journal has no current posting. Choose a resolution supported by the retained evidence.";
+            else if (draft.BankMovement is { } movement)
+                // A bank entry is dated when the bank booked it, not at the statement date.
+                blocked = item.AccountingPeriodId != draft.PeriodId
+                    ? "The posted journal differs from the case period." : movement.FindDifference(draft);
             else if (item.AccountingPeriodId is { Length: > 0 } period && period != draft.PeriodId ||
                      item.AsOfDate is { } date && date != draft.AccountingDate ||
                      ComparisonCurrency(item) is { } currency && currency != draft.Currency ||
@@ -367,8 +428,11 @@ public sealed class ReconciliationBreakAdjustmentService
     // Other currencies, unspecified sides, and amount-only breaks still show the exact journal lines.
     private static decimal? ProjectCashResidual(ReconciliationBreakQueueItem item, ManualJournalEntryDraftDto draft)
     {
-        if (draft.Status is ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked
-            || item.AccountingPeriodId != draft.PeriodId || item.AsOfDate != draft.AccountingDate
+        if (draft.Status is ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked)
+            return null;
+        if (draft.BankMovement is { } movement)
+            return item.AccountingPeriodId == draft.PeriodId && movement.FindDifference(draft) is null ? 0m : null;
+        if (item.AccountingPeriodId != draft.PeriodId || item.AsOfDate != draft.AccountingDate
             || draft.Lines.Any(line => line.Currency != draft.Currency))
             return null;
         decimal variance;

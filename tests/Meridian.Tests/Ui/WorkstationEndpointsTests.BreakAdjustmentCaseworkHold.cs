@@ -252,6 +252,44 @@ public sealed partial class WorkstationEndpointsTests
         journals.SaveCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task AdjustingJournalRoute_SavesTheShownBankProposalOnceAndRefusesAChangedOne()
+    {
+        var h = new BankProposalHarness();
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(h.Service);
+            journals.Register(services);
+        }, currentUserPermissions: UserPermission.ManageDirectLending, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var scope = new ReconciliationBreakQueueScope(h.Item.TenantId!, h.Item.CompanyId!);
+        (await repository.CreateIfMissingAsync(scope, h.Item)).Should().BeTrue();
+        var client = app.GetTestClient();
+        var detail = (await client.GetFromJsonAsync<ReconciliationBreakQueueItem>(
+            UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
+        var proposal = detail.BankProposal!;
+        var request = new PrepareReconciliationBreakAdjustmentRequest(detail.BreakId, detail.Version, proposal.AccountingDate,
+            detail.AccountingPeriodId!, proposal.Currency, proposal.OffsetAccountPaths[0], proposal.CashAccountPath,
+            "Reviewed fee.", ProposalFingerprint: proposal.Fingerprint);
+
+        var stale = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), request with { ProposalFingerprint = "stale" }, ServerJsonOptions);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        journals.SaveCount.Should().Be(0);
+
+        foreach (var repeated in new[] { false, true })
+        {
+            var response = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), request, ServerJsonOptions);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var saved = (await response.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
+            saved.DraftAlreadyExisted.Should().Be(repeated);
+            saved.Draft.BankMovement!.ProposalFingerprint.Should().Be(proposal.Fingerprint);
+            saved.Break.BankProposal.Should().BeNull("a linked case offers no second journal");
+            saved.Break.AdjustmentReview!.ProjectedCashResidual.Should().Be("0");
+        }
+        journals.SaveCount.Should().Be(1);
+    }
+
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.
     private static ReconciliationBreakQueueItem BuildBankFeeBreak(string breakId) =>
         BuildBreakQueueItem(breakId, AdjustmentLedgerBookId) with
@@ -336,7 +374,8 @@ public sealed partial class WorkstationEndpointsTests
             store.GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
                 .Returns(call => _drafts.GetValueOrDefault(call.ArgAt<Guid>(1)));
             services.AddSingleton(sp => new ReconciliationBreakAdjustmentService(
-                sp.GetRequiredService<IReconciliationBreakQueueRepository>(), store, SaveAsync));
+                sp.GetRequiredService<IReconciliationBreakQueueRepository>(), store, SaveAsync,
+                reviewBank: sp.GetService<BankJournalReviewAdapter>() is { } bank ? bank.ReviewProposalAsync : null));
         }
 
         public void SetStatus(Guid journalEntryId, ManualJournalEntryStatusDto status)
