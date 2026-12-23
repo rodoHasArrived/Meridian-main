@@ -1,5 +1,6 @@
 import { BookCheck, Landmark, Network, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { SecurityRecordHeader, type SecurityRecordTrust } from "@/components/meridian/security-record-header";
 import { SecurityMasterAttentionView } from "@/components/meridian/security-master-attention-view";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { SecurityMasterConflictsPanel } from "./accounting-screen.security-conflicts-panel";
@@ -289,6 +290,13 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const registryDetail = securityMaster.identity?.securityId === securityMaster.selectedSecurityId ? securityMaster.identity : null;
   const registryRecord = instrumentRecordIdentity(selectedSecurityEntry, registryDetail);
   const registryRecordContext = useRecordWorkspaceContext(registryRecord, { securityId: securityMaster.selectedSecurityId }, "#security-detail-page-title");
+  // The previous security's snapshot stays until the next one arrives; never show it under the new name.
+  const recordTrustPosture = securityMaster.trustSnapshot?.securityId.toLowerCase() === securityMaster.selectedSecurityId?.toLowerCase()
+    ? securityMaster.trustSnapshot?.trustPosture
+    : null;
+  const securityRecordTrust: SecurityRecordTrust = recordTrustPosture
+    ? { status: "ready", posture: recordTrustPosture }
+    : { status: securityMaster.trustSnapshotLoading ? "loading" : "unavailable" };
   const securityMasterActiveTab = resolveSecurityMasterDrillInTab(search);
   const bondAction = new URLSearchParams(search).get("bondAction");
   const focusedBondAction = useRef<string | null>(null);
@@ -1578,56 +1586,23 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           onSelectRecord={selectSecurityFromExplorer}
         >
         <section className="space-y-6">
-          <section className="panel-surface-strong space-y-4 p-5" aria-label={securityMaster.pageView.ariaLabel}>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-3xl">
-                <div className={eyebrowClassName(securityMaster.pageView.eyebrow)}>{securityMaster.pageView.eyebrow}</div>
-                <h2 className="mt-2 text-2xl font-semibold tracking-normal text-foreground">{securityMaster.pageView.title}</h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{securityMaster.pageView.description}</p>
-              </div>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {securityMaster.pageView.metrics.map((metric) => (
-                <div key={metric.id} className="rounded-lg border border-border/60 bg-secondary/25 p-4">
-                  <div className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(metric.label) && "type-label--caps")}>{metric.label}</div>
-                  <div
-                    className={cn(
-                      "mt-2 min-w-0 break-words font-mono text-lg font-semibold tabular-nums",
-                      metric.tone === "success" ? "text-success" : metric.tone === "warning" ? "text-warning" : "text-foreground"
-                    )}
-                  >
-                    {metric.value}
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">{metric.detail}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
           {securityMaster.selectedSecurityId && (
             <section className="panel-surface-strong space-y-4 p-5" aria-labelledby="security-detail-page-title">
-              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                <div className="min-w-0">
-                  <div className={eyebrowClassName(securityMaster.pageView.detailEyebrow)}>{securityMaster.pageView.detailEyebrow}</div>
-                  <h2 id="security-detail-page-title" className="mt-2 text-xl font-semibold tracking-normal text-foreground">
-                    {securityMaster.pageView.detailTitle}
-                  </h2>
-                  <p className={cn("mt-1 break-words text-xs text-muted-foreground", usesTrackedCaps(securityMaster.pageView.detailSubtitle) && "uppercase tracking-[0.08em]")}>
-                    {securityMaster.pageView.detailSubtitle}
-                  </p>
-                  <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
-                    {securityMaster.pageView.detailDescription}
-                  </p>
-                </div>
-                <Badge variant={securityMaster.pageView.detailStatusBadgeVariant} dot className="w-fit shrink-0">
-                  {securityMaster.pageView.detailStatusLabel}
-                </Badge>
-              </div>
-              {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} /> : null}
-              <ToolbarStrip
-                ariaLabel={securityMaster.pageView.detailToolbarAriaLabel}
-                items={securityMaster.pageView.detailSections}
-              />
+              <SecurityRecordHeader
+                titleId="security-detail-page-title"
+                record={registryRecord}
+                version={registryDetail?.version ?? selectedSecurityEntry?.economicDefinition.version ?? null}
+                currency={selectedSecurityEntry?.economicDefinition.currency ?? null}
+                statusLabel={securityMaster.pageView.detailStatusLabel}
+                statusVariant={securityMaster.pageView.detailStatusBadgeVariant}
+                trust={securityRecordTrust}
+                onReviewConflicts={() => navigate(
+                  { pathname, search: buildSecurityMasterDrillInSearch(search, "passport"), hash },
+                  { replace: true, preventScrollReset: true }
+                )}
+              >
+                {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} showFacts={false} /> : null}
+              </SecurityRecordHeader>
               <Tabs
                 aria-label="Security Master selected record drill-ins"
                 tabs={securityMasterDrillInTabs}
@@ -1857,6 +1832,32 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               </Tabs>
             </section>
           )}
+
+          <section className="panel-surface-strong space-y-4 p-5" aria-label={securityMaster.pageView.ariaLabel}>
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div className="max-w-3xl">
+                <div className={eyebrowClassName(securityMaster.pageView.eyebrow)}>{securityMaster.pageView.eyebrow}</div>
+                <h2 className="mt-2 text-2xl font-semibold tracking-normal text-foreground">{securityMaster.pageView.title}</h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{securityMaster.pageView.description}</p>
+              </div>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {securityMaster.pageView.metrics.map((metric) => (
+                <div key={metric.id} className="rounded-lg border border-border/60 bg-secondary/25 p-4">
+                  <div className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(metric.label) && "type-label--caps")}>{metric.label}</div>
+                  <div
+                    className={cn(
+                      "mt-2 min-w-0 break-words font-mono text-lg font-semibold tabular-nums",
+                      metric.tone === "success" ? "text-success" : metric.tone === "warning" ? "text-warning" : "text-foreground"
+                    )}
+                  >
+                    {metric.value}
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">{metric.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
         </section>
         </FinancialRecordExplorerShell>
               ) : null}

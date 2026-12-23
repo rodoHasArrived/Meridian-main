@@ -669,6 +669,7 @@ const approvalWorkflowDetail: OperationsContinuityWorkflow = {
 const securityTrustSnapshot: SecurityMasterTrustSnapshot = {
   securityId: "sec-1",
   retrievedAtUtc: "2026-05-21T15:00:00Z",
+  trustPosture: { tone: "Blocked", trustScore: 65, summary: "Trust is blocked by 1 open conflict.", openConflictCount: 1 },
   scheduleBook: {
     supportsCashflowSchedule: true,
     supportsFactorHistory: true,
@@ -5884,8 +5885,11 @@ describe("AccountingScreen", () => {
     const identityReferences = screen.getByText("Identity record references").closest("details");
     expect(identityReferences).not.toHaveAttribute("open");
     expect(within(identityReferences!).getByText("sec-1")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Security detail page" })).toHaveTextContent("Equity · Active");
-    expect(screen.getByRole("toolbar", { name: "Security detail sections for Apple Inc." })).toHaveTextContent("Schedules");
+    const record = screen.getByRole("region", { name: "Apple Inc." });
+    expect(await within(record).findByText("Trust is blocked by 1 open conflict.")).toBeInTheDocument();
+    expect(within(record).getAllByText("Trust", { selector: "dt" })[0].parentElement).toHaveTextContent("Blocked65 of 100");
+    await user.click(within(record).getByRole("button", { name: "Review 1 open conflict" }));
+    expect(screen.getByRole("tab", { name: /^Passport/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Security details")).toBeInTheDocument();
     expect(await screen.findByText("2 hidden overrides")).toBeInTheDocument();
     expect(screen.queryByText("Coupon Rate (%)")).not.toBeInTheDocument();

@@ -4724,7 +4724,10 @@ named by the `view` query parameter:
   move to their queue, then the review inbox, exception queue, identifier conflicts and held amendments.
   Each count is what its queue last read; a failed read shows "Not available", never zero. It chooses no
   security.
-- **Securities** (`securities`) holds the explorer, command deck and selected record.
+- **Securities** (`securities`) holds the explorer, the selected record directly below it, and the command
+  deck. The record opens with `security-record-header.tsx`: name, identifiers, status, version, and the
+  trust verdict, score and reason from the trust snapshot's `trustPosture`. The server owns that
+  assessment; while it is loading or unreadable the header says so and shows no score.
 - **Bonds & curves** (`tools`) holds rate-unit repair, factor drift, bond research, ladders, curves and
   provider discovery.
 

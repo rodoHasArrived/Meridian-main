@@ -113,10 +113,19 @@ export interface SecurityMasterTrustSnapshotEconomicDefinition {
   currency: string;
 }
 
+/** The fields the browser reads from `SecurityMasterTrustPostureDto`. */
+export interface SecurityMasterTrustPosture {
+  tone: "Unknown" | "Blocked" | "Review" | "Trusted" | string;
+  trustScore: number;
+  summary: string;
+  openConflictCount: number;
+}
+
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
+  trustPosture?: SecurityMasterTrustPosture | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;
