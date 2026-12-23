@@ -223,6 +223,12 @@
           "notes": "Capture the Fund audit trail screen from the registered WPF shell catalog."
         },
         {
+          "title": "Bond opportunities",
+          "pageTag": "BondOpportunities",
+          "captureName": "wpf-bond-opportunities",
+          "notes": "Capture the Bond opportunities screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Security and instrument explorer",
           "pageTag": "SecurityInstrumentExplorer",
           "captureName": "wpf-security-instrument-explorer",
