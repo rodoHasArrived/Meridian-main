@@ -18,7 +18,7 @@ do_not_edit: true
 
 # Roadmap Register
 
-Snapshot date: 2026-11-25
+Snapshot date: 2026-12-23
 
 ## W1-DATA-001 - Provider trust gate and data confidence baseline
 | Field | Value |
