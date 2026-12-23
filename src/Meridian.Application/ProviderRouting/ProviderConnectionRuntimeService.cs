@@ -211,7 +211,9 @@ public sealed class ProviderConnectionRuntimeService(
             ProviderRuntimeAccountMatch.Different => new(AccountSync, NotServed,
                 "This connection is selected, but the running adapter is connected to a different account.", facts.SyncEnvironment),
             _ => new(AccountSync, NotConfirmed,
-                "This connection is selected and account sync accepts it. The adapter loads its own keys, so which account they reach is not known until it connects.",
+                UsesSelectedCredentials(family)
+                    ? "This connection is selected and account sync accepts it. The adapter was started with the selected connection's keys, but which account they reach is not known until it connects."
+                    : "This connection is selected and account sync accepts it. The adapter does not take its access from the selected connection, so which account it reaches is not known until it connects.",
                 facts.SyncEnvironment)
         };
     }
@@ -234,8 +236,15 @@ public sealed class ProviderConnectionRuntimeService(
         }
     }
 
-    // Orders do not consult the selected connection or whether it is enabled. The account the
-    // gateway is connected to is the only evidence of which connection it acts for.
+    // ProviderFactory builds these families' gateways from the selected connection's credentials.
+    // The others take their access from host settings.
+    private static bool UsesSelectedCredentials(string family)
+        => string.Equals(family, "alpaca", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(family, "robinhood", StringComparison.OrdinalIgnoreCase);
+
+    // Order routing does not check the selected connection or whether it is enabled. A gateway may
+    // have been started with the selected keys, but the selection can change afterwards, so the
+    // account it is connected to is the only evidence of which connection it acts for.
     private static ProviderConnectionRuntimePathDto DescribeOrderRouting(
         ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
     {
@@ -269,7 +278,9 @@ public sealed class ProviderConnectionRuntimeService(
             ProviderRuntimeAccountMatch.Different => new(OrderRouting, NotServed,
                 "The running order gateway is connected to a different account.", facts.OrderEnvironment),
             _ => new(OrderRouting, NotConfirmed,
-                "Orders go to this provider's one gateway. It loads its own keys, not the selected connection's, so which account they reach is not known until it connects.",
+                UsesSelectedCredentials(family)
+                    ? "Orders go to this provider's one gateway. It takes its keys from the connection selected for this provider when the host starts, but which account they reach is not known until it connects."
+                    : "Orders go to this provider's one gateway. It does not take its access from the selected connection, so which account it reaches is not known until it connects.",
                 facts.OrderEnvironment)
         };
     }

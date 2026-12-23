@@ -111,10 +111,10 @@ credential editing still selects an already-owned connection.
    stopped while reconstructing provider instances through the lifecycle supervisor. Verify the
    selected connection's actual provider account and environment before an operator releases activity.
    Binding and vault scope identify the intended owner; neither proves which upstream account a secret
-   reaches. The brokerage gateways do not take their keys from this selection: the Alpaca gateway
-   reads `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` and `ALPACA_TRADING_ENVIRONMENT` from the host's
-   environment. Account sync of the selected connection uses those same host keys; sync of any other
-   Alpaca connection signs in with that connection's own saved credentials. See
+   reaches. When the host starts, the Alpaca and Robinhood gateways take their keys from the selected
+   connection, and account sync of that connection uses the same gateway. Sync of any other Alpaca
+   connection signs in with that connection's own saved credentials. Interactive Brokers does not
+   take its access from the selection. See
    [Whether the running host uses the connection](#whether-the-running-host-uses-the-connection). Editing credentials does not hot-activate an already running collector. The retained
    selection pins the exact tenant, connection, external account and environment, with a unique
    selection identity. Deleting and recreating a connection ID for another account or environment
@@ -444,7 +444,7 @@ and in the `runtime` field of both reports.
 | --- | --- |
 | Market data | The connection whose credentials the running adapter was built with. |
 | Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
-| Orders | The gateway configured for execution, or Meridian's paper simulator. The selected connection is not consulted, and neither is whether the connection is enabled. |
+| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
 
 | State | Meaning |
 | --- | --- |
@@ -464,7 +464,7 @@ To read two Alpaca accounts, or a paper and a live account, on one host:
 3. Sync each fund account. Each keeps its own snapshot, history and failures, so one login failing
    does not change the other.
 
-This is read-only. Orders still go to the one gateway configured for execution, with its own keys.
+This is read-only. Orders still go to the one gateway configured for execution.
 Sync refuses a connection that is disabled, belongs to another tenant, was not set up for account
 data, or has no saved credentials, and never falls back to the host's keys. It discards the result
 if the keys reach a different account. Such a connection shows **Not confirmed** because nothing

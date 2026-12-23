@@ -44,7 +44,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     public async Task TwoLogins_SyncIntoTwoFundAccounts_WithSeparateSnapshots(string? selected)
     {
         await using var host = await HostAsync(selected, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
-        // The host's own keys are what the selected connection's sync uses.
+        // This host is composed without provider services, so its shared adapter takes the host's keys.
         _broker.Accounts[HostKey] = ("PA-1", 100m);
         await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
         await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
