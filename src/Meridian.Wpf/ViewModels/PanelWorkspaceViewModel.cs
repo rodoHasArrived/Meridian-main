@@ -25,7 +25,7 @@ public sealed class PanelWorkspaceListItem(string id, string name, string state)
 
 /// <summary>
 /// Desktop panel workspaces over the shared registry, document and context rules. The view model
-/// holds no layout-control types: the dock host shows <see cref="VisibleLayout"/> and reports back
+/// holds no layout-control types: the dock host shows <see cref="VisibleArrangement"/> and reports back
 /// through <see cref="ApplyArrangement"/>.
 /// </summary>
 public sealed partial class PanelWorkspaceViewModel : BindableBase, IPanelWorkspaceOwner, ICommandContextProvider, IDisposable
@@ -33,7 +33,7 @@ public sealed partial class PanelWorkspaceViewModel : BindableBase, IPanelWorksp
     /// <summary>Everything a view reads from the session. An open task is left out, so a sync cannot disturb it.</summary>
     private static readonly string[] SessionProperties =
     [
-        nameof(Document), nameof(VisibleLayout), nameof(IsOpen), nameof(IsReview), nameof(IsHome), nameof(IsEmpty), nameof(Workspaces),
+        nameof(Document), nameof(VisibleArrangement), nameof(IsOpen), nameof(IsReview), nameof(IsHome), nameof(IsEmpty), nameof(Workspaces),
         nameof(HasNoWorkspaces), nameof(RefusalText), nameof(SyncText), nameof(CanUseThisHost), nameof(CanRetrySync), nameof(SyncNotices),
         nameof(ReviewTitle), nameof(ReviewHasOtherAccounts), nameof(ReviewAccountText), nameof(ReviewIssuesText), nameof(ReviewOpenLabel),
         nameof(WorkspaceName), nameof(IsDirty), nameof(HasTemplate), nameof(RevertLabel), nameof(DraftRiskText), nameof(WorkspaceContextText),
@@ -77,12 +77,12 @@ public sealed partial class PanelWorkspaceViewModel : BindableBase, IPanelWorksp
 
     public PanelWorkspaceDocument? Document => _session.Document;
 
-    /// <summary>What the dock host should show: the whole layout, or only the maximized panel.</summary>
-    public PanelLayoutNode? VisibleLayout => Document switch
+    /// <summary>What the dock host should show: every panel, docked or in its own window, or only the maximized one.</summary>
+    public PanelArrangement VisibleArrangement => Document switch
     {
-        { MaximizedPanelId: { } maximized } => new PanelTabsNode("maximized", [maximized], maximized),
-        { } document => document.Layout,
-        _ => null
+        { MaximizedPanelId: { } maximized } => new(new PanelTabsNode("maximized", [maximized], maximized), []),
+        { } document => PanelWorkspaceEditor.ArrangementOf(document),
+        _ => new(null, [])
     };
 
     public IReadOnlyDictionary<string, PanelWorkspacePanelViewModel> Panels => _panels;
