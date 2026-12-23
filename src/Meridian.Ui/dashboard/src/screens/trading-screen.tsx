@@ -1,5 +1,6 @@
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
+import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
@@ -1753,6 +1754,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                     </div>
                   )}
                 </div>
+                <PromotionDisclosureList
+                  disclosures={promotionGate.evaluation?.disclosures ?? []}
+                  acknowledged={promotionGate.form.acknowledgedDisclosures ?? []}
+                  onAcknowledge={promotionGate.acknowledgeDisclosure}
+                  disabledReason={promotionGate.busy ? "Wait for the running promotion command." : null}
+                />
                 <WalkForwardEvidencePanel
                   evaluation={promotionGate.evaluation}
                   reevaluate={promotionGate.evaluateGateChecks}

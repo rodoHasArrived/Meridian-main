@@ -32,7 +32,6 @@ export type {
   FundStructureSetupResult
 } from "./api/fund-structure-setup.contracts";
 
-export { PAPER_PROMOTION_APPROVAL_CHECKLIST } from "./api/promotion.contracts";
 
 export type { ApprovePromotionRequest, RejectPromotionRequest } from "./api/promotion.contracts";
 

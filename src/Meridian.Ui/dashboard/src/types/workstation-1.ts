@@ -896,6 +896,42 @@ export interface PromotionEvaluationResult {
   requiresWalkForwardEvidence?: boolean;
   /** Walk-forward evidence recorded on the source run, as the policy judged it. */
   walkForwardEvidence?: StrategyRunWalkForwardEvidence | null;
+  /** Facts to weigh before approving. None changes eligibility. */
+  disclosures?: PromotionDisclosure[] | null;
+  /** The figures behind the selection disclosure of a backtest. */
+  selection?: PromotionSelectionAssessment | null;
+  /** The items an approval must confirm, in review order. */
+  checklistItems?: string[] | null;
+  /** Evidence Vault references recorded with the run that its checklist items can cite. */
+  citableEvidenceReferences?: string[] | null;
+  /** Reasons the approval cannot go ahead whatever the reviewer enters. */
+  approvalBlockers?: Array<{ code: string; message: string }> | null;
+}
+
+/** `id` changes with the text, so an acknowledgement names what was read. */
+export interface PromotionDisclosure {
+  id: string;
+  code: string;
+  severity: "info" | "warning" | string;
+  title: string;
+  detail: string;
+  requiresAcknowledgement: boolean;
+}
+
+/** Ratios are annualized; the probability runs from 0 to 1. */
+export interface PromotionSelectionAssessment {
+  trialCount: number;
+  rawSharpeRatio: number;
+  expectedMaximumSharpeRatio?: number | null;
+  deflatedSharpeProbability?: number | null;
+  returnsRetained: boolean;
+  notComputedReason?: string | null;
+}
+
+export interface PromotionChecklistReview {
+  item: string;
+  evidenceReference?: string | null;
+  note?: string | null;
 }
 
 /** Out-of-sample evidence recorded on a run from a retained walk-forward report. Drawdown is a fraction (0.12 = 12%). */
@@ -950,6 +986,11 @@ export interface PromotionRecord {
   reviewNotes?: string | null;
   approvalChecklist?: string[] | null;
   evidenceReferences?: string[] | null;
+  /** What was confirmed item by item; absent when the approval gave only the checklist. */
+  checklistReviews?: PromotionChecklistReview[] | null;
+  /** What the evaluation disclosed at approval, and which of it was acknowledged. */
+  disclosures?: PromotionDisclosure[] | null;
+  acknowledgedDisclosures?: string[] | null;
   auditReference?: string | null;
   manualOverrideId?: string | null;
   qualifyingSharpe: number;
