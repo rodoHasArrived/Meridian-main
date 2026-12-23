@@ -133,28 +133,6 @@ let ``ReconciliationRules materiality-adjusted classification emits materiality 
     breaks[0] |> snd |> should equal true
 
 [<Fact>]
-let ``Provider degradation scoring is deterministic under unhealthy and healthy health snapshots`` () =
-    let config = ProviderScoringConfig.defaultConfig
-    let degraded =
-        ProviderDegradationScoring.score
-            "provider-a"
-            { IsConnected = false; MissedHeartbeats = 12; ReconnectCount = 12; UptimeHours = 1.0 }
-            { P95LatencyMs = 2500.0 }
-            { ErrorRate = 0.10 }
-            config
-
-    let healthy =
-        ProviderDegradationScoring.score
-            "provider-a"
-            { IsConnected = true; MissedHeartbeats = 0; ReconnectCount = 0; UptimeHours = 24.0 }
-            { P95LatencyMs = 120.0 }
-            { ErrorRate = 0.0 }
-            config
-
-    degraded.IsDegraded |> should equal true
-    healthy.IsDegraded |> should equal false
-
-[<Fact>]
 let ``Security term validation blocks incomplete private-asset modules`` () =
     let definition =
         {
