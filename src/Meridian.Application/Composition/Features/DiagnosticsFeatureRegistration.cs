@@ -1,4 +1,5 @@
 using Meridian.Core.Config;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Application.Services;
@@ -47,9 +48,6 @@ internal sealed class DiagnosticsFeatureRegistration : IServiceFeatureRegistrati
             return new ErrorTracker(config.DataRoot);
         });
 
-        // Shutdown diagnostics
-        services.AddSingleton<ShutdownDiagnosticsService>();
-
         // Diagnostic bundle generator
         services.AddSingleton<DiagnosticBundleService>(sp =>
         {
@@ -57,7 +55,7 @@ internal sealed class DiagnosticsFeatureRegistration : IServiceFeatureRegistrati
             var config = configStore.Load();
             var metrics = sp.GetService<IEventMetrics>();
             var errorTracker = sp.GetService<ErrorTracker>();
-            var shutdownDiagnostics = sp.GetService<ShutdownDiagnosticsService>();
+            var lifecycle = sp.GetService<IRuntimeLifecycleControlPlane>();
             var providerRegistry = sp.GetService<ProviderRegistry>();
             var eventPipeline = sp.GetService<EventPipeline>();
             return new DiagnosticBundleService(
@@ -65,7 +63,11 @@ internal sealed class DiagnosticsFeatureRegistration : IServiceFeatureRegistrati
                 metrics is null ? null : metrics.GetSnapshot,
                 () => configStore.Load(),
                 errorTracker is null ? null : () => errorTracker.GetLastErrors(10),
-                shutdownDiagnostics is null ? null : () => shutdownDiagnostics.GetSnapshot(),
+                lifecycle is null
+                    ? null
+                    : () => ShutdownSequenceDiagnosticSnapshot.FromLifecycle(
+                        lifecycle.ActiveShutdownOperation,
+                        lifecycle.LatestShutdownReceipt),
                 providerRegistry is null ? null : () => GetProviderConnectionDiagnostics(providerRegistry),
                 eventPipeline is null ? null : () => eventPipeline.GetStatistics());
         });

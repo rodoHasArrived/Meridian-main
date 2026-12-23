@@ -44,8 +44,8 @@ public sealed class AccountActivityExchangeService(
     public async Task<AccountActivityProfileRecord?> GetProfileAsync(
         string tenantId, string companyId, string profileId, int? revision = null, CancellationToken ct = default)
     {
-        if (profileId == AccountActivitySchema.CanonicalProfileId)
-            return revision is null or 1 ? AccountActivityProfiles.CanonicalRecord : null;
+        if (AccountActivityProfiles.BuiltIn.FirstOrDefault(record => record.Profile.ProfileId == profileId) is { } builtIn)
+            return revision is null or 1 ? builtIn : null;
         if (!HoldingsMigrationProfiles.IsValidProfileId(profileId))
             throw new ArgumentException("Profile id must be 1-64 lowercase letters, digits or hyphens.");
         var path = ProfilePath(tenantId, companyId, profileId);
@@ -104,10 +104,10 @@ public sealed class AccountActivityExchangeService(
         return new AccountActivityStageList(stages, truncated, unreadable);
     }
 
-    /// <summary>The latest revision of every saved profile, after the built-in canonical profile.</summary>
+    /// <summary>The latest revision of every saved profile, after the built-in profiles.</summary>
     public async Task<AccountActivityProfileList> ListProfilesAsync(string tenantId, string companyId, CancellationToken ct = default)
     {
-        var profiles = new List<AccountActivityProfileRecord> { AccountActivityProfiles.CanonicalRecord };
+        var profiles = new List<AccountActivityProfileRecord>(AccountActivityProfiles.BuiltIn);
         var unreadable = 0;
         var directory = Path.Combine(Root(tenantId, companyId), "profiles");
         if (Directory.Exists(directory))
@@ -183,7 +183,7 @@ public sealed class AccountActivityExchangeService(
         // Lock order: profile, then register. Holding the profile lease through the append keeps a
         // concurrent profile save from landing between the revision check and the write.
         FileStream? profileLease = null;
-        if (stage.ProfileId != AccountActivitySchema.CanonicalProfileId)
+        if (AccountActivityProfiles.BuiltIn.All(record => record.Profile.ProfileId != stage.ProfileId))
         {
             var profilePath = ProfilePath(stage.TenantId, stage.CompanyId, stage.ProfileId);
             Directory.CreateDirectory(Path.GetDirectoryName(profilePath)!);
@@ -451,4 +451,8 @@ public sealed class AccountActivityExchangeService(
 [JsonSerializable(typeof(AccountActivityRetainRequest))]
 [JsonSerializable(typeof(AccountActivityRetentionReceipt))]
 [JsonSerializable(typeof(AccountActivityRollForwardReport))]
+[JsonSerializable(typeof(AccountActivityJournalRequest))]
+[JsonSerializable(typeof(AccountActivityJournalAcceptRequest))]
+[JsonSerializable(typeof(AccountActivityJournalPreview))]
+[JsonSerializable(typeof(AccountActivityJournalReceipt))]
 public partial class AccountActivityJsonContext : JsonSerializerContext;
