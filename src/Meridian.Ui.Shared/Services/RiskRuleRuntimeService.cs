@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution;
 using Meridian.Execution.Logging;
 using Meridian.Execution.Models;
+using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
 using Meridian.Storage.Archival;
@@ -348,6 +350,44 @@ public sealed partial class RiskRuleRuntimeService
         }
 
         return RiskValidationResult.Approved();
+    }
+
+    /// <summary>
+    /// Whether the operator controls confirm that an order only reduces an existing position.
+    /// False when the controls or the portfolio are unavailable, because nothing is then proven.
+    /// </summary>
+    internal bool IsConfirmedReduction(OrderRequest request) =>
+        Resolve<ExecutionOperatorControlService>()?.IsConfirmedReduction(request, Resolve<IPortfolioState>()) == true;
+
+    /// <summary>
+    /// Pre-trade limits that currently check nothing because no value is set. An unset limit approves
+    /// every order, so it has to be reported; <see cref="InactiveRiskControlDto.RequiredForLive"/>
+    /// marks the ones without which a live order is refused.
+    /// </summary>
+    public IReadOnlyList<InactiveRiskControlDto> GetInactiveControls()
+    {
+        var controls = Resolve<ExecutionOperatorControlService>()?.GetSnapshot();
+        var inactive = new List<InactiveRiskControlDto>();
+        void Add(string ruleName, string detail, bool requiredForLive = false) =>
+            inactive.Add(new InactiveRiskControlDto(ruleName, detail, requiredForLive));
+
+        if (MaxGrossExposure is null or <= 0m)
+            Add("GrossExposure", "No maximum gross exposure is set.", requiredForLive: true);
+        if (MaxOrderNotional is null or <= 0m)
+            Add("OrderNotional", "No maximum order notional is set.", requiredForLive: true);
+        if (MaxSymbolConcentrationPercent is null or <= 0m)
+            Add("SymbolConcentration", "No maximum symbol concentration is set.");
+        if (controls?.DefaultMaxPositionSize is null or <= 0m)
+            Add("PositionLimit", controls?.SymbolPositionLimits.Count > 0
+                ? "No default position limit is set; only symbols with their own limit are checked."
+                : "No position limit is set.");
+        else if (Resolve<Meridian.Execution.Sdk.IPositionTracker>() is null)
+            Add("PositionLimit", "No position tracker is registered, so the back-stop rule that also counts working orders is not running.");
+        if (FatFingerThresholds is { MaxOrderQuantity: null, MaxPriceDeviationPercent: null })
+            Add("FatFinger", "No maximum order quantity or price deviation is set.");
+        if (PriceCollarThresholds is not { CollarPercent: > 0m })
+            Add("PriceCollar", "No price collar is set.");
+        return inactive;
     }
 
     public async Task<IReadOnlyList<RiskRuleStatusDto>> GetAllStatusesAsync(CancellationToken ct = default)

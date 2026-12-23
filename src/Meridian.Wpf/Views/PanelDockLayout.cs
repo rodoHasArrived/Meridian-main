@@ -35,6 +35,7 @@ internal static class PanelDockLayout
 
             // AvalonDock places the window from its outermost group, on a screen that is still connected.
             (group.FloatingLeft, group.FloatingTop, group.FloatingWidth, group.FloatingHeight) = (window.Left, window.Top, window.Width, window.Height);
+            group.IsMaximized = window.Maximized;
             layout.FloatingWindows.Add(new LayoutDocumentFloatingWindow { RootPanel = group });
         }
 
@@ -42,9 +43,9 @@ internal static class PanelDockLayout
     }
 
     /// <summary>Reads the arrangement on screen, docked and in separate windows.</summary>
-    /// <param name="boundsOf">Where a window is now. Null uses what the layout model last recorded.</param>
+    /// <param name="placeOf">Where a window is now, and whether it is maximized. Null uses what the layout model last recorded.</param>
     public static PanelArrangement Capture(
-        LayoutRoot root, IDictionary<ILayoutElement, string> paneIds, PanelArrangement previous, Func<LayoutFloatingWindow, Rect?>? boundsOf = null)
+        LayoutRoot root, IDictionary<ILayoutElement, string> paneIds, PanelArrangement previous, Func<LayoutFloatingWindow, (Rect Bounds, bool Maximized)?>? placeOf = null)
     {
         // A pane made by dragging gets an id no group had before, so a saved id never changes meaning.
         var used = paneIds.Values.Concat(previous.Tabs.Select(static tabs => tabs.Id)).ToHashSet(StringComparer.Ordinal);
@@ -55,8 +56,9 @@ internal static class PanelDockLayout
         {
             if (window.RootPanel is not { } group || CaptureNode(group, paneIds, used, before) is not { } inside)
                 continue;
-            var bounds = boundsOf?.Invoke(window) ?? new Rect(group.FloatingLeft, group.FloatingTop, group.FloatingWidth, group.FloatingHeight);
-            windows.Add(new(Pixels(bounds.Left, 0), Pixels(bounds.Top, 0), Pixels(bounds.Width, DefaultWindowWidth), Pixels(bounds.Height, DefaultWindowHeight), inside));
+            var (bounds, maximized) = placeOf?.Invoke(window)
+                ?? (new Rect(group.FloatingLeft, group.FloatingTop, group.FloatingWidth, group.FloatingHeight), group.IsMaximized);
+            windows.Add(new(Pixels(bounds.Left, 0), Pixels(bounds.Top, 0), Pixels(bounds.Width, DefaultWindowWidth), Pixels(bounds.Height, DefaultWindowHeight), inside, maximized));
         }
 
         return new(docked, windows);
@@ -66,7 +68,7 @@ internal static class PanelDockLayout
     /// <param name="withActive">False to ignore which tab is in front.</param>
     public static string Key(PanelArrangement arrangement, bool withActive)
         => string.Join(';', [Key(arrangement.Docked, withActive), .. arrangement.Windows.Select(window =>
-            string.Create(CultureInfo.InvariantCulture, $"{window.Left},{window.Top},{window.Width},{window.Height}{Key(window.Layout, withActive)}"))]);
+            string.Create(CultureInfo.InvariantCulture, $"{window.Left},{window.Top},{window.Width},{window.Height}{(window.Maximized ? "max" : string.Empty)}{Key(window.Layout, withActive)}"))]);
 
     /// <summary>Text that is equal when two layouts look the same.</summary>
     /// <param name="withActive">False to ignore which tab is in front.</param>

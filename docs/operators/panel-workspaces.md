@@ -49,7 +49,7 @@ workstation. **Make independent** in a panel's options unlinks it and keeps what
 On the desktop you can also drag a panel out of the page into its own window. The window is saved with
 the workspace and reopens at the same place and size. If that screen is no longer connected, it opens
 on one that is. To put the panel back, drag it onto the page or choose **Dock in the main window** in
-its options. A maximized window reopens at its normal size.
+its options. A maximized window reopens maximized, and still returns to its earlier size.
 
 The browser shows such a panel as a tab in the page and keeps the window for the desktop.
 

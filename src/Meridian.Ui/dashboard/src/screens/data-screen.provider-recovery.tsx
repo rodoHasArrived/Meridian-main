@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ReviewFilters } from "@/components/meridian/review-filters";
 import { WorkflowJumps, focusWorkflowSection } from "@/components/meridian/workflow-jumps";
+import { PausedConnections } from "./data-screen.paused-connections";
 import type { DataOperationsProviderRow, DataOperationsProviderTabId } from "./data-screen.view-model";
 
 type Filter = "attention" | "stale" | "all";
@@ -65,6 +66,7 @@ export function ProviderRecovery({ rows, selectedId, select, selectTab }: {
         </div>
       </div> : <p>Select a provider to review its impact and verification target.</p>}
     </div>
+    <PausedConnections />
     <p className="text-xs text-muted-foreground">Workspace tools have their own targets. Check each connection before making changes, then refresh provider health.</p>
     <WorkflowJumps label="Provider recovery tools" destinations={{
       "provider-activation": "Activation and failover", "provider-routing": "Routing and limits",

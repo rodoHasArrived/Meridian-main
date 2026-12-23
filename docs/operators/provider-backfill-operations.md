@@ -483,6 +483,17 @@ timers and escalation end to end:
 - Honor rate-limit pressure by widening intervals rather than forcing retries.
 - Use incremental backfill windows when a full range is high risk.
 - Escalate unresolved critical breaks only with evidence attached.
+- Check **Data → Providers → Provider recovery → Paused connections** when one vendor stops
+  returning data. After five consecutive failed calls (HTTP 5xx or 408 responses, or network failures)
+  Meridian refuses calls on that connection for 30 seconds:
+  - **Paused**: calls are refused until the time shown.
+  - **Waiting to retry**: the pause has ended, but nothing has called the connection since.
+  - **Testing**: a test call decides whether calls resume.
+  - **Resumed**: calls are allowed again.
+
+  The list covers HTTP connections since the host started and clears on restart. An empty list does
+  not show that providers are healthy. Rate-limit responses (HTTP 429) do not cause a pause, and
+  streaming connections are not listed.
 
 ### Cost-estimate and execution partition planning
 

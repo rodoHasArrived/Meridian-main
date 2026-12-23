@@ -444,7 +444,10 @@ public sealed partial class AccountingPostingCandidateService :
                 line.Side == AccountingTemplateLineSideDto.Credit ? amount : 0m,
                 line.Description,
                 request.EvidenceLinks,
-                line.Dimensions));
+                line.Dimensions)
+            {
+                ChartAccount = PostingChartAccounts.GetPostingReference(workspace, chartNode)
+            });
         }
 
         if (issues.Any(static issue => issue.BlocksCandidate))
