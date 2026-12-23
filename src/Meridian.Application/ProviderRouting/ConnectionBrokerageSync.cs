@@ -21,9 +21,10 @@ public interface IConnectionBrokerageSyncSource
     Task<IConnectionBrokerageSync?> OpenAsync(string providerFamilyId, ProviderCredentialScope scope, CancellationToken ct = default);
 }
 
-/// <summary>One connection's sync adapters. Dispose them when the sync ends; the credentials go with them.</summary>
+/// <summary>One connection's read-only adapters. Dispose them when the read ends; the credentials go with them.</summary>
 public interface IConnectionBrokerageSync : IAsyncDisposable
 {
+    IBrokerageAccountCatalog Catalog { get; }
     IBrokeragePortfolioSync Portfolio { get; }
     IBrokerageActivitySync Activity { get; }
 }

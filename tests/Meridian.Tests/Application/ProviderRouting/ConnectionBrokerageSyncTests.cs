@@ -161,6 +161,81 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         (await Sync(host).GetActivityAsync(account)).Should().BeNull();
     }
 
+    // ---- Discovery ----
+
+    [Fact]
+    public async Task Discovery_ReadsEachLinkedLogin_AndOneFailureDoesNotHideTheOther()
+    {
+        await using var host = await HostAsync("fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"), Alpaca("fund-3", "PA-3"));
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await SaveKeysAsync(host, "fund-3", "PA-3", 300m);
+        await LinkAsync(host, "fund-1", "PA-1");
+        await LinkAsync(host, "fund-2", "PA-2");
+        await LinkAsync(host, "fund-3", "PA-3");
+
+        var all = await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        var oneDown = await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+
+        all.IsComplete.Should().BeTrue();
+        all.Accounts.Select(account => (account.ConnectionId, account.AccountId))
+            .Should().BeEquivalentTo([("fund-1", "PA-1"), ("fund-2", "PA-2"), ("fund-3", "PA-3")]);
+        oneDown.IsComplete.Should().BeFalse();
+        oneDown.Providers.Select(outcome => (outcome.ConnectionId, outcome.Status)).Should().BeEquivalentTo(
+        [
+            ("fund-1", BrokerageDiscoveryStatusDto.Success),
+            ("fund-2", BrokerageDiscoveryStatusDto.Unavailable),
+            ("fund-3", BrokerageDiscoveryStatusDto.Success)
+        ]);
+        oneDown.Accounts.Select(account => account.AccountId).Should().BeEquivalentTo("PA-1", "PA-3");
+    }
+
+    [Fact]
+    public async Task Discovery_ForAdministrators_ListsTheTenantsUnlinkedLoginsOnly()
+    {
+        await using var host = await HostAsync("fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"),
+            Alpaca("off", "PA-3") with { Enabled = false }, Alpaca("theirs", "PA-4") with { TenantId = "tenant-b" });
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+
+        var accounts = await Sync(host).DiscoverAccountsAsync(Allow, includeUnlinkedAccounts: true, tenantId: Tenant);
+
+        accounts.Select(account => (account.ConnectionId, account.AccountId))
+            .Should().BeEquivalentTo([("fund-1", "PA-1"), ("fund-2", "PA-2")]);
+    }
+
+    [Fact]
+    public async Task Discovery_AnotherTenantOrUnauthorizedLinks_ReadNoLogin()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await LinkAsync(host, "fund-2", "PA-2");
+
+        var otherTenant = await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, "tenant-b");
+        var unauthorized = await Sync(host).DiscoverAccountDiagnosticsAsync(
+            (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), Tenant);
+
+        otherTenant.Providers.Should().ContainSingle().Which.Status.Should().Be(BrokerageDiscoveryStatusDto.Unavailable);
+        otherTenant.Accounts.Should().BeEmpty();
+        unauthorized.Providers.Should().BeEmpty();
+        _broker.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Discovery_SavedKeysReachAnotherAccount_ListsNothing()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        _broker.Accounts["key-fund-2"] = ("PA-9", 999m);
+        await LinkAsync(host, "fund-2", "PA-2");
+
+        var discovery = await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+
+        discovery.Accounts.Should().BeEmpty();
+        discovery.IsComplete.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Orders_StillHaveOneGateway_WithTheHostsKeys()
     {
@@ -178,6 +253,9 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     }
 
     // ---- Helpers ----
+
+    private static Task<IReadOnlySet<Guid>> Allow(IReadOnlyCollection<Guid> accounts, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<Guid>>(accounts.ToHashSet());
 
     private static BrokeragePortfolioSyncService Sync(IServiceProvider host) => host.GetRequiredService<BrokeragePortfolioSyncService>();
 

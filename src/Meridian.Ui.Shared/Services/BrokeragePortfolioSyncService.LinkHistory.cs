@@ -4,6 +4,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,15 +36,17 @@ public sealed partial class BrokeragePortfolioSyncService
     // Throws when it does but the connection may not be read for this tenant.
     private ProviderCredentialScope? ResolveOwnLogin(string providerId, string? connectionId, string? tenantId)
     {
-        if (connectionId is null
-            || _services.GetService<IConnectionBrokerageSyncSource>()?.Supports(providerId) != true
-            || (_services.GetService<CoreConfigStore>() ?? _services.GetService<ConfigStore>()?.CoreStore) is not { } config)
-            return null;
-        var current = config.LoadRequired();
-        return ConnectionBrokerageSyncRules.IsHostSelected(current, providerId, connectionId)
-            ? null
-            : ConnectionBrokerageSyncRules.RequireScope(current, providerId, connectionId, tenantId);
+        return connectionId is not null && LoadOwnLoginConfig(providerId) is { } config
+            && !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, connectionId)
+                ? ConnectionBrokerageSyncRules.RequireScope(config, providerId, connectionId, tenantId)
+                : null;
     }
+
+    // Null when this host cannot open the provider's connections one by one.
+    private AppConfig? LoadOwnLoginConfig(string providerId)
+        => _services.GetService<IConnectionBrokerageSyncSource>()?.Supports(providerId) == true
+            ? (_services.GetService<CoreConfigStore>() ?? _services.GetService<ConfigStore>()?.CoreStore)?.LoadRequired()
+            : null;
 
     // A new link to a connection with its own login takes that connection's environment. The shared
     // adapter's would label a live account as paper, or the reverse, and every sync would refuse it.

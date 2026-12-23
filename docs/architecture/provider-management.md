@@ -785,7 +785,9 @@ sync-only adapter from that connection's scoped vault record, uses it for one sy
 to host-wide credentials. The host-selected connection keeps the shared adapter. The source returns
 no order gateway, and it is registered with the hosted gateways, so a host that composes no
 brokerage sync has none. Only Alpaca is supported: Interactive Brokers is session-backed and the
-Robinhood adapter is configured for the whole host. Account discovery is not yet per connection.
+Robinhood adapter is configured for the whole host. Account
+discovery uses the same source: it returns one outcome per connection and labels each account with
+the connection that listed it.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the

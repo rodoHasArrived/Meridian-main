@@ -468,9 +468,12 @@ This is read-only. Orders still go to the one gateway configured for execution, 
 Sync refuses a connection that is disabled, belongs to another tenant, was not set up for account
 data, or has no saved credentials, and never falls back to the host's keys. It discards the result
 if the keys reach a different account. Such a connection shows **Not confirmed** because nothing
-stays signed in between syncs. Account discovery still lists only the selected connection's
-accounts, so enter the account number of the others when you link them. Each login has its own rate
-limit at the broker.
+stays signed in between syncs. Each login has its own rate limit at the broker.
+
+**Check broker access** in Portfolio, and account discovery, read each connection's account list with
+the same credentials and report each connection on its own row, so one failed login does not hide
+the others. An administrator's list also covers the tenant's connections that no fund account is
+linked to yet. Each listed account names its connection; give that connection when you link it.
 
 **In use** does not mean an order would be accepted: approvals, limits and readiness checks still
 apply. Reading the report connects to nothing.

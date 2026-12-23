@@ -51,6 +51,7 @@ internal sealed class HostedConnectionBrokerageSyncSource(IServiceProvider servi
     {
         private readonly HostedBrokerageGatewayServiceCollectionExtensions.AlpacaBrokerageSyncAdapter _adapter = new(gateway);
 
+        public IBrokerageAccountCatalog Catalog => _adapter;
         public IBrokeragePortfolioSync Portfolio => _adapter;
         public IBrokerageActivitySync Activity => _adapter;
         public ValueTask DisposeAsync() => gateway.DisposeAsync();
