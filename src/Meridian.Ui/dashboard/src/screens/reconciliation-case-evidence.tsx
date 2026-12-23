@@ -114,7 +114,7 @@ function StatementAllocations({ heading, allocations, amountMeasure }: {
             <CaseFact label="Before conversion">{displayAmount(allocation.fxConversion.sourceAmount, false, allocation.fxConversion.fromCurrency)} {allocation.fxConversion.fromCurrency}</CaseFact>
             <CaseFact label="FX rate">{[`${allocation.fxConversion.rate} ${allocation.fxConversion.fromCurrency}→${allocation.fxConversion.toCurrency}`,
               allocation.fxConversion.method, allocation.fxConversion.rateDate ? `quoted ${formatAccountingDate(allocation.fxConversion.rateDate)}` : "quote date not recorded"].filter(Boolean).join(" · ")}</CaseFact>
-            <CaseFact label="Rate source">{allocation.fxConversion.source ?? "Not recorded"}</CaseFact>
+            <CaseFact label="Rate source">{allocation.fxConversion.source}</CaseFact>
           </> : null}
         </dl>
       </li>)}
