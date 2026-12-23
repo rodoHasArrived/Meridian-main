@@ -4717,14 +4717,29 @@ For the coordinated implementation and validation record, see
 
 ## Security Master review inbox
 
-`components/meridian/security-master-review-inbox.tsx`, mounted on the Accounting screen, lists
+`/accounting/security-master` keeps security search at the top and splits the rest into three views,
+named by the `view` query parameter:
+
+- **Needs attention** (`attention`, the default) is `security-master-attention-view.tsx`: four counts that
+  move to their queue, then the review inbox, exception queue, identifier conflicts and held amendments.
+  Each count is what its queue last read; a failed read shows "Not available", never zero. It chooses no
+  security.
+- **Securities** (`securities`) holds the explorer, command deck and selected record.
+- **Bonds & curves** (`tools`) holds rate-unit repair, factor drift, bond research, ladders, curves and
+  provider discovery.
+
+Without `view`, `resolveSecurityMasterView` opens Securities for links that carry `securityId`, `tab` or
+`bondAction`, and Bonds & curves for `#bond-ladders`. A view mounts when first opened and then stays, so
+typed input survives a switch.
+
+`components/meridian/security-master-review-inbox.tsx` lists
 pending Security Master workbench revisions from `listPendingSecurityMasterRevisions`. An operator
 can discard a revision through `discardSecurityMasterRevision`. Both functions are in
 `lib/api/security-master-workbench.api.ts` and use endpoint helpers in `workstation-endpoints.ts`.
 The passport editor's banner view model names the first stager when the server refuses with
 `field-already-staged`.
 
-Below the inbox, two more panels read the shared review-queue routes through
+Beside the inbox, two more panels read the shared review-queue routes through
 `lib/api/security-master-review-queues.api.ts`. Their types mirror the C# contracts in
 `Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs`.
 
