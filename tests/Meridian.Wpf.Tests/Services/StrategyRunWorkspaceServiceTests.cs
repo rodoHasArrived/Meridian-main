@@ -56,7 +56,8 @@ public sealed class StrategyRunWorkspaceServiceTests
                 "fallback-run");
             var first = StrategyRunWorkspaceService.CreateDurableFallbackRepository(dataRoot);
             await first.RecordRunAsync(started);
-            await first.RecordRunAsync(started.Complete(metrics: null));
+            var result = BuildResult();
+            await first.RecordRunAsync(started.Complete(result));
 
             var restarted = StrategyRunWorkspaceService.CreateDurableFallbackRepository(dataRoot);
             var replayed = await restarted.GetRunByIdAsync(started.RunId);
@@ -68,6 +69,9 @@ public sealed class StrategyRunWorkspaceServiceTests
             replayed!.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.Completed);
             replayed.EndedAt.Should().NotBeNull();
             File.Exists(Path.Combine(dataRoot, "operations", "case-history.jsonl")).Should().BeTrue();
+            replayed.Metrics!.Ledger.Journal.Should().HaveCount(result.Ledger.Journal.Count);
+            Directory.Exists(Path.Combine(dataRoot, "strategies", "run-ledgers")).Should().BeTrue(
+                "the journal is archived beside the snapshot, as every other host under this data root does");
         }
         finally
         {

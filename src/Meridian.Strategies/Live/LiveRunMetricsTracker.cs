@@ -161,7 +161,8 @@ internal sealed class LiveRunMetricsTracker
         decimal finalEquity,
         IReadOnlyLedger ledger,
         DateTimeOffset endedAt,
-        decimal? runAttributedMarginInterest = null)
+        decimal? runAttributedMarginInterest = null,
+        IReadOnlyList<string>? ledgerCoverageWarnings = null)
     {
         var netPnl = finalEquity - _initialEquity;
         // A context ledger, even when populated, does not prove that account-level charges
@@ -230,7 +231,8 @@ internal sealed class LiveRunMetricsTracker
                     .. (_hasNativeAccountObservation
                         ? new[] { LiveRunCoverage.AccountObservationWarning }
                         : Array.Empty<string>()),
-                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning })
+                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning }),
+                    .. ledgerCoverageWarnings ?? []
                 ])
             {
                 FinancingCoverageStatus = runAttributedMarginInterest.HasValue

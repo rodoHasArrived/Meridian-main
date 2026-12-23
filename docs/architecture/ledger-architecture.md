@@ -221,6 +221,12 @@ engine and the covered-call service set it to the run id. `GET
 /api/workstation/runs/{runId}/ledger/integrity` and the MCP tool `get_run_ledger_integrity`
 re-verify a run's journal read-only, alongside its writer.
 
+Live and paper strategy runs use the same log, scoped by run id. `LiveRunJournal` posts the opening
+capital and one entry per fill with deterministic ids, so a redelivered fill posts once across
+restarts. A recovered run continues its log. There are no snapshots: a reopen replays and verifies
+the whole chain, because trusting a snapshot would skip that check. See the
+[strategy live-run notes](../../src/Meridian.Strategies/README.md).
+
 Hosted native paper sessions keep separate append-only journal batches for opening balances,
 fills, settlements, and assessed financing. Each batch binds the session, account, source and
 posting purpose. Replay verifies the immutable receipt before acknowledging the source. The daily
