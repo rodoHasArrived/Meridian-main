@@ -14,7 +14,8 @@ reporting-currency totals, cross-currency comparison, statement values and impor
 
 The single ISO 4217 precision table is `Meridian.Contracts.Ledger.CurrencyMinorUnits`, and
 `LedgerCurrencyRounding.RoundCurrency(amount, currency)` rounds to it using midpoint
-`AwayFromZero`. Most currencies have 2 decimals; JPY and KRW have 0, KWD and BHD have 3, and CLF has 4.
+`AwayFromZero`. Most currencies have 2 decimals; JPY and KRW have 0, KWD and BHD have 3, and CLF and UYW
+have 4. The retired BYR has 0.
 
 - The lookup trims and upper-cases the code. `"jpy"` resolves to 0 decimals; it used to fall
   through to the 2-decimal default. Canonical upper-case codes take an allocation-free fast path.
@@ -32,9 +33,22 @@ Consumers on this contract:
 | `CorporateActionDividendEventProducer` | Declared dividend and withholding-tax drafts |
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
+| `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
+
+`AccountCashForecastEngine` used a private table until December 2026. It lacked CLF, UYW and BYR and
+rounded all three to 2 decimals. Forecasts saved then are not rewritten; see
+[Forecasts saved with the former CLF, UYW and BYR rounding](../operators/account-oversight.md#forecasts-saved-with-the-former-clf-uyw-and-byr-rounding).
+
+Two copies of the table remain, and neither lists BYR, so both give it 2 decimals:
+
+- `Bai2StatementConnector.ToMajorUnits` divides BYR minor units by 100.
+- `currencyMinorUnits` in the dashboard's `exact-financial-value.ts` formats BYR with 2 decimals.
+
+`ArrangementAmortizedCostPreview.CurrencyUnit` takes its precision from the shared table but has no
+4-decimal case, so its closing tolerance for CLF and UYW is 0.01 instead of 0.0001.
 
 ## Percentage-of-par quotation
 
