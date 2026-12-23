@@ -40,7 +40,7 @@ public sealed class ThreeWayReconciliationService(
                 throw new ArgumentException("Comparison cutoff cannot be in the future.");
             var snapshots = await sources.ReadAsync(scope, cutoff, ct).ConfigureAwait(false);
             var checks = ThreeWayReconciliationComparer.Compare(snapshots, cutoff,
-                options.MaximumSourceAge, options.MaximumSourceDrift, options.FillPriceTolerance, options.FillFeeTolerance);
+                options);
             var result = new ThreeWayReconciliationResultDto(
                 "three-way:" + Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(scope,
                     ThreeWayReconciliationJsonContext.Default.ThreeWayReconciliationScopeDto) + "|" + request.OperationId), request.OperationId, scope,
@@ -81,7 +81,7 @@ public sealed class ThreeWayReconciliationService(
         foreach (var check in result.Checks.Where(IsCase))
         {
             var id = BreakIdentity(result.Scope, check.CheckId);
-            // Fill checks name the exact broker activity and journal entries they compared.
+            // Fill and corporate-action checks name the exact orders, fills, activities and journals compared.
             var evidence = result.Sources.Select(source => source.EvidenceReference).Concat(check.EvidenceIds)
                 .Distinct(StringComparer.Ordinal).ToArray();
             var item = new ReconciliationBreakQueueItem(id, result.RunId, "Three-way accounting reconciliation",
@@ -142,6 +142,7 @@ public sealed class ThreeWayReconciliationService(
         {
             ThreeWayFillClassification.MissingFillInLedger => ReconciliationBreakCategory.MissingLedgerCoverage,
             ThreeWayFillClassification.MissingFillAtBroker => ReconciliationBreakCategory.MissingExternalStatementCoverage,
+            ThreeWayCorporateActionClassification.Unbooked => ReconciliationBreakCategory.MissingLedgerCoverage,
             _ when check.Measure == "cash" && check.Status == "Break" => ReconciliationBreakCategory.CashMismatch,
             _ when check.Status == "Blocked" => check.LeftSource == "oms" || check.RightSource == "oms"
                 ? ReconciliationBreakCategory.MissingPortfolioCoverage
@@ -161,6 +162,8 @@ public sealed class ThreeWayReconciliationService(
                 "Compare the broker activity with the posted journal entries; correct through a governed adjusting entry, then rerun the comparison.",
             ThreeWayFillClassification.FeeMismatch =>
                 "Check the broker fee evidence; submit an evidenced fee correction through governed journal approval, then rerun the comparison.",
+            ThreeWayCorporateActionClassification.Unbooked =>
+                "Book the action through its governed corporate-action case, or as an evidenced journal for approval; do not adjust shares or cash by hand. Rerun the comparison after it posts.",
             _ => "Inspect retained source operands. Replay evidenced missing fills; submit evidenced corrections through governed journal approval, then rerun comparison."
         };
 
