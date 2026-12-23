@@ -1559,10 +1559,10 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs](../../src/Merid
 | `/api/execution/accounts` | GET | `(HttpContext context) => …` | `Produces<IReadOnlyList<ExecutionAccountDetailSnapshot>>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccounts")` | [L758](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L758) |
 | `/api/execution/accounts/{accountId}` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionAccountDetailSnapshot>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountById")` | [L778](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L778) |
 | `/api/execution/accounts/{accountId}/positions` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionPosition[]>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountPositions")` | [L800](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L800) |
-| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L824](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L824) |
-| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L844](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L844) |
-| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L852](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L852) |
-| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L860](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L860) |
+| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L826](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L826) |
+| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L846](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L846) |
+| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L854](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L854) |
+| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L862](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L862) |
 
 ### ExecutionEndpoints.PaperSessionReconciliation
 
@@ -1571,6 +1571,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.PaperSessionReconci
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/sessions/{sessionId}/reconciliation` (relative declaration on `group`)<br>Caller-derived mounts: `/api/execution/sessions/{sessionId}/reconciliation` | GET | `async (string sessionId, DateTimeOffset? cutoff, HttpContext context) => …` | `Produces<PaperSessionCutoffEvidence>(200)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetPaperSessionReconciliation")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.PaperSessionReconciliation.cs#L23) |
+
+### ExecutionEndpoints.ReconciliationReports
+
+Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.ReconciliationReports.cs](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.ReconciliationReports.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/accounts/{accountId}/reconciliation-reports` (relative declaration on `group`)<br>Caller-derived mounts: `/api/execution/accounts/{accountId}/reconciliation-reports` | GET | `async (string accountId, int? limit, HttpContext context) => …` | `Produces<ReconciliationReportHistory>(200)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccountReconciliationReports")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.ReconciliationReports.cs#L19) |
 
 ### ExecutionEndpoints.Sessions
 
@@ -2208,7 +2216,9 @@ Source: [src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs](../../src/Merid
 | `/api/promotion/live-authorizations/{id}/revoke` | POST | `async (string id, RevokeStrategyLiveAuthorizationRequest request, HttpContext context) => …` | `Produces<StrategyLiveAuthorizationRevocation>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RevokeStrategyLiveAuthorization")` | [L142](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L142) |
 | `/api/promotion/reject` | POST | `async (PromotionRejectionRequest request, HttpContext context) => …` | `Produces<PromotionDecisionResult>(200)`; `Produces(401)`; `Produces<PromotionDecisionResult>(403)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("RejectPromotion")` | [L174](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L174) |
 | `/api/promotion/history` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<StrategyPromotionRecord>>(200)`; `Produces(401)`; `Produces(403)`; `Produces(501)`; `Results.Problem`; `Results.Json` | `WithName("GetPromotionHistory")` | [L203](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L203) |
-| `/api/promotion/runs/{runId}/walk-forward-evidence` | POST | `async (string runId, RecordWalkForwardEvidenceRequest request, HttpContext context) => …` | `Produces<StrategyRunWalkForwardEvidence>(201)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("RecordWalkForwardEvidence")` | [L225](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L225) |
+| `/api/promotion/runs/{runId}/walk-forward-reports` | GET | `async (string runId, HttpContext context) => …` | `Produces<WalkForwardReportList>(200)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetWalkForwardReports")` | [L225](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L225) |
+| `/api/promotion/runs/{runId}/walk-forward-reports` | POST | `async (string runId, CreateWalkForwardReportRequest request, HttpContext context) => …` | `Produces<RetainedWalkForwardReport>(201)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest`; `Results.NotFound` | `WithName("CreateWalkForwardReport")` | [L244](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L244) |
+| `/api/promotion/runs/{runId}/walk-forward-evidence` | POST | `async (string runId, RecordWalkForwardEvidenceRequest request, HttpContext context) => …` | `Produces<StrategyRunWalkForwardEvidence>(201)`; `Produces(400)`; `Produces(401)`; `Produces(403)`; `Produces(404)`; `Produces(501)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("RecordWalkForwardEvidence")` | [L277](../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L277) |
 
 ### ProviderCredentialOwnershipEndpoints
 
@@ -2390,10 +2400,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L777](../../src/Meridian/UiServer.cs#L777) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L790](../../src/Meridian/UiServer.cs#L790) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L824](../../src/Meridian/UiServer.cs#L824) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L878](../../src/Meridian/UiServer.cs#L878) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L899](../../src/Meridian/UiServer.cs#L899) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L779](../../src/Meridian/UiServer.cs#L779) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L792](../../src/Meridian/UiServer.cs#L792) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L826](../../src/Meridian/UiServer.cs#L826) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L880](../../src/Meridian/UiServer.cs#L880) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L901](../../src/Meridian/UiServer.cs#L901) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

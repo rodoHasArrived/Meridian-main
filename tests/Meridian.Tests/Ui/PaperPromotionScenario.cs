@@ -4,6 +4,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Meridian.Tests.Strategies;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Ui;
@@ -65,7 +66,8 @@ internal sealed class PaperPromotionScenario(string root, ExecutionAuditTrailSer
             TotalEventsProcessed: 0);
         var run = StrategyRunEntry.StartWithEvidence(strategyId, strategyId, RunType.Backtest,
                 Guid.NewGuid().ToString("N"), retainedEvidenceReferences: [Evidence])
-            .Complete(result);
+            .Complete(result)
+            .AsTestedRevision();
         await Runs.RecordRunAsync(run);
         return run;
     }

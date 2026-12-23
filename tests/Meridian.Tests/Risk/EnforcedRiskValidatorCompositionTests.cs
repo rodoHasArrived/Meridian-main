@@ -121,6 +121,110 @@ public sealed class EnforcedRiskValidatorCompositionTests
         result.RejectReason.Should().Contain("Drawdown circuit breaker");
     }
 
+    [Theory]
+    [InlineData(OrderSide.Sell, 40, 0, true)]
+    [InlineData(OrderSide.Sell, 100, 0, true)]
+    [InlineData(OrderSide.Sell, 101, 0, false)]
+    [InlineData(OrderSide.Sell, 40, 70, false)]
+    [InlineData(OrderSide.Buy, 1, 0, false)]
+    public async Task ValidateOrderAsync_WithBreachedDrawdown_AdmitsOnlyAConfirmedReduction(
+        OrderSide side, int quantity, int alreadyWorking, bool admitted)
+    {
+        var validator = CreateEnforcedValidator(CreateRuntime(ServicesInDrawdownHolding100(alreadyWorking)));
+
+        var result = await validator.ValidateOrderAsync(CreateBuyOrder(quantity) with { Side = side });
+
+        result.IsApproved.Should().Be(admitted, result.RejectReason);
+        if (!admitted)
+            result.RejectReason.Should().Contain("Drawdown circuit breaker");
+    }
+
+    [Fact]
+    public async Task ValidateOrderAsync_WithBreachedDrawdownAndNoViewOfWorkingOrders_RefusesTheReduction()
+    {
+        var validator = CreateEnforcedValidator(CreateRuntime(ServicesInDrawdownHolding100(alreadyWorking: null)));
+
+        var result = await validator.ValidateOrderAsync(CreateBuyOrder(40m) with { Side = OrderSide.Sell });
+
+        result.IsApproved.Should().BeFalse("a reduction that cannot be proven is treated as new risk");
+    }
+
+    [Theory]
+    [InlineData("order_class", "bracket")]
+    [InlineData("orderClass", "OTO")]
+    [InlineData("take_profit.limit_price", "90")]
+    [InlineData("alpaca:stop_loss_stop_price", "110")]
+    public async Task ValidateOrderAsync_WithBreachedDrawdown_RefusesAReductionThatCarriesChildOrders(string key, string value)
+    {
+        var validator = CreateEnforcedValidator(CreateRuntime(ServicesInDrawdownHolding100(alreadyWorking: 0)));
+
+        var result = await validator.ValidateOrderAsync(CreateBuyOrder(100m) with
+        {
+            Side = OrderSide.Sell,
+            Metadata = new Dictionary<string, string> { [key] = value }
+        });
+
+        result.IsApproved.Should().BeFalse("a child buy could open a new position after the parent flattens this one");
+    }
+
+    private static IServiceProvider ServicesInDrawdownHolding100(int? alreadyWorking)
+    {
+        var held = Substitute.For<Meridian.Execution.Sdk.IPosition>();
+        held.Symbol.Returns("AAPL");
+        held.Quantity.Returns(100L);
+        held.ExactQuantity.Returns(100m);
+        held.OwnerQuantities.Returns(new Dictionary<string, decimal>());
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.PortfolioValue.Returns(100_000m);
+        portfolio.RealisedPnl.Returns(-6_000m);
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = held });
+        var controls = new Meridian.Execution.Services.ExecutionOperatorControlService(
+            new Meridian.Execution.Services.ExecutionOperatorControlOptions(NewSnapshotDirectory()),
+            NullLogger<Meridian.Execution.Services.ExecutionOperatorControlService>.Instance)
+        {
+            WorkingReductionQuantityProbe = alreadyWorking is { } working ? (_, _) => working : null
+        };
+
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        services.GetService(typeof(Meridian.Execution.Services.ExecutionOperatorControlService)).Returns(controls);
+        return services;
+    }
+
+    [Fact]
+    public async Task RequiredLiveLimits_RefuseALiveOrderUntilNotionalAndGrossLimitsAreSet()
+    {
+        var runtime = CreateRuntime(ServicesWithPortfolio(100_000m, 0m, 0m));
+        RequiredLiveLimitsRule Rule(bool live) => new(
+            () => live,
+            () => runtime.GetInactiveControls().Where(control => control.RequiredForLive).Select(control => control.RuleName).ToArray(),
+            _ => false,
+            NullLogger<RequiredLiveLimitsRule>.Instance);
+
+        var refused = await Rule(live: true).EvaluateAsync(CreateBuyOrder());
+        var paper = await Rule(live: false).EvaluateAsync(CreateBuyOrder());
+        await runtime.UpdateConfigAsync("GrossExposure", new RiskRuleConfigUpdateRequest(MaxGrossExposure: 50_000m), actor: "test");
+        var stillRefused = await Rule(live: true).EvaluateAsync(CreateBuyOrder());
+        await runtime.UpdateConfigAsync("OrderNotional", new RiskRuleConfigUpdateRequest(MaxOrderNotional: 5_000m), actor: "test");
+        var admitted = await Rule(live: true).EvaluateAsync(CreateBuyOrder());
+
+        refused.IsApproved.Should().BeFalse();
+        refused.Code.Should().Be(RequiredLiveLimitsRule.RejectionCode);
+        refused.RejectReason.Should().Contain("GrossExposure").And.Contain("OrderNotional");
+        paper.IsApproved.Should().BeTrue("unset limits stay advisory on paper");
+        stillRefused.RejectReason.Should().Contain("OrderNotional").And.NotContain("GrossExposure");
+        admitted.IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RequiredLiveLimits_StillAdmitAConfirmedReduction()
+    {
+        var rule = new RequiredLiveLimitsRule(
+            () => true, () => ["GrossExposure"], _ => true, NullLogger<RequiredLiveLimitsRule>.Instance);
+
+        (await rule.EvaluateAsync(CreateBuyOrder())).IsApproved.Should().BeTrue();
+    }
+
     [Fact]
     public async Task ValidateOrderAsync_WithHealthyPortfolio_EnforcesOperatorTunedOrderRate()
     {

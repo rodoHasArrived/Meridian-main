@@ -2,6 +2,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
@@ -32,6 +33,7 @@ public sealed partial class PromotionService
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly IPaperReviewPromotionEvidence? _paperReviews;
     private readonly IDeploymentDraftPromotionEvidence? _deploymentDrafts;
+    private readonly IWalkForwardReportStore? _walkForwardReports;
 
     public PromotionService(
         IStrategyRepository repository,
@@ -46,7 +48,8 @@ public sealed partial class PromotionService
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         ScopedStrategyDesignStore? scopedDesigns = null,
         IPaperReviewPromotionEvidence? paperReviews = null,
-        IDeploymentDraftPromotionEvidence? deploymentDrafts = null)
+        IDeploymentDraftPromotionEvidence? deploymentDrafts = null,
+        IWalkForwardReportStore? walkForwardReports = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -61,6 +64,7 @@ public sealed partial class PromotionService
         _liveAuthorizations = liveAuthorizations;
         _paperReviews = paperReviews;
         _deploymentDrafts = deploymentDrafts;
+        _walkForwardReports = walkForwardReports;
     }
 
     /// <summary>
@@ -111,8 +115,8 @@ public sealed partial class PromotionService
                 "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker)
-            return PromotionEvaluationResult.NotReady(runId, designerBlocker);
+        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+            return PromotionEvaluationResult.NotReady(runId, revisionBlocker);
 
         if (run.RunType == RunType.Live)
         {
@@ -179,7 +183,15 @@ public sealed partial class PromotionService
             }
         }
 
+        // Only live promotion depends on this evidence, so only there must it resolve to a retained report.
         var walkForwardEvidence = run.WalkForwardEvidence;
+        string? walkForwardRefusal = null;
+        if (targetMode == RunType.Live && run.WalkForwardEvidence is { } recorded)
+        {
+            (walkForwardEvidence, walkForwardRefusal) = await ResolveWalkForwardReportAsync(
+                run, recorded.ReportId, ct).ConfigureAwait(false);
+        }
+
         var policyInput = new Meridian.FSharp.Promotion.PromotionPolicy.PromotionPolicyInput(
             run.EndedAt.HasValue,
             run.Metrics is not null,
@@ -219,6 +231,9 @@ public sealed partial class PromotionService
         {
             blockingReasons.AddRange(policyDecision.Reasons);
         }
+
+        if (walkForwardRefusal is not null)
+            blockingReasons.Add(walkForwardRefusal);
 
         if (targetMode == RunType.Live && brokerageValidation is not null && brokerageValidation.Findings.Count > 0)
         {
@@ -368,8 +383,8 @@ public sealed partial class PromotionService
                 Reason: "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker)
-            return new PromotionDecisionResult(false, null, null, designerBlocker);
+        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+            return new PromotionDecisionResult(false, null, null, revisionBlocker);
 
         if (run.RunType == RunType.Live)
         {
@@ -970,12 +985,17 @@ public sealed partial class PromotionService
         return null;
     }
 
-    private async Task<string?> CheckDesignerPromotionAsync(StrategyRunEntry run, CancellationToken ct)
+    private async Task<string?> CheckRevisionProvenanceAsync(StrategyRunEntry run, CancellationToken ct)
     {
-        if (run.StrategyId.StartsWith(Meridian.Strategies.Artifacts.StrategyArtifact.ComposedResearchPrefix, StringComparison.Ordinal))
+        if (run.StrategyId.StartsWith(StrategyArtifact.ComposedResearchPrefix, StringComparison.Ordinal))
             return "Composed economic research artifacts cannot be promoted without an approved execution adapter.";
         if (DesignerStrategyVersion.Read(run) is null)
-            return null;
+        {
+            // Without an artifact the promoted run cannot be tied to the revision that was tested.
+            return StrategyArtifact.IsValidId(run.StrategyArtifactId)
+                ? null
+                : "The run has no retained strategy artifact. Run the strategy again so the tested revision is retained before promoting it.";
+        }
         if (!DesignerStrategyVersion.HasRetainedProvenance(run) ||
             !string.Equals(run.DataProvenanceToken, "real", StringComparison.OrdinalIgnoreCase))
             return "Simulated Designer data cannot enter ordinary promotion evidence.";
@@ -1457,7 +1477,7 @@ public sealed partial class PromotionService
         return await RejectSingleDecisionAsync(request, scope, ct).ConfigureAwait(false);
     }
 
-    private static bool HasSuccessfulRetainedCompletion(StrategyRunEntry run) =>
+    internal static bool HasSuccessfulRetainedCompletion(StrategyRunEntry run) =>
         run.EndedAt.HasValue &&
         run.LastLifecycleEvent == StrategyRunLifecycleEventType.Completed &&
         run.TerminalStatus is null or StrategyRunStatus.Completed or StrategyRunStatus.Stopped;
@@ -1773,63 +1793,6 @@ public sealed partial class PromotionService
         return scope is null && !StrategyRunRepositoryVisibility.IsCoveredCall(record.StrategyId);
     }
 
-    /// <summary>
-    /// Records walk-forward/out-of-sample robustness evidence on a completed run so the
-    /// promotion policy can gate eligibility on it. Returns the updated run, or <c>null</c>
-    /// when the run does not exist.
-    /// </summary>
-    public Task<StrategyRunEntry?> RecordWalkForwardEvidenceAsync(
-        string runId,
-        StrategyRunWalkForwardEvidence evidence,
-        CancellationToken ct = default) =>
-        RecordWalkForwardEvidenceCoreAsync(runId, evidence, scope: null, ct);
-
-    /// <summary>
-    /// Records walk-forward evidence only when the source run exactly matches the trusted tenant
-    /// and company scope.
-    /// </summary>
-    public Task<StrategyRunEntry?> RecordWalkForwardEvidenceAsync(
-        string runId,
-        StrategyRunWalkForwardEvidence evidence,
-        StrategyRunReadScope scope,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        return RecordWalkForwardEvidenceCoreAsync(runId, evidence, scope, ct);
-    }
-
-    private async Task<StrategyRunEntry?> RecordWalkForwardEvidenceCoreAsync(
-        string runId,
-        StrategyRunWalkForwardEvidence evidence,
-        StrategyRunReadScope? scope,
-        CancellationToken ct)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
-        ArgumentNullException.ThrowIfNull(evidence);
-        if (evidence.Validate() is { } validationError)
-            throw new ArgumentException(validationError, nameof(evidence));
-
-        var run = await FindRunAsync(runId, scope, ct).ConfigureAwait(false);
-        if (run is null)
-        {
-            return null;
-        }
-
-        var updated = run with { WalkForwardEvidence = evidence };
-        await _repository.RecordRunAsync(updated, ct).ConfigureAwait(false);
-
-        // The run id arrives from the API route; strip line endings so a crafted value
-        // cannot forge additional log entries.
-        _logger.LogInformation(
-            "Recorded walk-forward evidence for run {RunId}: oosSharpe={OosSharpe:F3}, degradation={Degradation:F3}, windows={Windows}",
-            runId.ReplaceLineEndings(string.Empty),
-            evidence.OutOfSampleSharpeRatio,
-            evidence.DegradationRatio,
-            evidence.WindowCount);
-
-        return updated;
-    }
-
     private async Task<StrategyRunEntry?> FindRunAsync(
         string runId,
         StrategyRunReadScope? scope,
@@ -1839,7 +1802,7 @@ public sealed partial class PromotionService
         return run is not null && IsVisibleToPromotionScope(run, scope) ? run : null;
     }
 
-    private static bool IsVisibleToPromotionScope(StrategyRunEntry run, StrategyRunReadScope? scope)
+    internal static bool IsVisibleToPromotionScope(StrategyRunEntry run, StrategyRunReadScope? scope)
     {
         if (scope is null)
         {
@@ -1882,7 +1845,7 @@ public sealed partial class PromotionService
         var isApproved = string.Equals(record.Decision, PromotionDecisionKinds.Approved, StringComparison.OrdinalIgnoreCase);
         if (record.LiveAuthorization is { } grant &&
             (!isApproved || record.SourceRunType != RunType.Paper || record.TargetRunType != RunType.Live ||
-             !Meridian.Strategies.Artifacts.StrategyArtifact.IsValidId(record.StrategyArtifactId) ||
+             !StrategyArtifact.IsValidId(record.StrategyArtifactId) ||
              grant.FundAccountId == Guid.Empty || string.IsNullOrWhiteSpace(grant.GatewayId) ||
              grant.BrokerScope is not { Length: 64 } || grant.BrokerScope.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0 ||
              grant.Currency != "USD" || grant.MaxOrderNotional <= 0m || grant.ExpiresAt <= record.PromotedAt ||

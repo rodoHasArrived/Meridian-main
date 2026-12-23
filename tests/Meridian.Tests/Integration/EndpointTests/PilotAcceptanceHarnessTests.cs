@@ -25,6 +25,7 @@ using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
+using Meridian.Tests.Strategies;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Endpoints;
@@ -728,7 +729,7 @@ public sealed class PilotAcceptanceHarnessTests
             runType: RunType.Backtest,
             fundProfileId: fundProfileId,
             fundDisplayName: fundDisplayName,
-            parentRunId: null));
+            parentRunId: null).AsTestedRevision());
         await repository.RecordRunAsync(BuildPilotRun(
             runId: paperRunId,
             strategyId: strategyId,

@@ -591,7 +591,8 @@ public sealed class StrategyRunReviewTests : IDisposable
                 auditTrail,
                 new BrokerageConfiguration { Gateway = "alpaca", LiveExecutionEnabled = true },
                 trustEvidenceProvider: new PromotionTrustEvidenceStub(),
-                paperReviews: withReviews ? reviews : null);
+                paperReviews: withReviews ? reviews : null,
+                walkForwardReports: TestWalkForwardReportStore.Shared);
 
             await runs.RecordRunAsync(Backtest());
             var paper = Passing(WithinRangePaper());
@@ -640,11 +641,11 @@ public sealed class StrategyRunReviewTests : IDisposable
         }
 
         // The comparison fixture carries no risk-adjusted figures; the promotion policy needs them.
-        private static StrategyRunEntry Passing(StrategyRunEntry run) => run with
+        private static StrategyRunEntry Passing(StrategyRunEntry run) => (run with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             Metrics = run.Metrics! with { Metrics = run.Metrics.Metrics with { SharpeRatio = 1.5d } },
             WalkForwardEvidence = new StrategyRunWalkForwardEvidence(1.1, 0.08m, 0.85, 6, DateTimeOffset.UtcNow)
-        };
+        }).AsTestedRevision();
     }
 }
