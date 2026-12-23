@@ -34,6 +34,17 @@ public sealed class BondScreeningServiceTests
     }
 
     [Fact]
+    public async Task RatingsAreLookedUpOncePerScreen_AndStayWithTheirOwnBond()
+    {
+        var market = new Ratings([Rating(1, "S&P", "AA", Now.AddHours(-1)), Rating(2, "S&P", "BB", Now.AddHours(-1))]);
+        var page = await new BondScreeningService(new References(Enumerable.Range(1, 60).Select(index => Bond(index)).ToArray()), market, new FrozenClock())
+            .ScreenAsync("tenant", Query() with { PageSize = 100 });
+        page.Rows.Should().HaveCount(60);
+        page.Rows.Where(row => row.Ratings.Count > 0).Select(row => (row.Reference.SecurityId, row.Ratings.Single().Input.Rating)).Should().Equal((Id(1), "AA"), (Id(2), "BB"));
+        market.Queries.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ScanBudgetReturnsAContinuationEvenWhenNoCandidateMatches()
     {
         var refs = new References(Enumerable.Range(1, 1700).Select(index => Bond(index)).ToArray());
@@ -430,8 +441,12 @@ public sealed class BondScreeningServiceTests
     private sealed class FrozenClock : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
     private sealed class Ratings(IReadOnlyList<BondMarketObservationDto> rows) : IBondMarketDataService
     {
-        public Task<IReadOnlyList<BondMarketObservationDto>> QueryAsync(string tenantId, BondMarketDataQuery query, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<BondMarketObservationDto>>(rows.Where(row => row.Input.SecurityId == query.SecurityId).ToArray());
+        public int Queries { get; private set; }
+        public Task<IReadOnlyList<BondMarketObservationDto>> QueryAsync(string tenantId, BondMarketDataQuery query, CancellationToken ct = default)
+        {
+            Queries++;
+            return Task.FromResult<IReadOnlyList<BondMarketObservationDto>>(rows.Where(row => query.SecurityId is null || row.Input.SecurityId == query.SecurityId).ToArray());
+        }
         public Task<BondMarketImportResult> ImportAsync(string tenantId, string actor, BondMarketImportRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<BondMarketObservationDto?> GetAsync(string tenantId, Guid observationId, CancellationToken ct = default) => throw new NotSupportedException();
     }

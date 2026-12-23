@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Runtime.CompilerServices;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.Integrity;
@@ -106,7 +107,7 @@ public sealed class LocalFileSourceReader : IEtlSourceReader
                 if (File.Exists(claimedPath))
                 {
                     if (!File.Exists(file.Path))
-                        File.Move(claimedPath, file.Path);
+                        ExclusiveFilePublisher.PublishNew(claimedPath, file.Path);
                     else
                         throw new IOException($"ETL source changed during post-processing; preserved the claimed file at '{claimedPath}' and the new drop at '{file.Path}'.");
                 }
@@ -147,8 +148,15 @@ public sealed class LocalFileSourceReader : IEtlSourceReader
         var destination = Path.Combine(directory, fileName);
         if (!File.Exists(destination))
         {
-            File.Move(path, destination);
-            return;
+            try
+            {
+                ExclusiveFilePublisher.PublishNew(path, destination);
+                return;
+            }
+            catch (IOException) when (File.Exists(destination))
+            {
+                // Another source took the name first; compare the two below.
+            }
         }
 
         var sourceHash = await ComputeFileHashAsync(path, ct).ConfigureAwait(false);
@@ -180,7 +188,7 @@ public sealed class LocalFileSourceReader : IEtlSourceReader
             return;
         }
 
-        File.Move(path, disambiguated);
+        ExclusiveFilePublisher.PublishNew(path, disambiguated);
     }
 
     private static async Task<string> ComputeFileHashAsync(string path, CancellationToken ct)

@@ -103,6 +103,12 @@
           "notes": "Capture the Portfolio import screen from the registered WPF shell catalog."
         },
         {
+          "title": "Whole quantities",
+          "pageTag": "WholeUnitAllocation",
+          "captureName": "wpf-whole-unit-allocation",
+          "notes": "Capture the Whole quantities screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Obligations",
           "pageTag": "ObligationAgenda",
           "captureName": "wpf-obligation-agenda",

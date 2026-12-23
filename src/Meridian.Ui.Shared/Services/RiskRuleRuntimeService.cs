@@ -353,7 +353,11 @@ public sealed partial class RiskRuleRuntimeService
     public async Task<IReadOnlyList<RiskRuleStatusDto>> GetAllStatusesAsync(CancellationToken ct = default)
     {
         var asOf = DateTimeOffset.UtcNow;
-        var auditEntries = await GetAuditEntriesAsync(asOf, ct).ConfigureAwait(false);
+        return BuildStatuses(await GetAuditEntriesAsync(asOf, ct).ConfigureAwait(false), asOf);
+    }
+
+    private IReadOnlyList<RiskRuleStatusDto> BuildStatuses(IReadOnlyList<ExecutionAuditEntry> auditEntries, DateTimeOffset asOf)
+    {
         var statuses = new[]
         {
             BuildPositionLimitStatus(auditEntries, asOf),
@@ -1026,11 +1030,8 @@ public sealed partial class RiskRuleRuntimeService
         }
     }
 
-    private RiskRuleStatusDto BuildOrderRateStatus(
-        IReadOnlyList<ExecutionAuditEntry> auditEntries,
-        DateTimeOffset asOf)
+    private int CountRecentOrders(IReadOnlyList<ExecutionAuditEntry> auditEntries, DateTimeOffset asOf)
     {
-        var maxOrdersPerMinute = GetMaxOrdersPerMinute();
         var cutoff = asOf.AddMinutes(-1);
 
         // Prefer the enforcing instance. Audit reconstruction counts only orders that were
@@ -1041,8 +1042,16 @@ public sealed partial class RiskRuleRuntimeService
         // regardless of outcome over-reports a desk whose orders the broker refused, while
         // ignoring the ambiguous rejections under-reports one whose slots are still held. Both
         // errors point the wrong way at once.
-        var recentOrderCount = ReadOrderRateUsage() ?? auditEntries.Count(entry =>
+        return ReadOrderRateUsage() ?? auditEntries.Count(entry =>
             entry.OccurredAt >= cutoff && CountsAgainstOrderRate(entry));
+    }
+
+    private RiskRuleStatusDto BuildOrderRateStatus(
+        IReadOnlyList<ExecutionAuditEntry> auditEntries,
+        DateTimeOffset asOf)
+    {
+        var maxOrdersPerMinute = GetMaxOrdersPerMinute();
+        var recentOrderCount = CountRecentOrders(auditEntries, asOf);
 
         // At the ceiling the throttle already refuses, so the dashboard has to say Constrained at
         // the same count rather than one above it. Reporting Observe on an order the gate would
