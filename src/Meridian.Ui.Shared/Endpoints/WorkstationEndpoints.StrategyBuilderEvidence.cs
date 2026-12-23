@@ -29,7 +29,7 @@ public static partial class WorkstationEndpoints
                     $"The evidence age must be between 1 and {StrategyBuilderEvidenceService.MaxEvidenceAgeDaysLimit} days.");
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var file = await service.GetFileAsync(scope.TenantId!, scope.CompanyId!, definitionId, maxEvidenceAgeDays, context.RequestAborted).ConfigureAwait(false);
             return file is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found.")
@@ -47,7 +47,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyBuilderEvidenceService>() is not { } service)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var record = await service.GetEvidenceAsync(scope.TenantId!, scope.CompanyId!, definitionId, evidenceId, context.RequestAborted).ConfigureAwait(false);
             return record is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The evidence was not found.")
@@ -71,7 +71,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return StrategyBuilderEvidenceResponse(await service
                 .SaveThesisAsync(scope.TenantId!, scope.CompanyId!, actor, definitionId, thesis, context.RequestAborted).ConfigureAwait(false));
         })
@@ -96,7 +96,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return StrategyBuilderEvidenceResponse(await service
                 .RecordAsync(scope.TenantId!, scope.CompanyId!, actor, definitionId, request, ct).ConfigureAwait(false));
         })
@@ -119,7 +119,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return StrategyBuilderEvidenceResponse(await service
                 .ReproduceAsync(scope.TenantId!, scope.CompanyId!, actor, definitionId, evidenceId, ct).ConfigureAwait(false));
         })
@@ -145,7 +145,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyBuilderTrialService>() is not { } service)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var summary = await service.GetAsync(scope.TenantId!, scope.CompanyId!, definitionId, context.RequestAborted).ConfigureAwait(false);
             return summary is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found.")
@@ -167,7 +167,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyBuilderTrialService>() is not { } service)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var response = await service.BacktestAsync(scope.TenantId!, scope.CompanyId!, definitionId, request, ct).ConfigureAwait(false);
             return response is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found. Save it before running counted research.")
@@ -195,7 +195,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyBuilderTrialService>() is not { } service)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var response = await service.SweepAsync(scope.TenantId!, scope.CompanyId!, definitionId, request, ct).ConfigureAwait(false);
             return response is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found. Save it before running counted research.")

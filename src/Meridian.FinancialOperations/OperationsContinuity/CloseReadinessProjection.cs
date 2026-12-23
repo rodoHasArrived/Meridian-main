@@ -18,7 +18,7 @@ internal sealed class CloseReadinessProjection(CloseReadinessScopeDto scope, Dat
     public void Contribute(string id, string owner, string status, DateTimeOffset? timestamp,
         IReadOnlyList<string> records, string? reason = null)
     {
-        if ((status is "Ready" or "Blocked") && (timestamp is null || timestamp > evaluatedAt.AddMinutes(1)
+        if ((status is "Ready" or "Blocked" or "AcceptedExceptions") && (timestamp is null || timestamp > evaluatedAt.AddMinutes(1)
             || timestamp < evaluatedAt.AddMinutes(-5)))
         {
             status = "Stale";
@@ -26,7 +26,7 @@ internal sealed class CloseReadinessProjection(CloseReadinessScopeDto scope, Dat
         }
 
         _contributions.Add(new(id, owner, status, timestamp, records));
-        if (status != "Ready")
+        if (status != "Ready" && !(id == "source-coverage" && status == "AcceptedExceptions"))
         {
             _complete &= status == "Blocked";
             _blockers.Add(new($"close.{id}.{status.ToLowerInvariant()}", id, status,

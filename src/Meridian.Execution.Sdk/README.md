@@ -246,14 +246,17 @@ Generic execution and backtesting lot prices are raw quotes: debt is priced as p
 and contract quotes are scaled by the declared multiplier. Cost, value, and P&L methods apply
 those conventions; retained exact monetary basis is never scaled again.
 
-Two small rules have one owner here, and code outside the SDK calls them instead of spelling them
+Three small rules have one owner here, and code outside the SDK calls them instead of spelling them
 again. `OrderStatusFacts.IsTerminal` (filled, cancelled, rejected, expired) and
 `OrderStatusFacts.IsWorking` (pending new, accepted, partially filled, pending cancel) classify an
 order status; `AwaitingApproval` is neither, because a parked intent has not reached a gateway.
 `ContractSizing.MultiplierOrOne` values a row whose stamped multiplier is zero or negative as an
 outright (multiplier 1). It is only that floor: `OptionContractSizing.ResolveMultiplier` still
 assumes 100 for an option contract with no usable multiplier, and the paper book still refuses a
-non-positive multiplier when it books a fill.
+non-positive multiplier when it books a fill. `OrderQuantities.Unfilled` is the ordered quantity
+not yet filled, never below zero, and a plain `0` for a fully filled order. The kill switch's
+reducing-order sum (which counts an over-fill's excess), the execution journal and the Interactive
+Brokers adapter (which keep the difference's own decimal scale) do not use it.
 
 `OrderState.ParentOrderId` links a broker-side exit leg to its parent order, so risk rules can count
 one-cancels-other legs once. It is omitted when null; records written before it existed read as

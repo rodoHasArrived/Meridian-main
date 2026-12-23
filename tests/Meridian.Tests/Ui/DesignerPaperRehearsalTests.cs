@@ -115,7 +115,7 @@ public sealed class DesignerPaperRehearsalTests
                 throw new InvalidOperationException("Unverified raw data must be blocked before engine creation.");
             }, repository, evidence, designService, new TradingCalendar(), BuildSecurities(), actions, new StrategyArtifactRegistry(root.FullName));
 
-            var run = () => service.RunAsync(document, new StrategyRunRepositoryScope(Tenant, Company),
+            var run = () => service.RunAsync(document, new StrategyRunReadScope(Tenant, Company),
                 "fixture-operator", AccountId, from, from.AddDays(3),
                 new StrategyRunEvidenceLoop(["Use explicitly raw historical prices."], [reference], [], [], [], []), default);
 
