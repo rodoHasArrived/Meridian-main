@@ -1,4 +1,6 @@
 using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 
 namespace Meridian.Ledger;
 
@@ -87,24 +89,19 @@ public static class LedgerTaxLotReliefProjector
     {
         return input.ReliefMethod switch
         {
-            LedgerTaxLotReliefMethod.Fifo => effectiveLots
-                .OrderBy(static lot => lot.AcquiredDate)
-                .ThenBy(static lot => lot.LotId, StringComparer.OrdinalIgnoreCase),
-            LedgerTaxLotReliefMethod.Lifo => effectiveLots
-                .OrderByDescending(static lot => lot.AcquiredDate)
-                .ThenBy(static lot => lot.LotId, StringComparer.OrdinalIgnoreCase),
-            LedgerTaxLotReliefMethod.Hifo => effectiveLots
-                .OrderByDescending(static lot => lot.UnitCost)
-                .ThenBy(static lot => lot.AcquiredDate)
-                .ThenBy(static lot => lot.LotId, StringComparer.OrdinalIgnoreCase),
+            LedgerTaxLotReliefMethod.Fifo => Ordered(LotReliefOrder.Fifo),
+            LedgerTaxLotReliefMethod.Lifo => Ordered(LotReliefOrder.Lifo),
+            LedgerTaxLotReliefMethod.Hifo => Ordered(LotReliefOrder.Hifo),
             LedgerTaxLotReliefMethod.SpecificId => OrderSpecificLots(input, effectiveLots),
             // Average cost pools every lot into a single average unit cost (see ResolveAverageUnitCost),
             // but lots are still depleted oldest-first so lot-closing and holding periods stay deterministic.
-            LedgerTaxLotReliefMethod.AverageCost => effectiveLots
-                .OrderBy(static lot => lot.AcquiredDate)
-                .ThenBy(static lot => lot.LotId, StringComparer.OrdinalIgnoreCase),
+            LedgerTaxLotReliefMethod.AverageCost => Ordered(LotReliefOrder.Fifo),
             _ => throw new ArgumentOutOfRangeException(nameof(input), input.ReliefMethod, "Unsupported tax-lot relief method."),
         };
+
+        IEnumerable<LedgerTaxLot> Ordered(LotReliefOrder order) => LotReliefOrdering.ByDurableIdentity(
+            effectiveLots, order, static lot => lot.AcquiredDate, static lot => lot.UnitCost,
+            static lot => lot.LotId, StringComparer.OrdinalIgnoreCase);
     }
 
     private static IEnumerable<LedgerTaxLot> OrderSpecificLots(LedgerTaxLotReliefInput input, IReadOnlyList<LedgerTaxLot> effectiveLots)
