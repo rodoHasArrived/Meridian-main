@@ -46,6 +46,7 @@ PLANTUML_IMAGE = "plantuml/plantuml@sha256:9b5071ab56a4192aac458ab4b0d42261c22c8
 BROWSER_STEPS = (
     Step("Generate UI API routes", ("python3", "build/scripts/generate-ui-api-routes-ts.py")),
     Step("Generate workspace catalog", ("python3", "build/scripts/generate-workspace-catalog-ts.py")),
+    Step("Generate panel workspace registry", ("python3", "build/scripts/generate-panel-workspace-catalog-ts.py")),
     Step("Build browser workstation", ("npm", "--prefix", "src/Meridian.Ui/dashboard", "run", "build")),
 )
 
