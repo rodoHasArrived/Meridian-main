@@ -37,6 +37,7 @@ internal static class StructuredCreditAssetValidationModule
                 FieldRule.OptionalDate("reinvestmentPeriodEnd", "SM_STRUCTURED_CREDIT_REINVESTMENT_END_NOT_A_DATE", "Structured credit reinvestment period end is not a date", "Structured credit reinvestment period end must be an ISO-8601 date when supplied."),
                 FieldRule.OptionalDate("nonCallPeriodEnd", "SM_STRUCTURED_CREDIT_NON_CALL_END_NOT_A_DATE", "Structured credit non-call period end is not a date", "Structured credit non-call period end must be an ISO-8601 date when supplied."),
                 DateOrderRule.Optional("reinvestmentPeriodEnd", "maturity", "SM_STRUCTURED_CREDIT_REINVESTMENT_END_INVALID", "Structured credit reinvestment period end is invalid", "Structured credit reinvestment period end must be on or before maturity."),
-                DateOrderRule.Optional("nonCallPeriodEnd", "maturity", "SM_STRUCTURED_CREDIT_NON_CALL_END_INVALID", "Structured credit non-call period end is invalid", "Structured credit non-call period end must be on or before maturity.")
+                DateOrderRule.Optional("nonCallPeriodEnd", "maturity", "SM_STRUCTURED_CREDIT_NON_CALL_END_INVALID", "Structured credit non-call period end is invalid", "Structured credit non-call period end must be on or before maturity."),
+                DateOrderRule.Optional("issueDate", "maturity", "SM_STRUCTURED_CREDIT_ISSUE_DATE_INVALID", "Structured credit issue date is invalid", "Structured credit issue date must be on or before maturity.")
             ]);
 }

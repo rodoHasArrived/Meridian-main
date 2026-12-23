@@ -186,7 +186,7 @@ public sealed class QuantDataContext(
             if (detail is null)
                 return [];
 
-            return await securityMasterQuery.GetCorporateActionsAsync(detail.SecurityId, ct)
+            return await securityMasterQuery.GetEffectiveCorporateActionsAsync(detail.SecurityId, DateTimeOffset.UtcNow, ct)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

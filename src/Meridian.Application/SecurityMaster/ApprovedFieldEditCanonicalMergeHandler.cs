@@ -21,7 +21,7 @@ namespace Meridian.Application.SecurityMaster;
 ///
 /// <para>Idempotent: the merged document is rebuilt from the CURRENT canonical terms on every run,
 /// so a retried publish whose merge already landed detects a no-op (the patched document equals the
-/// stored one) and skips the amendment instead of appending a duplicate event. A failure leaves the
+/// stored one, and the terms on the effective date hold the value) and skips the amendment instead of appending a duplicate event. A failure leaves the
 /// revision Approved and the publish retryable, per the handler seam's contract.</para>
 ///
 /// <para>The amendment names <c>operator-workbench</c> as its source system, so the amend seam's
@@ -44,6 +44,7 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
     private readonly IGovernedPublicationAmender? _amender;
     private readonly ISecurityMasterConflictService? _conflictService;
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
+    private readonly ISecurityTermsValidTimeReader? _validTime;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SecurityMasterCanonicalMergeOutcomeDto> _outcomes = new();
 
     public ApprovedFieldEditCanonicalMergeHandler(
@@ -52,8 +53,10 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
         ISecurityMasterStore? projectionStore = null,
         IGovernedPublicationAmender? amender = null,
         ISecurityMasterConflictService? conflictService = null,
-        Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null)
+        Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null,
+        ISecurityTermsValidTimeReader? validTime = null)
     {
+        _validTime = validTime;
         _revisions = revisions ?? throw new ArgumentNullException(nameof(revisions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _projectionStore = projectionStore;
@@ -170,7 +173,12 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
         var proposed = new SecurityMasterProposedTermsBuilder(_assetProfileCatalog).Build(projection, revision);
         var merged = JsonNode.Parse(proposed.GetRawText())!.AsObject();
 
-        if (JsonNode.DeepEquals(original, merged))
+        // Today's terms can hold the value while the terms on the effective date do not (ADR-034): a
+        // back-dated or carried-forward correction. That one is still written, as a restatement.
+        if (JsonNode.DeepEquals(original, merged)
+            && (_validTime is null || SecurityCorrectionWindow.Holds(
+                await _validTime.GetValidAtAsync(evt.SecurityId, evt.EffectiveFrom, ct: ct).ConfigureAwait(false),
+                projection.AssetClass, proposed, fieldPath)))
         {
             // Retried publish whose merge already landed, or an edit asserting the canonical value.
             _logger.LogInformation(

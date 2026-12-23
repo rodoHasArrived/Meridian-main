@@ -284,7 +284,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null)
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
-            factorAwareEconomics: false);
+            factorAwareEconomics: false, requireStatedConventions: false);
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
         SecurityDetailDto security,
@@ -297,7 +297,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false)
+        bool retainLegIntervals = false, bool requireStatedConventions = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -316,6 +316,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
 
         if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).SupportsCashflowScheduleByDefault)
             return Empty($"Calculated cash flows are unsupported for {security.AssetClass}; provide an authoritative schedule.");
+
+        // Admission only: a receipt retained before these refusals replays the calculation it captured.
+        if (requireStatedConventions && SecurityStructuredCreditSupport.EvaluateStrip(security) is { } stripBlocker)
+            return Empty(stripBlocker.Reason) with { Blocker = stripBlocker };
 
         var accrualPolicy = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy;
         var reviewedBullet = reviewedAccrualProfiles && SecurityRecurringAccrualPolicies.IsProfileDeclared(security, accrualPolicy);
@@ -426,6 +430,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             // Frozen v1/v2 receipt replay retains its original arithmetic.
             annualRate = 0m;
         }
+
+        if (requireStatedConventions
+            && SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms) is { } conventionBlocker)
+            return Empty(conventionBlocker.Reason) with { Blocker = conventionBlocker };
 
         var periodMonths = Math.Max(1, 12 / SecurityTermConventions.LegacyCouponPaymentsPerYear(terms.PaymentFrequency));
         var periods = (reviewedBullet

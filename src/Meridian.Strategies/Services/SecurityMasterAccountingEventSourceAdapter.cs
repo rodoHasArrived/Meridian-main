@@ -433,7 +433,11 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
                     || ResolveAccountingAssetClass(definition) == SecurityAccountingInstrumentClasses.AssetBackedSecurity)
             {
                 CouponRateUnit = ReadDeclaredCouponRateUnit(definition),
-                TermsAssetClass = ResolveTermsAssetClass(definition)
+                TermsAssetClass = ResolveTermsAssetClass(definition),
+                IsStrip = ReadBool(structuredProduct, "isInterestOnly") == true
+                    || ReadBool(structuredProduct, "isPrincipalOnly") == true
+                    || SecurityStructuredCreditSupport.IsStripLabel(
+                        ReadString(GetObject(economicTerms, "trancheContract"), "structuredCreditKind"))
             },
             ToAccountingRule(definition));
     }

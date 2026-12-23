@@ -400,7 +400,9 @@ module SecurityMasterLegacyUpgrade =
                     // document too: consumers of SecurityEconomicDefinitionRecord.EconomicTerms
                     // (the accounting adapter among them) read maturity only from the Maturity
                     // module, not from the retained asset-specific terms.
-                    Maturity = terms.Maturity |> Option.map (fun _ -> terms.Dates)
+                    Maturity =
+                        if terms.Dates.MaturityDate.IsNone && terms.Dates.IssueDate.IsNone then None
+                        else Some terms.Dates
                     Issuer =
                         Some {
                             IssuerName = terms.PoolId
@@ -760,13 +762,13 @@ module SecurityMasterLegacyUpgrade =
         let kind, kindBlockers = splitResult (kindFromBondSubclass terms.Subclass)
         let couponOrIndex, couponBlockers = splitResult (couponOrIndexFromBond terms.Coupon)
         // Owner-approved increment-5 decision 3 keeps this blocker after the contract raise:
-        // StructuredCredit has no schema-declared issue date or payment frequency to generate it.
+        // the declared schedule itself is still not carried, although version 7 holds its anchors.
         let conventionBlockers =
             if ScheduleConventions.isEmpty terms.ScheduleConventions then []
             else
                 [ blocker
                       "structured_credit_schedule_conventions_unwritable"
-                      "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; repair the declared schedule before reclassification." ]
+                      "The bond declares scheduleConventions, which reclassification does not carry; repair the declared schedule before reclassification." ]
         // Call and put windows can be carried whole once StructuredCredit writes their version.
         let callPutSince =
             match Meridian.Contracts.SecurityMaster.SecurityAssetTermsSchema.Field("StructuredCredit", "callSchedule") with
@@ -788,9 +790,20 @@ module SecurityMasterLegacyUpgrade =
                 Kind = kind
                 Seniority = terms.Seniority }
         let proposal = finish securityId (StructuredCreditReclassificationSource.SecuritizedBondSubclass terms.Subclass) draft (kindBlockers @ couponBlockers @ conventionBlockers @ callPutBlockers)
-        if canWriteCallPut then
-            { proposal with ProposedTerms = proposal.ProposedTerms |> Option.map (fun proposed -> { proposed with DeclaredSchedule = { proposed.DeclaredSchedule with Exercises = terms.CallPutSchedules } }) }
-        else proposal
+        // The bond's own issue date, frequency and day count move with it; an absent one stays absent.
+        let dayCount =
+            match terms.Coupon with
+            | BondCouponStructure.Fixed(_, dayCount) -> dayCount
+            | _ -> None
+        let carryConventions (proposed: StructuredCreditTerms) =
+            { proposed with
+                Dates = { proposed.Dates with IssueDate = terms.IssueDate }
+                CouponTerms = { proposed.CouponTerms with PaymentFrequency = terms.PaymentFrequency; DayCount = dayCount } }
+        let carryExercises (proposed: StructuredCreditTerms) =
+            if canWriteCallPut then
+                { proposed with DeclaredSchedule = { proposed.DeclaredSchedule with Exercises = terms.CallPutSchedules } }
+            else proposed
+        { proposal with ProposedTerms = proposal.ProposedTerms |> Option.map (carryConventions >> carryExercises) }
 
     let private tryProperty (name: string) (element: JsonElement) =
         if element.ValueKind = JsonValueKind.Object then

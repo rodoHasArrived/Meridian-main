@@ -117,6 +117,7 @@ public sealed partial class AssetObligationProjectionService
         var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
             security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
         var negativeInterestBlocker = calculatedProjection?.Blocker
+            ?? StructuredCreditBlocker(security, calculatedProjection, declaresConventions)
             ?? (IsFixedIncome(security.AssetClass)
                 && SecurityRateFieldUnits.Find(security.AssetClass, SecurityRateFieldUnits.CouponFieldKey(security.AssetClass))?.AllowsNegative == true
                 && StructuredCashFlowTermsResolver.Resolve(security).CouponRate is < 0m
@@ -193,6 +194,22 @@ public sealed partial class AssetObligationProjectionService
         // The calculation context's economic cutoff is the deterministic "now" for a projection
         // built from retained terms; it keeps the obligation timeline replayable without a wall clock.
         return AssetOperationsProjectionBuilder.WithTermsObligationsTimeline(detail, context.AsOf, declaredExercise);
+    }
+
+    // Without a calculated projection the terms fallback below would pay a strip principal, or date and
+    // measure a pool's coupons on assumed conventions. A record with no numeric coupon projects only
+    // factor-scaled principal, which assumes nothing.
+    private static SecurityCashFlowBlockerDto? StructuredCreditBlocker(
+        SecurityDetailDto security, StructuredCashFlowProjectionDto? calculatedProjection, bool declaresConventions)
+    {
+        if (calculatedProjection is not null || !SecurityStructuredCreditSupport.AppliesTo(security.AssetClass))
+            return null;
+        if (SecurityStructuredCreditSupport.EvaluateStrip(security) is { } strip)
+            return strip;
+        var terms = StructuredCashFlowTermsResolver.Resolve(security);
+        return !declaresConventions && terms.CouponRate is > 0m
+            ? SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms)
+            : null;
     }
 
     public static IReadOnlyList<AssetTermsObligationTimelineEventDto> BuildProjectedObligationEvents(

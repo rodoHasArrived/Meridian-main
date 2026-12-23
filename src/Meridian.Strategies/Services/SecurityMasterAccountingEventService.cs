@@ -100,6 +100,9 @@ public sealed record SecurityFixedIncomeTerms(
     /// <see cref="CouponRate"/>; <see langword="null"/> reads the security's accounting asset class.
     /// </summary>
     public string? TermsAssetClass { get; init; }
+
+    /// <summary>True for an interest-only or principal-only strip, which no expected-event rule supports.</summary>
+    public bool IsStrip { get; init; }
 }
 
 public sealed record SecurityAccountingRule(
@@ -359,6 +362,20 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                     ReconciliationBreakSeverity.High));
             }
 
+            // A strip receives only one of the two legs the rules below generate: a coupon for a
+            // principal-only strip, or a factor paydown for an interest-only one, would be invented.
+            if (security.FixedIncomeTerms?.IsStrip == true)
+            {
+                issues.Add(CreateIssue(
+                    StructuredCreditStripUnsupportedCode,
+                    "security-master",
+                    security.Symbol,
+                    position.AccountId,
+                    $"Security '{security.Symbol}': {SecurityStructuredCreditSupport.StripReason} No coupon or paydown was generated.",
+                    ReconciliationBreakSeverity.High));
+                continue;
+            }
+
             // Coupon-coverage completeness gates COUPON accrual generation only. Factor paydowns
             // are principal events driven by the factor schedule alone: a canonical
             // StructuredCredit legitimately carries no coupon rate, day count, or payment
@@ -605,6 +622,9 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
 
         return issues;
     }
+
+    /// <summary>Issue code for an interest-only or principal-only strip, which generates no events.</summary>
+    public const string StructuredCreditStripUnsupportedCode = "SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED";
 
     /// <summary>Issue code for a declared coupon structure that expected-accrual generation cannot handle.</summary>
     public const string CouponStructureUnsupported = SecurityEconomicDispositions.CouponStructureUnsupported;

@@ -20,6 +20,7 @@ public sealed record SecuritySearchRequest(
     public bool PrefixOnly { get; init; }
 }
 
+/// <summary>Reads the newest <paramref name="Take"/> events of a security, newest first.</summary>
 public sealed record SecurityHistoryRequest(
     Guid SecurityId,
     int Take = 100);

@@ -154,7 +154,11 @@ public sealed partial class SecurityMasterQueryService :
     public async Task<IReadOnlyList<SecurityMasterEventEnvelope>> GetHistoryAsync(SecurityHistoryRequest request, CancellationToken ct = default)
     {
         var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
-        return history.Count <= request.Take ? history : history.Take(request.Take).ToArray();
+        // Newest first, so a bounded read of a long history drops the oldest events and not the latest ones.
+        return history
+            .OrderByDescending(static item => item.StreamVersion)
+            .Take(Math.Max(0, request.Take))
+            .ToArray();
     }
 
     public async Task<SecurityEconomicDefinitionRecord?> GetEconomicDefinitionByIdAsync(Guid securityId, CancellationToken ct = default)
