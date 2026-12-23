@@ -1,6 +1,6 @@
 // Local-first sync of the operator's saved layouts with their Meridian host. This file says how
 // layouts are stored on this browser; the revision protocol (outbox, checkpoints, conflict copies,
-// host binding) is `workspace-sync-engine.ts`, shared with the Strategy Builder's drafts.
+// host binding) is `workspace-sync-engine.ts`, shared with the Strategy Builder's drafts and panel workspaces.
 import {
   MAX_LAYOUT_DESCRIPTION_LENGTH,
   MAX_LAYOUT_NAME_LENGTH,
