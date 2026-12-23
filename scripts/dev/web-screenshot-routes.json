@@ -1303,7 +1303,7 @@
       "id": "W05W",
       "name": "web-strategy-workspaces",
       "path": "/strategy/workspaces",
-      "docLabel": "Strategy — Workspaces",
+      "docLabel": "Strategy — Panel workspaces",
       "waitForText": "Start from a template",
       "requiredApiRoutes": [
         "/api/workstation/strategy"

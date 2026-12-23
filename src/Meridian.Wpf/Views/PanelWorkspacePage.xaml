@@ -8,7 +8,7 @@
       Loaded="OnPageLoaded"
       Unloaded="OnPageUnloaded"
       PreviewKeyDown="OnPagePreviewKeyDown"
-      AutomationProperties.Name="Workspaces">
+      AutomationProperties.Name="Panel workspaces">
     <Page.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
         <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
@@ -23,7 +23,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32"
                       Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibilityConverter}}">
             <StackPanel MaxWidth="1100">
-                <TextBlock Text="Workspaces" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+                <TextBlock Text="Panel workspaces" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
                 <TextBlock Text="Arrange linked panels for research and review. A choice in one panel updates the others in its group."
                            Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
                 <Border Style="{StaticResource WarningBadgeStyle}" Margin="0,12,0,0" Padding="10"

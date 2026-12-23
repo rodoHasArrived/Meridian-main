@@ -469,7 +469,7 @@ export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> 
   "factor-paydown": "Factor Paydown",
   consolidation: "Consolidation",
   "run-ledger": "Run Ledger Explorer",
-  workspaces: "Workspaces",
+  workspaces: "Panel workspaces",
   operations: "Ingestion operations",
   "operations-continuity": "Operations Continuity",
   "operations-record": "Operations Record",

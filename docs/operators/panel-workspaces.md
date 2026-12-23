@@ -4,7 +4,7 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-23
 
-A **workspace** is a set of panels you arrange, link and save. Open **Strategy → Workspaces** in the
+A **workspace** is a set of panels you arrange, link and save. Open **Strategy → Panel workspaces** in the
 browser or the desktop workstation. Panels only read. They cannot place orders, approve or post.
 
 ## Research an instrument

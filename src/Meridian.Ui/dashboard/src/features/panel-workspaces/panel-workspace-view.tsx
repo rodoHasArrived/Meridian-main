@@ -79,7 +79,7 @@ export function PanelWorkspaceView({ storage, remote, today = utcToday() }: Pane
   }
   return (
     <div className="space-y-4">
-      <PageHeading title="Workspaces" purpose="Arrange linked panels for research and review. A choice in one panel updates the others in its group." />
+      <PageHeading title="Panel workspaces" purpose="Arrange linked panels for research and review. A choice in one panel updates the others in its group." />
       {phase.kind === "review"
         ? <RestoreReviewView review={phase.review} onAccept={controller.acceptReview} onCancel={goHome} />
         : (
