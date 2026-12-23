@@ -2,7 +2,7 @@
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
-import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RecordWalkForwardEvidenceRequest, StrategyRunWalkForwardEvidence, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
+import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, CreateWalkForwardReportRequest, RecordWalkForwardEvidenceRequest, RetainedWalkForwardReport, StrategyRunWalkForwardEvidence, WalkForwardReportList, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
@@ -10,7 +10,7 @@ import { orderRequestBody } from "@/lib/order-request";
 import { getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { sendForOperationReceipt } from "@/lib/api/verified-operation-receipt";
 import { strategyInterventionPreviewEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
-import { promotionLiveAuthorizationRevokeEndpoint, promotionWalkForwardEvidenceEndpoint } from "@/lib/workstation-endpoints";
+import { promotionLiveAuthorizationRevokeEndpoint, promotionWalkForwardEvidenceEndpoint, promotionWalkForwardReportsEndpoint } from "@/lib/workstation-endpoints";
 
 // --- Promotion workflow ---
 
@@ -38,7 +38,17 @@ export function getPromotionHistory() {
   return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history);
 }
 
-/** Records out-of-sample evidence from a retained walk-forward report on a run; the server validates and scopes it. */
+/** Reports retained for a run, and the backtests of its exact revision that a new report can use. */
+export function getWalkForwardReports(runId: string, options?: ApiRequestOptions) {
+  return getJson<WalkForwardReportList>(promotionWalkForwardReportsEndpoint(runId), options);
+}
+
+/** Derives and retains a report from the named backtests; every figure is computed by the server. */
+export function createWalkForwardReport(runId: string, request: CreateWalkForwardReportRequest) {
+  return postJson<RetainedWalkForwardReport>(promotionWalkForwardReportsEndpoint(runId), request);
+}
+
+/** Attaches a retained walk-forward report to the run it was derived for. */
 export function recordWalkForwardEvidence(runId: string, request: RecordWalkForwardEvidenceRequest) {
   return postJson<StrategyRunWalkForwardEvidence>(promotionWalkForwardEvidenceEndpoint(runId), request);
 }

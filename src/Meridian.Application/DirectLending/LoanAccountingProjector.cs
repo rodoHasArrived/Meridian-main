@@ -7,6 +7,8 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Meridian.Storage.Ledger;
+using PeriodPostingDecision = Meridian.FSharp.Ledger.PeriodPostingDecision;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using SecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 
 namespace Meridian.Application.DirectLending;
@@ -296,13 +298,13 @@ public sealed class LoanAccountingProjector
 
     private static bool IsPostableForKind(string status, LedgerPostingKindDto postingKind)
     {
-        if (string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return postingKind == LedgerPostingKindDto.Adjustment &&
-               string.Equals(status, "SoftClosed", StringComparison.OrdinalIgnoreCase);
+        // Loan accounting has always matched status names in any case, and leaves approval evidence to
+        // LedgerPeriodPostingGuard when the entry is stored.
+        return PeriodRules.DecidePosting(
+            PeriodRules.NormalizeStatus(status),
+            isAdjustment: postingKind == LedgerPostingKindDto.Adjustment,
+            isClosingEntry: false,
+            isApproved: true) == PeriodPostingDecision.Allowed;
     }
 
     private List<LedgerEntry> ApplyLedgerScope(

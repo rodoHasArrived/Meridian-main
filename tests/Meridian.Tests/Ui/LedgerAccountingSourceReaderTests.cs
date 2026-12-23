@@ -55,6 +55,38 @@ public sealed class LedgerAccountingSourceReaderTests
         result.Expectations[0].RequiredPostingKeys.Should().BeEquivalentTo(new[] { "trade-fill", "commission" });
     }
 
+    [Theory]
+    // 19:30 and 20:30 Eastern on Monday 30 November, the last day of the period.
+    [InlineData("2026-12-01T00:30:00Z", true)]
+    [InlineData("2026-12-01T01:30:00Z", false)]
+    public async Task PaperReader_PlacesAnAfterHoursFillByExchangeTradeDate(string occurredAt, bool inPeriod)
+    {
+        var store = Substitute.For<IPaperSessionStore>();
+        store.LoadAllSessionsAsync(Arg.Any<CancellationToken>()).Returns(new[] {
+            new PersistedSessionRecord("session-a", "strategy-a", null, 100m, Timestamp, null, true, [],
+                AccountingContext: new TradeFillLedgerPostingContext("test", AggregateId, PeriodId, BookId), FinancialAccountId: "default") });
+        store.LoadFillRecordsAsync("session-a", Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            PaperSessionFillRecord.CreateCanonical(new ExecutionReport
+            {
+                OrderId = "order-a",
+                Symbol = "ABC",
+                Side = OrderSide.Buy,
+                ReportType = ExecutionReportType.Fill,
+                OrderStatus = OrderStatus.Filled,
+                FilledQuantity = 1m,
+                FillPrice = 10m,
+                Timestamp = DateTimeOffset.Parse(occurredAt)
+            }, isApplied: false)
+        });
+        var reader = new PaperSessionAccountingSourceReader(store, new("session-a", AggregateId, BookId, PeriodId, "default"));
+
+        var result = await reader.ReadAsync(new(BookId, PeriodId, AggregateId, "default", [LedgerAccountingSourceKind.Fill]), Period);
+
+        result.IsComplete.Should().Be(inPeriod);
+        result.Expectations.Should().HaveCount(inPeriod ? 1 : 0);
+    }
+
     [Fact]
     public async Task PaperReader_AnotherBookBindingCannotClaimCoverage()
     {
