@@ -5,7 +5,7 @@ using Meridian.FinancialOperations.Reconciliation.Connectors;
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
 
 /// <summary>How an exchange file's bytes were read. Detected from the content, never the file name.</summary>
-public enum ExchangeSourceFormat { DelimitedText, Workbook }
+public enum ExchangeSourceFormat { DelimitedText, Workbook, Ofx }
 
 /// <summary>A reader finding, attributed to a source row and column where one applies.</summary>
 public sealed record ExchangeTableIssue(int? RowNumber, string? Column, string Code, string Message);

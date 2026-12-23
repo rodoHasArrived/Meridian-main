@@ -71,7 +71,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             var client = app.GetTestClient();
             var profiles = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles);
             profiles["profiles"]!.AsArray().Select(p => (string)p!["profile"]!["profileId"]!)
-                .Should().Equal(AccountActivitySchema.CanonicalProfileId, "legacy-broker");
+                .Should().Equal(AccountActivitySchema.CanonicalProfileId, AccountActivitySchema.OfxProfileId, "legacy-broker");
             var listed = (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeStages))["stages"]!.AsArray().Single()!;
             ((string)listed["stageId"]!).Should().Be(stageId);
             ((string)listed["accountId"]!).Should().Be("ACCT-001");
@@ -123,8 +123,8 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             var client = other.GetTestClient();
             foreach (var route in new[] { UiApiRoutes.PortfolioActivityExchangeStages, UiApiRoutes.PortfolioHoldingsMigrationStages })
                 (await SendAsync(client, HttpMethod.Get, route))["stages"]!.AsArray().Should().BeEmpty();
-            (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles))["profiles"]!.AsArray()
-                .Should().ContainSingle("only the built-in profile is shared between companies");
+            (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles))["profiles"]!.AsArray().Select(p => (string)p!["profile"]!["profileId"]!)
+                .Should().Equal([AccountActivitySchema.CanonicalProfileId, AccountActivitySchema.OfxProfileId], "only the built-in profiles are shared between companies");
             using var foreign = await client.GetAsync(Stage(UiApiRoutes.PortfolioActivityExchangeStageRetention, stageId));
             foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }

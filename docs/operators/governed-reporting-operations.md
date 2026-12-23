@@ -34,10 +34,13 @@ evidence remains unavailable in symbol P&L rather than becoming a zero profit.
 The session needs ledger-report read authority and `ExportData`, plus retained tenant/company
 ownership of the exact book. Read access alone does not permit downloading this package.
 
-The ZIP contains `general-ledger.v1.csv`, `.xlsx` and `.parquet`, `symbol-pnl.v1.csv` and `.json`,
+The ZIP contains `general-ledger.v1.csv`, `.xlsx` and `.parquet`, `account-summary.v1.csv` and
+`.parquet`, `symbol-pnl.v1.csv` and `.json`,
 and `manifest.json`. XLSX amount cells are text so Excel cannot round away decimal digits; CSV
 neutralizes formula-looking source text. Check the manifest's row count, debit/credit totals,
-variance, currency-evidence gaps, and artifact hashes. A balanced journal export alone does not
+variance, currency-evidence gaps, and artifact hashes. The account summary totals each account's
+debits, credits and net for the period from the same journal lines; it is period activity, not an opening or
+closing balance. A balanced journal export alone does not
 prove complete broker coverage, valuation or tax results.
 
 Unrealized P&L requires an Account-node ledger book, canonical historical open quantity and basis,
