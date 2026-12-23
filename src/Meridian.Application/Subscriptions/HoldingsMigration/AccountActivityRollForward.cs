@@ -17,8 +17,9 @@ public static class AccountActivityRollForward
 
     public static AccountActivityRollForwardReport Reconcile(
         HoldingsMigrationStage opening, string activityLabel, IReadOnlyCollection<StagedActivityRow> activity,
-        HoldingsMigrationStage closing, ActivityCashDateBasis cashDateBasis)
+        HoldingsMigrationStage closing, ActivityCashDateBasis cashDateBasis, ExchangeIdentityMap? identities = null)
     {
+        identities ??= ExchangeIdentityMap.SourceOnly;
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(activity);
         ArgumentNullException.ThrowIfNull(closing);
@@ -44,28 +45,45 @@ public static class AccountActivityRollForward
         {
             "A reconciled roll-forward shows that the supplied activity explains the change between the two snapshots. It does not establish any history before the opening snapshot.",
             $"Quantities roll forward on trade date; cash rolls forward on {(cashDateBasis == ActivityCashDateBasis.TradeDate ? "trade" : "settlement")} date, per native currency, at zero tolerance. No FX conversion is applied.",
-            "Instruments are matched by identifier type, identifier and currency; no cross-identifier crosswalk is applied.",
             "A position absent from a complete (Ready) snapshot is flat. A cash currency absent from a snapshot is unknown, not zero.",
             "Cost basis and market value are not rolled forward: lot relief and valuation are outside this contract."
         };
+        notes.InsertRange(2, identities.Notes());
 
         var positionRows = activity.Where(r => r.PositionDelta is not null).ToArray();
         var windowPositions = positionRows.Where(r => InWindow(r.TradeDate)).ToArray();
-        var openingQuantities = opening.ControlTotals.Instruments.ToDictionary(i => i.InstrumentKey, i => i.Quantity, StringComparer.Ordinal);
-        var closingQuantities = closing.ControlTotals.Instruments.ToDictionary(i => i.InstrumentKey, i => i.Quantity, StringComparer.Ordinal);
-        var deltas = windowPositions.GroupBy(AccountActivityStager.InstrumentKey, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Sum(r => r.PositionDelta!.Value), StringComparer.Ordinal);
-        var instruments = openingQuantities.Keys.Union(closingQuantities.Keys, StringComparer.Ordinal).Union(deltas.Keys, StringComparer.Ordinal)
+        var openingPositions = ExchangePosition.Group(opening.ControlTotals, identities, open);
+        var closingPositions = ExchangePosition.Group(closing.ControlTotals, identities, close);
+        var movements = windowPositions.GroupBy(r => identities.Key(r.InstrumentIdType, r.InstrumentId, r.Currency, r.TradeDate!.Value), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        var instruments = openingPositions.Keys.Union(closingPositions.Keys, StringComparer.Ordinal).Union(movements.Keys, StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .Select(key =>
             {
-                var start = openingQuantities.GetValueOrDefault(key);
-                var delta = deltas.GetValueOrDefault(key);
-                var actual = closingQuantities.GetValueOrDefault(key);
+                var before = openingPositions.GetValueOrDefault(key);
+                var after = closingPositions.GetValueOrDefault(key);
+                var moved = movements.GetValueOrDefault(key) ?? [];
+                var start = before?.Quantity ?? 0m;
+                var delta = moved.Sum(r => r.PositionDelta!.Value);
+                var actual = after?.Quantity ?? 0m;
                 var expected = start + delta;
-                return new RollForwardInstrumentLine(key, start, delta, expected, actual, actual - expected,
-                    actual == expected ? RollForwardLineStatus.Matched : RollForwardLineStatus.Break);
+                var repeated = ExchangePosition.RepeatNote(("opening snapshot", before), ("closing snapshot", after));
+                var line = repeated is not null
+                    ? new RollForwardInstrumentLine(key, start, delta, expected, actual, null, RollForwardLineStatus.NotComparable) { Note = repeated }
+                    : new RollForwardInstrumentLine(key, start, delta, expected, actual, actual - expected,
+                        actual == expected ? RollForwardLineStatus.Matched : RollForwardLineStatus.Break);
+                return !identities.UsesSecurityMaster ? line : line with
+                {
+                    SourceKeys = (before?.SourceKeys ?? []).Concat(after?.SourceKeys ?? []).Concat(moved.Select(AccountActivityStager.InstrumentKey))
+                        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
+                };
             }).ToArray();
+        var corporateActions = instruments.SelectMany(line => CheckRatios(line, movements.GetValueOrDefault(line.InstrumentKey) ?? [])).ToArray();
+        var unstated = windowPositions.Count(r => r.ActivityType == AccountActivityType.CorporateAction && r.SplitFrom is null);
+        if (unstated > 0)
+            notes.Add($"{unstated} corporate actions state no ratio; their change in units is applied as stated and not checked.");
+        if (corporateActions.Length > 0)
+            notes.Add("A stated ratio is applied to the units held before the action's trade date. Trades on that date count as made after it.");
 
         var cashRows = activity.Where(r => r.NetCashAmount is not null).ToArray();
         DateOnly? CashDate(StagedActivityRow row) => cashDateBasis == ActivityCashDateBasis.TradeDate ? row.TradeDate : row.SettlementDate;
@@ -103,13 +121,81 @@ public static class AccountActivityRollForward
         var outside = activity.Count - inWindow;
         if (outside > 0)
             notes.Add($"{outside} activity rows fall outside ({open:yyyy-MM-dd}, {close:yyyy-MM-dd}] and are not applied.");
-        var lines = instruments.Select(i => i.Status).Concat(cash.Select(c => c.Status)).ToArray();
+        var lines = instruments.Select(i => i.Status).Concat(cash.Select(c => c.Status)).Concat(corporateActions.Select(c => c.Status)).ToArray();
         var status = lines.Contains(RollForwardLineStatus.Break) ? HoldingsReconciliationStatus.Breaks
             : lines.Contains(RollForwardLineStatus.NotComparable) ? HoldingsReconciliationStatus.NotComparable
             : HoldingsReconciliationStatus.Reconciled;
         return new AccountActivityRollForwardReport(
             HoldingsReconciler.FromStage(opening).Label, activityLabel, HoldingsReconciler.FromStage(closing).Label,
-            opening.AccountId!, open, close, cashDateBasis, status, inWindow, outside, instruments, cash, notes, HistoryClaim);
+            opening.AccountId!, open, close, cashDateBasis, status, inWindow, outside, instruments, cash, notes, HistoryClaim)
+        {
+            IdentityBasis = identities.Basis,
+            Identities = identities.Lines,
+            CorporateActions = corporateActions
+        };
+    }
+
+    /// <summary>
+    /// Compares each stated change in units with its stated ratio. A result still agrees when it is the exact one
+    /// cut to the decimals the account holds: whole units for a whole-unit account, never a whole unit short.
+    /// </summary>
+    private static IEnumerable<RollForwardCorporateActionLine> CheckRatios(RollForwardInstrumentLine line, IReadOnlyCollection<StagedActivityRow> moved)
+    {
+        foreach (var row in moved.Where(r => r.SplitFrom is not null && r.Quantity is not null).OrderBy(r => r.TradeDate).ThenBy(r => r.SourceTransactionId, StringComparer.Ordinal))
+        {
+            var (from, to, date, stated) = (row.SplitFrom!.Value, row.SplitTo!.Value, row.TradeDate!.Value, row.Quantity!.Value);
+            var before = line.Opening + moved.Where(r => r.TradeDate < date).Sum(r => r.PositionDelta!.Value);
+            RollForwardCorporateActionLine Result(decimal? change, RollForwardLineStatus status, string? note)
+                => new(line.InstrumentKey, row.SourceTransactionId!, date, before, from, to, stated, change, status, note);
+            if (line.Status == RollForwardLineStatus.NotComparable)
+            {
+                yield return Result(null, RollForwardLineStatus.NotComparable, "The units held before this action are not known for certain; see the instrument's own line.");
+                continue;
+            }
+            if (moved.Any(r => r.TradeDate == date && r.ActivityType == AccountActivityType.CorporateAction && !ReferenceEquals(r, row) && (r.SplitFrom is not null || r.Quantity is not (null or 0m))))
+            {
+                yield return Result(null, RollForwardLineStatus.NotComparable, "Another corporate action changes this instrument on the same date, and their order is not stated.");
+                continue;
+            }
+            yield return Compare();
+
+            RollForwardCorporateActionLine Compare()
+            {
+                decimal exact, after = before + stated;
+                bool equal;
+                try
+                {
+                    exact = before * to / from;
+                    // Cross-multiplied, so a ratio such as 3:1 is never judged on a rounded quotient.
+                    equal = after * from == before * to;
+                }
+                catch (OverflowException)
+                {
+                    return Result(null, RollForwardLineStatus.NotComparable, "The quantities are too large to apply the ratio exactly.");
+                }
+                var change = Math.Round(exact - before, 12, MidpointRounding.ToEven);
+                if (equal)
+                    return Result(change, RollForwardLineStatus.Matched, null);
+                // A source keeps units to some number of decimals (none for whole-unit accounts) and drops the rest.
+                var decimals = Math.Min(Math.Max(Decimals(before), Decimals(after)), 12);
+                if (after == Math.Round(exact, decimals, MidpointRounding.ToZero))
+                    return Result(change, RollForwardLineStatus.Matched,
+                        $"{F(Math.Round(Math.Abs(exact - after), 12))} of a unit was not delivered. Sources usually pay for a fraction in cash; check that the cash is stated.");
+                if (decimals > 0 && after == Math.Round(exact, decimals, MidpointRounding.AwayFromZero))
+                    return Result(change, RollForwardLineStatus.Matched, $"The source rounds units to {decimals} decimals.");
+                return Result(change, RollForwardLineStatus.Break,
+                    $"{F(from)} to {F(to)} on {F(before)} units changes them by {F(change)}, but the source states {F(stated)}. Activity before {date:yyyy-MM-dd} may be missing.");
+            }
+        }
+
+        static int Decimals(decimal value)
+        {
+            var text = AccountActivityStager.Canonical(value);
+            var point = text.IndexOf('.', StringComparison.Ordinal);
+            return point < 0 ? 0 : text.Length - point - 1;
+        }
+
+        static string F(decimal value) => AccountActivityStager.Canonical(value);
     }
 }
 
@@ -120,32 +206,33 @@ public static class AccountActivityCsvWriter
     {
         ArgumentNullException.ThrowIfNull(stage);
         var omitted = new List<string>();
-        var excluded = stage.Rows.Count(r => r.Disposition is ActivityRowDisposition.Rejected or ActivityRowDisposition.Duplicate
-            || r.Classification is ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale);
+        var excluded = stage.Rows.Count(r => r.IsExcluded);
         if (excluded > 0)
-            omitted.Add($"{excluded} rejected, duplicate, conflicting or stale source rows (export them with the rejection report)");
+            omitted.Add($"{excluded} rejected, duplicate, conflicting, stale or cancelled source rows (export them with the rejection report)");
         var superseded = stage.Rows.Count(r => r.Disposition == ActivityRowDisposition.Superseded);
         if (superseded > 0)
             omitted.Add($"{superseded} superseded earlier revisions (retained in the stage evidence)");
         if (stage.UnmappedColumns.Count > 0)
             omitted.Add($"unmapped source columns: {string.Join(", ", stage.UnmappedColumns)}");
-        return Build(stage.Rows.Where(r => r.Disposition == ActivityRowDisposition.Accepted
-            && r.Classification is not (ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale)), omitted);
+        return Build(stage.Rows.Where(r => r.IsEffective), omitted);
     }
 
-    /// <summary>The latest retained revision of every transaction; earlier revisions stay in the register.</summary>
+    /// <summary>The latest retained revision of every transaction the source has not cancelled; the rest stays in the register.</summary>
     public static HoldingsExportResult FromRegister(AccountActivityRegisterSnapshot register)
     {
         ArgumentNullException.ThrowIfNull(register);
-        var latest = register.Latest().Values.Select(e => e.Row).ToArray();
-        var earlier = register.Entries.Count - latest.Length;
+        var latest = register.Effective().Select(e => e.Row).ToArray();
+        var cancelled = register.Latest().Count - latest.Length;
+        var earlier = register.Entries.Count(e => e.Cancellation is null) - latest.Length - cancelled;
         var omitted = new List<string> { "source provenance (stage, profile revision and source file hash per observation; retained in the register)" };
         if (earlier > 0)
             omitted.Add($"{earlier} earlier revisions of corrected transactions (retained in the register)");
+        if (cancelled > 0)
+            omitted.Add($"{cancelled} transactions the source cancelled (retained in the register with their reasons)");
         return Build(latest, omitted);
     }
 
-    /// <summary>Rejected, duplicate, conflicting and stale rows with their diagnostics and original values, for correction and resubmission.</summary>
+    /// <summary>Rejected, duplicate, conflicting, stale and cancelled rows with their diagnostics and original values, for correction and resubmission.</summary>
     public static string Rejections(AccountActivityStage stage)
     {
         ArgumentNullException.ThrowIfNull(stage);
@@ -153,8 +240,7 @@ public static class AccountActivityCsvWriter
         var builder = new StringBuilder();
         builder.Append(string.Join(',', new[] { "row_number", "disposition", "classification", "codes", "messages" }
             .Concat(stage.SourceHeaders).Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append('\n');
-        foreach (var row in stage.Rows.Where(r => r.Disposition is ActivityRowDisposition.Rejected or ActivityRowDisposition.Duplicate
-                     || r.Classification is ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale))
+        foreach (var row in stage.Rows.Where(r => r.IsExcluded))
         {
             var diagnostics = byRow[row.RowNumber].ToArray();
             var cells = new[]
@@ -175,7 +261,9 @@ public static class AccountActivityCsvWriter
         var builder = new StringBuilder();
         var present = ordered.SelectMany(r => r.JournalPreview?.Components ?? []).Select(c => c.ComponentId).ToHashSet();
         var fields = AccountActivitySchema.ComponentFields.Where(pair => present.Contains(pair.Value)).ToArray();
-        builder.Append(string.Join(',', AccountActivitySchema.CanonicalColumns.Concat(fields.Select(pair => pair.Key)))).Append('\n');
+        var splits = ordered.Any(r => r.SplitFrom is not null);
+        builder.Append(string.Join(',', AccountActivitySchema.CanonicalColumns.Concat(fields.Select(pair => pair.Key))
+            .Concat(splits ? AccountActivitySchema.SplitFields : []))).Append('\n');
         foreach (var r in ordered)
         {
             string[] cells =
@@ -184,7 +272,8 @@ public static class AccountActivityCsvWriter
                 r.AccountId!, D(r.TradeDate), D(r.SettlementDate), r.InstrumentIdType ?? string.Empty, r.InstrumentId ?? string.Empty,
                 N(r.Quantity), N(r.Price), N(r.GrossAmount), N(r.Fees), N(r.NetCashAmount), r.Currency!, r.SourceTransactionId!,
                 r.SourceRevision.ToString(CultureInfo.InvariantCulture),
-                .. fields.Select(pair => N(r.JournalPreview?.Components.FirstOrDefault(c => c.ComponentId == pair.Value)?.Amount))
+                .. fields.Select(pair => N(r.JournalPreview?.Components.FirstOrDefault(c => c.ComponentId == pair.Value)?.Amount)),
+                .. splits ? new[] { N(r.SplitFrom), N(r.SplitTo) } : []
             ];
             builder.Append(string.Join(',', cells.Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append('\n');
         }

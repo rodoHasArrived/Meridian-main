@@ -2002,6 +2002,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionRuntimePathDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionTemplateDto"
     },
     {
@@ -46143,6 +46149,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionRuntimePathDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionDto",
       "target": "contract:Meridian.Contracts.Api.ProviderRouteScopeDto"
     },
@@ -46241,6 +46253,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilityDto",
       "target": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilitySourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionConnectionDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionRuntimePathDto"
     },
     {
       "kind": "contract-reference",
@@ -92434,6 +92452,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionRuntimePathDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionRuntimePathDto"
     },
     {
       "classification": "dto",

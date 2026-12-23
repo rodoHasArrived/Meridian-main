@@ -13,7 +13,9 @@ import type {
   ProviderConnectionCapabilityEntitlement,
   ProviderConnectionCapabilityReport,
   ProviderConnectionCapabilityRow,
-  ProviderConnectionEntitlementReport
+  ProviderConnectionEntitlementReport,
+  ProviderConnectionRuntimePath,
+  ProviderConnectionRuntimeState
 } from "@/types/provider-ownership.types";
 
 export interface ConnectionCapabilitiesPanelProps {
@@ -53,6 +55,28 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
   ReportedBlocked: "Reported blocked",
   ReportedMixed: "Reported blocked on some accounts"
 };
+
+export const runtimePathLabel: Record<ProviderConnectionRuntimePath["path"], string> = {
+  MarketData: "Market data",
+  AccountSync: "Account sync",
+  OrderRouting: "Orders"
+};
+
+export const runtimeStateLabel: Record<ProviderConnectionRuntimeState, string> = {
+  Serving: "In use",
+  ConfiguredNotServed: "Not in use",
+  NotConfirmed: "Not confirmed",
+  NotApplicable: "Not run by this host"
+};
+
+const runtimeColumns: DenseDataTableColumn<ProviderConnectionRuntimePath>[] = [
+  { id: "path", label: "Used for", rowHeader: true, render: row => runtimePathLabel[row.path] ?? row.path },
+  { id: "state", label: "In this running host", render: row => <>
+    <span className="font-medium">{runtimeStateLabel[row.state] ?? row.state}</span>
+    {row.environment ? <span className="block text-muted-foreground">Environment: {row.environment}</span> : null}
+  </> },
+  { id: "reason", label: "Why", render: row => row.reason }
+];
 
 /** Why the institution column has nothing to show, when the entitlement report is not on screen. */
 type EntitlementLoad = "loading" | "loaded" | "unavailable";
@@ -119,7 +143,7 @@ const buildColumns = (
 
 /**
  * What the selected connection is configured to do, capability by capability, read from the same
- * rule the router applies. It shows configuration only and changes nothing.
+ * rule the router applies, and whether the running host uses the connection. It changes nothing.
  */
 export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} }: ConnectionCapabilitiesPanelProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
@@ -190,6 +214,15 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
             <div><dt className="text-muted-foreground">Production ready</dt><dd>{report.productionReady ? "Yes" : "No"}</dd></div>
             <div><dt className="text-muted-foreground">Certification</dt><dd>{certificationLabel(report)}</dd></div>
           </dl>
+          {report.runtime && report.runtime.length > 0
+            ? <DenseDataTable<ProviderConnectionRuntimePath>
+              ariaLabel={`Where this host uses ${report.displayName}`}
+              emptyText="No paths."
+              rows={report.runtime}
+              getRowId={row => row.path}
+              getRowAriaLabel={row => runtimePathLabel[row.path] ?? row.path}
+              columns={runtimeColumns} />
+            : <p className="text-muted-foreground">This host does not report whether it is using this connection.</p>}
           {conflicts.map(conflict => (
             <StatusBanner key={conflict.capability} tone="danger" role="alert"
               title={`${capabilityLabel(conflict.capability)} is set up here, but the institution reports it blocked`}

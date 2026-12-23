@@ -22,7 +22,7 @@ import {
 } from "@/lib/api/account-activity.api";
 import { pluralizeCount } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
-import { ErrorState, Field } from "@/screens/portfolio-exchange-shared";
+import { ErrorState, Field, IdentityBasisSelect, IdentityTable } from "@/screens/portfolio-exchange-shared";
 import {
   buildRollForwardView,
   describeActivityError,
@@ -32,8 +32,9 @@ import {
 } from "@/screens/portfolio-account-activity.view-model";
 import type { HoldingsMigrationErrorView } from "@/screens/portfolio-holdings-migration.view-model";
 
-type RollForwardQuery = Pick<ActivityUrlState, "openingStageId" | "closingStageId" | "cashDateBasis" | "activitySource">;
-type Line = ReturnType<typeof buildRollForwardView>["cash"][number];
+type RollForwardQuery = Pick<ActivityUrlState, "openingStageId" | "closingStageId" | "cashDateBasis" | "activitySource" | "identityBasis">;
+type View = ReturnType<typeof buildRollForwardView>;
+type Line = View["cash"][number];
 
 const lineColumns = (label: string): DenseDataTableColumn<Line>[] => [
   { id: "key", label, rowHeader: true, render: (row) => <span className="font-mono">{row.label}</span> },
@@ -44,8 +45,19 @@ const lineColumns = (label: string): DenseDataTableColumn<Line>[] => [
   { id: "difference", label: "Difference", numeric: true, render: (row) => row.differenceLabel },
   { id: "status", label: "Result", render: (row) => <StatusBadge status={row.status.severity} label={row.status.label} /> }
 ];
-const instrumentColumns = lineColumns("Instrument");
-const cashColumns: DenseDataTableColumn<Line>[] = [...lineColumns("Currency"), { id: "note", label: "Note", render: (row) => row.note }];
+const withNote = (label: string): DenseDataTableColumn<Line>[] => [...lineColumns(label), { id: "note", label: "Note", render: (row) => row.note }];
+const instrumentColumns = withNote("Instrument");
+const cashColumns = withNote("Currency");
+const corporateActionColumns: DenseDataTableColumn<View["corporateActions"][number]>[] = [
+  { id: "transaction", label: "Transaction", rowHeader: true, render: (row) => <span className="font-mono">{row.transactionLabel}</span> },
+  { id: "date", label: "Trade date", render: (row) => row.dateLabel },
+  { id: "ratio", label: "Ratio", render: (row) => row.ratioLabel },
+  { id: "before", label: "Units before", numeric: true, render: (row) => row.beforeLabel },
+  { id: "expected", label: "Change by ratio", numeric: true, render: (row) => row.ratioChangeLabel },
+  { id: "stated", label: "Change stated", numeric: true, render: (row) => row.statedChangeLabel },
+  { id: "status", label: "Result", render: (row) => <StatusBadge status={row.status.severity} label={row.status.label} /> },
+  { id: "note", label: "Note", render: (row) => row.note }
+];
 
 export function RollForwardSection({ stage, registerEntries, query, onQueryChange }: {
   stage: AccountActivityStage;
@@ -62,6 +74,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
   const [attempt, setAttempt] = useState(0);
   const { openingStageId, closingStageId, cashDateBasis } = query;
   const activitySource = query.activitySource ?? "stage";
+  const identityBasis = query.identityBasis ?? "SourceIdentifiers";
   const { stageId, sourceSystem } = stage;
 
   useEffect(() => {
@@ -78,7 +91,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
     setReportError(null);
     try {
       const data = await rollForwardAccountActivity({
-        openingStageId, closingStageId, cashDateBasis,
+        openingStageId, closingStageId, cashDateBasis, identityBasis,
         ...(activitySource === "register" ? { activitySourceSystem: sourceSystem } : { activityStageId: stageId })
       }, { signal });
       if (!signal.aborted) setReport(data);
@@ -87,7 +100,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
     } finally {
       if (!signal.aborted) setBusy(false);
     }
-  }, [activitySource, cashDateBasis, closingStageId, openingStageId, sourceSystem, stageId]);
+  }, [activitySource, cashDateBasis, closingStageId, identityBasis, openingStageId, sourceSystem, stageId]);
 
   const registerRevision = activitySource === "register" ? registerEntries : null;
   // Every input is explicit, so the report always belongs to the inputs shown: a change drops the
@@ -158,6 +171,8 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
               <option value="register">All retained activity</option>
             </Select>
           </div>
+          <IdentityBasisSelect id="roll-forward-identity" value={identityBasis}
+            onChange={(basis) => onQueryChange({ identityBasis: basis === "SourceIdentifiers" ? null : basis })} />
         </div>
         {busy ? <StatusBanner role="status" tone="info" title="Rolling the holdings forward" /> : null}
         {reportError ? (
@@ -183,6 +198,11 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
               emptyText="Neither the snapshots nor the activity state any cash." columns={cashColumns} />
             <DenseDataTable ariaLabel="Position roll-forward" caption="Units by instrument" rows={view.instruments} getRowId={(row) => row.id}
               emptyText="Neither the snapshots nor the activity hold any instrument." columns={instrumentColumns} />
+            {view.corporateActions.length > 0 ? (
+              <DenseDataTable ariaLabel="Corporate action ratios" caption="Splits checked against the units held before them" rows={view.corporateActions}
+                getRowId={(row) => row.id} emptyText="No corporate action states a ratio." columns={corporateActionColumns} />
+            ) : null}
+            <IdentityTable rows={view.identities} />
             <ul className="list-disc pl-5 text-xs text-muted-foreground">{report.notes.map((note) => <li key={note}>{note}</li>)}</ul>
           </section>
         ) : null}

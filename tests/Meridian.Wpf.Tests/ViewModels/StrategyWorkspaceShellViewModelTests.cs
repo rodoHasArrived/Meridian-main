@@ -159,7 +159,7 @@ public sealed class StrategyWorkspaceShellViewModelTests
 
         viewModel.Should().Contain("[StrategyWorkspaceShell]");
         viewModel.Should().NotContain("[ResearchWorkspaceShell]");
-        service.Should().Contain("[StrategyWorkspaceShell]");
+        // The service no longer logs: promotion, its only logged step, now runs in the view model.
         service.Should().NotContain("[ResearchWorkspaceShell]");
     }
 

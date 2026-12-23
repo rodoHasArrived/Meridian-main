@@ -32,6 +32,7 @@ internal static partial class Program
                 "audit-append-batch" => await AppendAuditBatchAsync(args).ConfigureAwait(false),
                 "recurring-pin-obligation" => await PinRecurringObligationAsync(args).ConfigureAwait(false),
                 "wal-append-and-wait" => await AppendWalAndWaitAsync(args).ConfigureAwait(false),
+                "composite-pipeline-crash" => await RunCompositePipelineUntilKilledAsync(args).ConfigureAwait(false),
                 "evidence-reserve-and-wait" => await ReserveEvidenceAndWaitAsync(args).ConfigureAwait(false),
                 "evidence-intake-publish-and-wait" => await PublishIntakeAndWaitAsync(args).ConfigureAwait(false),
                 "manifest-retain-and-hold-lock" => await RetainManifestAndHoldLockAsync(args).ConfigureAwait(false),

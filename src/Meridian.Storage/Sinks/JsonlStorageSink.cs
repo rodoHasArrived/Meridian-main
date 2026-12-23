@@ -105,19 +105,13 @@ public enum JsonlWriteMode : byte
     EnabledByDefault = true)]
 public sealed class JsonlStorageSink : IStorageSink
 {
-    // Failed writes to the JSONL files, whatever triggered them (size, periodic, explicit or
-    // disposal flush, or an unbatched append). The batch is restored and retried, so this counts
-    // attempts, not lost events; a sustained rise means the data root is not accepting writes.
-    // Cancellation during shutdown is not a write failure and is not counted.
-    private static readonly Prometheus.Counter SinkWriteFailuresTotal = Prometheus.Metrics.CreateCounter(
-        "mdc_sink_write_failures_total",
-        "Storage sink write attempts that failed (the affected batch is retained for retry)",
-        new Prometheus.CounterConfiguration { LabelNames = ["sink"] });
-
+    // Counted for failed writes to the JSONL files, whatever triggered them (size, periodic,
+    // explicit or disposal flush, or an unbatched append). Cancellation during shutdown is not a
+    // write failure and is not counted.
     private const string SinkLabel = "jsonl";
 
     /// <summary>Current value of <c>mdc_sink_write_failures_total{sink="jsonl"}</c>.</summary>
-    internal static double WriteFailuresValue => SinkWriteFailuresTotal.WithLabels(SinkLabel).Value;
+    internal static double WriteFailuresValue => StorageSinkMetrics.WriteFailures.WithLabels(SinkLabel).Value;
 
     private readonly StorageOptions _options;
     private readonly ResearchWorkingSetSealedPartitions _seals;
@@ -336,7 +330,7 @@ public sealed class JsonlStorageSink : IStorageSink
     private void RecordWriteFailure()
     {
         Interlocked.Increment(ref _writeFailures);
-        SinkWriteFailuresTotal.WithLabels(SinkLabel).Inc();
+        StorageSinkMetrics.WriteFailures.WithLabels(SinkLabel).Inc();
     }
 
     private async ValueTask WriteEventImmediateAsync(string path, MarketEvent evt, CancellationToken ct)
