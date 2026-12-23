@@ -1,6 +1,6 @@
 # Roadmap sync ledger
 
-Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (missing as of 2026-12-14, so focused self-check performed).
+Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (missing as of 2026-12-23, so focused self-check performed).
 
 ## Applied corrections
 
@@ -18,6 +18,19 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | self-check | docs/roadmap/data/roadmap-items.yml | W10-ARRANGE-001 | pr_references; evidence; last_reviewed | [4028, 4275]; 6 entries; 2026-12-14 | [4028, 4275, 4295]; +FinancialArrangementObligationTests.cs; 2026-12-16 | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | merged 2026-12-16 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-PROVCFG-001 | pr_references | [..., 4057] | [..., 4057, 4344] | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | merged 2026-12-16 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-OBS-001 | pr_references | [..., 4103] | [..., 4103, 4361] | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | merged 2026-12-16 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W8-WPF-PARITY-001 | pr_references; evidence; last_reviewed | ends 4112; 2026-12-11 | +[4434]; evidence +LoanObligationAgendaPresentationTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-ALM-001 | pr_references; evidence; last_reviewed | ends 4190; 2026-12-14 | +[4384, 4388, 4459, 4543, 4545, 4563, 4593, 4600]; evidence +AssetLiabilityFundingStressTests.cs, AssetLiabilityAlternativeServiceTests.cs, LiabilityProfileCsvAndDuplicateTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-ARRANGE-001 | pr_references; evidence; last_reviewed | ends 4295; 2026-12-16 | +[4410, 4415, 4421, 4428, 4472, 4568, 4592, 4606, 4608]; evidence +FinancialArrangementPutAndRateShiftTests.cs, FinancialArrangementRevisionTests.cs, FinancialArrangementDelayedDrawTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W12-CAPITAL-001 | pr_references; evidence; last_reviewed | ends 3985; 2026-12-11 | +[4570, 4595]; evidence +FundUnitRegisterServiceTests.cs, PostgresFundUnitRegisterTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-PROVCFG-001 | pr_references; last_reviewed | ends 4344; 2026-12-15 | +[4368]; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-OBS-001 | pr_references; last_reviewed | ends 4361; 2026-12-15 | +[4518]; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-RETAIN-001 | pr_references; evidence; last_reviewed | ends 4049; 2026-12-11 | +[4396, 4474]; evidence +OrphanCleanupDispositionTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-VERIFY-001 | pr_references; evidence; last_reviewed | ends 4082; 2026-12-11 | +[4569]; evidence +QlNetFloatingBondScheduleCheckTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W12-INTEROP-001 | pr_references; evidence; last_reviewed | ends 4042; 2026-12-11 | +[4349, 4578]; evidence +ExchangeWorkbookTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W12-RULES-001 | pr_references; evidence; last_reviewed | ends 4080; 2026-12-11 | +[4424, 4471, 4621]; evidence +PostingRuleScopeTests.cs, AccountingPostingCandidateServiceTests.RuleEvidence.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W13-CONNECT-001 | pr_references; evidence; last_reviewed | ends 4093; 2026-12-14 | +[4506, 4572]; evidence +BrokerFinancingCapacityTests.cs, BrokerAccountStateChangesTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W13-INTEROP-001 | pr_references; evidence; last_reviewed | ends 4075; 2026-12-13 | +[4427, 4432]; evidence +BrokerScheduleBacktestTests.cs, LeanIndicatorParityTests.cs; 2026-12-23 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
+| self-check | docs/roadmap/data/decision-log.yml | DEC-PRD000-SUPPORT-MATRIX-001 | summary (link only) | archive/docs/plans/next-work-determination-2026-10-20.md | permalink at 9c0c9de4 | https://github.com/rodoHasArrived/Meridian-main/pull/4649 | merged 2026-12-23 |
 
 ## Owner questions
 
@@ -31,6 +44,9 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | RS-Q6 | Anchor unanchored 2026-12-14 merges (#4252, #4256, #4300, #4225, #4296, #4298, #4297, #4254, #4270, #4288) to existing items? | 2026-12-14 | open (PR 4306 merged; questions unanswered) |
 | RS-Q7 | #4251 names a missing WPF cross-basis bridge panel as a W8-WPF-PARITY-001 gap; track it there (extends RS-Q4)? | 2026-12-16 | open (PR 4411 merged; unanswered) |
 | RS-Q8 | Anchor unnamed merges: #4347 -> W10-ALM-001; #4351 -> W10-ARRANGE-001; #4352 -> W10-CFSCEN-001 or W10-STRESS-001? | 2026-12-16 | open (PR 4411 merged; unanswered) |
+| RS-Q9 | Are #4563 (spread shock), #4388 (reserve breach episodes) and #4593 (trade/new-money tests) within W10-ALM-001's criteria? Extends RS-Q2. | 2026-12-23 | open |
+| RS-Q10 | Where to record: #4433 #4466 #4469 #4478 #4511 #4564 #4582 #4619 (STRAT or OMS); #4468 #4477 (OBS or other); #4577 #4630 (CONNECT or PROVCFG); #4588 (JRNL or new); #4437 #4470 (no clear item)? | 2026-12-23 | open |
+| RS-Q11 | List desktop gaps named in #4469, #4561, #4563, #4615 under W8-WPF-PARITY-001? Extends RS-Q4/RS-Q7. | 2026-12-23 | open |
 
 ## Run log
 
@@ -40,3 +56,5 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 - 2026-12-14 19:50Z: PR #4306 merged; Codex review no findings.
 - 2026-12-16 04:38Z run: roadmap-truth.md still missing; focused check of 95 non-dependabot merges after #4306 against 87 item IDs. 4 items got PR refs (#4304, #4295, #4344, #4361) in draft PR #4411. Validator 0/0; regen converged (only the optional PlantUML docker step failed). RS-Q1 to RS-Q6 still unanswered.
 - 2026-12-16 07:27Z: PR #4411 merged; all required checks green (Codex review not run: usage limit).
+- 2026-12-23 17:52Z run: roadmap-truth.md still missing; focused check of 217 non-dependabot merges since 2026-12-16 (by item ID, cited evidence files and subject). 34 PRs recorded under 12 items and one archive link repaired in draft PR #4649. RS-Q1 to RS-Q8 still unanswered. Validator 0/0; regen converged (advisory Docker UML step failed); 52 roadmap script tests passed.
+- 2026-12-23 19:58Z: PR #4649 merged. All other checks green; quality-gate was still queued at merge (last seen: queued/null). Ledger API write was refused (HTTP 403), so this file was pushed with git on the owner's approval.
