@@ -250,7 +250,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 | trading-screen | `Features/Trading/Shell/TradingWorkspaceShellPage.xaml` + `Views/PositionBlotterPage.xaml` + `Views/OrderBookPage.xaml` | Full |
 | trading-screen order authority (governed order command boundary, `W13-OMS-001`): working-order Origin column, order-ticket authority refusals (`OrderResult.authorityDecision`), and the live manual-entry verdict (`TradingWorkspaceResponse.manualOrderEntry`) | `Views/OrderBookPage.xaml` (no WPF order ticket exists) | **Gap** (2026-11-17) — the shared seams are in place: `WorkstationTradingOrderRow.Origin`, `WorkstationTradingPayload.ManualOrderEntry` and `OrderResult.AuthorityDecision`. Remaining: an Origin column on the desktop order book. A future WPF ticket must post to the shared `orders/submit` route, render `authorityDecision`, and disable itself from `manualOrderEntry`; it must not decide live availability locally |
 | trading-screen paper-session transaction costs (`trading-screen.paper-session-tca.tsx` over `GET /api/execution/sessions/{sessionId}/tca`, `SessionTcaReport`) | `Features/Trading/Shell/TradingWorkspaceShellPage.xaml` **Transaction costs** inside the paper reconciliation expander (`ViewModels/PaperSessionTcaViewModel` + pure `PaperSessionTcaPresentationBuilder`) | Full (2026-12-16) — reads the shared report, leads with the reported-fill commission rate, warns when coverage is partial, never shows missing commission as zero, states 404 as not available and refuses a report for another session |
-| strategy-screen | `Views/StrategyWorkspaceShellPage.xaml` + `Views/StrategyRunsPage.xaml` | Full |
+| strategy-screen | `Views/StrategyWorkspaceShellPage.xaml` + `Views/StrategyRunsPage.xaml` | Full. Paper promotion uses `Views/StrategyPromotionReviewControl.xaml` over the shared `/api/promotion` evaluate and approve endpoints, with the browser's item checks, disclosures and blockers. |
 | reporting-screen | `Features/Reporting/Shell/ReportingWorkspaceShellPage.xaml` + `Views/AnalysisExportPage.xaml` + `Views/ScheduleManagerPage.xaml` | Full |
 | settings-screen | `Views/SettingsPage.xaml` + `Features/Settings/Shell/SettingsWorkspaceShellPage.xaml` | Full |
 | portfolio-screen | `Features/Portfolio/Shell/PortfolioWorkspaceShellPage.xaml` + `Views/AccountPortfolioPage.xaml` | Full |
@@ -440,7 +440,8 @@ routes. Browser adoption is sequenced under this plan and will consume the same 
 Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/loss-study` route.
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
-order ticket and keeping its inputs. The risk limit board (`GET /api/risk/headroom`) has no desktop
+order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`) and the
+scenario (`POST /api/portfolio/scenario`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
 page yet.
 
 ## Definition of Done for W8-WPF-PARITY-001

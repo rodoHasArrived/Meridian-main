@@ -896,7 +896,7 @@ public static partial class WorkstationServiceCollectionExtensions
                     sp.GetRequiredService<ISecurityMasterCashFlowService>(), sp.GetRequiredService<ISecurityMasterImpactPreviewStore>(),
                     sp.GetRequiredService<IFundProfileTenancyRegistry>(), sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
                     sp.GetService<Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog>(),
-                    sp.GetService<ISecurityMasterReleasedReportImpactQuery>())
+                    sp.GetService<ISecurityMasterReleasedReportImpactQuery>(), validTime: sp.GetService<ISecurityTermsValidTimeReader>())
                 : null!);
 
         // Durable governed-revision lifecycle state is process-wide, so it is a singleton consulted by
@@ -1320,6 +1320,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IFundProfileTenancyRegistry>(sp => sp.GetRequiredService<FileFundProfileTenancyRegistry>());
         services.TryAddSingleton<IFundProfileTenantGuard, RegistryFundProfileTenantGuard>();
         services.TryAddSingleton<IAccountingConfigurationService, AccountingConfigurationService>();
+        services.AddPostingRuleEvidence();
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateWriteBuilder, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateAuthorityBuilder>(sp =>
@@ -1347,7 +1348,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAtomicTaxLotJournalStore>(),
                 sp.GetService<IAssetAccountingEventProjectionStore>(),
                 sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>(),
-                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>()));
+                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>(), activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
         services.TryAddSingleton<IManualJournalEntryDraftStore>(sp =>
             new FileManualJournalEntryDraftStore(
@@ -1525,6 +1526,7 @@ public static partial class WorkstationServiceCollectionExtensions
                     : null));
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.AccountActivityExchangeService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.LotExchangeService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 
@@ -15,7 +16,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
 /// and re-imports of retained snapshots all share one parse path. Degrades to file-only
 /// when no Alpaca gateway is registered in the host.
 /// </summary>
-public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnector
+public sealed partial class AlpacaActivityStatementConnector : IFetchingStatementConnector
 {
     public const string ConnectorId = "alpaca-activity";
     private const string ProviderId = "alpaca";
@@ -347,7 +348,15 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                         "Supplied commission requires an invariant decimal without grouping separators."));
                     return EmptyResult(profileId, issues);
                 }
-                if (!TryRetain(MapRichActivity(account, activity, accountCurrency)))
+                var multiplier = 1m;
+                if (NeedsDerivedCash(activity)
+                    && !TryResolveContractMultiplier(activity.Symbol, snapshot.Portfolio?.Positions, out multiplier))
+                {
+                    issues.Add(OptionMultiplierUnresolved(activity.Symbol, rowNumber));
+                    return EmptyResult(profileId, issues);
+                }
+
+                if (!TryRetain(MapRichActivity(account, activity, accountCurrency, multiplier)))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -366,6 +375,12 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                         "Trade fills require explicit quantity and price evidence."));
                     return EmptyResult(profileId, issues);
                 }
+                if (!TryResolveContractMultiplier(fill.Symbol, snapshot.Portfolio?.Positions, out var multiplier))
+                {
+                    issues.Add(OptionMultiplierUnresolved(fill.Symbol, rowNumber));
+                    return EmptyResult(profileId, issues);
+                }
+
                 var signedQuantity = fill.Side == OrderSide.Sell ? -Math.Abs(fill.Quantity) : Math.Abs(fill.Quantity);
                 if (!TryRetain(new StatementCanonicalRecord(
                     StatementRecordKind.Transaction,
@@ -373,7 +388,7 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                     fill.Symbol,
                     signedQuantity,
                     fill.Price,
-                    -signedQuantity * fill.Price,
+                    -signedQuantity * fill.Price * multiplier,
                     "trade",
                     DateOnly.FromDateTime(fill.FilledAt.UtcDateTime),
                     Currency: accountCurrency,
@@ -536,7 +551,8 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
     private static StatementCanonicalRecord MapRichActivity(
         string account,
         BrokerageActivityEventDto activity,
-        string? accountCurrency)
+        string? accountCurrency,
+        decimal contractMultiplier)
     {
         string? currency = activity.Currency;
         if (string.IsNullOrWhiteSpace(currency)
@@ -555,13 +571,9 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         var quantity = activity.Quantity ?? 0m;
         var price = activity.Price ?? 0m;
         var cashAmount = activity.NetAmount;
-        if (kind == StatementRecordKind.Transaction &&
-            activity.Category == BrokerageActivityCategory.Trade &&
-            cashAmount == 0m &&
-            activity.Quantity.HasValue &&
-            activity.Price.HasValue)
+        if (NeedsDerivedCash(activity))
         {
-            cashAmount = -quantity * price;
+            cashAmount = -quantity * price * contractMultiplier;
         }
 
         decimal? commission = null;
@@ -591,6 +603,64 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             OrderId: activity.OrderId,
             Description: activity.Description);
     }
+
+    /// <summary>Alpaca fills report quantity and price but no net amount, so cash is derived from them.</summary>
+    private static bool NeedsDerivedCash(BrokerageActivityEventDto activity)
+        => activity.Category == BrokerageActivityCategory.Trade
+            && activity.NetAmount == 0m
+            && activity.Quantity.HasValue
+            && activity.Price.HasValue;
+
+    /// <summary>
+    /// Finds how many underlying units one traded unit represents. An option premium is quoted per
+    /// underlying share, so 10 contracts at 5.25 move 5,250 of cash, not 52.50.
+    /// </summary>
+    /// <remarks>
+    /// The value the broker states for a holding in the same contract is preferred. Otherwise a root
+    /// made only of letters is a standard contract of 100. An adjusted contract, whose root ends in a
+    /// digit, can have another deliverable; it stays unresolved rather than being assumed standard.
+    /// </remarks>
+    private static bool TryResolveContractMultiplier(
+        string? symbol,
+        IReadOnlyList<BrokeragePositionSnapshotDto>? positions,
+        out decimal multiplier)
+    {
+        multiplier = 1m;
+        if (string.IsNullOrWhiteSpace(symbol) || OptionSymbolPattern().Match(symbol.Trim()) is not { Success: true } option)
+        {
+            return true;
+        }
+
+        var holding = positions?.FirstOrDefault(position =>
+            string.Equals(position.Symbol?.Trim(), symbol.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (holding is not null && holding.Quantity * holding.MarketPrice is not 0m and var quoted)
+        {
+            var implied = decimal.Round(holding.MarketValue / quoted, 0);
+            // A mark rounded to cents must still single out one multiplier: at 0.01, any whole-cent
+            // value is an exact multiple and proves nothing.
+            if (implied > 0m
+                && 0.005m * implied < 0.5m * Math.Abs(holding.MarketPrice)
+                && Math.Abs(holding.MarketValue - quoted * implied) <= 0.01m)
+            {
+                multiplier = implied;
+                return true;
+            }
+        }
+
+        multiplier = 100m;
+        return !char.IsAsciiDigit(option.Groups["root"].ValueSpan[^1]);
+    }
+
+    private static StatementParseIssue OptionMultiplierUnresolved(string? symbol, int rowNumber)
+        => StatementParseIssue.Error(
+            "ALPACA_OPTION_MULTIPLIER_UNRESOLVED",
+            $"Option fill '{symbol}' has no net amount and its contract multiplier cannot be established. Import a snapshot that includes the position, or supply the net amount.",
+            rowNumber,
+            "CashAmount");
+
+    /// <summary>OCC option symbol: root, yyMMdd expiration, call or put, and an eight-digit strike.</summary>
+    [GeneratedRegex(@"^(?<root>[A-Z]{1,5}[0-9]?)\s*[0-9]{6}[CP][0-9]{8}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OptionSymbolPattern();
 
     private static string ResolveActivity(
         string sourceType,

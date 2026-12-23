@@ -519,6 +519,11 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
   unregistered ticker, it refuses one claimed by more than one active security (the reason lists the
   candidate IDs) and one registered only to inactive securities. When the resolver is composed with
   the merge redirect store, a ticker of a merged-away security resolves to its survivor.
+  The hosted workstation always composes an `ISecurityMasterGate` and `OrderManagementSystemFactory`
+  refuses to start without one. `BrokerageConfiguration.SecurityMasterGateMode` selects its effect.
+  `ObserveOnly` (the default) runs the check for at most two seconds, logs what enforcement would have
+  refused, and changes nothing about the order, including the accounts its fills post to. `Enforce`
+  applies the refusals and carries the resolved SecurityId. The trading owner decides when to enforce.
 
 The live authorization lease binds the active run, retained artifact, and account through the
 broker send. Scoped Designer paper intents retain the exact strategy version, review, and

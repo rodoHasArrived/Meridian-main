@@ -360,7 +360,7 @@ public sealed partial class StrategyRunReadService
         IReadOnlyList<Meridian.Ledger.JournalEntry> journals)
     {
         var warnings = BuildMarketDataWarnings(run, journals);
-        var assessed = (run.Metrics?.Fills?.Count ?? 0) > 0 || journals.Any(journal => journal.Metadata.FillId.HasValue);
+        var assessed = HasAssessableFills(run, journals);
         if (run.Metrics is not { EngineMetadata.InputCoverage: { } coverage })
             return !assessed ? null : new StrategyRunReplayProvenanceDto([], [], null, null)
             { DataQualityWarnings = warnings };
@@ -408,6 +408,19 @@ public sealed partial class StrategyRunReadService
             SecurityInputs = coverage.SecurityInputs?.Select(row => row with { Symbol = PublicReplayInstrument(row.Symbol) }).ToArray()
         };
     }
+
+    /// <summary>
+    /// Data-quality warnings over the run's recorded fills, or null when no individual fill was
+    /// retained and its market data therefore cannot be assessed.
+    /// </summary>
+    internal static IReadOnlyList<MarketDataQualityWarningDto>? ReadMarketDataWarnings(StrategyRunEntry run,
+        IReadOnlyList<Meridian.Ledger.JournalEntry> journals) =>
+        HasAssessableFills(run, journals) ? BuildMarketDataWarnings(run, journals) : null;
+
+    private static bool HasAssessableFills(StrategyRunEntry run, IReadOnlyList<Meridian.Ledger.JournalEntry> journals) =>
+        (run.Metrics?.Fills?.Count ?? 0) > 0 || journals.Any(journal => journal.Metadata.FillId.HasValue);
+
+    internal static bool IsMeridianNative(StrategyRunEntry run) => MapEngine(run) == StrategyRunEngine.MeridianNative;
 
     private static IReadOnlyList<MarketDataQualityWarningDto> BuildMarketDataWarnings(StrategyRunEntry run,
         IReadOnlyList<Meridian.Ledger.JournalEntry> journals)

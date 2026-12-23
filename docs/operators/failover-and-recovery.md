@@ -369,6 +369,22 @@ loss.
   refuses a directory a running process owns; stop that process first rather than deleting the
   `.owner.lock` file. On upgrade, the collector adopts segments and the ledger left in the old
   shared `_wal/` and `_dedup/` locations; stop older-version processes before upgrading.
+- If an older version ran again after the upgrade, its segments can reuse sequence numbers the
+  collector already holds. Startup then stops with `WalLegacySegmentConflictException` and moves
+  nothing, because merging them would lose records. Run the older version once more and shut it
+  down cleanly so it commits its own records, or move its `.wal` files out of `_wal/` to start
+  without them. Segments that were fully committed do not block startup.
+- With more than one storage sink, events a failing sink missed are recorded in
+  `_wal/{workload}/undelivered/{sink}` and delivered when that sink recovers, including after a
+  restart. Back this directory up with the WAL and do not delete it while
+  `mdc_sink_undelivered_events` is above zero. Removing the sink from the configuration leaves its
+  record in place. Gaps from before this record existed are not detected or repaired.
+- A segment that a crash created but never finished opening holds no records. Startup moves it to
+  `_wal/{workload}/quarantine/` and continues.
+- Compressed copies of committed segments in `_wal/{workload}/archive/` are deleted after
+  `Storage.WalArchiveRetentionDays` (default 7) or beyond `Storage.WalArchiveMaxMegabytes`
+  (default 10240, oldest first). Copies holding damaged records are renamed `*.wal.damaged.gz` and
+  kept for you to inspect.
 
 ## Executed Fill Delivery Semantics
 

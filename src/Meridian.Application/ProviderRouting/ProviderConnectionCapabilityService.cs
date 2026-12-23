@@ -6,7 +6,8 @@ namespace Meridian.Application.ProviderRouting;
 
 /// <summary>
 /// Reports, for each connection a tenant owns, what the connection is configured to do capability by
-/// capability and why. It reads retained configuration and the adapter catalog only: it contacts no
+/// capability and why, and whether the running host uses it. It reads retained configuration, the
+/// adapter catalog and the adapters already running: it contacts no
 /// institution, and it never states what an institution has granted to an account.
 /// </summary>
 public sealed class ProviderConnectionCapabilityService
@@ -23,15 +24,18 @@ public sealed class ProviderConnectionCapabilityService
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
+    private readonly ProviderConnectionRuntimeService? _runtime;
 
     public ProviderConnectionCapabilityService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ProviderConnectionRuntimeService? runtime = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
+        _runtime = runtime;
     }
 
     /// <summary>Reports every connection retained for the authorized tenant.</summary>
@@ -83,7 +87,9 @@ public sealed class ProviderConnectionCapabilityService
                 }
 
                 certifications.TryGetValue(connection.ConnectionId, out var certification);
-                return BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now);
+                return BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now)
+                    with
+                { Runtime = _runtime?.Describe(cfg, connection) };
             })
             .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)

@@ -150,13 +150,16 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
             var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<CompositeSink>>();
+            // The pipeline commits its WAL once a flush succeeds, so events one sink missed must be
+            // recorded before then or they are gone.
+            var backlogDirectory = PipelineDurabilityPaths.SinkBacklogDirectory(storageOptions.RootPath, workload);
 
             // New plugin-based path: build composite from the configured sink list.
             if (storageOptions.ActiveSinks is { Count: > 0 })
             {
                 var registry = sp.GetRequiredService<StorageSinkRegistry>();
                 var sinks = BuildSinksFromRegistry(storageOptions.ActiveSinks, registry, sp);
-                return sinks.Count == 1 ? sinks[0] : new CompositeSink(sinks, logger);
+                return sinks.Count == 1 ? sinks[0] : new CompositeSink(sinks, logger, backlogDirectory: backlogDirectory);
             }
 
             // Legacy path: EnableParquetSink flag (retained for backward compatibility).
@@ -164,7 +167,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             if (storageOptions.EnableParquetSink)
             {
                 var parquetSink = sp.GetRequiredService<ParquetStorageSink>();
-                return new CompositeSink(new IStorageSink[] { jsonlSink, parquetSink }, logger);
+                return new CompositeSink(new IStorageSink[] { jsonlSink, parquetSink }, logger, backlogDirectory: backlogDirectory);
             }
 
             return jsonlSink;
@@ -180,6 +183,9 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 SyncMode = Storage.Archival.WalSyncMode.BatchedSync,
                 SyncBatchSize = 1000,
                 MaxFlushDelay = TimeSpan.FromSeconds(1),
+                ArchiveRetention = storageOptions.WalArchiveRetentionDays is > 0 and var days ? TimeSpan.FromDays(days) : null,
+                ArchiveMaxBytes = storageOptions.WalArchiveMaxBytes is > 0 and var maxBytes ? maxBytes : null,
+                IsPayloadReadable = IsMarketEventPayload,
                 LegacySegmentDirectory = PipelineDurabilityPaths.AdoptsLegacyState(workload)
                     ? PipelineDurabilityPaths.LegacyWalDirectory(storageOptions.RootPath)
                     : null
@@ -310,6 +316,18 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         });
 
         return services;
+    }
+
+    private static bool IsMarketEventPayload(Storage.Archival.WalRecord record)
+    {
+        try
+        {
+            return record.DeserializePayload<Domain.Events.MarketEvent>() is not null;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

@@ -63,6 +63,9 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
             SecurityMasterAccountingSecurity security, SecurityFixedIncomeTerms terms, long version)
         {
             var id = security.SecurityId;
+            // The workflow pins the recorded version. An identifier change advances that without
+            // asserting terms, so pin the latest version that still carries the governing economics.
+            var recordedVersion = security.TermsHistory?.Intervals.LastOrDefault()?.Sources.LastOrDefault()?.RecordedStreamVersion ?? version;
             var opening = start.AddDays(-1);
             if (terms.IssueDate > opening)
                 opening = terms.IssueDate.Value;
@@ -72,11 +75,11 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
             async Task<BondWorkflowResult?> ProjectAsync(DateOnly settlement)
             {
                 var context = new BondCalculationContext(new DateTimeOffset(settlement.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
-                    settlement, knownAt, version);
+                    settlement, knownAt, recordedVersion);
                 var result = await _bondWorkflow!.CalculateIncomeScheduleAsync(new(id, context, position.ParAmount), settlement, ct)
                     .ConfigureAwait(false);
                 return result is { IsBlocked: false, HasDetachedCoupon: false, ModelVersion: BondWorkflowModelVersions.Current }
-                    && result.SecurityId == id && result.Context.SecurityVersion == version
+                    && result.SecurityId == id && result.Context.SecurityVersion == recordedVersion
                     && result.Context.AsOf == context.AsOf && result.Context.KnownAt == knownAt && result.Context.SettlementDate == settlement
                     && SameCurrency(result.Currency, security.Currency) && result.OriginalFace == position.ParAmount
                     && result.CurrentFace == position.ParAmount && result.CashFlows.Count > 0
@@ -116,7 +119,7 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
                     || source.StreamVersion != source.Definition.Version
                     || !SecurityTermsValidTime.EconomicallyEqual(source.Definition, governing.Definition)))
                 return Unknown("The full coupon earning period through payment requires continuous, economically equivalent terms at the run cutoff.");
-            var versions = earned.Intervals[0].Sources.Select(source => source.StreamVersion).Append(version).Distinct()
+            var versions = earned.Intervals[0].Sources.Select(source => source.StreamVersion).Append(version).Append(recordedVersion).Distinct()
                 .Select(v => string.Create(CultureInfo.InvariantCulture, $"security-master:{id:D}:v{v}")).ToArray();
 
             if (_holdings is null || !Guid.TryParse(position.AccountId, out var account) || account == Guid.Empty)

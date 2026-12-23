@@ -534,6 +534,8 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchApprove = "/api/security-master/{securityId:guid}/workbench/approve";
     public const string SecurityMasterWorkbenchDiscard = "/api/security-master/{securityId:guid}/workbench/discard";
     public const string SecurityMasterWorkbenchPublish = "/api/security-master/{securityId:guid}/workbench/publish";
+    public const string SecurityMasterRevisionImpactPreview = "/api/security-master/{securityId:guid}/revisions/{revisionId:guid}/impact-preview";
+    public const string SecurityMasterWorkbenchCorrectionWindow = "/api/security-master/{securityId:guid}/workbench/revisions/{revisionId:guid}/correction-window";
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
@@ -575,6 +577,9 @@ public static class UiApiRoutes
     public const string FinancialArrangementPutScenarios = "/api/financial-arrangements/put-scenarios";
     public const string FinancialArrangementRateShifts = "/api/financial-arrangements/rate-shifts";
     public const string FinancialArrangementRevisionHistory = "/api/financial-arrangements/revisions/history";
+    public const string FinancialArrangementValuation = "/api/financial-arrangements/valuation";
+    public const string FinancialArrangementRisk = "/api/financial-arrangements/risk";
+    public const string FinancialArrangementAccounting = "/api/financial-arrangements/accounting-preview";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -864,6 +869,7 @@ public static class UiApiRoutes
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioScenario = "/api/portfolio/scenario";
+    public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
@@ -909,6 +915,17 @@ public static class UiApiRoutes
     public const string PortfolioActivityExchangeRegisterCsv = "/api/portfolio/activity-exchange/registers/activity.csv";
     public const string PortfolioActivityExchangeRegisterXlsx = "/api/portfolio/activity-exchange/registers/activity.xlsx";
     public const string PortfolioActivityExchangeRollForwards = "/api/portfolio/activity-exchange/roll-forwards";
+
+    // File-based open-lot exchange: stages are evidence; tie-out, comparison and export are read-only
+    public const string PortfolioLotExchangeProfiles = "/api/portfolio/lot-exchange/profiles";
+    public const string PortfolioLotExchangeProfile = "/api/portfolio/lot-exchange/profiles/{profileId}";
+    public const string PortfolioLotExchangeStages = "/api/portfolio/lot-exchange/stages";
+    public const string PortfolioLotExchangeStage = "/api/portfolio/lot-exchange/stages/{stageId}";
+    public const string PortfolioLotExchangeStageRejectionsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/rejections.csv";
+    public const string PortfolioLotExchangeStageLotsCsv = "/api/portfolio/lot-exchange/stages/{stageId}/lots.csv";
+    public const string PortfolioLotExchangeStageLotsXlsx = "/api/portfolio/lot-exchange/stages/{stageId}/lots.xlsx";
+    public const string PortfolioLotExchangeTieOuts = "/api/portfolio/lot-exchange/tie-outs";
+    public const string PortfolioLotExchangeComparisons = "/api/portfolio/lot-exchange/comparisons";
 
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
@@ -1265,6 +1282,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
     public const string LedgerAccountReceiptStress = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/receipt-stress";
+    public const string LedgerAccountArrangementOverlay = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/arrangement-overlay";
     public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";
@@ -1299,6 +1317,7 @@ public static class UiApiRoutes
     public const string LedgerPeriodJournalEntries = "/api/ledger/periods/{periodId:guid}/journal-entries";
     public const string LedgerPeriodAccountRunningBalance = "/api/ledger/periods/{periodId:guid}/accounts/running-balance";
     public const string LedgerJournalEntryTaxResults = "/api/ledger/periods/{periodId:guid}/journal-entries/{journalEntryId:guid}/tax-results";
+    public const string LedgerJournalEntryPostingRule = "/api/ledger/periods/{periodId:guid}/journal-entries/{journalEntryId:guid}/posting-rule";
     public const string LedgerPeriodTrialBalance = "/api/ledger/periods/{periodId:guid}/trial-balance";
     public const string LedgerPeriodTrialBalanceReport = "/api/ledger/periods/{periodId:guid}/trial-balance-report";
     public const string LedgerPeriodPnlSummary = "/api/ledger/periods/{periodId:guid}/pnl-summary";

@@ -1363,6 +1363,11 @@ routing while preserving the existing button automation ID and run-detail naviga
 command, and promotion presentation state. Strategy shell page types, state providers, view models,
 page bases, automation IDs, and hero/workflow bindings use canonical `StrategyWorkspace*` and
 `Strategy*` names, while `ResearchShell` and `ResearchWorkspace` remain route aliases only.
+Promote to Paper opens `Views/StrategyPromotionReviewControl.xaml` in the shell. It evaluates and approves
+through the shared `/api/promotion` endpoints (`StrategyPromotionApiClient`), never through an in-process
+`PromotionService`. The reviewer confirms each item with its evidence, acknowledges warnings and writes the
+rationale; refusal reasons are shown as the server wrote them. An approval the server did not confirm must be
+evaluated again before it can be resent.
 Strategy shell fallback briefing summaries, deterministic workflow guidance, degraded-state recovery
 copy, and promotion notes also use canonical `Strategy` wording while retaining legacy research
 DTO/interface names for API compatibility. The desktop briefing client requests the canonical
@@ -1478,12 +1483,17 @@ queues, read through `SecurityMasterReviewQueueApiClient` and labelled through
 state of its own.
 
 - **Pending revisions** (`ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel`): drafts,
-  submitted and approved revisions, oldest first. Open loads the revision into the passport editor;
+  submitted and approved revisions, oldest first. Open loads the revision into the passport editor,
+  including a proposed security that has no record yet, which is submitted, approved and published there;
   Discard is offered only for states the server will discard.
 - **Held amendments** (`SecurityMasterHeldAmendmentsViewModel`): amendments held by source
   precedence, with Discard and Open security.
 - **Exception queue** (`SecurityMasterExceptionQueueViewModel`): open cases with SLA breach and age,
   Sync, and Assign. The assignee defaults to the signed-in operator when one is known.
+
+Before a decision the editor (`SecurityPassportEditorViewModel.Review.cs`) creates impact evidence, whose
+receipt goes with the approval, and shows when a correction stops applying (ADR-034). Approve and Publish
+stay disabled until the reviewer confirms having seen that date.
 
 `SecurityPassportEditorViewModel` gains `DiscardRevisionCommand`, shows the 409
 `field-already-staged` refusal through `SecurityMasterWorkbenchFailure` instead of a generic error,

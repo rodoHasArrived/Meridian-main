@@ -175,6 +175,71 @@ public sealed class AlpacaActivityStatementConnectorTests : IDisposable
         result.Issues.Should().Contain(issue => issue.Code == "ALPACA_INVALID_AMOUNT");
     }
 
+    [Theory]
+    // Ten contracts at 5.25 per share on a standard 100-share contract: 10 x 5.25 x 100 = 5,250.
+    [InlineData("AAPL260619C00200000", null, -5250.0)]
+    // The broker values the same holding at 10 x 5.50 x 10 = 550, which establishes a multiplier of 10.
+    [InlineData("AAPL7260619C00200000", 550.0, -525.0)]
+    // An adjusted contract with no such evidence is refused rather than assumed standard.
+    [InlineData("AAPL1260619C00200000", null, null)]
+    // A 0.01 mark against 1.50 of value would imply 150, but a rounded penny mark proves nothing.
+    [InlineData("AAPL260619C00200000", 1.50, -5250.0, 0.01, 1)]
+    // Not an option symbol: one share is one unit.
+    [InlineData("AAPL", null, -52.5)]
+    public async Task Parse_FillWithoutNetAmount_AppliesTheContractMultiplier(string symbol, double? statedValue, double? expectedCash,
+        double mark = 5.50, int held = 10)
+    {
+        foreach (var legacy in new[] { false, true })
+        {
+            var snapshot = System.Text.Json.Nodes.JsonNode.Parse(
+                StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+            var activity = snapshot["activity"]!.AsObject();
+            if (legacy)
+            {
+                activity.Remove("activities");
+                var fill = activity["fills"]!.AsArray()[0]!;
+                fill["symbol"] = symbol;
+                fill["quantity"] = 10m;
+                fill["price"] = 5.25m;
+            }
+            else
+            {
+                activity["activities"] = System.Text.Json.JsonSerializer.SerializeToNode(new[]
+                {
+                    new
+                    {
+                        eventId = "fill-1001", providerCode = "FILL", category = "Trade", subtype = "TradeFill",
+                        effectiveAt = "2026-06-02T14:30:00Z", currency = "USD", netAmount = 0m,
+                        symbol, quantity = 10m, price = 5.25m
+                    }
+                });
+            }
+
+            if (statedValue is { } value)
+            {
+                var holding = snapshot["portfolio"]!["positions"]!.AsArray()[0]!;
+                holding["symbol"] = symbol;
+                holding["quantity"] = held;
+                holding["marketPrice"] = mark;
+                holding["marketValue"] = value;
+            }
+
+            var result = await CreateConnector().ParseAsync(new StatementSourceDocument(
+                "alpaca-option.json", System.Text.Encoding.UTF8.GetBytes(snapshot.ToJsonString())));
+
+            if (expectedCash is null)
+            {
+                result.Records.Should().BeEmpty();
+                result.Issues.Should().ContainSingle(issue => issue.Code == "ALPACA_OPTION_MULTIPLIER_UNRESOLVED");
+                continue;
+            }
+
+            result.Issues.Where(static issue => issue.Severity == StatementParseIssue.ErrorSeverity).Should().BeEmpty();
+            result.Records.Single(row => row.ExternalTransactionId == "fill-1001")
+                .CashAmount.Should().Be((decimal)expectedCash.Value, "legacy = {0}", legacy);
+        }
+    }
+
     [Fact]
     public void Descriptor_WithoutGateways_DegradesToFileOnly()
     {

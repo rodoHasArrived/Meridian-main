@@ -104,7 +104,16 @@ public interface ISecurityMasterWorkbenchCommandService
     Task<OperatorOverridesDto> RecordOperatorOverrideDecisionAsync(
         Guid securityId, OperatorOverrideDecision decision, CancellationToken ct = default);
 
-    /// <summary>Approves a submitted revision through the operations-continuity approval gate.</summary>
+    /// <summary>
+    /// The period a field correction would govern, so its end date can be shown before approval (ADR-034).
+    /// A revision that writes no canonical term reports no end.
+    /// </summary>
+    Task<SecurityCorrectionWindowDto> GetCorrectionWindowAsync(Guid securityId, Guid revisionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Approves a submitted revision through the operations-continuity approval gate. Throws
+    /// <see cref="SecurityCorrectionWindowException"/> when the correction has an unacknowledged end date.
+    /// </summary>
     Task<SecurityMasterEditResultDto> ApproveRevisionAsync(
         ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default);
 

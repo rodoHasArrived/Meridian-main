@@ -118,7 +118,8 @@ public sealed partial class SecurityMasterViewModel
         SecurityMasterTrustSnapshotDto snapshot,
         SecurityMasterEconomicDefinitionDrillInDto economic,
         Guid? revisionId,
-        SecurityMasterRevisionStateDto? revisionState)
+        SecurityMasterRevisionStateDto? revisionState,
+        Guid? workflowId = null)
         => new(_workstationSecurityMasterApiClient, _cashFlowClient)
         {
             Parameter = new SecurityPassportEditorParameter(
@@ -129,8 +130,36 @@ public sealed partial class SecurityMasterViewModel
                 TrustPosture: snapshot.TrustPosture?.Tone.ToString() ?? string.Empty,
                 FundProfileId: snapshot.DownstreamImpact?.IsScoped == true ? snapshot.DownstreamImpact.FundProfileId : null,
                 RevisionId: revisionId,
-                RevisionState: revisionState)
+                RevisionState: revisionState,
+                WorkflowId: workflowId)
         };
+
+    /// <summary>A proposed security has no record to select until it is published, so the editor opens on the proposal alone.</summary>
+    private void OpenProposedSecurity(SecurityMaster.SecurityMasterPendingRevisionRow row)
+    {
+        if (PassportEditor.IsBusy)
+        {
+            return;
+        }
+
+        if (PassportEditor.RevisionId != row.RevisionId)
+        {
+            PassportEditor = new SecurityPassportEditorViewModel(_workstationSecurityMasterApiClient)
+            {
+                Parameter = new SecurityPassportEditorParameter(
+                    SecurityId: row.SecurityId,
+                    Version: 0,
+                    Symbol: row.ProposedValue,
+                    FundProfileId: row.FundProfileId,
+                    RevisionId: row.RevisionId,
+                    RevisionState: row.State,
+                    IsNewSecurity: true,
+                    WorkflowId: row.WorkflowId)
+            };
+        }
+
+        IsPassportEditorOpen = true;
+    }
 
     /// <summary>
     /// Review inbox "Open": selects the security and opens the passport editor on the pending revision, so a
@@ -139,6 +168,12 @@ public sealed partial class SecurityMasterViewModel
     /// </summary>
     private async Task OpenPendingRevisionAsync(SecurityMaster.SecurityMasterPendingRevisionRow row)
     {
+        if (row.IsNewSecurity)
+        {
+            OpenProposedSecurity(row);
+            return;
+        }
+
         await LoadSelectedTrustSnapshotAsync(row.SecurityId).ConfigureAwait(true);
         var snapshot = SelectedTrustSnapshot;
         if (snapshot?.EconomicDefinition is not { } economic || economic.SecurityId != row.SecurityId || PassportEditor.IsBusy)
@@ -148,7 +183,7 @@ public sealed partial class SecurityMasterViewModel
 
         if (PassportEditor.SecurityId != row.SecurityId || PassportEditor.RevisionId != row.RevisionId)
         {
-            PassportEditor = CreatePassportEditor(snapshot, economic, row.RevisionId, row.State);
+            PassportEditor = CreatePassportEditor(snapshot, economic, row.RevisionId, row.State, row.WorkflowId);
         }
 
         IsPassportEditorOpen = true;

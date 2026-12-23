@@ -1008,6 +1008,13 @@ public sealed record RuleDryRunRequestDto(
     /// </summary>
     [JsonIgnore]
     public string? EconomicComponentSource { get; init; }
+
+    /// <summary>
+    /// Server-only: also report whether the selected rule is activated. Asked for when a journal is being
+    /// prepared; plain previews and rule test runs skip the extra read of retained configurations.
+    /// </summary>
+    [JsonIgnore]
+    public bool IncludeRuleEvidence { get; init; }
 }
 
 public sealed record AccountingRuleDryRunMatchDto(
@@ -1035,6 +1042,13 @@ public sealed record RuleDryRunResultDto(
 {
     public IReadOnlyList<GeneratedPostingLineDto> GeneratedPostingLines { get; init; } =
         GeneratedPostingLines ?? [];
+
+    /// <summary>
+    /// Server-only: the selected rule's evidence, taken from the same configuration read as the lines.
+    /// Kept off the wire because drafted asset candidates are fingerprinted over this record's JSON.
+    /// </summary>
+    [JsonIgnore]
+    public PostingRuleEvidenceDto? RuleEvidence { get; init; }
 }
 
 public sealed record PostingRuleJournalCandidateRequestDto(
@@ -1158,6 +1172,13 @@ public sealed record PostingRuleJournalCandidateResultDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PostingLineAccountBindingDto>? ResolvedAccounts { get; init; }
 
+    /// <summary>
+    /// The selected rule, its definition digest and whether it is activated. Absent on blocked candidates
+    /// and on asset-event candidates, whose retained drafts are fingerprinted over this record.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PostingRuleEvidenceDto? RuleEvidence { get; init; }
+
     public AccountingBookContextDto? BookContext { get; init; }
 
     public Guid? BookPositionId { get; init; }
@@ -1186,6 +1207,13 @@ public sealed record PostPostingRuleJournalCandidateRequestDto(
     /// <summary>Ordered bindings accepted from a generic posting preview. Asset spines retain their own reviewed result.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PostingLineAccountBindingDto>? ExpectedResolvedAccounts { get; init; }
+
+    /// <summary>
+    /// The rule definition shown in the reviewed preview. When supplied, posting is refused if the rule
+    /// selected now has another id, version or definition, even if the accounts and amounts are equal.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewedPostingRuleDto? ExpectedPostingRule { get; init; }
 
     /// <summary>
     /// Verified retained approval evidence. Navigation links cannot substitute for this envelope.

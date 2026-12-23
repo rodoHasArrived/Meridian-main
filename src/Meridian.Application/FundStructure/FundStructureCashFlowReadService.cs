@@ -65,7 +65,12 @@ internal sealed partial class FundStructureCashFlowReadService
 
         var currency = ResolveCashFlowCurrency(query.Currency, resolvedScope);
         var accountWindows = new List<AccountCashFlowWindow>(resolvedScope.Accounts.Count);
-        foreach (var account in resolvedScope.Accounts)
+        // Several accounts inherit an assignment made on their fund, sleeve or portfolio. Its units are the
+        // whole holding, so the first account by code carries the flows and the others carry none.
+        var countedAssignments = new HashSet<Guid>();
+        foreach (var account in resolvedScope.Accounts
+                     .OrderBy(static account => account.AccountCode, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(static account => account.AccountId))
         {
             ct.ThrowIfCancellationRequested();
             accountWindows.Add(await BuildAccountCashFlowWindowAsync(
@@ -78,6 +83,7 @@ internal sealed partial class FundStructureCashFlowReadService
                     projectionWindowEnd,
                     forecastDays,
                     bucketDays,
+                    countedAssignments,
                     ct)
                 .ConfigureAwait(false));
         }
@@ -172,6 +178,7 @@ internal sealed partial class FundStructureCashFlowReadService
         DateTimeOffset projectionWindowEnd,
         int forecastDays,
         int bucketDays,
+        HashSet<Guid> countedAssignments,
         CancellationToken ct)
     {
         var historicalStartDate = DateOnly.FromDateTime(historicalWindowStart.UtcDateTime);
@@ -243,6 +250,7 @@ internal sealed partial class FundStructureCashFlowReadService
             projectionWindowEnd,
             forecastDays,
             bucketDays,
+            countedAssignments,
             ct).ConfigureAwait(false);
         var currentCashBalance = latestSnapshot?.CashBalance
             ?? GetLatestRunningBalance(retainedBankLines, asOf, currency);
@@ -323,6 +331,7 @@ internal sealed partial class FundStructureCashFlowReadService
         DateTimeOffset projectionWindowEnd,
         int forecastDays,
         int bucketDays,
+        HashSet<Guid> countedAssignments,
         CancellationToken ct)
     {
         var entries = projectedBankLines
@@ -339,13 +348,14 @@ internal sealed partial class FundStructureCashFlowReadService
                 IsProjected: true))
             .ToList();
 
-        var securityEntries = await BuildSecurityMasterProjectedEntriesAsync(
+        var (securityEntries, countedElsewhere) = await BuildSecurityMasterProjectedEntriesAsync(
             account,
             scoped,
             currency,
             projectionWindowStart,
             projectionWindowEnd,
             entries,
+            countedAssignments,
             ct).ConfigureAwait(false);
         entries.AddRange(securityEntries);
 
@@ -398,7 +408,9 @@ internal sealed partial class FundStructureCashFlowReadService
                 UsedSecurityMasterRules: securityEntries.Count > 0);
         }
 
-        if (balanceHistory.Count < 2)
+        // A shared holding counted on another account is this account's forecast too. A trend drawn from
+        // past balances would add the same income a second time.
+        if (countedElsewhere || balanceHistory.Count < 2)
         {
             return new ProjectedEntryBuildResult(
                 entries,

@@ -282,6 +282,50 @@ public sealed class AssetObligationProjectionServiceTests
     }
 
     [Fact]
+    public void ProjectFromSecurityMaster_StructuredCreditStrip_ProjectsNoPrincipal()
+    {
+        // Before the refusal the terms fallback paid the strip its full face at maturity.
+        var security = MakeStructuredCredit(new
+        {
+            structuredCreditKind = "InterestOnly",
+            tranche = "IO",
+            originalFace = 1_000_000m,
+            maturity = "2091-06-15"
+        });
+
+        var detail = new AssetObligationProjectionService().ProjectFromSecurityMaster(security);
+
+        detail.ProjectedCashFlows.Should().BeEmpty();
+        detail.CashFlowProjectionRuns.Should().ContainSingle().Which.Blocker!.Code
+            .Should().Be(SecurityStructuredCreditSupport.StripUnsupportedCode);
+    }
+
+    [Fact]
+    public void ProjectFromSecurityMaster_StructuredCreditCoupon_IsNotMeasuredOnAssumedConventions()
+    {
+        static SecurityDetailDto Pool(object terms) => MakeStructuredCredit(terms);
+        var withoutConventions = Pool(new { tranche = "A-1", originalFace = 1_000_000m, couponOrIndex = "6", maturity = "2091-06-15" });
+        var stated = Pool(new
+        {
+            tranche = "A-1",
+            originalFace = 1_000_000m,
+            couponOrIndex = "6",
+            maturity = "2091-06-15",
+            issueDate = "2020-06-15",
+            paymentFrequency = "Monthly",
+            dayCount = "30/360"
+        });
+
+        var refused = new AssetObligationProjectionService().ProjectFromSecurityMaster(withoutConventions);
+        var projected = new AssetObligationProjectionService().ProjectFromSecurityMaster(stated);
+
+        refused.ProjectedCashFlows.Should().BeEmpty();
+        refused.CashFlowProjectionRuns.Should().ContainSingle().Which.Blocker!.Code
+            .Should().Be(SecurityStructuredCreditSupport.ConventionsMissingCode);
+        projected.ProjectedCashFlows.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public void ProjectFromSecurityMaster_CanonicalStructuredCreditRecord_ProjectsScheduledFactorPrincipal()
     {
         // The full stored path, not a hand-built DTO: the payload goes through the C# mapper into
