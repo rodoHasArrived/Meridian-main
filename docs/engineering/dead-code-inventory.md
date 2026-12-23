@@ -530,17 +530,33 @@ Candidates found, not acted on:
 | Area | Finding |
 | --- | --- |
 | Median of a sorted list | Six `double` copies (both TCA reporters, discovery liquidity, the composed-strategy vocabulary and reports) and two `decimal` copies in the preferred-stock strategies. They disagree on an empty input (0, null, throw), and `Meridian.Backtesting.Sdk` cannot see `Meridian.FSharp.Trading`. |
-| `CancelAtGatewayAsync` | Identical in `OrderManagementSystem.Cancellation` and `BrokerOrderSweep`. |
-| File mutation lease | Three identical retry loops in `FileReconciliationBreakQueueStateStore`, `FileReconciliationRunRepository` and `ReconciliationGovernanceService`. Not the same as the promotion store's lock, which times out. |
-| `OpenHistory` / `HistoryIsAbsent` | Identical in `JsonlStrategyRunReviewStore` and `JsonlStrategyDeploymentDraftStore`. |
 | Commission rate in basis points | The same expression four times in each TCA reporter; the inputs differ (see the 2026-12-21 third pass). |
 | Symbol concentration percent | `RiskRules.concentrationPercent` (private, enforced) and `RiskRuleRuntimeService` (displayed) each compute `exposure / portfolioValue * 100`. |
 | Weighted average cost | `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation`; the endpoint's comment says it repeats the service's arithmetic. |
 | `OptionsOverwriteMetricsCalculator.Drawdown`, `DecisionStudy` path drawdown | Same amounts as `PerformanceStatistics.MaxDrawdown`; the first needs a project reference the SDK does not have. |
 | `RegTMarginOptions` | Bound from `Execution:Margin:RegT` by the host, read only by a constructor that only a test calls; the paper book builds `RegTMarginModel` with defaults. Remove the binding or wire it: an owner decision, and the README says the rates are configurable. |
 | `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last needs a Windows build to remove its registration. |
-| `StrategyRunReadService.GetActiveRunsAsync`, `GetRunsByModeAsync` | Public, unscoped, no caller. |
 | KillSwitch reducing-order sum | Still counts an over-filled order's excess as remaining (2026-12-21 third pass). No test pins it. |
+
+### 2026-12-22 second pass: the four high-confidence candidates of the first
+
+Same baseline and pull request (#4610) as the pass above. Each item was a candidate there. No open
+pull request adds a use of a removed name. No order decision, stored record or lock behaviour
+changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `CancelAtGatewayAsync` | The same private method in `OrderManagementSystem.Cancellation` and `BrokerOrderSweep`: cancel through `IExplicitOrderCancellationGateway` when the gateway has it, otherwise pass the bare identifier value. | One internal extension, `ExecutionGatewayCancellation.CancelByIdentifierAsync`. `ExecutionGatewayCancellationTests` covers both gateway kinds and both identifier kinds. |
+| Reconciliation mutation lease | Three identical loops in `FileReconciliationBreakQueueStateStore`, `FileReconciliationRunRepository` and `ReconciliationGovernanceService`: open the lock file exclusively, retry every 25 ms, no time limit. | `ReconciliationMutationLease.AcquireAsync(lockPath, ct)`. The state store keeps its `IReconciliationBreakQueueStateStore.AcquireMutationLeaseAsync` member and calls it. `StrategyFileSeamTests` covers exclusion, release and cancellation. |
+| `OpenHistory` / `HistoryIsAbsent` | Identical in `JsonlStrategyRunReviewStore` and `JsonlStrategyDeploymentDraftStore`: only a missing file or directory is an empty store. | `JsonlHistoryFile.OpenOrNull` and `IsAbsent`. `StrategyFileSeamTests` covers a missing file, a missing directory, a readable history and one that exists but cannot be opened. The two stores keep their own load and append code, which differ in record type and validity checks. |
+| `StrategyRunReadService.GetActiveRunsAsync`, `GetRunsByModeAsync` | Public, with no caller in C#, F#, XAML, TypeScript, tests or docs (the ignored generated API reference aside). Both read runs without a tenant scope. | Removed. A scoped caller uses `GetRunsAsync(query, scope, ct)` with `Modes` or a status filter. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `JsonlPromotionRecordStore.AcquireAuthorityLockAsync`, `ArchiveAppendLock`, the `Meridian.Storage` `AcquireMutationLeaseAsync` helpers | Locks that time out, and the first also creates its directory. | Retain; not the untimed reconciliation lease. |
+| 25 ms retry loops in `BrokerActivityImportService`, `FileEntityLifecycleStore` and `PaperSessionDailyReconciliationStore` | Similar shape in three other projects; not compared line by line. | Candidate. |
 
 ## Removal Rules
 

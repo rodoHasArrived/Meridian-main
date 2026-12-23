@@ -38,6 +38,12 @@ public sealed class SharedRuleOwnershipRatchetTests
         { "Math.Max(0m, order.Quantity - order.FilledQuantity)", "src/Meridian.Execution.Sdk/OrderQuantities.cs" },
         // The walk from an escalation release back to the authority the order was parked with.
         { "current.Origin == OrderCommandOrigin.EscalationRelease && current.ReleasedFrom is { } parked", "src/Meridian.Execution/OrderManagement/OrderAuthority.cs" },
+        // How a cancellation reaches a gateway with, or without, explicit identifier namespaces.
+        { "is IExplicitOrderCancellationGateway explicitCancellationGateway", "src/Meridian.Execution/OrderManagement/ExecutionGatewayCancellation.cs" },
+        // The untimed mutation lease of the file-backed reconciliation stores.
+        { "async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)", "src/Meridian.Strategies/Services/ReconciliationMutationLease.cs" },
+        // Opening an append-only strategy history: only a missing file or directory is empty.
+        { "FileStream? OpenHistory()", "src/Meridian.Strategies/Storage/JsonlHistoryFile.cs" },
         // The "--key value" command-line reader.
         { "string? GetArgValue(string[] args", "src/Meridian.Platform/Runtime/CliModeResolver.cs" },
     };

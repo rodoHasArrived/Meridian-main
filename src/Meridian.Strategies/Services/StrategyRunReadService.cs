@@ -706,42 +706,6 @@ public sealed partial class StrategyRunReadService
             : null;
     }
 
-    // ── PR-02: mode-filtered and active-run queries ──────────────────────────
-
-    /// <summary>
-    /// Returns all runs currently in a <see cref="StrategyRunStatus.Running"/> or
-    /// <see cref="StrategyRunStatus.Paused"/> state, ordered most-recently-updated first.
-    /// Used by workspace shell tiles and summary stats to surface active run counts.
-    /// </summary>
-    public async Task<IReadOnlyList<StrategyRunSummary>> GetActiveRunsAsync(CancellationToken ct = default)
-    {
-        var query = new StrategyRunHistoryQuery(
-            Modes: null,
-            Status: null,
-            Limit: 500);
-        var all = await GetRunsAsync(query, ct).ConfigureAwait(false);
-        return all
-            .Where(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused)
-            .OrderByDescending(static run => run.LastUpdatedAt)
-            .ToArray();
-    }
-
-    /// <summary>
-    /// Returns runs filtered to a single <paramref name="mode"/>, ordered most-recently-started first.
-    /// Used by research/trading surfaces that display only backtest, paper, or live rows.
-    /// </summary>
-    public async Task<IReadOnlyList<StrategyRunSummary>> GetRunsByModeAsync(
-        StrategyRunMode mode,
-        int limit = 50,
-        CancellationToken ct = default)
-    {
-        var query = new StrategyRunHistoryQuery(
-            Modes: [mode],
-            Status: null,
-            Limit: Math.Clamp(limit, 1, 500));
-        return await GetRunsAsync(query, ct).ConfigureAwait(false);
-    }
-
     /// <summary>Returns retained source evidence only after the same tenant/company visibility check as other run reads.</summary>
     public async Task<BacktestResult?> GetRetainedResultAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
     {
