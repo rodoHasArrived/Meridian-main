@@ -396,7 +396,8 @@ another process filling the volume.
    [Sink write failures](#sink-write-failures).
 3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
    and archive directories under the data root. `mdc_wal_archive_bytes` reports archived WAL
-   segments, bounded by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes`.
+   segments. They grow without limit unless `Storage.WalArchiveRetentionDays` or
+   `Storage.WalArchiveMaxMegabytes` is set.
 4. To reclaim market data through retention, preview first. `GET
    /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
    assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
