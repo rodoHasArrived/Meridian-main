@@ -15,7 +15,7 @@ import type {
   ProviderInstitutionConnection,
   ProviderInstitutionRelationship
 } from "@/types/provider-ownership.types";
-import { capabilityLabel, stateLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel, runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
 
 export interface InstitutionRelationshipPanelProps {
   displayName: string;
@@ -66,7 +66,14 @@ function connectionColumns(selectedId: string): DenseDataTableColumn<ProviderIns
     { id: "status", label: "Status", render: row => <>
       {row.enabled ? "Enabled" : "Disabled"}
       <span className="block text-muted-foreground">{row.productionReady ? "Production ready" : "Not production ready"}</span>
-    </> }
+    </> },
+    { id: "runtime", label: "In this running host", render: row => row.runtime && row.runtime.length > 0
+      ? <ul className="grid gap-1">
+        {row.runtime.map(path => <li key={path.path} title={path.reason}>
+          {runtimePathLabel[path.path] ?? path.path}: <span className="font-medium">{runtimeStateLabel[path.state] ?? path.state}</span>
+        </li>)}
+      </ul>
+      : <span className="text-muted-foreground">Not reported</span> }
   ];
 }
 

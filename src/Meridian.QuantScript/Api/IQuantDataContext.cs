@@ -31,7 +31,8 @@ public interface IQuantDataContext
     Task<SecurityDetailDto?> SecMasterAsync(string symbol, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the time-ordered list of corporate action events for <paramref name="symbol"/>.
+    /// Returns the corporate actions in force for <paramref name="symbol"/>, in ex-date order: amended
+    /// actions once on their latest terms, cancelled ones left out.
     /// Returns an empty list when no corporate actions are recorded or when no Security Master is configured.
     /// </summary>
     Task<IReadOnlyList<CorporateActionDto>> CorporateActionsAsync(

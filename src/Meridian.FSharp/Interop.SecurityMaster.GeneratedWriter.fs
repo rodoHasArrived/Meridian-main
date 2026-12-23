@@ -219,6 +219,8 @@ module internal GeneratedFlatWriter =
         let payload =
             {| schemaVersion = schemaVersion
                couponOrIndex = terms.CouponOrIndex
+               paymentFrequency = terms.CouponTerms.PaymentFrequency |> Option.map PaymentFrequency.label
+               dayCount = terms.CouponTerms.DayCount |> Option.map Meridian.Contracts.SecurityMaster.DayCountConventions.TermLabel
                structuredCreditKind = terms.Kind |> Option.map StructuredCreditKind.asString
                seniority = terms.TrancheContract.Seniority
                attachmentPoint = terms.TrancheContract.AttachmentPoint
@@ -239,6 +241,7 @@ module internal GeneratedFlatWriter =
                     |> List.map (fun entry ->
                         {| asOfDate = entry.AsOfDate
                            factor = entry.Factor |})
+               issueDate = terms.Dates.IssueDate
                maturity = terms.Dates.MaturityDate |}
         if writesCallPutSchedules then
             JsonSerializer.Serialize(
@@ -251,6 +254,7 @@ module internal GeneratedFlatWriter =
                 {| payload with scheduleConventions = SecurityTermsWriteVersion.conventionsPayload terms.ScheduleConventions |})
         else
             JsonSerializer.Serialize(payload)
+        |> fun json -> Meridian.Contracts.SecurityMaster.SecurityVersionedScalarTerms.OmitAbsent(json, [| "paymentFrequency"; "dayCount"; "issueDate" |])
 
     let writePrivateFundInterest (schemaVersion: int) (terms: PrivateFundInterestTerms) : string =
         JsonSerializer.Serialize(

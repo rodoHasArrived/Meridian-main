@@ -257,6 +257,21 @@
       ]
     },
     {
+      "id": "W02L",
+      "name": "web-portfolio-tax-lots",
+      "path": "/portfolio/tax-lots",
+      "docLabel": "Portfolio — Tax Lots",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/portfolio/lot-exchange/profiles",
+        "/api/portfolio/lot-exchange/stages"
+      ],
+      "waitForTexts": [
+        "2. Stage a lot file",
+        "june-lots.csv"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,

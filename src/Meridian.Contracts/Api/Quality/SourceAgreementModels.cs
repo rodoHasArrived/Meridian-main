@@ -88,7 +88,25 @@ public sealed record SourceAgreementDisagreementResponse(
     double? TolerancePercent,
     string? AssetClass,
     string Severity,
-    bool Informational);
+    bool Informational)
+{
+    /// <summary>Absent on older hosts or when the original pair was not retained.</summary>
+    public SourceAgreementInputs? Inputs { get; init; }
+}
+
+/// <summary>
+/// Monitor inputs in Provider1 and Provider2 order. Times are event instants, which can fall
+/// outside the trigger day. Values and absolute time separation are invariant decimal strings.
+/// Separation is neither network latency nor evidence that the sources describe the same trade.
+/// </summary>
+public sealed record SourceAgreementInputs(
+    string TriggerProvider,
+    DateTimeOffset FirstAt,
+    DateTimeOffset SecondAt,
+    string FirstValue,
+    string SecondValue,
+    string AbsoluteDifference,
+    string SeparationMilliseconds);
 
 /// <summary>How the comparison was made and how long its evidence is retained.</summary>
 public sealed record SourceAgreementMethodResponse(

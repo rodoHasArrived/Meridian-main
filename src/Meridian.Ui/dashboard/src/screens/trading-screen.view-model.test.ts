@@ -3013,6 +3013,29 @@ describe("promotion approval checklist", () => {
     expect(validatePromotionApproval(formWithChecklist, eligibleEvaluation)).toBeNull();
   });
 
+  it("requires each disclosed warning to be acknowledged and records which were", () => {
+    const disclosure = {
+      id: "FILL_PARITY:1a2b", code: "FILL_PARITY", severity: "warning", title: "Fills differ from the backtest",
+      detail: "2 backtest orders never filled in paper.", requiresAcknowledgement: true
+    };
+    const evaluation = { ...eligibleEvaluation, disclosures: [disclosure] };
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-1",
+      approvedBy: "operator-1",
+      approvalReason: "Meets risk criteria",
+      evidenceReferences: paperPromotionEvidenceReferences.join("\n"),
+      approvalChecklist: paperPromotionApprovalChecklist
+    };
+
+    expect(validatePromotionApproval(form, evaluation)).toBe('Acknowledge "Fills differ from the backtest" before approving.');
+    const acknowledged = { ...form, acknowledgedDisclosures: [disclosure.id] };
+    expect(validatePromotionApproval(acknowledged, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(acknowledged, evaluation).acknowledgedDisclosures).toEqual([disclosure.id]);
+    // A server that discloses nothing is sent no claim that anything was read.
+    expect(buildPromotionApprovalRequest(acknowledged, eligibleEvaluation)).not.toHaveProperty("acknowledgedDisclosures");
+  });
+
   it("includes approvalChecklist in the serialized request when populated", () => {
     const form = {
       ...emptyPromotionGateForm,

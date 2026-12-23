@@ -215,7 +215,7 @@ public sealed class SecurityAssetClassTermsHistoryTests
     {
         var manifest = LoadCommittedManifests().Should().ContainKey("StructuredCredit").WhoseValue;
 
-        manifest.Versions.Select(static version => version.TermsVersion).Should().Equal(1, 2, 3, 4, 5, 6);
+        manifest.Versions.Select(static version => version.TermsVersion).Should().Equal(1, 2, 3, 4, 5, 6, 7);
         manifest.Versions[0].Fields.Select(Describe).Should().Equal(
             "collateralType:String:required",
             "couponOrIndex:String:required",
@@ -244,6 +244,9 @@ public sealed class SecurityAssetClassTermsHistoryTests
             .Should().Equal("scheduleConventions:Object:optional");
         manifest.Versions[1].Fields.Select(Describe).Except(manifest.Versions[2].Fields.Select(Describe))
             .Should().BeEmpty("version 3 adds the schedule conventions block and changes nothing version 2 declares");
+        manifest.Versions[6].Fields.Select(Describe).Except(manifest.Versions[5].Fields.Select(Describe))
+            .Should().BeEquivalentTo("dayCount:String:optional", "issueDate:Date:optional", "paymentFrequency:String:optional");
+        manifest.Versions[5].Fields.Select(Describe).Except(manifest.Versions[6].Fields.Select(Describe)).Should().BeEmpty();
         manifest.Versions[3].Fields.Select(Describe).Except(manifest.Versions[2].Fields.Select(Describe))
             .Should().Equal("callSchedule:Array:optional", "putSchedule:Array:optional");
         manifest.Versions[2].Fields.Select(Describe).Except(manifest.Versions[3].Fields.Select(Describe))
@@ -375,7 +378,12 @@ public sealed class SecurityAssetClassTermsHistoryTests
         after.Except(before).Should().Equal("rateUnit:String:optional");
         before.Except(after).Should().BeEmpty();
         SecurityAssetTermsSchema.Field(assetClass, "rateUnit")!.SinceTermsVersion.Should().Be(version);
-        SecurityAssetClassCatalog.GetTermsVersion(assetClass).Should().Be(assetClass == "CertificateOfDeposit" ? 6 : version);
+        SecurityAssetClassCatalog.GetTermsVersion(assetClass).Should().Be(assetClass switch
+        {
+            "CertificateOfDeposit" => 6,
+            "StructuredCredit" => 7,
+            _ => version
+        });
     }
 
     [Fact]
@@ -414,8 +422,8 @@ public sealed class SecurityAssetClassTermsHistoryTests
         }
 
         var structuredCredit = SecurityAssetClassCatalog.GetOrDefault("StructuredCredit").TermsUpgrades;
-        structuredCredit.Should().HaveCount(5);
-        structuredCredit!.Select(static step => (step.FromVersion, step.ToVersion)).Should().Equal((1, 2), (2, 3), (3, 4), (4, 5), (5, 6));
+        structuredCredit.Should().HaveCount(6);
+        structuredCredit!.Select(static step => (step.FromVersion, step.ToVersion)).Should().Equal((1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7));
         structuredCredit.Should().OnlyContain(static step => step.Kind == SecurityTermsUpgradeKind.Identity && step.Transform == null);
 
         foreach (var assetClass in new[] { "Bond", "CertificateOfDeposit" })

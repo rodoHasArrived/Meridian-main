@@ -317,6 +317,10 @@ This command verifies referenced files and directories exist; it does not valida
 
 ## Applications
 
+- **StructuredCredit terms version 7 (2026-12-23).** Added the optional `issueDate`, `paymentFrequency`
+  and `dayCount`, which were accepted on input and dropped on write. A write that states any of them is
+  stamped 7; every other write keeps its stamp. Older rows read unchanged and none is given a default. A
+  missing convention is repaired by a governed field edit with evidence from the reference-data owner.
 - **StructuredCredit terms version 2 (2026-10-18).** Added `structuredCreditKind`, `seniority`,
   `attachmentPoint`, `detachmentPoint`, `weightedAverageCoupon`, `weightedAverageMaturityMonths`,
   `weightedAverageLoanAgeMonths`, `reinvestmentPeriodEnd` and `nonCallPeriodEnd` as optional flat

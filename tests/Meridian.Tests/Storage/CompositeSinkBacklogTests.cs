@@ -1,0 +1,236 @@
+using FluentAssertions;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Domain.Events;
+using Meridian.Storage.Interfaces;
+using Meridian.Storage.Sinks;
+using Xunit;
+
+namespace Meridian.Tests.Storage;
+
+/// <summary>
+/// The pipeline commits and truncates its WAL once a composite flush succeeds. Events a child
+/// sink missed must therefore survive outside that WAL until the child has stored them.
+/// </summary>
+public sealed class CompositeSinkBacklogTests : IDisposable
+{
+    private static readonly TimeSpan CircuitReset = TimeSpan.FromSeconds(60);
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-sink-backlog-{Guid.NewGuid():N}");
+    private readonly ManualClock _clock = new();
+
+    public CompositeSinkBacklogTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [Fact]
+    public async Task MissedEvents_AreDeliveredOnceTheCircuitCloses_AndCounted()
+    {
+        var healthy = new MemorySink();
+        var flaky = new OutageSink { Down = true };
+        await using var composite = Create(healthy, flaky);
+        var failuresBefore = WriteFailures();
+
+        await AppendAsync(composite, 1, 5);
+        await composite.FlushAsync();
+
+        (WriteFailures() - failuresBefore).Should().Be(5, "one write failed and the open circuit skipped four");
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(5);
+
+        flaky.Down = false;
+        _clock.Advance(CircuitReset);
+        await AppendAsync(composite, 6, 6);
+        await composite.FlushAsync();
+
+        flaky.Flushed.Should().BeEquivalentTo([1, 2, 3, 4, 5, 6]);
+        healthy.Flushed.Should().Equal(1, 2, 3, 4, 5, 6);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MissedEvents_AreDeliveredAfterARestart_WithoutNewTraffic()
+    {
+        await using (var composite = Create(new MemorySink(), new OutageSink { Down = true }))
+        {
+            await AppendAsync(composite, 1, 5);
+            await composite.FlushAsync();
+        }
+
+        var healthy = new MemorySink();
+        var recovered = new OutageSink();
+        await using (var restarted = Create(healthy, recovered))
+            await restarted.RecoverAsync();
+
+        recovered.Flushed.Should().Equal(1, 2, 3, 4, 5);
+        healthy.Flushed.Should().BeEmpty("the healthy sink already stored them");
+
+        var third = new OutageSink();
+        await using (var again = Create(new MemorySink(), third))
+            await again.RecoverAsync();
+        third.Flushed.Should().BeEmpty("delivered events are forgotten");
+    }
+
+    [Fact]
+    public async Task EventsAcceptedButNotFlushedWhenTheCircuitOpens_SurviveARestart()
+    {
+        await using (var composite = Create(new MemorySink(), new OutageSink { DownFrom = 3 }))
+        {
+            await AppendAsync(composite, 1, 4);
+            await composite.FlushAsync();
+        }
+
+        var recovered = new OutageSink();
+        await using var restarted = Create(new MemorySink(), recovered);
+        await restarted.RecoverAsync();
+
+        recovered.Flushed.Should().BeEquivalentTo([1, 2, 3, 4]);
+    }
+
+    [Fact]
+    public async Task EventsAcceptedButNotFlushedWhenTheCircuitOpens_AreNotDuplicatedInTheSameRun()
+    {
+        var flaky = new OutageSink { DownFrom = 3 };
+        await using var composite = Create(new MemorySink(), flaky);
+        await AppendAsync(composite, 1, 4);
+        await composite.FlushAsync();
+
+        flaky.DownFrom = long.MaxValue;
+        _clock.Advance(CircuitReset);
+        await composite.FlushAsync();
+
+        flaky.Flushed.Should().BeEquivalentTo([1, 2, 3, 4]).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task CircuitTimeoutExpiringDuringAFlush_DoesNotForgetEventsTheSinkOnlyBuffered()
+    {
+        var flaky = new OutageSink { DownFrom = 3 };
+        // Flushed after the flaky sink was skipped, so its circuit turns half-open mid-call.
+        var healthy = new MemorySink { OnFlush = () => _clock.Advance(CircuitReset) };
+        await using var composite = Create(flaky, healthy);
+        await AppendAsync(composite, 1, 4);
+        flaky.DownFrom = long.MaxValue;
+
+        await composite.FlushAsync();
+
+        flaky.Flushed.Should().BeEquivalentTo([1, 2, 3, 4]);
+    }
+
+    [Fact]
+    public async Task OneEventASinkCanNeverStore_DoesNotBlockTheRest_AndStaysRecorded()
+    {
+        var picky = new OutageSink { Down = true, Refuses = 2 };
+        await using var composite = Create(new MemorySink(), picky, maxConsecutiveFailures: 2);
+        await AppendAsync(composite, 1, 5);
+        await composite.FlushAsync();
+
+        picky.Down = false;
+        _clock.Advance(CircuitReset);
+        await AppendAsync(composite, 6, 6);
+        await composite.FlushAsync();
+
+        picky.Flushed.Should().BeEquivalentTo([1, 3, 4, 5, 6]);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WhenAMissCannotBeRecorded_TheAppendFails_AndARetryDoesNotRepeatTheHealthyWrite()
+    {
+        var backlog = Path.Combine(_root, "backlog");
+        await File.WriteAllTextAsync(backlog, "a file where the directory should be");
+        var healthy = new MemorySink();
+        await using var composite = Create(healthy, new OutageSink { Down = true });
+        var evt = CreateTrade(1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => composite.AppendAsync(evt).AsTask());
+        File.Delete(backlog);
+        await composite.AppendAsync(evt);
+        await composite.FlushAsync();
+
+        healthy.Flushed.Should().Equal(1);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(1);
+    }
+
+    private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
+        new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
+            timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
+
+    private static async Task AppendAsync(CompositeSink composite, int from, int to)
+    {
+        for (var i = from; i <= to; i++)
+            await composite.AppendAsync(CreateTrade(i));
+    }
+
+    private static MarketEvent CreateTrade(long sequence)
+    {
+        var at = new DateTimeOffset(2026, 1, 15, 15, 0, 0, TimeSpan.Zero).AddMilliseconds(sequence);
+        return MarketEvent.Trade(at, "SPY",
+            new Trade(at, "SPY", 500m, 10, AggressorSide.Buy, sequence, "TEST", "XNAS"), "TEST", sequence);
+    }
+
+    // Only this class uses the sink, and its tests run one at a time.
+    private static double WriteFailures() => StorageSinkMetrics.WriteFailures.WithLabels(nameof(OutageSink)).Value;
+
+    private sealed class MemorySink : IStorageSink
+    {
+        private readonly List<long> _buffered = [];
+
+        public List<long> Flushed { get; } = [];
+
+        public Action? OnFlush { get; init; }
+
+        public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
+        {
+            lock (_buffered)
+                _buffered.Add(evt.Sequence);
+            return ValueTask.CompletedTask;
+        }
+
+        public Task FlushAsync(CancellationToken ct = default)
+        {
+            lock (_buffered)
+            {
+                Flushed.AddRange(_buffered);
+                _buffered.Clear();
+            }
+
+            OnFlush?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class OutageSink : IStorageSink
+    {
+        private readonly MemorySink _memory = new();
+
+        public bool Down { get; set; }
+
+        public long DownFrom { get; set; } = long.MaxValue;
+
+        public long Refuses { get; init; }
+
+        public List<long> Flushed => _memory.Flushed;
+
+        public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
+        {
+            if (Down || evt.Sequence >= DownFrom || evt.Sequence == Refuses)
+                throw new IOException("synthetic outage");
+            await _memory.AppendAsync(evt, ct);
+        }
+
+        public Task FlushAsync(CancellationToken ct = default) => _memory.FlushAsync(ct);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
+}

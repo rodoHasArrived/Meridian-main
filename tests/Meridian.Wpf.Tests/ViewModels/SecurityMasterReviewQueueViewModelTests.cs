@@ -98,6 +98,26 @@ public sealed class SecurityMasterReviewQueueViewModelTests
         opened.Should().Be(row);
     }
 
+    [Fact]
+    public void Inbox_ProposedSecurity_ShowsItsSummaryAndNotTheDocument()
+    {
+        var workflow = Guid.NewGuid();
+        var row = SecurityMasterPendingRevisionRow.From(Revision(ApprovedRevision, SecurityMasterRevisionStateDto.Submitted, 2) with
+        {
+            FieldPath = "security.create",
+            FieldValue = "{\"displayName\":\"Example 5% 2031\"}",
+            ProposedSummary = "Bond: Example 5% 2031",
+            DraftedBy = "drafter",
+            WorkflowId = workflow
+        });
+
+        row.IsNewSecurity.Should().BeTrue();
+        row.Field.Should().Be("New security");
+        row.ProposedValue.Should().Be("Bond: Example 5% 2031");
+        row.DraftedBy.Should().Be("drafter");
+        row.WorkflowId.Should().Be(workflow);
+    }
+
     // ── Held amendments ───────────────────────────────────────────────────────
 
     [Fact]
