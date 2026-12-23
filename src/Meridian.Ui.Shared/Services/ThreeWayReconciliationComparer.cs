@@ -7,11 +7,21 @@ public static class ThreeWayReconciliationComparer
 {
     public static IReadOnlyList<ThreeWayReconciliationCheckDto> Compare(
         IReadOnlyList<ThreeWaySourceSnapshotDto> sources, DateTimeOffset cutoffUtc,
-        TimeSpan maximumAge, TimeSpan maximumDrift,
-        decimal fillPriceTolerance = 0.0001m, decimal fillFeeTolerance = 0.01m)
+        TimeSpan maximumAge, TimeSpan maximumDrift)
+        => Compare(sources, cutoffUtc, new ThreeWayReconciliationOptions
+        {
+            MaximumSourceAge = maximumAge,
+            MaximumSourceDrift = maximumDrift
+        });
+
+    /// <summary>Compares with the configured age, drift and per-difference tolerances.</summary>
+    public static IReadOnlyList<ThreeWayReconciliationCheckDto> Compare(
+        IReadOnlyList<ThreeWaySourceSnapshotDto> sources, DateTimeOffset cutoffUtc, ThreeWayReconciliationOptions options)
     {
+        var maximumAge = options.MaximumSourceAge;
+        var maximumDrift = options.MaximumSourceDrift;
         if (maximumAge <= TimeSpan.Zero || maximumDrift < TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(maximumAge));
+            throw new ArgumentOutOfRangeException(nameof(options));
         var checks = new List<ThreeWayReconciliationCheckDto>();
         var normalized = new List<ThreeWaySourceSnapshotDto>();
         foreach (var name in new[] { "ledger", "oms", "broker" })
@@ -42,7 +52,7 @@ public static class ThreeWayReconciliationComparer
                     left.Source, right.Source, null, null, 0m, "Blocked", "Source timestamps exceed the declared comparison drift."));
                 complete = false;
             }
-            Add("cash", null, null, complete ? left.Cash : null, complete ? right.Cash : null, 0.01m);
+            Add("cash", null, null, complete ? left.Cash : null, complete ? right.Cash : null, options.CashTolerance);
             var ids = left.Positions.Concat(right.Positions).Where(position => position.SecurityId != Guid.Empty)
                 .Select(position => position.SecurityId).Distinct().Order().ToArray();
             foreach (var id in ids)
@@ -51,12 +61,12 @@ public static class ThreeWayReconciliationComparer
                 var rightPosition = right.Positions.FirstOrDefault(position => position.SecurityId == id);
                 var symbol = leftPosition?.Symbol ?? rightPosition?.Symbol;
                 Add("quantity", id, symbol, complete ? leftPosition?.Quantity ?? 0m : null,
-                    complete ? rightPosition?.Quantity ?? 0m : null, 0m);
+                    complete ? rightPosition?.Quantity ?? 0m : null, options.QuantityTolerance);
                 var comparable = complete &&
                     left.CostBasisConvention == ThreeWayReconciliationOptions.SupportedBasisConvention &&
                     right.CostBasisConvention == left.CostBasisConvention;
                 Add("cost-basis", id, symbol, comparable ? leftPosition is null ? 0m : leftPosition.CostBasis : null,
-                    comparable ? rightPosition is null ? 0m : rightPosition.CostBasis : null, 0.01m);
+                    comparable ? rightPosition is null ? 0m : rightPosition.CostBasis : null, options.CostBasisTolerance);
             }
 
             void Add(string measure, Guid? securityId, string? symbol, decimal? leftAmount, decimal? rightAmount, decimal tolerance)
@@ -81,8 +91,10 @@ public static class ThreeWayReconciliationComparer
         // Fill-level pairing explains the balance checks above: which executions are missing or differ.
         var ledgerSource = normalized[0];
         var brokerSource = normalized[2];
-        checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, fillPriceTolerance, fillFeeTolerance,
+        checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, options.FillPriceTolerance, options.FillFeeTolerance,
             maximumDrift > TimeSpan.Zero ? maximumDrift : TimeSpan.FromMinutes(5)));
+        checks.AddRange(ThreeWayCorporateActionMatcher.Match(ledgerSource, brokerSource, checks,
+            options.CashTolerance, options.CorporateActionDateToleranceDays));
         return checks;
     }
 }

@@ -583,6 +583,65 @@ issues.
 2. `GET /api/sla/metrics` for the trend — a slow decline and a step change have different causes.
 3. Evaluate provider health across all active providers, not just the primary.
 
+## Reconciliation Unbooked Fills
+
+Alert: `MeridianReconciliationUnbookedFills` — severity critical, priority P1.
+
+The latest three-way comparison found a broker fill with no posted Meridian fill. Ledger cash and
+positions for that account are wrong until the fill posts.
+
+**Probable causes:** fill-to-ledger posting stopped or failed; a fill was missed while the broker
+stream was disconnected; the trade was placed directly at the broker.
+
+**Immediate actions**
+
+1. Load the latest comparison (Accounting → three-way comparison, or `GET
+   /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`) and open the
+   `MissingFillInLedger` cases.
+2. Trace each case through its evidence ids: `broker-activity:`, `broker-order:` and `order:`.
+3. Replay the retained fill handoff. Do not hand-post the trade.
+4. Rerun the comparison.
+
+**Resolved when:** the latest comparison has no `MissingFillInLedger` break.
+
+## Reconciliation Degraded
+
+Alert: `MeridianReconciliationDegraded` — severity warning, priority P2.
+
+The latest comparison was blocked, or none completed within 36 hours. Records were not compared, so
+drift would not be detected.
+
+**Probable causes:** broker sync failing or stale; the accounting period rolled over without a
+schedule update; incomplete ledger lot, OMS or currency evidence.
+
+**Immediate actions**
+
+1. Load the latest comparison and read each source's coverage failures.
+2. Check the brokerage sync status and rerun the sync.
+3. Confirm `Reconciliation:ThreeWay:Schedules` names the current accounting period.
+
+**Resolved when:** a new comparison completes without `Blocked` checks.
+
+## Reconciliation Breaks Open
+
+Alert: `MeridianReconciliationBreaksOpen` — severity warning, priority P2.
+
+The ledger, position and broker records disagree beyond tolerance. Unbooked fills and blocked runs
+have their own alerts above.
+
+**Probable causes:** an unbooked corporate action or dividend; a missing broker fee; a fill price,
+quantity or commission difference.
+
+**Immediate actions**
+
+1. Load the latest comparison and group its breaks by classification. One cause usually appears
+   twice: once as a cash or quantity difference and once as the check that explains it.
+2. Follow each case's recommended action and evidence ids. See
+   [Reconciliation Operations](./reconciliation-operations.md#ledger-oms-and-broker-comparison).
+3. Submit any correction through journal approval, then rerun the comparison.
+
+**Resolved when:** the latest comparison has no breaks.
+
 ## Live provider and tolerance changes
 
 Every workstation save reports, per setting, what the running host did with it. The browser
@@ -635,6 +694,7 @@ applies these changes when the file changes, but the UI cannot see that process 
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
 | `MeridianProviderDisconnected` | Provider Platform |
+| `MeridianReconciliationUnbookedFills`, `MeridianReconciliationDegraded`, `MeridianReconciliationBreaksOpen` | Accounting |
 | `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 
 ## Troubleshooting

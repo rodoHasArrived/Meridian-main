@@ -835,7 +835,9 @@ governed disposition, sign-off and close readiness.
 Three-way reconciliation snapshots optionally retain `Fills` (`ThreeWayFillDto`, exact-string
 decimals, with broker activity/order, client order and journal entry ids) and `FillCoverageComplete`.
 Checks optionally retain a `Classification` and `EvidenceIds`. Absent values deserialize as empty or
-null, so receipts retained before fill matching keep their meaning.
+null, so receipts retained before fill matching keep their meaning. `CorporateActions`
+(`ThreeWayCorporateActionDto`) is omitted when null, so earlier source files keep their content hash;
+null means no evidence was captured, not that there were no corporate actions.
 
 Ledger commands add optional `AccountingPostingCommandDto.Actor` and
 `CreateLedgerPeriodRequest.CreatedBy`. Public command boundaries stamp authenticated identities;

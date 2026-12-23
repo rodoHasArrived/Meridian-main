@@ -42,6 +42,17 @@ public static class ThreeWayAdjustmentProposalBuilder
             proposals.Add(new(check.CheckId, "Ready", "Review the independently evidenced missing broker fee; prepare expense/cash draft only.",
                 -fee.Amount, fee.Currency, [fee.TransactionId], proof));
         }
+        // A dividend's tax character and accrual are a person's decision, so this names the entry to
+        // review instead of offering a draft. Only a "Ready" proposal can prepare one.
+        foreach (var check in checks.Where(check => check is { Status: "Break", RightAmount: not null, LeftAmount: null }
+            && check.Measure == ThreeWayCorporateActionMatcher.Measure
+            && check.Classification == ThreeWayCorporateActionClassification.Unbooked))
+        {
+            var receipt = check.RightAmount > 0m;
+            proposals.Add(new(check.CheckId, "ManualReview",
+                $"{check.Explanation} Suggested entry after review: {(receipt ? "debit cash, credit" : "credit cash, debit")} the matching dividend or corporate-action account for {check.Symbol}, through its corporate-action case.",
+                Math.Abs(check.RightAmount.Value), "USD", check.EvidenceIds, string.Empty));
+        }
         return proposals;
     }
 }
