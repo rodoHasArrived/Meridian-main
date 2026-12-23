@@ -364,6 +364,8 @@ export interface ProviderRoutingTrustSnapshot {
   score: number;
   isHealthy: boolean;
   healthStatus: string;
+  /** When the outcome behind healthStatus was observed. Null or absent when health is unknown. */
+  healthCheckedAt?: string | null;
   isProductionReady: boolean;
   isCertificationFresh: boolean;
   signals: string[];

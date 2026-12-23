@@ -252,7 +252,162 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         host.GetRequiredService<IConnectionBrokerageSyncSource>().Supports("ibkr").Should().BeFalse();
     }
 
+    // ---- Connection health ----
+
+    [Fact]
+    public async Task FailedSync_ImpairsThatConnectionAlone_WithTheFailureKindAndTime()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"), Alpaca("unused", "PA-3"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var first = await LinkAsync(host, "fund-1", "PA-1");
+        var second = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, first);
+        await SyncAsync(host, second);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        var before = DateTimeOffset.UtcNow;
+        await SyncAsync(host, second);
+
+        var failed = await HealthAsync(host, "fund-2");
+        (failed.IsHealthy, failed.Status).Should().Be((false, "impaired: last sync failed (Unauthorized)"));
+        failed.CheckedAt.Should().BeOnOrAfter(before);
+        (await HealthAsync(host, "fund-1")).IsHealthy.Should().BeTrue();
+        (await HealthAsync(host, "fund-1")).IsKnown.Should().BeTrue();
+        (await HealthAsync(host, "unused")).IsKnown.Should().BeFalse("nothing has been read with that login");
+
+        // The trust read a client sees, from a host that starts later on the same files.
+        var store = host.GetRequiredService<ConfigStore>();
+        var trust = await new ProviderTrustScoringService(store,
+                new DefaultProviderConnectionHealthSource(store, new ProviderConnectionOutcomeStore(store)))
+            .GetTrustSnapshotsForTenantAsync(Tenant);
+        trust.Where(snapshot => !snapshot.IsHealthy).Should().ContainSingle().Which.Should().Match<Meridian.Contracts.Api.ProviderTrustSnapshotDto>(
+            snapshot => snapshot.ConnectionId == "fund-2" && snapshot.HealthStatus == failed.Status && snapshot.HealthCheckedAt == failed.CheckedAt);
+        trust.Single(snapshot => snapshot.ConnectionId == "unused").HealthCheckedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FailedSync_IsClearedByALaterSync_NotByATestOrDiscovery()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("impaired: last sync failed (CredentialMissing)");
+
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await RecordTestAsync(host, "fund-2", "PA-2", success: true);
+        await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("impaired: last sync failed (CredentialMissing)");
+
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+    }
+
+    [Fact]
+    public async Task FailedTestOrDiscovery_ImpairsTheConnection_UntilASyncSucceeds()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await LinkAsync(host, "fund-1", "PA-1");
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+
+        await RecordTestAsync(host, "fund-2", "PA-2", success: false);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("impaired: last test failed");
+
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("impaired: last discovery failed (Unavailable)");
+        (await HealthAsync(host, "fund-1")).Status.Should().Be("healthy: last discovery succeeded");
+
+        _broker.Accounts["key-fund-2"] = ("PA-2", 200m);
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).IsHealthy.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RefusedOrDiscardedReads_SayNothingAboutTheConnection()
+    {
+        var connection = Alpaca("fund-2", "PA-2");
+        await using var host = await HostAsync(null, connection);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+
+        await Sync(host).RunSyncAsync(account, passportTenantId: "tenant-b");
+        await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, "tenant-b");
+        _broker.OnPositions = () => ChangeAsync(host, connection with { Enabled = false });
+        await SyncAsync(host, account);
+
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Outcome_IsNotCarriedToAnotherOwnerOfTheConnectionId()
+    {
+        var connection = Alpaca("fund-2", "PA-2");
+        await using var host = await HostAsync(null, connection);
+        await SyncAsync(host, await LinkAsync(host, "fund-2", "PA-2"));
+        (await HealthAsync(host, "fund-2")).IsHealthy.Should().BeFalse();
+
+        await ChangeAsync(host, connection with { TenantId = "tenant-b" });
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse();
+        await ChangeAsync(host, connection with { ExternalAccountId = "PA-9" });
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FailedSync_BlocksThatConnectionOnly_WhereThePolicyForbidsFailover()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, account);
+        var store = host.GetRequiredService<ConfigStore>();
+        var source = host.GetRequiredService<IProviderConnectionHealthSource>();
+
+        foreach (var (id, routed) in new[] { ("fund-1", true), ("fund-2", false) })
+        {
+            await store.UpdateRequiredAsync(config => (config with
+            {
+                ProviderConnections = config.ProviderConnections! with
+                {
+                    Bindings = [new ProviderBindingConfig("balances", ProviderCapabilityKind.AccountBalances, id,
+                        SafetyModeOverride: ProviderSafetyMode.NoAutomaticFailover)]
+                }
+            }, true));
+            var result = await new ProviderRoutingService(store, source, NSubstitute.Substitute.For<IProviderFamilyCatalogService>())
+                .RouteForTenantAsync(new ProviderRouteContext(ProviderCapabilityKind.AccountBalances), Tenant);
+            result.IsSuccess.Should().Be(routed, string.Join("; ", result.SkippedCandidates.Append(result.PolicyGate)));
+        }
+    }
+
+    [Fact]
+    public async Task DamagedOutcomeFile_ReadsAsUnknown_AndTheNextSyncReplacesIt()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, account);
+        await File.WriteAllTextAsync(Path.Combine(_root, "_status", "connection-outcomes.json"), "[{");
+
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse();
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+    }
+
     // ---- Helpers ----
+
+    private static Task<ProviderConnectionHealthSnapshot> HealthAsync(IServiceProvider host, string connectionId)
+        => host.GetRequiredService<IProviderConnectionHealthSource>().GetConnectionHealthAsync(connectionId, "alpaca").AsTask();
+
+    private static async Task RecordTestAsync(IServiceProvider host, string connectionId, string account, bool success)
+    {
+        var vault = host.GetRequiredService<IScopedProviderCredentialStore>();
+        var scope = new ProviderCredentialScope(Tenant, connectionId, account, "paper");
+        await vault.RecordScopedVerificationAsync(new ProviderCredentialVerificationUpdate("alpaca", success,
+            success ? null : "Synthetic failure.", VerifiedAt: DateTimeOffset.UtcNow)
+        { ExpectedCredentialGeneration = (await vault.ReadScopedAsync("alpaca", scope))!.CredentialGeneration }, scope);
+    }
 
     private static Task<IReadOnlySet<Guid>> Allow(IReadOnlyCollection<Guid> accounts, CancellationToken ct)
         => Task.FromResult<IReadOnlySet<Guid>>(accounts.ToHashSet());
@@ -313,6 +468,8 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             NullLogger<AlpacaBrokerageGateway>.Instance, credentials: new(HostKey, "synthetic-secret", "paper", true)));
         services.AddHostedBrokerageGateways();
         services.AddSingleton(new BrokeragePortfolioSyncOptions(Path.Combine(_root, "sync"), TimeSpan.FromHours(1), "alpaca"));
+        services.AddSingleton<ProviderConnectionOutcomeStore>();
+        services.AddSingleton<IProviderConnectionHealthSource, DefaultProviderConnectionHealthSource>();
         services.AddSingleton<BrokeragePortfolioSyncService>();
         return services.BuildServiceProvider();
     }
