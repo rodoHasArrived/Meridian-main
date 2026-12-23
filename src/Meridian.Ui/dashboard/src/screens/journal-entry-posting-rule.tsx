@@ -5,6 +5,7 @@ import { PanelReload } from "@/components/ui/panel-reload";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getPostedJournalRule } from "@/lib/api/posting-rule-evidence.api";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { PostingRuleActivationBanner } from "@/screens/posting-rule-activation";
 import type { PostedJournalRuleComparison, PostedJournalRuleLineage, PostedJournalRuleLineageState } from "@/types/posting-rule-evidence";
 
@@ -84,9 +85,9 @@ export function JournalEntryPostingRule({ ledgerBookId, periodId, journalEntryId
             ) : null}
             <TechnicalDetails label="Rule evidence">
               <dl className="grid gap-2 break-all text-xs text-muted-foreground">
-                <div><dt className="font-semibold">Rule</dt><dd className="font-mono">{result.ruleId ?? "Not recorded"}</dd></div>
-                <div><dt className="font-semibold">Definition read from</dt><dd className="font-mono">{result.ruleConfigurationVersion ?? (result.rule ? "This journal" : "Not available")}</dd></div>
-                <div><dt className="font-semibold">Definition digest at posting</dt><dd className="font-mono">{result.evidence?.ruleDefinitionDigest ?? "Not recorded"}</dd></div>
+                <div><dt className="font-semibold">Rule</dt><dd className="font-mono">{result.ruleId ?? VALUE_STATE_LABELS.unavailable}</dd></div>
+                <div><dt className="font-semibold">Definition read from</dt><dd className="font-mono">{result.ruleConfigurationVersion ?? (result.rule ? "This journal" : VALUE_STATE_LABELS.unavailable)}</dd></div>
+                <div><dt className="font-semibold">Definition digest at posting</dt><dd className="font-mono">{result.evidence?.ruleDefinitionDigest ?? VALUE_STATE_LABELS.unavailable}</dd></div>
               </dl>
             </TechnicalDetails>
           </>
