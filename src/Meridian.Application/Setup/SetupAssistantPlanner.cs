@@ -676,7 +676,7 @@ public static class SetupAssistantPlanner
                     ? "Where the bars came from was not determined."
                     : $"Sources seen: {string.Join(", ", history.BarSources)}.";
                 var refused = history.UnreplayableSymbols is { Count: > 0 } mixed
-                    ? $" A backtest over {string.Join(", ", mixed)} fails, because it would also read files a scheduled backfill stored in a form backtests cannot read."
+                    ? $" A backtest over {string.Join(", ", mixed)} finds no bars: it reads only the instrument's own folder, and those bars are stored elsewhere."
                     : string.Empty;
                 return (SetupPrerequisiteStatus.Satisfied,
                     $"Daily bars are stored for {count} ({string.Join(", ", history.ExampleSymbols)}{more}). {origin}{refused} A backtest is still refused when no stored bars cover its own instruments and dates.",
@@ -685,7 +685,7 @@ public static class SetupAssistantPlanner
             case SetupPriceHistoryState.OtherMarketDataOnly:
                 return (SetupPrerequisiteStatus.ConfiguredUnverified,
                     history.UnreplayableSymbols is { Count: > 0 } unreadable
-                        ? $"Bars are stored for {string.Join(", ", unreadable)}, but a backtest over them fails: it would read files a scheduled backfill stored in a form backtests cannot read."
+                        ? $"Daily bars are stored for {string.Join(", ", unreadable)}, but a backtest finds none: it reads only the instrument's own folder, and those bars are stored elsewhere."
                         : "Market data files are stored, but no daily bars. Strategy Builder backtests read daily bars.",
                     PriceHistoryRemediation(history));
 
