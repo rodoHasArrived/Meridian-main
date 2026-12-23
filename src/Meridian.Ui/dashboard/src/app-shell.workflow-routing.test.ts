@@ -48,6 +48,12 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(workItem({ kind: "DiscoveryMembershipChange" }))).toBe("Review discovery screen");
   });
 
+  it("opens a changed bond study in Security Master's saved studies", () => {
+    const item = workItem({ kind: "DiscoveryMembershipChange", workspace: "Accounting", targetRoute: "/api/reference-data/bonds/opportunities/studies" });
+    expect(routeForOperatorWorkItem(item)).toBe("/accounting/security-master#saved-bond-studies");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Review bond study");
+  });
+
   it("opens a run that needs a reviewer in its detail, and the queue itself when the item names no run", () => {
     const named = workItem({ kind: "StrategyRunReview", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/reviews" });
     expect(routeForOperatorWorkItem(named)).toBe("/strategy/promotions?runId=paper-1");

@@ -65,8 +65,8 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 2 | Attribute the bad-day loss to holdings and days | Risk reviewer | S | **Built** |
 | 3 | Test whether the loss depends on the provider | Data steward | S | **Built** |
 | 4 | Try a trade's effect on losses from the order ticket | Trader | S | **Built** |
-| 5 | Show limit headroom across strategies and rules (`SOG-G2`) | Risk reviewer | M | Now |
-| 6 | Give desktop the loss study over the same route | Desktop user | M | Now |
+| 5 | Show limit headroom across rules (`SOG-G2`) | Risk reviewer | M | Built 2026-12-22, per rule and symbol; per strategy is open |
+| 6 | Give desktop the loss study over the same route | Desktop user | M | Built 2026-12-22 |
 | 7 | Accept split-adjusted bars in discovery and readiness | Researcher | M | Now; needs a policy decision |
 | 8 | Keep a loss study with its inputs, then compare two dates | Risk reviewer | M | Next |
 | 9 | Compare realized daily P&L with the study's loss figure | Risk reviewer | M | Next; needs 8 |
@@ -77,7 +77,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 14 | Use a reconciled price in order collars (`SOG-O4`) | Trader | M | Next; governed |
 | 15 | Pause strategy entries on degraded data (`SOG-G1`) | Strategy operator | M | Later; governed |
 | 16 | Journal every risk decision for search (`SOG-G3`) | Reviewer | M | Next |
-| 17 | Host the alert evaluation loop (`DEP-2`) | Operator | M | Now |
+| 17 | Host the alert evaluation loop (`DEP-2`) | Operator | M | Built 2026-12-22 |
 | 18 | Re-check a gap after its backfill (`DEP-9`) | Data steward | S | Now |
 | 19 | Feed the capital ladder from commitments (`CAP-1`) | Treasurer | M | Next |
 | 20 | Retain a close evidence certificate (`DEP-7`) | Accountant | M | Next, after #4382 |

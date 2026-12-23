@@ -28,6 +28,7 @@ import { SettingsNotificationsSection } from "@/screens/settings-screen.notifica
 import { SettingsAlpacaSection, SettingsRobinhoodSection } from "@/screens/settings-screen.brokerage-sections";
 import { SettingsDiagnosticsSection } from "@/screens/settings-screen.diagnostics-section";
 import { DiagnosticBundlePanel } from "@/screens/settings-diagnostic-bundle-panel";
+import { ServiceObjectivesPanel } from "@/screens/settings-service-objectives-panel";
 import { SettingsBackendCapabilitySection, SettingsRuntimeCapabilitiesSection } from "@/screens/settings-screen.capability-sections";
 import { createAssetProfileDraftState, type ApprovalPolicyRuleState, type AssetProfileDraftState, type CloseCalendarItemState, type LedgerMappingAssignmentState, type RolePermissionProfileState, type ScopedAccessAssignmentState } from "@/screens/settings-screen.section-state";
 import { SettingsScopedAccessSection, useSettingsScopedAccessSectionState } from "@/screens/settings-screen.scoped-access-section";
@@ -747,6 +748,7 @@ function SettingsScreenContent({
       {showDiagnosticsSection ? (
       <SettingsDiagnosticsSection vm={vm} overview={overview} recentEventsVm={recentEventsVm} showAdvancedDiagnosticsSection={showAdvancedDiagnosticsSection} visibleDiagnosticLinks={visibleDiagnosticLinks} />
       ) : null}
+      {showDiagnosticsSection ? <ServiceObjectivesPanel /> : null}
       {showDiagnosticsSection ? <DiagnosticBundlePanel /> : null}
       {showAdvancedDiagnosticsSection ? <SettingsEffectiveConfigurationSection /> : null}
       {showBacktestCostsSection ? <SettingsCostAndFillPresetsSection /> : null}

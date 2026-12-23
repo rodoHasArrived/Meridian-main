@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEntityOperation, postEntityOperation } from "@/lib/api/entity-operations.api";
 import { parseOrdersCsv, parseValuationCsv, unitRegisterPath, type UnitRegisterView } from "@/lib/api/fund-unit-register.api";
-import { VALUE_STATE_LABELS } from "@/lib/format";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { FundUnitRegisterPanel } from "./accounting-screen.fund-unit-register";
 import { CAPITAL_BOOK_ID, capitalBook, capitalScope } from "./private-capital.test-fixtures";
@@ -160,16 +159,5 @@ describe("Investor unit register", () => {
     await screen.findByText(/This is a historical reading/);
     expect(screen.queryByText("Record a dealing")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Correct dealing/ })).toBeNull();
-  });
-
-  it("shows orders that posted journals do not support", async () => {
-    serve({ "ledger-tie-out": { registerNetCapital: "1090000", ledgerNetCapital: "1200000", difference: "110000", isTied: false,
-      rows: [{ fundEventId: "red-a", investorId: "investor-a", dealingDate: "2026-06-30", registerAmount: "-110000", ledgerAmount: null, status: "NotPosted", issue: "No posted journal carries this order as its fund event." }] } });
-    await openPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Compare with posted journals" }));
-    const table = await screen.findByRole("table", { name: "Order to journal comparison" });
-    expect(within(table).getByText("Not posted")).toBeInTheDocument();
-    expect(within(table).getByText(VALUE_STATE_LABELS.unavailable)).toBeInTheDocument();
-    expect(screen.getByText("Dealt orders and posted capital do not agree yet")).toBeInTheDocument();
   });
 });

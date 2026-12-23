@@ -3,8 +3,8 @@
 **Owner:** Accounting and Ledger
 
 Use the investor unit register to keep who owns a share class, the price each investor dealt at, and
-what each investor earned in a period. It replaces a spreadsheet of units. It posts no journal, pays
-no one and publishes no statement.
+what each investor earned in a period. It replaces a spreadsheet of units. It drafts journals for
+approval but posts none itself, pays no one and publishes no statement.
 
 Open **Accounting → Capital accounts → Investor unit register**. You need an entity-owned ledger book
 and the same permission as capital calls. Fund, legal entity and currency come from the book.
@@ -30,9 +30,53 @@ Record activity in date order. To change the past, use **Correct** on the approv
 paid in or out. A gain you cannot explain usually means an unpaid redemption or distribution was left
 out of the valuation.
 
-**Compare with posted journals** matches each order to journals whose fund event ID is the order ID.
-Use the order ID as the fund event when you prepare the subscription or redemption journal. The
-comparison covers subscriptions and redemptions. It does not cover distributions.
+**Compare with posted journals** sets each order and each investor's distribution beside the journals
+that carry its fund event. For an order, the fund event is the order ID. For a distribution, it is
+the class and distribution IDs joined by a colon, such as `class-a:dist-1`. The **Unpaid** column
+shows what each investor is still owed, whether or not the payable is posted.
+
+## Post what was approved
+
+1. On a row marked **Not posted**, choose **Prepare journals**. This drafts one journal for each
+   investor in that dealing or distribution. Enter an investor's capital account the first time. After
+   that the posted account is used, and a different one is refused.
+2. Add Evidence Vault references if the activity was recorded without any. The documents must
+   already be accepted.
+3. Submit, approve and post the drafts in **Journal entries**. A different operator approves them.
+
+| Approved activity | Debit | Credit | Date |
+| --- | --- | --- | --- |
+| Subscription | Cash | Investor Capital | Dealing date |
+| Redemption | Investor Capital | Redemption Payable | Dealing date |
+| Distribution | Investor Capital | Fund Distribution Payable | Record date |
+| Payment of either | The payable | Cash | Date paid |
+
+The date must fall in an open accounting period. If an account is missing from the chart, the draft
+says so; add the account, then validate the draft.
+
+Each draft is checked against the register when it is submitted, approved and posted. If the dealing
+was corrected or withdrawn in the meantime, or the draft's amount or date was edited, it cannot go
+further. Reject it and prepare it again. To replace a posted journal, reverse it, post the reversal,
+then prepare the journals again.
+
+## Record a payment
+
+Once the payable is posted, choose **Record payment** on its row. Enter the amount and date the bank
+paid, the bank reference, and accepted bank evidence. This drafts a journal; it does not send money.
+Part payments are allowed. A payment larger than what is owed is refused, counting payments still
+waiting in the journal queue. The same bank reference for the same row is treated as one payment.
+
+## Plan cash
+
+**Plan cash for what this book owes** builds a dated cash plan from every class register and
+commitment in the book. It reads unpaid redemptions and distributions, subscriptions waiting for
+cash, and capital calls that are posted but not received. You enter only the bank balance, its source,
+and how many days after dealing a redemption is paid. That number is your assumption, because the
+register holds no payment terms.
+
+If you leave the bank balance empty, no balance is shown. The cash posted in the book appears beside
+it for comparison and is never used in its place. A payment you have made but not posted still counts
+as owed. The plan is not saved.
 
 ## Correct a mistake
 
@@ -75,4 +119,11 @@ by 1,000. B is unaffected.
 ## Limits
 
 One currency per class. No fees, equalisation, swing pricing, gates, notice periods, transfers
-between investors or reinvestment. It does not track whether a payable was paid.
+between investors or reinvestment.
+
+- Subscription cash that arrives before the dealing date is posted on the dealing date. A liability
+  for money received in advance is not modelled.
+- Bank evidence for a payment is checked for acceptance, not matched to a bank statement line.
+- The comparison ignores distributions posted by the waterfall workflow in the same book.
+- The hard-close unit register preview expects redemptions settled straight to cash. It reports one
+  posted through a payable as unmatched.

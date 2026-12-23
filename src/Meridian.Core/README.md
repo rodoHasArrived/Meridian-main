@@ -70,6 +70,8 @@ their absent values; compatibility aliases marked always ignored remain excluded
 It offers both directory syncs: best-effort `SyncDirectoryAsync` after a committed step, and
 `SyncDirectoryOrThrowAsync` before an acknowledgement or the removal of the only other copy.
 The concrete durable writer stays in Storage and is supplied through application/host composition.
+`IO/ExclusiveFilePublisher.cs` publishes a finished file where the first writer must win. Use it instead
+of `File.Move(..., overwrite: false)`, which on Linux and macOS can let two writers both succeed.
 `IO/ExclusiveFileLock.cs` is the shared cross-process lock-file primitive: the open
 `FileShare.None` handle is the lock, the file is never deleted, only sharing/lock contention is
 retried, and other I/O faults propagate at once. `AcquireAsync` waits with `Task.Delay` and honors

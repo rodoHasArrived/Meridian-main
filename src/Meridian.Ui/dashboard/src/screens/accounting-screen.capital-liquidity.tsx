@@ -144,7 +144,7 @@ const STATUS_TITLE: Record<FundCurrencyLiquidityLadder["status"], string> = {
   Blocked: "ladder blocked: settled cash unavailable"
 };
 
-function CurrencyLadder({ ladder, currency }: { ladder: FundCapitalLiquidityLadder; currency: FundCurrencyLiquidityLadder }) {
+export function CurrencyLadder({ ladder, currency }: { ladder: FundCapitalLiquidityLadder; currency: FundCurrencyLiquidityLadder }) {
   const ccy = currency.currency;
   const shortfall = currency.gaps.find(gap => gap.measure === "contractual");
   return <section className="space-y-3" aria-label={`${ccy} liquidity ladder`}>
