@@ -590,3 +590,105 @@ Scores use the same eight criteria as the previous run.
 | 7 | Capitalized construction interest (13) | 3 / 5 / 3 / 4 / 3 / 2 / 3 / 3 |
 
 **Next batch:** reopen a saved definition in the browser form, then event fees on draws and cancellations.
+
+## Run at baseline `82e7c596` (2026-12-22): floating and commitment amendments, event fees and reopening definitions
+
+**Decision.** Let a recorded amendment change a floating spread or cancel undrawn commitment, charge fees on draws and cancellations, and reopen a saved definition in the browser form. The previous run recommended the last two. The first had been deferred twice because the engine had no dated spread step or commitment reduction. Both now exist, so an amendment only appends one. No calculation path was added.
+
+**Active work considered.** None of the 14 open PRs edits `src/Meridian.Contracts/CashFlows/` or the arrangement components. #4600 and #4602 are the nearest: they cover asset-liability imports and bond screening.
+
+**Architecture check.** A separate revision engine for floating loans was rejected, because the definition already states dated spreads and reductions. One event-fee component serves both triggers. A generic trigger language was rejected, because only two dated events exist. For reopening, a hand-kept list of supported fields was rejected. The form's own output is compared with the file instead, so a future term the form lacks is reported without anyone updating a list.
+
+**Scenario findings that shaped the batch.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A floating loan is repriced | Refused; its recorded history could not be calculated at all | Spread amendment, as-of date and pinned curves |
+| A repricing is agreed after some rates are known | The history always started at origination, so later fixings were ignored | An as-of date up to the effective date |
+| The as-of date hides a payment the amendment changes | Not possible before | Refuse, rather than report only part of the change |
+| A repricing precedes a scheduled margin step-up | Whether the step-up survives is not stated | Refuse |
+| A revision is refused because its new terms cannot be calculated | The history said only that it could not be calculated | Report the reason, for example a mid-period date |
+| A borrower cancels commitment with a break fee | Cancellation was a new definition and the fee was not representable | Cancellation amendment and a per-cancellation fee |
+| Commitment expires undrawn | Could be mistaken for a cancellation | No fee, and a note saying so |
+| A saved loan needs one change | Every term had to be typed again | Reopen in the form |
+| A saved definition holds a term the form lacks | Reopening could have lost it silently | Leave the form alone, name the term and offer to calculate the file as saved |
+| Existing saved evidence is replayed | New wording could have changed its bytes | Six packets exported by the baseline and new builds are byte-identical |
+
+### Component capability matrix (changes this run)
+
+| Component | Representation | Validation | Cash flows | Comparison | Ladder | Evidence replay | Recorded history | Fair value / accounting | Browser authoring |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Floating spread amendment | Demonstrated | Demonstrated | Demonstrated | Partial (shared path) | Partial (shared path) | Partial (shared path) | Demonstrated | Unsupported (stated) | Demonstrated |
+| Commitment cancellation amendment | Demonstrated | Demonstrated | Demonstrated | Partial (shared path) | Partial (shared path) | Partial (shared path) | Demonstrated | Unsupported (stated) | Demonstrated |
+| Fee per draw or cancellation | Demonstrated | Demonstrated | Demonstrated | Demonstrated (annual cost) | Demonstrated | Demonstrated | Demonstrated | Unsupported (stated) | Demonstrated (percent only) |
+| Reopened definition | n/a | Demonstrated | n/a | n/a | n/a | n/a | n/a | n/a | Demonstrated |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Reprice a floating loan (lenders, borrowers) | Spread amendment as a dated step | Selected |
+| 2 | Reconstruct a floating loan's recorded terms (credit reviewers) | Curve pins and an as-of date on the history | Selected with 1 |
+| 3 | Preview cancelling undrawn commitment (borrowers, treasury) | Cancellation amendment as a dated reduction | Selected |
+| 4 | Name why a revision was refused (reviewers) | Report the amended terms' own reasons | Selected with 1 |
+| 5 | Charge a fee on each draw (lenders) | Percent or fixed amount per draw | Selected |
+| 6 | Charge a fee on cancelled commitment (lenders) | The same component with another trigger | Selected with 5 |
+| 7 | Reopen a saved definition for editing (loan structurers) | Accept only an exact rebuild | Selected |
+| 8 | Calculate a file the form cannot edit (reviewers) | Preview the saved terms unchanged | Selected with 7 |
+| 9 | Enter several fixings and spread steps (floating-rate analysts) | Repeating rows | Selected with 7 |
+| 10 | Amend a fee, floor or cap (lenders) | Dated bound or fee change at a period start | Added in the second part of this run |
+| 11 | Retain a recorded history in evidence (auditors) | Revisions in a packet version | Next |
+| 12 | Save the terms in force from a history (credit reviewers) | Exact-decimal download of the amended definition | Next: small |
+| 13 | Edit dated rate revisions in the form (loan structurers) | Rows like the spread steps | Next: small |
+| 14 | Author calendars in the browser (operators) | Picker over installed calendars | Deferred: needs a calendar list route |
+| 15 | Amend the maturity of an amortizing loan (borrowers) | A stated recast election | Added in the second part of this run |
+| 16 | Adjust the margin to an observed ratio (lenders) | Spread chosen by a covenant value | Deferred: observation source not owned |
+| 17 | Withhold a fee from an advance (borrowers) | Net funding election | Deferred: contract term absent |
+| 18 | Capitalize interest during construction (project finance) | Interest funded from the commitment | Deferred: circularity rule not stated |
+| 19 | Re-borrow repaid principal (corporate borrowers) | Revolving availability | Deferred: Lending owns facility state |
+| 20 | Compare actual loan amendments with a preview (servicing) | Read-only match against servicing events | Deferred: servicing history mapping |
+| 21 | Overlay hypothetical obligations on treasury cash (treasury) | Tagged lines in a scenario | Added in the second part of this run |
+| 22 | Report the accounting questions an amendment raises (controllers) | Missing policy list, no journals | Deferred: accounting owner |
+| 23 | Desktop parity (desktop users) | WPF view over the same routes | Deferred: W8-WPF-PARITY-001 |
+
+### Ranking
+
+Scores use the same eight criteria as the previous runs.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Floating spread amendments with recorded history (1, 2, 4) | 5 / 5 / 5 / 5 / 5 / 4 / 5 / 5 |
+| 2 | Reopen saved definitions (7–9) | 5 / 5 / 4 / 4 / 4 / 4 / 5 / 5 |
+| 3 | Commitment cancellation amendment (3) | 5 / 4 / 4 / 5 / 5 / 5 / 5 / 5 |
+| 4 | Event fees (5, 6) | 5 / 4 / 4 / 4 / 5 / 5 / 5 / 5 |
+| 5 | Recorded history in evidence (11, 12) | 5 / 4 / 4 / 5 / 4 / 3 / 4 / 4 |
+| 6 | Dated floor, cap and fee amendments (10) | 4 / 4 / 4 / 4 / 4 / 3 / 4 / 4 |
+
+**Engineering economics.** Each new amendment kind is about ten lines that append an existing dated term. A new event-fee trigger is one case that lists its dated movements.
+
+**Next batch:** retain a recorded history in evidence and let the terms in force be saved, then dated floor and cap changes.
+
+### Second part of this run: remaining amendments, and value, risk, treasury and accounting
+
+The owner asked for the items listed above as unsupported. They were built on existing owners, not on new engines.
+
+| Need | Existing owner reused | What was added |
+| --- | --- | --- |
+| Fee, floor and cap amendments | Accrual schedule and rate bounds in the shared engine | Dated steps, omitted from JSON when absent |
+| Maturity changes on amortizing loans | Builder schedules and engine level payments | A required choice: keep, recast or list the installments |
+| Fair value | Pinned discount curves (`SecurityCurveRules`) | Discounting with a stated credit spread; missing option value is named |
+| Risk | Shift, duration and key-rate methods (`AlmEconomics`) | Full revaluation and totals by currency |
+| Treasury forecast | Retained account cash forecasts | A read-only overlay |
+| Accounting | Registered loan account roles | An amortized-cost preview under stated elections; nothing is posted |
+
+Three choices were left to the caller because no agreement or policy settles them here: how remaining principal is repaid, which credit spread applies, and how each fee is recognized.
+
+| Component | Validation | Calculation | Browser | Limits |
+| --- | --- | --- | --- | --- |
+| Fee, floor and cap amendments | Demonstrated | Demonstrated | Demonstrated | From an accrual start; no new fee |
+| Amortizing maturity amendment | Demonstrated | Demonstrated | Demonstrated | From a payment date |
+| Discounted value and sensitivity | Demonstrated | Demonstrated | Demonstrated | Partial when options or undrawn amounts exist |
+| Forecast overlay | Demonstrated | Demonstrated | Demonstrated | Currencies the account already forecasts |
+| Amortized cost | Demonstrated | Demonstrated for fixed-rate loans | Demonstrated | No posting, impairment or modification test |
+
+**Next batch (replaces the one above):** month-end accruals and a modification test for the accounting preview, then keeping recorded histories and valuations in evidence.

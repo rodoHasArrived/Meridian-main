@@ -97,6 +97,8 @@ export * from "./types/financial-arrangement-obligations.types";
 export * from "./types/financial-arrangement-break-even.types";
 export * from "./types/financial-arrangement-sensitivity.types";
 export * from "./types/financial-arrangement-revisions.types";
+export * from "./types/financial-arrangement-financials.types";
+export * from "./types/financial-arrangement-overlay.types";
 export * from "./types/provider-ownership.types";
 export * from "./types/private-capital";
 export * from "./types/private-capital.types";
