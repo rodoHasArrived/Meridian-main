@@ -57,6 +57,8 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
     // GetDailyBarsAsync / GetAdjustedDailyBarsAsync and GetIntradayBarsAsync use the same value. [P1]
     private static readonly TimeSpan PacingViolationCooldown = TimeSpan.FromSeconds(30);
 
+    internal int? ConnectionClientId => _connectionManager.ClientId;
+
     public int Priority => _priority;
     public TimeSpan RateLimitDelay => TimeSpan.FromSeconds(IBApiLimits.MinSecondsBetweenIdenticalRequests);
     public int MaxRequestsPerWindow => IBApiLimits.MaxHistoricalRequestsPer10Min;
@@ -595,6 +597,8 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider
 {
     private static readonly Serilog.ILogger _log = LoggingSetup.ForContext<IBHistoricalDataProvider>();
 
+    internal int? ConnectionClientId { get; }
+
     public IBHistoricalDataProvider() { }
 
     public IBHistoricalDataProvider(
@@ -602,6 +606,7 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider
         int priority = 10,
         Serilog.ILogger? log = null)
     {
+        ConnectionClientId = connectionManager?.ClientId;
         if (log is not null)
             _ = log;
     }
