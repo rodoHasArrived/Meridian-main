@@ -363,7 +363,9 @@ public sealed class SecurityCreationGovernanceTests
                 .FirstOrDefault(p => p.Identifiers.Any(i =>
                     i.Kind == kind
                     && SecurityIdentifierNormalizer.NormalizeValue(i.Kind, i.Value) == normalizedValue
-                    && SecurityIdentifierNormalizer.NormalizeProvider(i.Provider) == normalizedProvider
+                    // As in the store: provider is identity only for provider-scoped kinds.
+                    && (!SecurityIdentifierNormalizer.IsProviderScoped(kind)
+                        || SecurityIdentifierNormalizer.NormalizeProvider(i.Provider) == normalizedProvider)
                     && i.ValidFrom <= asOf
                     && (i.ValidTo is null || i.ValidTo > asOf)));
         }
