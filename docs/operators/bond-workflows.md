@@ -33,6 +33,7 @@ posting a journal or executing a payment.
 | Assemble account income | `POST /bond-income/preview` |
 | Read/retain collection evidence | `GET /bond-monitoring`, `POST /bond-monitoring` |
 | Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
+| Compare screened bonds with accepted holdings | `POST /bond-holdings/overlap` |
 | Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
 | Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
 | Test/list/read portfolio alternatives | `POST /asset-liability-alternatives`, `GET /asset-liability-alternatives`, `GET /asset-liability-alternatives/{runId}` |
@@ -44,7 +45,8 @@ posting a journal or executing a payment.
 Reference routes under `/api/reference-data/bonds` include `POST /screen`,
 `POST /{securityId}/workflow`, `POST /comparisons/preview`, `POST /opportunities/screen`,
 `GET`/`POST /opportunities/studies`, `GET /opportunities/studies/{studyId}`,
-`POST /opportunities/studies/{studyId}/recheck`, `GET /connection-readiness` and
+`POST /opportunities/studies/{studyId}/recheck`, `GET`/`POST /opportunities/studies/{studyId}/monitor`,
+`POST /opportunities/studies/{studyId}/monitor/review`, `GET /connection-readiness` and
 `GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
 `POST /fred-observations/import` performs the reviewed typed intake below, and
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
@@ -210,6 +212,41 @@ to manage strategies or modify the Security Master. A study is never rewritten. 
 criteria** runs them at a later date and lists bonds that now qualify, no longer qualify, or can no longer
 be judged, each with its figures and quotes before and after. A bond that lost its quote is listed as
 unjudged, not as failing. Nothing here places an order, changes a holding or selects a valuation price.
+
+#### Recheck a study every weekday
+
+Open a saved study and choose **Recheck every weekday**. The server repeats its criteria once a day for the
+last completed weekday, using what is known at that moment.
+
+- **Settlement** keeps the study's lag in weekdays: a T+2 study stays two weekdays out over a weekend.
+  Market holidays are not known, so a holiday can leave bonds unjudged for a day.
+- **Each change is reported once.** Bonds are compared with their last judged standing. A bond that loses its
+  quote is reported once as no longer judged. If it is quoted again and fails, that is then reported.
+- **Review.** A change or a failed run adds one item per study to the operator inbox for people who may view
+  the Security Master in the same company. **Mark reviewed** clears it. Later runs stay unreviewed.
+- **Failures** are recorded with their reason, once a day, and do not stop other studies. A damaged schedule
+  file is reported in the inbox and not run.
+- Turning a schedule on or off, and marking it reviewed, need permission to manage strategies or modify the
+  Security Master. The saved study never changes. The last 30 runs are kept.
+
+#### Check against an account's holdings
+
+**Check against an account's holdings** compares every screened bond with the account's accepted holdings at
+the screen's own dates. It needs ledger read access to that account and book. For each bond it shows the face
+held, other bonds held from the same issuer, and the issuer's share of the account's bond face in that currency.
+
+- Shares use gross current face, so a short position adds to exposure. They exclude any purchase, and nothing
+  is converted between currencies.
+- The share is not available when a holding in that currency has no recorded issuer or cannot be identified as
+  a bond, because it would be understated.
+- Issuers match on the exact recorded name. Affiliates and renamed issuers are not combined.
+- No accepted snapshot is reported as unknown, never as holding nothing. Older holdings show their date.
+- The optional limit only flags. It does not block, reserve or approve anything.
+
+#### Desktop
+
+**Accounting → Bond opportunities** on the desktop uses the same routes for screening, studies, schedules and
+holdings. Inbox items for bond studies open it. The side-by-side bond comparison remains in the browser.
 
 ### Call protection and quote evidence
 

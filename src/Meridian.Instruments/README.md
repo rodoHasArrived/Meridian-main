@@ -107,9 +107,11 @@ obligation's exact model evidence. Screening drops expired verified European/Ber
 continuous, ambiguous and unresolved calendar-adjusted rights remain conservative or unverified.
 `BondOpportunityService` joins `BondScreeningService` to retained quotes and `BondWorkflowService`, so
 matching bonds can be filtered and ordered on yield, spread and duration. It calculates nothing itself and
-never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`. See
-[priced bond screens](../../docs/operators/bond-workflows.md#price-and-order-matching-bonds) and
-`BondOpportunityEndpointsTests`.
+never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`.
+`BondOpportunityMonitorService` rechecks scheduled studies each weekday as the tenant that owns them, and
+`BondHoldingsOverlapService` relates screened bonds to one account's accepted holdings. See
+[priced bond screens](../../docs/operators/bond-workflows.md#price-and-order-matching-bonds) `BondOpportunityEndpointsTests` and
+`BondHoldingsOverlapServiceTests`.
 
 See [bond operations and limits](../../docs/operators/bond-workflows.md).
 

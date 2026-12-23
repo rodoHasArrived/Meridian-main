@@ -94,7 +94,14 @@ study store, synthetic bonds, and yields solved by hand from one or two cash flo
 The journey test screens, saves, restarts, rechecks with one bond joining, one leaving and one losing its
 quote, reopens the study unchanged, and prices the shortlist in the existing comparison on the same quotes.
 
+## Follow-up delivered (2026-12-23)
+
+Items 6, 7 and 8 were then built on the same branch: overlap with an account's accepted holdings, weekday
+rechecks that report to the operator inbox, and the desktop page. Tests are in
+`BondHoldingsOverlapServiceTests`, `BondOpportunityEndpointsTests` (`.Monitor.cs`),
+`WorkstationEndpointsTests.BondHoldingsOverlap` and `BondOpportunityViewModelTests`.
+
 ## Recommended next batch
 
-Issuer overlap with accepted account holdings (6) and a scheduled recheck in the operator inbox (7), then
-WPF parity (8) on a Windows host.
+Carry and roll-down over a chosen horizon (12), then inflation-linked bonds (13), which first need the
+real or nominal basis retained with each quote. A desktop bond comparison would complete the hand-off there.
