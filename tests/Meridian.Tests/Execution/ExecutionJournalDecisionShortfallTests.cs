@@ -57,6 +57,28 @@ public sealed class ExecutionJournalDecisionShortfallTests
     }
 
     [Fact]
+    public async Task JournalOrder_KeepsItsStrategyDecisionAcrossAReload_AndLeavesOthersUnattributed()
+    {
+        var root = Root();
+        var decision = StrategyDecision.Create("run-1", Guid.NewGuid(), 3, StrategyDecisionTriggers.Quote, At) with
+        {
+            TriggerSymbol = "SPY",
+            Data = new StrategyDecisionData("synthetic", 41, new string('a', 64))
+        };
+        await using (var journal = new ExecutionJournal(root))
+        {
+            await journal.AppendAsync(new(1, "dispatch:decided", Scope, Account, "decided", "Dispatch", At,
+                Request: new() { ClientOrderId = "decided", FundAccountId = Account, Symbol = "SPY", Side = OrderSide.Buy, Type = OrderType.Market, Quantity = 1m, StrategyDecision = decision }));
+            await DispatchAsync(journal, "ticket", OrderSide.Buy, 1m, reference: null, decision: null);
+        }
+
+        await using var reopened = new ExecutionJournal(root);
+        var orders = await reopened.OrdersAsync(Account);
+        orders.Single(order => order.OrderId == "decided").StrategyDecision.Should().Be(decision);
+        orders.Single(order => order.OrderId == "ticket").StrategyDecision.Should().BeNull();
+    }
+
+    [Fact]
     public async Task PartialFillThenCancel_MeasuresOnlyTheFilledQuantityFromTheDecision()
     {
         await using var journal = new ExecutionJournal(Root());

@@ -139,6 +139,31 @@ can be less than the group's `priceShortfall`. Orders dispatched before this fie
 no decision price and read as `no-decision-price`. Unfilled quantity is not priced from the
 decision either: there is no opportunity-cost figure.
 
+#### Which strategy decision placed an order
+
+A strategy run also records, on each order, the call of the strategy that placed it
+(`OrderRequest.StrategyDecision`, set in `LiveStrategyExecutionContext.Decisions.cs`). Every
+order placed in one call carries the same `decisionId`, so both legs of a pair can be found from
+either. It is separate from the decision price: an order in another symbol than the event has no
+decision price but does have a decision.
+
+- `trigger` says what the run was calling the strategy for: `start`, `trade`, `quote`, `bar`,
+  `order-book`, `order-fill`, `order-terminated` or `day-end`.
+- `decisionId` is derived from the run ID, `activationId` and `sequence`. A restarted run keeps
+  its run ID and counts from one again; the activation keeps the two apart.
+- `data` is present for a market event: the provider, its sequence number, and a SHA-256 of the
+  exact observation the strategy was handed. If the stored copy of that observation hashes to
+  another value, what is stored now is not what the strategy saw. Meridian records the hash; it
+  does not yet compare it with stored data.
+
+The execution journal keeps it with the order, order reads return it as `strategyDecision`, the
+scoped paper intent claim keeps `decisionId` and `decisionDataSha256`, and the Orders inspector
+shows it. An order without one reads as unattributed. That covers operator tickets, orders
+retained before this record existed, and orders the strategy placed outside a call the run made
+(including while a run restored as paused is being resumed). Preview and submission refuse a
+ticket that supplies one. Like the decision price it is evidence only: it does not price, size,
+route or admit an order, and approval of a parked order does not compare it.
+
 #### Compare a run with a cost assumption
 
 In **Trading → Orders → Execution quality**, optionally filter by an exact, case-sensitive
