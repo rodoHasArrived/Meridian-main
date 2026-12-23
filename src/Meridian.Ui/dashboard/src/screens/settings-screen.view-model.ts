@@ -1,7 +1,7 @@
 import { formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-screen-counts";
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { resolveKpi } from "@/lib/kpi-registry";
 import {
   connectAlpacaConnection,
@@ -2882,8 +2882,8 @@ export function buildSettingsScreenViewModel(
         },
         { label: "Active runs", value: resolveKpi("system.active-runs", { overview }).value, tone: "default" },
         { label: "Open positions", value: resolveKpi("portfolio.open-positions", { portfolio: payload.portfolio }).value, tone: "default" },
-        { label: "Symbols monitored", value: String(overview.symbolsMonitored), tone: "default" },
-        { label: "Active backfills", value: String(overview.activeBackfills), tone: "muted" },
+        { label: "Symbols monitored", value: formatNumber(overview.symbolsMonitored), tone: "default" },
+        { label: "Active backfills", value: formatNumber(overview.activeBackfills), tone: "muted" },
         { label: "Storage health", value: overview.storageHealth, tone: storageTone(overview.storageHealth) },
         { label: "Last heartbeat", value: systemFreshness.label, tone: systemFreshness.tone }
       ]
@@ -2894,7 +2894,7 @@ export function buildSettingsScreenViewModel(
     ? "warning"
     : statusTone;
   const sysSummary = overview
-    ? `${overview.systemStatus} · ${providerHealth ? `${formatProviderHealth(providerHealth)} healthy` : "provider health unavailable"} · ${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"} · heartbeat ${systemFreshness.status}`
+    ? `${overview.systemStatus} · ${providerHealth ? `${formatProviderHealth(providerHealth)} healthy` : "provider health unavailable"} · ${overview.activeRuns == null ? "active runs not reported" : `${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"}`} · heartbeat ${systemFreshness.status}`
     : "System overview unavailable.";
   const diagnosticSection = buildDiagnosticEndpointSection(payload);
   const backendCapabilitySection = buildBackendCapabilitySection(payload);
