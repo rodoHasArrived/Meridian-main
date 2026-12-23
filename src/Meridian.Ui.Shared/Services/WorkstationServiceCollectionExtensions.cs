@@ -1248,7 +1248,9 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
                 sp.GetService<ContractSecurityMasterQueryService>(),
                 closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
-                revisionWorkflowAuthority: sp.GetService<ISecurityMasterRevisionWorkflowAuthority>()));
+                revisionWorkflowAuthority: sp.GetService<ISecurityMasterRevisionWorkflowAuthority>(),
+                configurationService: sp.GetService<IAccountingConfigurationService>(),
+                tenancyRegistry: sp.GetService<IFundProfileTenancyRegistry>()));
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();

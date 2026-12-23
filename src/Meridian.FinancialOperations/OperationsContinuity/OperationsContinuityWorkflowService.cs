@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -156,7 +157,9 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
         IOperationsContinuityTransactionalCommitStore? transactionalCommitStore = null,
         ISecurityMasterQueryService? securityMasterQueryService = null,
         IClosePublicationReadinessGuard? closeReadinessGuard = null,
-        ISecurityMasterRevisionWorkflowAuthority? revisionWorkflowAuthority = null)
+        ISecurityMasterRevisionWorkflowAuthority? revisionWorkflowAuthority = null,
+        IAccountingConfigurationService? configurationService = null,
+        IFundProfileTenancyRegistry? tenancyRegistry = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _auditStore = auditStore ?? throw new ArgumentNullException(nameof(auditStore));
@@ -174,7 +177,8 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             (repository is InMemoryOperationsContinuityRepository inMemoryRepository
                 ? new InMemoryOperationsContinuityTransitionCommitStore(inMemoryRepository, auditStore)
                 : null);
-        _ledgerPosting = new OperationsLedgerPostingService(ledgerJournalStore, transactionalCommitStore, securityMasterQueryService);
+        _ledgerPosting = new OperationsLedgerPostingService(ledgerJournalStore, transactionalCommitStore, securityMasterQueryService,
+            configurationService, tenancyRegistry);
         _closeReadinessGuard = closeReadinessGuard;
         _revisionWorkflowAuthority = revisionWorkflowAuthority;
     }
@@ -522,7 +526,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
 
             if (requestBlockers.Count == 0)
             {
-                journalWrite = builtJournalWrite;
+                journalWrite = await _ledgerPosting.AttachChartReferencesAsync(workflow, builtJournalWrite, ct).ConfigureAwait(false);
             }
         }
 

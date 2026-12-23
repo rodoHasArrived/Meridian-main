@@ -199,6 +199,12 @@ book, type, and financial scope and retains the chart revision on the posting li
 can carry a line memo separately from the journal description. The posted-journal views and
 audit exports expose those fields and transaction and functional currency evidence.
 
+Manual journals, posting-rule candidates and operations close postings attach the reference when the
+account is coded and the book's configuration is active. Operations lines name accounts rather than
+nodes, so a line whose name matches no account, or more than one, carries no reference. The reference
+records the chart as posted: an exact retry keeps the retained one, even if the chart was revised or
+the journal predates references. A retry that names a different node or code is still refused.
+
 #### Durable run journals (`Meridian.Storage.Ledger`)
 
 `FileLedgerJournalLog` is an append-only, hash-chained journal of posted entries.
