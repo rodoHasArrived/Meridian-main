@@ -23,7 +23,7 @@ export type SetupPrerequisiteStatus =
   | "Unverified"
   | "Restricted";
 
-export type SetupConfigurationAuthority = "HostEnvironment" | "HostConfiguration" | "Governed";
+export type SetupConfigurationAuthority = "HostEnvironment" | "HostConfiguration" | "Governed" | "HostData";
 
 export interface SetupRemediationDto {
   summary: string;

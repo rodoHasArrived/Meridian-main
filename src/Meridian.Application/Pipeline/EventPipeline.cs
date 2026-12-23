@@ -44,7 +44,7 @@ namespace Meridian.Application.Pipeline;
 /// replay; legacy version-1 entries are untrusted and their records are replayed, then upgraded.
 /// </para>
 /// </remarks>
-public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable, IFlushableQueueDiagnostics
+public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable
 {
     private readonly Channel<TracedMarketEvent> _channel;
     private readonly IStorageSink _sink;
@@ -354,9 +354,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
     /// <summary>Gets the current number of events in the queue.</summary>
     public int CurrentQueueSize => _channel.Reader.Count;
-
-    /// <summary>Gets the approximate number of events pending flush during shutdown diagnostics.</summary>
-    public long PendingFlushItemCount => CurrentQueueSize;
 
     /// <summary>Gets the queue capacity utilization as a percentage (0-100).</summary>
     public double QueueUtilization => (double)CurrentQueueSize / _capacity * 100;

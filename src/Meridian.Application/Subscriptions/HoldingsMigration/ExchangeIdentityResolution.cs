@@ -76,6 +76,10 @@ public sealed class ExchangeIdentityMap
             ? $"SECURITY:{security:D}:{currency}"
             : SourceKey(type, id, currency);
 
+    /// <summary>The security that held the identifier on that date, or null when none was resolved.</summary>
+    public Guid? SecurityId(string? type, string? id, DateOnly date)
+        => type is not null && id is not null && _securities.TryGetValue((type, id, date), out var security) ? security : null;
+
     public static string SourceKey(string? type, string? id, string? currency) => $"{type}:{id}:{currency}";
 
     /// <summary>What the reader of a report must know about how instruments were matched.</summary>

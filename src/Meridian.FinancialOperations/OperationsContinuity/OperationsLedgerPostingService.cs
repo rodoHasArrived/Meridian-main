@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
@@ -23,15 +24,58 @@ internal sealed class OperationsLedgerPostingService
     private readonly ILedgerJournalStore? _ledgerJournalStore;
     private readonly IOperationsContinuityTransactionalCommitStore? _transactionalCommitStore;
     private readonly ISecurityMasterQueryService? _securityMasterQueryService;
+    private readonly IAccountingConfigurationService? _configurationService;
+    private readonly IFundProfileTenancyRegistry? _tenancyRegistry;
 
     public OperationsLedgerPostingService(
         ILedgerJournalStore? ledgerJournalStore,
         IOperationsContinuityTransactionalCommitStore? transactionalCommitStore,
-        ISecurityMasterQueryService? securityMasterQueryService)
+        ISecurityMasterQueryService? securityMasterQueryService,
+        IAccountingConfigurationService? configurationService = null,
+        IFundProfileTenancyRegistry? tenancyRegistry = null)
     {
         _ledgerJournalStore = ledgerJournalStore;
         _transactionalCommitStore = transactionalCommitStore;
         _securityMasterQueryService = securityMasterQueryService;
+        _configurationService = configurationService;
+        _tenancyRegistry = tenancyRegistry;
+    }
+
+    /// <summary>
+    /// Attaches the workflow book's chart reference to each line whose account that chart
+    /// identifies. Candidate lines arrive with account names only, so a line the chart does not
+    /// identify stays unreferenced and is left to the store's chart check.
+    /// </summary>
+    public async Task<LedgerJournalEntryWrite> AttachChartReferencesAsync(
+        OperationsContinuityWorkflow workflow,
+        LedgerJournalEntryWrite write,
+        CancellationToken ct)
+    {
+        if (_configurationService is null || _ledgerJournalStore is null || workflow.LedgerBookId is not { } bookId)
+            return write;
+        var book = await _ledgerJournalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        if (book is null)
+            return write;
+
+        var owner = _tenancyRegistry is null
+            ? null
+            : await _tenancyRegistry.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false);
+        var configuration = await _configurationService
+            .GetWorkspaceAsync(book.FundProfileId, bookId, ct, owner?.TenantId, owner?.CompanyId)
+            .ConfigureAwait(false);
+        var entry = PostingChartAccounts.WithReferences(write.Entry, (line, _) =>
+            PostingChartAccounts.FindByAccount(configuration.ChartOfAccounts, line.Account, line.Dimensions?.ChartAccountNodeId) is { } node
+                ? PostingChartAccounts.GetPostingReference(configuration, node)
+                : null);
+
+        // The command id identifies the posting, so a journal already retained under it is a retry.
+        var retained = (await _ledgerJournalStore.QueryAsync(
+                new LedgerJournalEntryQuery(PeriodId: write.PeriodId, AggregateId: write.AggregateId, SourceEventId: write.SourceEventId), ct)
+            .ConfigureAwait(false)).FirstOrDefault(record => record.CommandId == write.CommandId);
+        return write with
+        {
+            Entry = retained is null ? entry : PostingChartAccounts.WithRetainedReferences(entry, retained.Entry)
+        };
     }
 
     public bool IsLedgerStoreAvailable => _transactionalCommitStore is not null || _ledgerJournalStore is not null;

@@ -3,17 +3,14 @@ import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { PromotionEvaluationResult } from "@/types";
 import {
   buildWalkForwardEvidencePanelState,
-  buildWalkForwardEvidenceRequest,
-  emptyWalkForwardEvidenceForm
+  buildWalkForwardReportRequest,
+  emptyWalkForwardWindow
 } from "./trading-screen.walk-forward-evidence";
 
-const filled = {
-  outOfSampleSharpe: "0.8",
-  outOfSampleMaxDrawdownPercent: "12.5",
-  degradationRatio: "0.7",
-  windowCount: "6",
-  sourceReference: "  reports/wf.json "
-};
+const candidates = [
+  { runId: "train", from: "2025-01-01", to: "2025-06-30", sharpeRatio: 1.4 },
+  { runId: "test", from: "2025-07-01", to: "2025-09-30", sharpeRatio: 0.9 }
+];
 
 function evaluation(overrides: Partial<PromotionEvaluationResult> = {}): PromotionEvaluationResult {
   return {
@@ -24,42 +21,23 @@ function evaluation(overrides: Partial<PromotionEvaluationResult> = {}): Promoti
   };
 }
 
-describe("buildWalkForwardEvidenceRequest", () => {
-  it("converts percent drawdown entry to the fraction the policy compares and trims the report reference", () => {
-    expect(buildWalkForwardEvidenceRequest(filled)).toEqual({
-      request: {
-        outOfSampleSharpeRatio: 0.8,
-        outOfSampleMaxDrawdownPercent: 0.125,
-        degradationRatio: 0.7,
-        windowCount: 6,
-        sourceReference: "reports/wf.json"
-      },
+describe("buildWalkForwardReportRequest", () => {
+  it("sends only run ids, so every figure comes from the server", () => {
+    expect(buildWalkForwardReportRequest([{ trainingRunId: "train", testRunId: "test" }], candidates)).toEqual({
+      request: { windows: [{ trainingRunId: "train", testRunId: "test" }] },
       error: null
     });
   });
 
-  it("keeps failing figures recordable so the policy, not the form, judges them", () => {
-    const result = buildWalkForwardEvidenceRequest({ ...filled, outOfSampleSharpe: "-0.4", degradationRatio: "0.1" });
-    expect(result.error).toBeNull();
-    expect(result.request?.outOfSampleSharpeRatio).toBe(-0.4);
-  });
-
   it.each([
-    [{ outOfSampleSharpe: "" }, "out-of-sample Sharpe"],
-    [{ outOfSampleSharpe: "abc" }, "out-of-sample Sharpe"],
-    [{ outOfSampleMaxDrawdownPercent: "-3" }, "non-negative percentage"],
-    [{ degradationRatio: "Infinity" }, "degradation ratio"],
-    [{ windowCount: "0" }, "at least one"],
-    [{ windowCount: "2.5" }, "at least one"],
-    [{ sourceReference: "   " }, "retained walk-forward report"]
-  ])("refuses incomplete input %o", (patch, message) => {
-    const result = buildWalkForwardEvidenceRequest({ ...filled, ...patch });
+    [emptyWalkForwardWindow, "Choose a training and a test backtest for window 1"],
+    [{ trainingRunId: "train", testRunId: "unknown" }, "Choose a training and a test backtest for window 1"],
+    [{ trainingRunId: "test", testRunId: "train" }, "must end before the test backtest starts"],
+    [{ trainingRunId: "train", testRunId: "train" }, "must end before the test backtest starts"]
+  ])("refuses window %o", (window, message) => {
+    const result = buildWalkForwardReportRequest([window], candidates);
     expect(result.request).toBeNull();
     expect(result.error).toContain(message);
-  });
-
-  it("refuses an empty form", () => {
-    expect(buildWalkForwardEvidenceRequest(emptyWalkForwardEvidenceForm).request).toBeNull();
   });
 });
 
@@ -75,7 +53,7 @@ describe("buildWalkForwardEvidencePanelState", () => {
     expect(state.visible).toBe(true);
     expect(state.statusTone).toBe("danger");
     expect(state.recordedRows).toEqual([]);
-    expect(state.submitLabel).toBe("Record evidence and re-evaluate");
+    expect(state.submitLabel).toBe("Derive report and re-evaluate");
   });
 
   it("shows recorded figures with provenance and flags evidence the policy still rejects", () => {
@@ -87,7 +65,7 @@ describe("buildWalkForwardEvidencePanelState", () => {
       }
     }));
     expect(state.statusTone).toBe("warning");
-    expect(state.submitLabel).toBe("Replace evidence and re-evaluate");
+    expect(state.submitLabel).toBe("Derive a new report and re-evaluate");
     expect(Object.fromEntries(state.recordedRows.map((row) => [row.id, row.value]))).toMatchObject({
       "oos-sharpe": "0.20",
       "oos-drawdown": "11.0%",
