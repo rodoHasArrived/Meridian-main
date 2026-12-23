@@ -18,6 +18,7 @@ import type { FeatureCapabilitySettingsResponse, ProviderIntegrationQuarantinedR
 import { ArrowRight, MonitorCheck, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ManifestConnectionsPanel } from "./settings-manifest-connections-panel";
 import { OwnedProviderCredentialPanel } from "./settings-owned-provider-credentials";
 import type { ProviderOpenApiImportState, ProviderRuntimeEvidenceState, ProviderRuntimePhase } from "./settings-provider-integration";
 import { createProviderOpenApiImportState, FilterSelect, parseProviderOpenApiCapabilities, ProviderIntegrationRuntimePanel, providerRuntimeErrorDetail, providerRuntimeHandoffEvidenceId, providerRuntimeLatestQuarantineDecision, providerRuntimeQuarantineActionLabel, providerRuntimeQuarantineActionNote, providerRuntimeReplaySyncRunId, providerRuntimeStateKey, providerRuntimeValue, SettingsFieldRow } from "./settings-provider-integration";
@@ -816,6 +817,7 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
             )}
           </section>
         ))}
+        {showProviderSetupControls && inlineProviderManagementEnabled && session && !scopedSetup ? <ManifestConnectionsPanel /> : null}
         </div>
       </CardContent>
     </Card>

@@ -150,8 +150,10 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
     const controller = new AbortController();
     setState("loading");
     load({ signal: controller.signal })
-      .then(relationships => {
+      .then(all => {
         if (controller.signal.aborted) return;
+        // Connections set up through a manifest have their own panel, and may share an identifier with this one.
+        const relationships = all.map(item => ({ ...item, connections: item.connections.filter(member => !member.source) }));
         const match = relationships.find(candidate => candidate.connections.some(member => sameId(member.connectionId, connectionId))) ?? null;
         setRelationship(match);
         setState(match ? "loaded" : "missing");

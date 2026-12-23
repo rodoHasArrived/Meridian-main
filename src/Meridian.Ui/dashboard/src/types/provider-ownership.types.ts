@@ -103,7 +103,8 @@ export type ProviderCapabilitySupport =
   | "DeclaredByAdapter"
   | "AssumedFromConnectionType"
   | "NotRequestedByTemplate"
-  | "RefusedByConnectionMode";
+  | "RefusedByConnectionMode"
+  | "DeclaredByManifest";
 
 /** Where a capability stands on a connection in Meridian's configuration. */
 export type ProviderCapabilityConfigurationState =
@@ -114,6 +115,7 @@ export type ProviderCapabilityConfigurationState =
   | "NotProductionReady"
   | "ConnectionDisabled"
   | "BoundButNotSupported"
+  | "NotRouted"
   /** Read with the account and only reported: nothing is routed by it. */
   | "ReportedOnly"
   /** The provider's adapters do not read it. Not a statement that there is none. */
@@ -214,6 +216,8 @@ export interface ProviderConnectionEntitlementReport {
   notes: string[];
   /** Minutes beyond which an account report is marked stale. Absent from older hosts. */
   staleAfterMinutes?: number;
+  /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
+  source?: string | null;
 }
 
 export type ProviderConnectionRuntimeState = "Serving" | "ConfiguredNotServed" | "NotConfirmed" | "NotApplicable";
@@ -256,6 +260,8 @@ export interface ProviderConnectionCapabilityReport {
   notes: string[];
   /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
   runtime?: ProviderConnectionRuntimePath[] | null;
+  /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
+  source?: string | null;
 }
 
 /** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
@@ -290,6 +296,8 @@ export interface ProviderInstitutionConnection {
   statedInstitution: string | null;
   /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
   runtime?: ProviderConnectionRuntimePath[] | null;
+  /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
+  source?: string | null;
 }
 
 /** One external account at the institution in one environment, and the connections that reach it. */
@@ -304,6 +312,8 @@ export interface ProviderInstitutionCapabilitySource {
   externalAccountId: string | null;
   support: ProviderCapabilitySupport;
   state: ProviderCapabilityConfigurationState;
+  /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
+  source?: string | null;
 }
 
 export interface ProviderInstitutionCapability {

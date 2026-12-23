@@ -60,6 +60,13 @@ function open() {
 }
 
 describe("connection capabilities panel", () => {
+  it("does not show a manifest connection that carries the selected connection's identifier", async () => {
+    const load = vi.fn().mockResolvedValue([report({ displayName: "Imported twin", source: "IntegrationManifest" }), report()]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+    expect(await screen.findByRole("table", { name: "Capabilities of Broker A" })).toBeInTheDocument();
+  });
+
   it("does not ask the server until the operator opens it", () => {
     const load = vi.fn().mockResolvedValue([report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
