@@ -37,7 +37,7 @@ public sealed partial class PromotionService
                     // A sweep can record its variants under different strategy ids.
                     StrategyId: run.RunType == RunType.Backtest && run.SweepId is not null ? null : run.StrategyId,
                     RunTypes: [RunType.Backtest]),
-                scope is null ? null : new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId),
+                scope,
                 ct).ConfigureAwait(false);
             backtests = visible.Where(candidate => candidate.Metrics is not null && candidate.EndedAt.HasValue).ToArray();
         }
