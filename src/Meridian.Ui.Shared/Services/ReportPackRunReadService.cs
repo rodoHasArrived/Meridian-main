@@ -206,7 +206,7 @@ public sealed partial class ReportPackRunReadService
             : AccessibleReportPackRecordPage.Empty;
         var workflowRecords = workflowRecordPage.Records;
         var allDeliveryAttempts = includeCompatibilitySources
-            ? _deliveryService?.ListAttempts(500) ?? []
+            ? _deliveryService?.ListAllAttempts() ?? []
             : [];
         var allSchedules = _scheduleService?.ListSchedules(accessContext, 100) ?? [];
         var runSnapshots = ListRunSnapshots(accessContext, 200);
