@@ -34,13 +34,19 @@ export interface RateRepairItem {
   securityId: string; baseVersion: number; displayName: string; assetClass: string; rawValue: string | null;
   state: string; revisionId: string | null; workflowId: string | null; impactReceiptId: string | null;
   approvalReceiptId: string | null; errorCode: string | null; error: string | null;
+  /** When a later recorded change ends the repair (ADR-034); absent when none does. */
+  governsUntil?: string | null;
 }
 export interface RateRepairBatch {
   batchId: string; version: number; createdAtUtc: string; createdBy: string;
   scope: RateRepairScope; cohort: RateRepairCohort; unit: string; effectiveFrom: string;
   evidenceId: string; evidenceSha256: string; justification: string; items: RateRepairItem[]; actions: RateRepairAction[];
 }
-export interface RateRepairCommand { expectedVersion: number; reviewer?: string | null; rationale?: string | null }
+export interface RateRepairCommand {
+  expectedVersion: number; reviewer?: string | null; rationale?: string | null;
+  /** Security id to the end date shown for its repair. */
+  acknowledgedGovernsUntil?: Record<string, string>;
+}
 export type RateRepairCommandName = "stage" | "submit" | "approve" | "publish";
 
 const base = "/api/security-master/rate-repairs";

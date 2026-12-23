@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configureAccrualSchedule, previewAccrualSchedule, runAccrualSchedule, type AccrualScheduleInput } from "./accrual-schedules.api";
 import * as api from "@/lib/api";
 vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn(), apiPostJson: vi.fn() }));
-const input: AccrualScheduleInput = { scheduleId: "fees", fundProfileId: "fund", ledgerBookId: "book", entityId: "entity", currency: "USD", cadence: "Monthly", anchorDate: "2026-10-01", endsOn: "2026-11-01", amount: "1.123456789123456789", debitAccount: "Expense:Fees", debitAccountType: "Expense", creditAccount: "Liability:Accruals", creditAccountType: "Liability", description: "Accrual", evidence: [], expectedScheduleVersion: 0, expectedTemplateVersion: 0 };
+const input: AccrualScheduleInput = { scheduleId: "fees", fundProfileId: "fund", ledgerBookId: "book", entityId: "entity", currency: "USD", cadence: "Monthly", anchorDate: "2026-10-01", endsOn: "2026-11-01", amount: "1.123456789123456789", debitAccount: "Expense:Fees", debitAccountType: "Expense", creditAccount: "Liability:Accruals", creditAccountType: "Liability", description: "Accrual", evidence: [], expectedScheduleVersion: 0, expectedTemplateVersion: 0, monthEnd: false };
 beforeEach(() => vi.resetAllMocks());
 describe("accrual API exact contract", () => {
   it("sends decimal text and refuses numeric preview amounts", async () => {

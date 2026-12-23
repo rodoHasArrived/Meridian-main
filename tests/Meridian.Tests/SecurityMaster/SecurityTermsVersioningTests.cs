@@ -231,7 +231,7 @@ public sealed class SecurityTermsVersioningTests
     [InlineData("Bond", 5, 5)]
     [InlineData("CertificateOfDeposit", 6, 6)]
     [InlineData("Swap", 4, 4)]
-    [InlineData("StructuredCredit", 6, 6)]
+    [InlineData("StructuredCredit", 7, 7)]
     [InlineData("Equity", 1, 1)]
     [InlineData("Option", 1, 1)]
     public void EnsureReadable_AcceptsEveryStampThroughWhatTheClassReads_AndRefusesTheNext(string assetClass, int writes, int reads)
@@ -280,8 +280,8 @@ public sealed class SecurityTermsVersioningTests
 
     [Theory]
     [InlineData("Bond", 6, 5, 5)]
-    [InlineData("StructuredCredit", 1, 6, 6)]
-    [InlineData("StructuredCredit", 7, 6, 6)]
+    [InlineData("StructuredCredit", 1, 7, 7)]
+    [InlineData("StructuredCredit", 8, 7, 7)]
     [InlineData("Equity", 2, 1, 1)]
     public void StampFlat_OutsideTheStampFloorToReadRange_IsRefused(string assetClass, int version, int writes, int reads)
     {
@@ -611,8 +611,8 @@ public sealed class SecurityTermsVersioningTests
         { "Bond", Terms(6, Maturity + """ ,"scheduleConventions":{"stubPolicy":"Long"} """).GetRawText() },
         { "Bond", Terms(6, Maturity + """ ,"callSchedule":[{"callDate":"2030-06-15"}] """).GetRawText() },
         { "Swap", Terms(5, SwapDates + """ ,"legs":[{"legType":"Fixed","scheduleConventions":{"stubPolicy":"Long"}}] """).GetRawText() },
-        { "StructuredCredit", Terms(7, """ "customProfileId":"structured-credit-profile","profileFields":{"tranche":"A-1"} """).GetRawText() },
-        { "StructuredCredit", Terms(7, ProfileCallAndPutSchedules).GetRawText() },
+        { "StructuredCredit", Terms(8, """ "customProfileId":"structured-credit-profile","profileFields":{"tranche":"A-1"} """).GetRawText() },
+        { "StructuredCredit", Terms(8, ProfileCallAndPutSchedules).GetRawText() },
     };
 
     [Theory]

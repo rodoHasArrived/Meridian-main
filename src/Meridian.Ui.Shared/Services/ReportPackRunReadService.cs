@@ -199,9 +199,12 @@ public sealed partial class ReportPackRunReadService
         // Production composition supplies the canonical delivery authority. In that mode the
         // legacy workflow and GUID-based delivery records are compatibility-only and must not be
         // presented as reporting truth, even when their services remain registered for local reads.
-        var allWorkflowRecords = includeCompatibilitySources
-            ? _workflowService?.ListRecords(200) ?? []
-            : [];
+        // Capped after the access filter: capping first let other tenants' newer packs crowd out
+        // the caller's own.
+        var workflowRecordPage = includeCompatibilitySources
+            ? _workflowService?.ListAccessibleRecordPage(200, accessContext) ?? AccessibleReportPackRecordPage.Empty
+            : AccessibleReportPackRecordPage.Empty;
+        var workflowRecords = workflowRecordPage.Records;
         var allDeliveryAttempts = includeCompatibilitySources
             ? _deliveryService?.ListAttempts(500) ?? []
             : [];
@@ -221,7 +224,6 @@ public sealed partial class ReportPackRunReadService
         var templatesById = templates
             .GroupBy(static template => template.TemplateId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var workflowRecords = FilterWorkflowRecords(allWorkflowRecords, accessContext);
         var runs = BuildRecentRuns(
             Math.Clamp(recentRunLimit, 1, 200),
             familyByTemplate,
@@ -231,7 +233,7 @@ public sealed partial class ReportPackRunReadService
         var deliveryAttempts = ReportingDeliveryReadModelSecurity.FilterVisibleAttempts(
             allDeliveryAttempts,
             accessContext,
-            allWorkflowRecords,
+            workflowRecords,
             runSnapshots);
         var schedules = FilterSchedules(
             allSchedules,
@@ -268,7 +270,7 @@ public sealed partial class ReportPackRunReadService
         var scopedDeliveryAttemptCount = deliveryAttempts.Count;
         var scopedWorkflowRecordCount = accessContext?.RequireBoundScope == true
             ? workflowRecords.Count
-            : allWorkflowRecords.Count;
+            : workflowRecords.Count + workflowRecordPage.InaccessibleCount;
         var hiddenStructuredExportCount = 0;
         var accessAudit = BuildAccessAuditSummary(
             accessContext,
@@ -315,7 +317,8 @@ public sealed partial class ReportPackRunReadService
             DailyWork: dailyWork,
             StarterKits: starterKits,
             StarterKitState: starterKitState,
-            CanonicalDeliveries: includeCompatibilitySources ? null : []);
+            CanonicalDeliveries: includeCompatibilitySources ? null : [],
+            RecordLimitWarning: workflowRecordPage.LimitWarning);
     }
 
     public static WorkstationReportingPayload BuildFallbackPayload() =>

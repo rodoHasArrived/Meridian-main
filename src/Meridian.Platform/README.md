@@ -65,7 +65,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   and monitoring webhook sink contract.
 - `Monitoring/Core/` - runtime alert dispatcher, health-check aggregator, SLO registry, and
   alert-to-runbook registry implementations under `Meridian.Platform.Monitoring.Core` over the
-  Core-owned monitoring contracts.
+  Core-owned monitoring contracts. `ServiceObjectiveMonitor` in `Meridian.Application.Monitoring`
+  evaluates the registry and publishes through the dispatcher; the workstation host runs it.
 - `Runtime/` - shared deployment context, CLI/runtime mode policy, startup summary display,
   hosted graceful-shutdown flush behavior, shutdown sequence handling, and console progress display
   helpers published under `Meridian.Platform.Runtime` and used by startup summaries and

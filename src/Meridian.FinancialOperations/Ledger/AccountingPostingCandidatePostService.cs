@@ -40,6 +40,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
     private readonly IBondCalculationPolicy? _bondCalculationPolicy;
     private readonly IBondSettlementConsiderationService? _bondSettlementConsiderationService;
     private readonly Func<CancellationToken, Task>? _termsCapabilityCheck;
+    private readonly PostingRuleActivationOptions _activationOptions;
     public AccountingPostingCandidatePostService(
         IAccountingPostingCandidateWriteBuilder candidateBuilder,
         ILedgerJournalStore? journalStore = null,
@@ -48,7 +49,8 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         IAccountingPostingCandidateAuthorityBuilder? authorityBuilder = null,
         IBondCalculationPolicy? bondCalculationPolicy = null,
         IBondSettlementConsiderationService? bondSettlementConsiderationService = null,
-        Func<CancellationToken, Task>? termsCapabilityCheck = null, IInstrumentPositionProjectionStore? instrumentPositions = null)
+        Func<CancellationToken, Task>? termsCapabilityCheck = null, IInstrumentPositionProjectionStore? instrumentPositions = null,
+        PostingRuleActivationOptions? activationOptions = null)
     {
         _candidateBuilder = candidateBuilder ?? throw new ArgumentNullException(nameof(candidateBuilder));
         _authorityBuilder = authorityBuilder ?? candidateBuilder as IAccountingPostingCandidateAuthorityBuilder;
@@ -61,6 +63,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         // cannot reference), asked before a new amortization batch opens its posting transaction.
         _termsCapabilityCheck = termsCapabilityCheck;
         _instrumentPositions = instrumentPositions;
+        _activationOptions = activationOptions ?? new PostingRuleActivationOptions();
     }
     /// <summary>The composed terms capability floor check, or null when none was composed (pinned by composition tests).</summary>
     internal Func<CancellationToken, Task>? TermsCapabilityCheck => _termsCapabilityCheck;
@@ -263,7 +266,10 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         EnsureWriteLedgerBookScope(write, ledgerBookId);
 
         if (assetAuthority is null)
+        {
             RequireReviewedAccounts(request.ExpectedResolvedAccounts, candidateWrite);
+            RequireReviewedRule(request.ExpectedPostingRule, candidateWrite.RuleEvidence);
+        }
         if (existing is null)
             RequireBookCurrency(candidateWrite, ledgerBook.BaseCurrency);
         var bindingEvidence = existing is null && candidate.ResolvedAccounts is { } bindings
@@ -311,7 +317,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
             LedgerBookId = ledgerBookId,
             PostingCommand = approvedCommand
         };
-        approvedWrite = WithAccountBindingEvidence(approvedWrite, bindingEvidence);
+        approvedWrite = BindRuleEvidence(WithAccountBindingEvidence(approvedWrite, bindingEvidence), candidateWrite.RuleEvidence, existing);
         if (assetAuthority is not null)
         {
             approvedWrite = BindAssetPostingIntentToJournal(approvedWrite, assetAuthority);

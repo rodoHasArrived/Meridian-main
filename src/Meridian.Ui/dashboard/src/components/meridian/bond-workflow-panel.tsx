@@ -20,6 +20,11 @@ type ComparisonRow = { securityId: string; result?: BondWorkflowResult; error?: 
 type PeerQuoteInputs = { price: string; fees: string; priceBasis: BondWorkflowRequest["priceBasis"] | ""; observation: BondMarketObservation | null };
 const defaultPeerQuote: PeerQuoteInputs = { price: "", fees: "0", priceBasis: "NominalClean", observation: null };
 
+/** Quotes a priced screen already read, nominally: it never prices an indexed bond, the only kind quoted in real terms. */
+function screenedQuotes(shortlist?: BondResearchShortlist): Record<string, PeerQuoteInputs> {
+  return Object.fromEntries(Object.entries(shortlist?.quotes ?? {}).map(([bond, observation]) => [bond, { ...defaultPeerQuote, observation }]));
+}
+
 interface BondWorkflowPanelProps {
   securityId: string;
   calculate?: typeof calculateBondWorkflow;
@@ -34,25 +39,27 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
   const id = useId();
   const [economicTime, setEconomicTime] = useState(() => {
     if (!shortlist) return new Date().toISOString().slice(0, 19);
+    if (shortlist.economicAsOf) return new Date(shortlist.economicAsOf).toISOString().slice(0, 19);
     const dayEnd = Date.parse(`${shortlist.criteria.asOf}T23:59:59Z`);
     return new Date(Math.min(dayEnd, Date.now())).toISOString().slice(0, 19);
   });
-  const [peerQuotes, setPeerQuotes] = useState<Record<string, PeerQuoteInputs>>({});
-  const [settlement, setSettlement] = useState(today);
-  const [quoteDate, setQuoteDate] = useState(today);
+  const [peerQuotes, setPeerQuotes] = useState(() => screenedQuotes(shortlist));
+  const screenedPrimary = shortlist?.quotes?.[securityId];
+  const [settlement, setSettlement] = useState(() => shortlist?.settlementDate ?? today());
+  const [quoteDate, setQuoteDate] = useState(() => screenedPrimary?.input.quote?.settlementDate ?? shortlist?.settlementDate ?? today());
   const [face, setFace] = useState("10000");
   const [price, setPrice] = useState("");
   const [fees, setFees] = useState("0");
   const [rateShift, setRateShift] = useState("0");
   const [spreadShift, setSpreadShift] = useState("0");
   const [priceBasis, setPriceBasis] = useState<BondWorkflowRequest["priceBasis"]>("NominalClean");
-  const [retainedPriceBasis, setRetainedPriceBasis] = useState<BondWorkflowRequest["priceBasis"] | "">("");
+  const [retainedPriceBasis, setRetainedPriceBasis] = useState<BondWorkflowRequest["priceBasis"] | "">(screenedPrimary ? "NominalClean" : "");
   const [comparisons, setComparisons] = useState("");
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const [comparisonFocusVersion, setComparisonFocusVersion] = useState(0);
   const comparisonInput = useRef<HTMLTextAreaElement | null>(null);
   const [knownAt, setKnownAt] = useState(shortlist?.criteria.knownAtUtc.replace(/Z$/, "") ?? "");
-  const [quoteObservationId, setQuoteObservationId] = useState<string | null>(null);
+  const [quoteObservationId, setQuoteObservationId] = useState<string | null>(screenedPrimary?.observationId ?? null);
   const [selectionReceiptId, setSelectionReceiptId] = useState("");
   const [pricingAccountId, setPricingAccountId] = useState("");
   const [pricingBookId, setPricingBookId] = useState("");

@@ -54,6 +54,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Replaying a past period on current holdings (2026-12-23)](reviews/holdings-period-replay-2026-12-23.md) compares the three loss studies, ranks 26 opportunities and records why the period replay was built. Changes no roadmap status.
 - [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.
 - [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.
@@ -61,6 +62,7 @@ finding into implementation work.
 - [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
 - [Feature completeness (2026-12-21)](reviews/feature-completeness-2026-12-21.md) lists API-only, placeholder and test-only capabilities, and the loan servicing workflow completed from it.
+- [Priced bond opportunity screen (2026-12-22)](reviews/bond-opportunity-screen-2026-12-22.md) finds that bonds could be screened on terms but not on what they yield, ranks sixteen opportunities, and selects priced criteria, provider disagreement, retained studies with explained rechecks, and hand-off to the bond comparison. Changes no roadmap status.
 - [Investment discovery and research origination (2026-12-17)](reviews/investment-discovery-review-2026-12-17.md) reviews the current financial-data boundaries, open overlap and twenty research opportunities. Changes no roadmap status.
 - [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
   assesses 19 opportunities and traces a retained bond screen and comparison workflow against the

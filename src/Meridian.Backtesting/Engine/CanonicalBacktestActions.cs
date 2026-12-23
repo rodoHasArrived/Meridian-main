@@ -15,6 +15,13 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
     private readonly IReadOnlyList<BacktestCanonicalAction> _instructions = snapshot.Actions
         .DistinctBy(static item => CorporateActionEconomicFingerprint.Compute(item.Action)).ToArray();
 
+    /// <summary>The executed terms on their ex-dates, as the price-effect view used to screen for missing splits.</summary>
+    public IEnumerable<AssetEvent> PriceEffects() => _instructions.Select(static item => new AssetEvent(
+        new DateTimeOffset(item.Action.ExDate, TimeOnly.MinValue, TimeSpan.Zero), item.Symbol,
+        IsSplit(item.Action) ? AssetEventType.Split : AssetEventType.Dividend,
+        CashPerShare: IsSplit(item.Action) ? 0m : item.Action.DividendPerShare ?? 0m,
+        PositionFactor: IsSplit(item.Action) ? item.Action.SplitRatio ?? 1m : 1m));
+
     public static async Task<CanonicalBacktestActions> PrepareAsync(
         BacktestRequest request,
         IReadOnlySet<string> universe,

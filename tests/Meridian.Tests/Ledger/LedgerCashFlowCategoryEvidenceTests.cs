@@ -91,9 +91,13 @@ public sealed class LedgerCashFlowCategoryEvidenceTests
         report.Should().Throw<LedgerValidationException>().WithMessage("*report scope*");
     }
 
-    [Fact]
-    public void ClassifiedActivity_RetainsExactlyTheEvidenceOfGroupingThenClassifying()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClassifiedActivity_RetainsExactlyTheEvidenceOfGroupingThenClassifying(bool draftHasEarlierAttribution)
     {
+        // A draft without earlier attribution is tagged in one step; the other case takes the
+        // general path.
         // WithClassifiedActivity no longer materializes and validates the intermediate group-only
         // journal. The retained evidence must be identical to the two-step composition it replaced,
         // down to tag order, because posted journals are serialized into hash-chained journal logs.
@@ -105,16 +109,18 @@ public sealed class LedgerCashFlowCategoryEvidenceTests
             new(Guid.NewGuid(), id, timestamp, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "a"), 0m, 90m, "sale"),
             new(Guid.NewGuid(), id, timestamp, LedgerAccounts.RealizedGain, 0m, 10m, "sale")
         };
+        var draftTags = new Dictionary<string, string> { ["strategy.run"] = " run-1 " };
+        if (draftHasEarlierAttribution)
+        {
+            draftTags["cash-flow.group.v1." + Guid.NewGuid()] = "stale";
+            draftTags["cash-flow.category.v1." + Guid.NewGuid()] = "Investing";
+        }
+
+        draftTags["venue"] = "SIM";
         var draft = new JournalEntry(id, timestamp, "sale", lines, new JournalEntryMetadata(
             ActivityType: "Trade",
             Symbol: "AAPL",
-            Tags: new Dictionary<string, string>
-            {
-                ["strategy.run"] = " run-1 ",
-                ["cash-flow.group.v1." + Guid.NewGuid()] = "stale",
-                ["cash-flow.category.v1." + Guid.NewGuid()] = "Investing",
-                ["venue"] = "SIM"
-            }));
+            Tags: draftTags));
 
         var actual = LedgerCashFlowAttribution.WithClassifiedActivity(draft, LedgerCashFlowCategory.Investing, " sale ");
         var expected = GroupThenClassify(draft, " sale ");

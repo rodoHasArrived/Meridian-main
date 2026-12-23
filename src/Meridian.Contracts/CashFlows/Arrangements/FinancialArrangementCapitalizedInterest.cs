@@ -49,9 +49,12 @@ public static class FinancialArrangementCapitalizedInterest
         if (d.Floating is { } floating)
         {
             // With a reference-rate floor the lowest all-in rate is the floor plus the lowest stated spread.
-            var lowestAllIn = floating.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate && floating.Floor is { } referenceFloor
+            // Every floor that is ever in force must hold the line, so an amended floor counts too.
+            var floors = (floating.BoundSteps ?? []).Where(step => step is not null).Select(step => step.Floor).Append(floating.Floor).ToArray();
+            var lowestFloor = floors.Any(floor => floor is null) ? null : floors.Min();
+            var lowestAllIn = floating.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate && lowestFloor is { } referenceFloor
                 ? referenceFloor + (floating.SpreadSteps ?? []).Where(step => step is not null).Select(step => step.Spread).Append(floating.Spread).Min()
-                : floating.Floor;
+                : lowestFloor;
             if (FinancialArrangementBuilder.ToFraction(lowestAllIn, d.RateUnit) is not >= 0m)
                 Add("CapitalizedInterestFloorRequired", ArrangementDiagnosticSeverity.Unsupported, "floating.floor",
                     "Floating payment-in-kind interest needs a floor that keeps the all-in rate at or above zero (an all-in floor of at least zero, or a reference-rate floor plus the lowest stated spread of at least zero) so capitalization can never reduce principal.");

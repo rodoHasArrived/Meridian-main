@@ -189,12 +189,12 @@
 <!-- generated -->
 <g id="node1" class="node">
 <title>generated</title>
-<polygon fill="#1d4ed8" stroke="#60a5fa" points="835.42,-762.8 632.58,-762.8 632.58,-704.4 841.42,-704.4 841.42,-756.8 835.42,-762.8"/>
-<polyline fill="none" stroke="#60a5fa" points="835.42,-762.8 835.42,-756.8"/>
-<polyline fill="none" stroke="#60a5fa" points="841.42,-756.8 835.42,-756.8"/>
-<text xml:space="preserve" text-anchor="middle" x="737" y="-746.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: 3712b16ed316</text>
-<text xml:space="preserve" text-anchor="middle" x="737" y="-729.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Transient pages in App.xaml.cs: 5</text>
-<text xml:space="preserve" text-anchor="middle" x="737" y="-712.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Registry tags: 102</text>
+<polygon fill="#1d4ed8" stroke="#60a5fa" points="836.03,-762.8 633.97,-762.8 633.97,-704.4 842.03,-704.4 842.03,-756.8 836.03,-762.8"/>
+<polyline fill="none" stroke="#60a5fa" points="836.03,-762.8 836.03,-756.8"/>
+<polyline fill="none" stroke="#60a5fa" points="842.03,-756.8 836.03,-756.8"/>
+<text xml:space="preserve" text-anchor="middle" x="738" y="-746.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: 6653a7e6d3b2</text>
+<text xml:space="preserve" text-anchor="middle" x="738" y="-729.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Transient pages in App.xaml.cs: 5</text>
+<text xml:space="preserve" text-anchor="middle" x="738" y="-712.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Registry tags: 103</text>
 </g>
 <!-- app -->
 <g id="node2" class="node">
@@ -470,7 +470,7 @@
 <title>section_12</title>
 <polygon fill="#0f172a" stroke="#64748b" points="3458.71,-181.8 3455.71,-185.8 3434.71,-185.8 3431.71,-181.8 3311.29,-181.8 3311.29,-123.4 3458.71,-123.4 3458.71,-181.8"/>
 <text xml:space="preserve" text-anchor="middle" x="3385" y="-165.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Accounting / Fund Ops</text>
-<text xml:space="preserve" text-anchor="middle" x="3385" y="-148.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">14 page classes</text>
+<text xml:space="preserve" text-anchor="middle" x="3385" y="-148.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">15 page classes</text>
 <text xml:space="preserve" text-anchor="middle" x="3385" y="-131.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">0 transient registrations</text>
 </g>
 <!-- views&#45;&gt;section_12 -->
@@ -1161,7 +1161,7 @@
 <polygon fill="#0f172a" stroke="#64748b" points="4111.48,-63.2 3978.52,-63.2 3978.52,-27.2 4117.48,-27.2 4117.48,-57.2 4111.48,-63.2"/>
 <polyline fill="none" stroke="#64748b" points="4111.48,-63.2 4111.48,-57.2"/>
 <polyline fill="none" stroke="#64748b" points="4117.48,-57.2 4111.48,-57.2"/>
-<text xml:space="preserve" text-anchor="middle" x="4048" y="-41" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">+ 6 more page classes</text>
+<text xml:space="preserve" text-anchor="middle" x="4048" y="-41" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">+ 7 more page classes</text>
 </g>
 <!-- section_12&#45;&gt;section_12_more -->
 <g id="edge47" class="edge">

@@ -158,6 +158,29 @@ public sealed class ConfigJsonSchemaGenerator
             }
         };
 
+        properties["Accounting"] = AllowNull(new JsonObject
+        {
+            ["$ref"] = "#/$defs/AccountingHostOptions"
+        });
+
+        _definitions["AccountingHostOptions"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["properties"] = new JsonObject
+            {
+                ["PostingRules"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["additionalProperties"] = false,
+                    ["properties"] = new JsonObject
+                    {
+                        ["RequireActivatedRules"] = CreateTypedSchema("boolean")
+                    }
+                }
+            }
+        };
+
         properties["PaperTrading"] = AllowNull(new JsonObject
         {
             ["$ref"] = "#/$defs/PaperTradingHostOptions"

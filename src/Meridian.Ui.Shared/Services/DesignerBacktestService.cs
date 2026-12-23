@@ -234,7 +234,7 @@ public sealed class DesignerBacktestService(
             corporateActions is null)
             throw new DesignerBacktestBlockedException("An active USD equity and corporate-action coverage are required in Security Master.");
 
-        var actions = await corporateActions.GetCorporateActionsAsync(instrument.SecurityId, ct).ConfigureAwait(false);
+        var actions = await corporateActions.GetEffectiveCorporateActionsAsync(instrument.SecurityId, end, ct).ConfigureAwait(false);
         if (actions.Any(action => (action.ExDate >= from && action.ExDate <= to) ||
                 (action.PayDate >= from && action.PayDate <= to)))
             throw new DesignerBacktestBlockedException("Choose a window without corporate actions for this Designer replay.");

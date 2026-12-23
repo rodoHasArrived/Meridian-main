@@ -24,7 +24,9 @@ public sealed record DividendSettlementRequest(
 /// Produces pay-date settlement events for dividend receivables that were actually booked.
 /// The source is the workbench's posted <see cref="AutomatedJournalEventKind.DividendDeclared"/>
 /// accruals, not a recomputation from positions: the cash draft relieves exactly the receivable
-/// the books carry, and a dividend that was never accrued is never settled. Withholding accrued
+/// the books carry, and a dividend that was never accrued is never settled. An accrual whose action
+/// was amended or cancelled after it posted is not settled either: a person corrects it first.
+/// Withholding accrued
 /// with the dividend is treated as retained at source, so cash is received net and the payable is
 /// cleared against the receivable. Everything that cannot settle surfaces as a skip.
 /// </summary>
@@ -135,6 +137,17 @@ public sealed class DividendSettlementEventProducer
                         symbol,
                         FormattableString.Invariant(
                             $"Corporate action {corpActId:N} was cancelled after accrual {accrual.JournalEntryId:D} posted; reverse the accrual instead of settling it.")));
+                    continue;
+                }
+
+                // The receivable carries the terms it accrued. Once those are replaced, paying it out would
+                // book the old amount beside the accrual the replacement produces.
+                if (state.Effective.CorpActId != corpActId)
+                {
+                    skipped.Add(new AutomatedJournalEventProductionSkip(
+                        symbol,
+                        FormattableString.Invariant(
+                            $"Corporate action {corpActId:N} was replaced by {state.Effective.CorpActId:N} after accrual {accrual.JournalEntryId:D} posted; correct the accrual instead of settling it. Reverse it and accrue the replacement, or post the difference and reject the replacement's accrual.")));
                     continue;
                 }
 

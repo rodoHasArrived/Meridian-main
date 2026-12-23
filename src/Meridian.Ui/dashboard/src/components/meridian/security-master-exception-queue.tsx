@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { formatRevisionAge } from "@/components/meridian/security-master-review-inbox";
 import {
   assignSecurityMasterExceptionCase,
@@ -199,66 +200,59 @@ export function SecurityMasterExceptionQueuePanel({
             <p className="text-sm text-muted-foreground">
               {rows.length} {noun} case(s); {breached} past SLA.
             </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm" aria-label="Exception case rows">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th scope="col" className="py-1 pr-3 font-medium">
-                      <span className="sr-only">Select</span>
-                    </th>
-                    <th scope="col" className="py-1 pr-3 font-medium">Severity</th>
-                    <th scope="col" className="py-1 pr-3 font-medium">Category</th>
-                    <th scope="col" className="py-1 pr-3 font-medium">Case</th>
-                    <th scope="col" className="py-1 pr-3 font-medium">Assignee</th>
-                    <th scope="col" className="py-1 pr-3 font-medium">SLA</th>
-                    <th scope="col" className="py-1 pr-3 font-medium">Age</th>
-                    <th scope="col" className="py-1 font-medium">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((item) => (
-                    <tr key={item.row.caseId} className="border-t border-border/60 align-top">
-                      <td className="py-2 pr-3">
-                        <input
-                          type="radio"
-                          name="sm-exception-case"
-                          aria-label={`Select ${item.row.title}`}
-                          checked={selectedCaseId === item.row.caseId}
-                          onChange={() => setSelectedCaseId(item.row.caseId)}
-                        />
-                      </td>
-                      <td className="py-2 pr-3">{item.row.severity}</td>
-                      <td className="py-2 pr-3">{item.row.category}</td>
-                      <td className="py-2 pr-3">
-                        <div>{item.row.title}</div>
-                        <div className="text-xs text-muted-foreground">{item.row.detail}</div>
-                      </td>
-                      <td className="py-2 pr-3">{item.row.assignee || "Unassigned"}</td>
-                      <td className={item.slaBreached ? "py-2 pr-3 text-danger" : "py-2 pr-3"}>{describeExceptionSla(item)}</td>
-                      <td className="py-2 pr-3">{formatRevisionAge(item.ageHours)}</td>
-                      <td className="py-2">
-                        {onOpenSecurity && item.row.securityId && (
-                          <Button size="sm" variant="outline" onClick={() => onOpenSecurity(item.row.securityId as string)}>
-                            Open security
-                          </Button>
-                        )}
-                        {item.row.securityId && findingPassportHref(item.row.securityId, item.row.ruleCode) ? (
-                          <a
-                            className="ml-2 text-sm underline"
-                            href={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
-                            aria-label={`Fix ${item.row.ruleCode} in the passport editor`}
-                          >
-                            Fix in passport
-                          </a>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DenseDataTable
+              ariaLabel="Exception case rows"
+              emptyText={`No ${noun} cases`}
+              maxVisibleRows={null}
+              rows={rows}
+              getRowId={(item) => item.row.caseId}
+              columns={[
+                {
+                  id: "select", label: "", srLabel: "Select", render: (item) => (
+                    <input
+                      type="radio"
+                      name="sm-exception-case"
+                      aria-label={`Select ${item.row.title}`}
+                      checked={selectedCaseId === item.row.caseId}
+                      onChange={() => setSelectedCaseId(item.row.caseId)}
+                    />
+                  )
+                },
+                { id: "severity", label: "Severity", render: (item) => item.row.severity },
+                { id: "category", label: "Category", render: (item) => item.row.category },
+                {
+                  id: "case", label: "Case", render: (item) => (
+                    <>
+                      <div>{item.row.title}</div>
+                      <div className="text-xs text-muted-foreground">{item.row.detail}</div>
+                    </>
+                  )
+                },
+                { id: "assignee", label: "Assignee", render: (item) => item.row.assignee || "Unassigned" },
+                { id: "sla", label: "SLA", render: (item) => <span className={item.slaBreached ? "text-danger" : undefined}>{describeExceptionSla(item)}</span> },
+                { id: "age", label: "Age", render: (item) => formatRevisionAge(item.ageHours) },
+                {
+                  id: "actions", label: "", srLabel: "Actions", render: (item) => (
+                    <>
+                      {onOpenSecurity && item.row.securityId && (
+                        <Button size="sm" variant="outline" onClick={() => onOpenSecurity(item.row.securityId as string)}>
+                          Open security
+                        </Button>
+                      )}
+                      {item.row.securityId && findingPassportHref(item.row.securityId, item.row.ruleCode) ? (
+                        <a
+                          className="ml-2 text-sm underline"
+                          href={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
+                          aria-label={`Fix ${item.row.ruleCode} in the passport editor`}
+                        >
+                          Fix in passport
+                        </a>
+                      ) : null}
+                    </>
+                  )
+                }
+              ]}
+            />
           </>
         )}
       </CardContent>

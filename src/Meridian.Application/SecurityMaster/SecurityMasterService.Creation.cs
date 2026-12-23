@@ -20,6 +20,7 @@ public sealed partial class SecurityMasterService
         // profile override, the codec and the recorded event all see the class the record will carry.
         request = request with { AssetClass = SecurityAssetClassCatalog.Canonicalize(request.AssetClass) };
         EnsureClassificationTextIsUnambiguous(request.AssetClass, request.AssetSpecificTerms);
+        EnsureStructuredCreditTermsAreDeclared(request.AssetClass, request.AssetSpecificTerms);
         // Resolve the submitted profile and refuse contradictory metadata before domain mapping.
         var assetClassOverride = GetProfileBackedAssetClassOverride(request.AssetClass, request.AssetSpecificTerms);
         var result = SecurityMasterCommandFacade.Create(MapRequestOrRefuse(() => SecurityMasterMapping.ToCreateCommand(request)));
@@ -32,6 +33,34 @@ public sealed partial class SecurityMasterService
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom);
         return new PreparedCreate(request, result, assetClassOverride, assetTermsOverride, projection);
+    }
+
+    /// <summary>
+    /// Refuses a structured-credit create that supplies a term the schema does not declare. The codec
+    /// ignores such a key, so the operator would be told the create succeeded and the term would be gone.
+    /// </summary>
+    private static void EnsureStructuredCreditTermsAreDeclared(string assetClass, System.Text.Json.JsonElement terms)
+    {
+        if (!SecurityStructuredCreditSupport.AppliesTo(assetClass)
+            || terms.ValueKind != System.Text.Json.JsonValueKind.Object
+            || SecurityTermsEnvelope.IsProfileGovernedPayload(assetClass, terms))
+            return;
+
+        var declared = SecurityAssetTermsSchema.Fields(assetClass)
+            .SelectMany(static field => field.Aliases.Prepend(field.Key))
+            .Concat([SecurityTermsEnvelope.SchemaVersionKey, SecurityTermsEnvelope.FormatKey,
+                SecurityTermsEnvelope.AssetClassTermsVersionKey, SecurityTermsEnvelope.RetainedEconomicTermsKey])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknown = terms.EnumerateObject()
+            .Where(property => SecurityAssetTermsSchema.IsPopulatedTermValue(property.Value) && !declared.Contains(property.Name))
+            .Select(static property => property.Name)
+            .ToArray();
+        if (unknown.Length > 0)
+        {
+            throw new SecurityMasterWriteRefusedException(
+                $"{assetClass} does not store {string.Join(", ", unknown.Select(static name => $"'{name}'"))}. "
+                + "Nothing was created; correct the field name or remove it.");
+        }
     }
 
     private sealed record PreparedCreate(

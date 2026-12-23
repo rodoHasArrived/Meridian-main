@@ -18,7 +18,7 @@ digraph UiNavigationMap {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 3712b16ed316\nWorkspaces: 7\nRegistry pages: 102"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 6653a7e6d3b2\nWorkspaces: 7\nRegistry pages: 103"];
   shell [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellNavigationCatalog\nWorkspace registry"];
   navigation [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="NavigationService\nBuildDefault registry"];
   shell -> navigation [label="resolve canonical page tags", color="#38bdf8"];
@@ -79,7 +79,7 @@ digraph UiNavigationMap {
     label="Accounting workspace";
     color="#334155";
     style="rounded";
-    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n17 shell entries"];
+    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n18 shell entries"];
     shell -> workspace_3 [color="#22d3ee"];
     page_AccountingShell [label="Accounting Workspace\nAccountingShell → AccountingWorkspaceShellPage", fillcolor="#1e293b"];
     workspace_3 -> page_AccountingShell;
@@ -113,6 +113,8 @@ digraph UiNavigationMap {
     workspace_3 -> page_MarginControl;
     page_FundAuditTrail [label="Fund audit trail\nFundAuditTrail → FundLedgerPage", fillcolor="#1e293b"];
     workspace_3 -> page_FundAuditTrail;
+    page_BondOpportunities [label="Bond opportunities\nBondOpportunities → BondOpportunityPage", fillcolor="#1e293b"];
+    workspace_3 -> page_BondOpportunities;
     page_SecurityInstrumentExplorer [label="Security and instrument explorer\nSecurityInstrumentExplorer → FinancialRecordExplorerPage", fillcolor="#1e293b"];
     workspace_3 -> page_SecurityInstrumentExplorer;
   }

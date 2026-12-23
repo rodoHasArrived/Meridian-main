@@ -1698,6 +1698,8 @@ export interface AccountingReportingSummary {
   reportLineProvenanceExplorer?: FinancialRecordExplorerDto | null;
   accessAudit?: ReportingAccessAuditSummary | null;
   deploymentCapability?: ReportingDeploymentCapability | null;
+  /** Set when the server's record cap left older report packs out of this payload. */
+  recordLimitWarning?: string | null;
 }
 
 export type GovernanceCashFlowSummary = AccountingCashFlowSummary;

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as arrangementApi from "@/lib/api/financial-arrangement.api";
@@ -124,9 +124,10 @@ describe("FinancialArrangementPrepaymentPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Project hypothetical prepayment" }));
     await screen.findByRole("table", { name: "Prepayment scenario rows" });
 
-    expect(onRetainableChange).toHaveBeenLastCalledWith({
+    // Published from a passive effect, which can flush after the table appears.
+    await waitFor(() => expect(onRetainableChange).toHaveBeenLastCalledWith({
       prepayments: [{ date: "2027-01-01", amount: "30000" }], application: "PreserveInstallments", discountRate: null, discountRateUnit: null
-    });
+    }));
     fireEvent.change(screen.getByLabelText("Prepaid principal"), { target: { value: "40000" } });
     expect(onRetainableChange).toHaveBeenLastCalledWith(null);
   });
