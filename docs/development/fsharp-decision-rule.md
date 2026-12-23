@@ -140,7 +140,8 @@ Apply the decision-kernel pattern in this order.
 
 Best-fit boundaries:
 
-- `CompletenessScoreCalculator`
+- `CompletenessScoreCalculator` — done: `Calculations/Completeness.fs` holds the score, session-window, and
+  calibration rules; the C# class keeps state, locking, cleanup, and logging
 - `GapAnalyzer`
 - `SequenceErrorTracker`
 
