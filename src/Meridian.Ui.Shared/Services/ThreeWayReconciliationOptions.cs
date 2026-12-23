@@ -36,6 +36,26 @@ public sealed class ThreeWayReconciliationOptions
 
     /// <summary>Commission difference tolerated between matched broker and ledger fills.</summary>
     public decimal FillFeeTolerance { get; set; } = 0.01m;
+
+    /// <summary>Cash difference tolerated between any two sources, and between a broker corporate action and its journal.</summary>
+    public decimal CashTolerance { get; set; } = 0.01m;
+
+    /// <summary>Share difference tolerated between any two sources. Zero by default: a share count is exact.</summary>
+    public decimal QuantityTolerance { get; set; }
+
+    /// <summary>Cost-basis difference tolerated between any two sources.</summary>
+    public decimal CostBasisTolerance { get; set; } = 0.01m;
+
+    /// <summary>Days allowed between a broker corporate action's effective date and the journal that books it.</summary>
+    public int CorporateActionDateToleranceDays { get; set; } = 5;
+
+    /// <summary>
+    /// When set, each scheduled account is also compared at most this often during the day, after a
+    /// fresh broker sync, so drift is found within the interval instead of after the daily cut. Null
+    /// keeps the daily comparison only.
+    /// </summary>
+    public TimeSpan? IntradayRunInterval { get; set; }
+
     public IReadOnlyList<ThreeWayReconciliationSchedule> Schedules { get; set; } = [];
 }
 

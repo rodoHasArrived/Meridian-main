@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ReviewFacts } from "@/components/meridian/review-facts";
 import { FreshnessChip } from "@/components/ui/freshness-chip";
 import { useReportRunStream } from "@/hooks/use-report-run-stream";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
@@ -1715,11 +1716,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     <EntityLink record={{ kind: "run", id: run.id, label: run.templateLabel,
                       workspaceHref: workstationRouteWithQuery("reportingRunDetail", { runId: run.id }),
                       summary: [{ label: "Report", value: run.templateLabel }, { label: "Family", value: presentReportingIdentifier(run.family, "Report") }, { label: "As of", value: presentReportingAsOfDate(run.asOfDateLabel) }] }} />
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {presentReportingIdentifier(run.family, "Report")} · {hasRetainedReportingAsOfDate(run.asOfDateLabel)
-                        ? `As of ${presentReportingAsOfDate(run.asOfDateLabel)}`
-                        : presentReportingAsOfDate(run.asOfDateLabel)}
-                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{presentReportingIdentifier(run.family, "Report")}</span>
                   </span>
                   <div className="flex items-center gap-2">
                     {isWatchedRunLive(run) ? (
@@ -1730,9 +1727,13 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                         staleBudgetMs={REPORT_RUN_STREAM_FRESHNESS_BUDGET_MS}
                       />
                     ) : null}
-                    <SeverityBadge status={resolveRowSeverityStatus(run)} label={resolveRowStatusLabel(run)} />
                   </div>
                 </div>
+                <ReviewFacts
+                  lifecycle={<SeverityBadge status={resolveRowSeverityStatus(run)} label={presentReportingStatusLabel(resolveRowStatus(run))} />}
+                  freshness={hasRetainedReportingAsOfDate(run.asOfDateLabel) ? `As of ${presentReportingAsOfDate(run.asOfDateLabel)}`
+                    : resolveRowStatusLabel(run) === "Period confirmation required" ? "Period confirmation required" : "As-of date unavailable"}
+                  completeness={run.evidenceCoverage} />
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {humanizeStatus(run.trigger)} run · {run.attemptLabel} · {run.comparisonSummary}
                 </p>
@@ -1876,11 +1877,13 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     {vm.workflowTaskPanel.publicationReview.description}
                   </p>
                 </div>
-                <SeverityBadge
-                  status={reportingStatusFromVariant[vm.workflowTaskPanel.publicationReview.statusVariant]}
-                  label={vm.workflowTaskPanel.publicationReview.statusLabel}
-                />
               </div>
+              <ReviewFacts lifecycle={<SeverityBadge
+                status={reportingStatusFromVariant[vm.workflowTaskPanel.publicationReview.statusVariant]}
+                label={vm.workflowTaskPanel.publicationReview.statusLabel} />}
+                freshness={vm.workflowTaskPanel.publicationReview.publicationTime}
+                completeness={vm.workflowTaskPanel.publicationReview.evidenceCoverage}
+                source={vm.workflowTaskPanel.publicationReview.publicationScope} />
               <p className="mt-3 rounded-md border border-border/70 bg-background/40 px-3 py-2 text-sm leading-6 text-foreground">
                 {vm.workflowTaskPanel.publicationReview.summaryText}
               </p>

@@ -37,6 +37,17 @@ export function ThreeWayAdjustmentProposalPanel({ scope, comparison, proposal, d
     finally { if (alive.current) { setBusy(false); onBusyChange(false); } }
   }
 
+  // Named evidence and amount for a person to book elsewhere; the server prepares no draft for it.
+  if (proposal.status === "ManualReview") {
+    return <div className="space-y-2 rounded border border-border p-3 text-xs" aria-label={`Suggested correction ${proposal.checkId}`}>
+      <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{proposal.description}</span>
+        <Badge variant="outline">Manual review</Badge></div>
+      <p>Suggested amount: <span className="font-mono">{proposal.amount ?? VALUE_STATE_LABELS.unavailable} {proposal.currency}</span></p>
+      <p className="text-muted-foreground">Suggestion only. Nothing is drafted or posted from here.</p>
+      <ul className="list-disc space-y-1 pl-4">{proposal.evidenceIds.map(id => <li key={id} className="break-all font-mono">{id}</li>)}</ul>
+    </div>;
+  }
+
   return <div className="space-y-2 rounded border border-border p-3 text-xs" aria-label={`Fee adjustment proposal ${proposal.checkId}`}>
     <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{proposal.description}</span>
       <Badge variant="outline">{proposal.status === "Ready" ? "Draft preparation available" : "Insufficient evidence"}</Badge></div>

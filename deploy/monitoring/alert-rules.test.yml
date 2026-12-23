@@ -773,3 +773,119 @@ tests:
       - eval_time: 25m
         alertname: MeridianSlowRequests
         exp_alerts: []
+
+  # --- Three-way reconciliation ---------------------------------------------
+  - interval: 1m
+    name: Unbooked broker fills page once and suppress the general breaks alert
+    input_series:
+      - series: 'mdc_reconciliation_health{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "2x40"
+      - series: 'mdc_reconciliation_last_run_breaks{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "3x40"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MeridianReconciliationUnbookedFills
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationUnbookedFills
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              incident_priority: P1
+              account: acct-1
+              instance: "m:8080"
+              job: meridian
+            exp_annotations:
+              summary: "Broker fills are missing from the ledger for account acct-1"
+              description: "The latest three-way comparison found a broker fill with no posted Meridian fill. Cash and positions in the ledger are wrong until it posts."
+              runbook_url: "docs/operators/operator-runbook.md#reconciliation-unbooked-fills"
+              probable_causes: "Fill-to-ledger posting stopped or failed, fill missed while the broker stream was disconnected, trade placed directly at the broker"
+              immediate_mitigation: "1. Load the latest three-way comparison and open the MissingFillInLedger cases. 2. Trace each case through its broker-activity, broker-order and order evidence ids. 3. Replay the retained fill handoff; do not hand-post the trade. 4. Rerun the comparison."
+      - eval_time: 35m
+        alertname: MeridianReconciliationDegraded
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationBreaksOpen
+        exp_alerts: []
+
+
+  - interval: 1m
+    name: A blocked or overdue reconciliation warns after 30 minutes
+    input_series:
+      - series: 'mdc_reconciliation_health{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "1x40"
+      - series: 'mdc_reconciliation_last_run_breaks{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "2x40"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MeridianReconciliationDegraded
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              account: acct-1
+              instance: "m:8080"
+              job: meridian
+            exp_annotations:
+              summary: "Three-way reconciliation is blocked or overdue for account acct-1"
+              description: "The ledger, position and broker records were not compared, so drift would not be detected."
+              runbook_url: "docs/operators/operator-runbook.md#reconciliation-degraded"
+              probable_causes: "Broker sync failing or stale, accounting period rolled over without a schedule update, incomplete ledger lot, OMS or currency evidence"
+              immediate_mitigation: "1. Load the latest three-way comparison and read each source's coverage failures. 2. Check the brokerage sync status and rerun the sync. 3. Confirm the schedule names the current accounting period."
+      - eval_time: 35m
+        alertname: MeridianReconciliationBreaksOpen
+        exp_alerts: []
+
+
+  - interval: 1m
+    name: Other open breaks warn while health reads zero
+    input_series:
+      - series: 'mdc_reconciliation_health{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "0x40"
+      - series: 'mdc_reconciliation_last_run_breaks{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "2x40"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: MeridianReconciliationBreaksOpen
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationBreaksOpen
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              account: acct-1
+              instance: "m:8080"
+              job: meridian
+            exp_annotations:
+              summary: "2 reconciliation breaks open for account acct-1"
+              description: "The ledger, position and broker records disagree beyond tolerance in the latest three-way comparison."
+              runbook_url: "docs/operators/operator-runbook.md#reconciliation-breaks-open"
+              probable_causes: "Unbooked corporate action or dividend, missing broker fee, fill price, quantity or commission difference"
+              immediate_mitigation: "1. Load the latest three-way comparison and group the breaks by classification. 2. Follow each case's recommended action and evidence ids. 3. Submit any correction through journal approval, then rerun the comparison."
+      - eval_time: 35m
+        alertname: MeridianReconciliationUnbookedFills
+        exp_alerts: []
+
+
+  - interval: 1m
+    name: A matched reconciliation stays silent
+    input_series:
+      - series: 'mdc_reconciliation_health{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "0x40"
+      - series: 'mdc_reconciliation_last_run_breaks{account="acct-1",instance="m:8080",job="meridian"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: MeridianReconciliationBreaksOpen
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationDegraded
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MeridianReconciliationUnbookedFills
+        exp_alerts: []
+
