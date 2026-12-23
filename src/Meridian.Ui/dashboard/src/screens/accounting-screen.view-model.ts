@@ -332,6 +332,7 @@ export interface AccountingRulesStudioDryRunViewModel {
 
 export interface AccountingRulesStudioJournalCandidateViewModel {
   resolvedAccountRows: string[];
+  ruleEvidence: import("@/types").PostingRuleEvidence | null;
   title: string;
   selectedRuleLabel: string;
   balanceLabel: string;
@@ -724,6 +725,8 @@ export interface AccountingChartAccountEditorViewModel {
 }
 
 export interface AccountingConfigurationViewModel {
+  /** Saved configuration on screen; null until it loads. */
+  scope: { fundProfileId: string; ledgerBookId: string | null; updatedAtUtc: string } | null;
   title: string;
   description: string;
   statusLabel: string;
