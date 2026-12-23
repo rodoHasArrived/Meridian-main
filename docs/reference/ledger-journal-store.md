@@ -200,15 +200,44 @@ remain ordinary journal-workbench actions. The atomic posting boundary rechecks 
 cutoff and rejects overlapping originating activity. The cutoff is a calendar date: same-day
 post-snapshot trading requires a future timestamp-cutover treatment.
 
-`Ledger:DailyReconciliation` is designed to configure `UtcHour`, `RetryMinutes` and explicit `Targets`
-containing tenant, company, fund and account identities. **The shipped host does not load this section
-today** ([settings the shipped host ignores](appsettings-schema.md#settings-the-shipped-host-ignores)),
-so no account is compared automatically; run the comparison for each account instead. The same worker
-still checks retained paper sessions once a day, with or without targets. When targets are supplied, each daily run
-reauthorizes retained ownership, uses a stable operation ID across restart, and compares through
-the existing persistent break queue. It never resolves or signs off a break. Posted cash and
-canonical lot quantities/costs are separate comparison evidence; missing or unsupported lot
-history blocks a claim of reconciliation rather than becoming a zero position.
+### Daily broker-to-ledger comparison
+
+`Ledger:DailyReconciliation` configures `UtcHour`, `RetryMinutes` and explicit `Targets` containing
+tenant, company, fund and account identities. The shipped host loads it from the config file or from
+`Ledger__DailyReconciliation__*` variables at startup. With no targets, no account is compared. The
+same worker checks retained paper sessions once a day, with or without targets, and `UtcHour` sets the
+start of both.
+
+**Listing targets starts scheduled comparisons at the next restart.** Earlier builds ignored
+this section, so check for targets that were configured earlier. An out-of-range hour or retry
+interval, or an incomplete or duplicate target, stops startup.
+
+Each daily run reauthorizes retained ownership, uses a stable operation ID across restart, and
+compares through the existing persistent break queue. It never resolves or signs off a break. It does
+not refresh the broker account first: a retained observation older than `ProviderStaleAfterMinutes`
+(30 by default) is reported as stale. Posted cash and canonical lot quantities/costs are separate
+comparison evidence; missing or unsupported lot history is shown as unavailable rather than becoming
+a zero position.
+
+**Do not treat a matched daily run as proof that the books agree.** These limits were confirmed in
+source on 2026-12-23:
+
+- **The balance check can compare the broker with itself.** A broker sync also records the broker's
+  cash and equity as the account's latest balance snapshot, and the check uses that snapshot as the
+  internal side. Read the separate posted-ledger lines.
+- **Unavailable posted-ledger lines do not block the result.** A run can finish as matched while
+  posted cash, quantity or cost was never compared. Check the unavailable line count.
+- **A break that lasts into the next day can block that day's run.** Its case is tied to the earlier
+  broker observation. Cases for later breaks in the same run are then not created.
+- **A run that fails or is interrupted early may not recover that day.** The retry can be refused as
+  an input conflict, which the worker treats as finished.
+- **A missed day is not caught up.** The worker looks only at the current UTC date, from `UtcHour`
+  to midnight. That is one hour at the default.
+
+An `UtcHour` before the market close also makes the paper-session check log a retry warning at each
+`RetryMinutes` interval until the close.
+
+### Run-ledger reads
 
 Run journal queries are available under `/api/workstation/runs/{runId}/ledger`: `entries`,
 `accounts`, `trial-balance/as-of`, `running-balance` and `symbols/{symbol}`. Paper/live reads can

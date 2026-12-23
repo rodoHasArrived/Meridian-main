@@ -2,6 +2,7 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,9 +11,29 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed class ProviderLedgerDailyReconciliationOptions
 {
+    /// <summary>Configuration section name.</summary>
+    public const string SectionKey = "Ledger:DailyReconciliation";
+
     public int UtcHour { get; set; } = 23;
     public int RetryMinutes { get; set; } = 15;
     public List<ProviderLedgerDailyReconciliationTarget> Targets { get; set; } = [];
+
+    /// <summary>
+    /// Binds the section. The configuration binder silently drops a list entry it cannot build (a
+    /// missing or malformed identity), which would leave that account uncompared without a signal,
+    /// so a dropped target is refused here.
+    /// </summary>
+    internal static ProviderLedgerDailyReconciliationOptions FromConfiguration(IConfiguration? configuration)
+    {
+        var options = new ProviderLedgerDailyReconciliationOptions();
+        if (configuration?.GetSection(SectionKey) is not { } section)
+            return options;
+        section.Bind(options);
+        if (section.GetSection(nameof(Targets)).GetChildren().Count() != (options.Targets?.Count ?? 0))
+            throw new InvalidOperationException(
+                $"Every {SectionKey}:{nameof(Targets)} entry needs a TenantId, CompanyId, FundProfileId and AccountId with valid values.");
+        return options;
+    }
 }
 
 public sealed record ProviderLedgerDailyReconciliationTarget(

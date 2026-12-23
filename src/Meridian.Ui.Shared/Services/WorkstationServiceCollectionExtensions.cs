@@ -72,7 +72,6 @@ using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Extensibility;
 using Meridian.Ui.Shared.Services.Acceptance;
-using Meridian.Ui.Shared.Streaming;
 using Meridian.Ui.Shared.Workflows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -665,12 +664,10 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<ProviderLedgerReconciliationService>();
         services.TryAddSingleton(sp => new PaperSessionDailyReconciliationStore(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "paper-reconciliation")));
-        services.TryAddSingleton(sp =>
-        {
-            var daily = new ProviderLedgerDailyReconciliationOptions();
-            configuration.HostConfiguration?.GetSection("Ledger:DailyReconciliation").Bind(daily);
-            return daily;
-        });
+        // The shipped host composes from the environment and registers its layered settings only as
+        // IConfiguration, so fall back to that; an explicit host configuration stays authoritative.
+        services.TryAddSingleton(sp => ProviderLedgerDailyReconciliationOptions.FromConfiguration(
+            configuration.HostConfiguration ?? sp.GetService<IConfiguration>()));
         services.AddHostedService<ProviderLedgerDailyReconciliationWorker>();
         services.AddThreeWayReconciliationServices(hostConfiguration,
             sp => Path.Combine(ResolveWorkstationDataDirectory(sp), "three-way-reconciliation"));
@@ -1735,29 +1732,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Integrations.IOmsIntegrationApiHandler, OmsIntegrationApiHandler>();
         services.AddCoveredCallBacktestServices();
 
-        // Quote-stream fan-out. The broadcaster is registered as the IQuoteUpdateNotifier so the
-        // QuoteCollector wakes it on quote changes; SSE connections subscribe via
-        // IQuoteStreamBroadcaster. The endpoint still polls until the endpoint-switch increment, so
-        // wiring this in changes no observable behaviour (no subscribers = no fan-out output).
-        services.TryAddSingleton(new QuoteStreamOptions());
-        services.TryAddSingleton(sp => new StreamConnectionRegistry(
-            sp.GetRequiredService<QuoteStreamOptions>().MaxConcurrentStreamsPerSession));
-        services.TryAddSingleton(sp => new QuoteStreamBroadcaster(
-            sp,
-            sp.GetRequiredService<StreamConnectionRegistry>(),
-            sp.GetRequiredService<QuoteStreamOptions>()));
-        services.TryAddSingleton<IQuoteStreamBroadcaster>(sp => sp.GetRequiredService<QuoteStreamBroadcaster>());
-        services.TryAddSingleton<IQuoteUpdateNotifier>(sp => sp.GetRequiredService<QuoteStreamBroadcaster>());
-
-        // Report-run status stream (shadow until the SSE endpoint lands in D2). Shares the quote
-        // stream's registry cap and options. Registered as IReportingRunNotifier so run persistence
-        // wakes it (ReportingOrchestrationService resolves the notifier). No endpoint => no
-        // subscribers => no observable behaviour change yet.
-        services.TryAddSingleton(sp => new ReportRunStreamBroadcaster(
-            sp,
-            sp.GetRequiredService<StreamConnectionRegistry>(),
-            sp.GetRequiredService<QuoteStreamOptions>()));
-        services.TryAddSingleton<IReportingRunNotifier>(sp => sp.GetRequiredService<ReportRunStreamBroadcaster>());
+        services.AddWorkstationStreams(configuration);
 
         services.AddBondWorkflowServices();
         services.AddReferenceRateSources();

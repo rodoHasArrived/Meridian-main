@@ -359,7 +359,6 @@ must be at least 1.
 | `MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS` | Refreshes this node's cache when another node commits a change. Turn it off only on a single node. | `true` |
 | `MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL` | Versions between snapshots of one security. | `50` |
 | `MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE` | Events read per batch when projections are rebuilt. | `500` |
-| `MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE` | **Has no effect today.** The value is parsed into an option that no resolver reads. | `true` |
 | `MERIDIAN_SECURITY_MASTER_TERMS_FORMAT_BACKFILL_LEGACY_WRITERS_RETIRED` | One-time statement for upgrade migration 068 that no older writer can resume. Follow the [governed edit rollout](../operators/security-master-governed-edit-rollout.md). | `false` |
 | `MERIDIAN_DIRECT_LENDING_SNAPSHOT_INTERVAL` | Versions between snapshots of one loan. | `50` |
 | `MERIDIAN_DIRECT_LENDING_REPLAY_BATCH_SIZE` | Events read per batch when loan projections are rebuilt. | `250` |
