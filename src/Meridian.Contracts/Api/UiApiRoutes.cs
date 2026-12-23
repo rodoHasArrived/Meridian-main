@@ -419,6 +419,7 @@ public static class UiApiRoutes
     public const string HealthProviderDiagnostics = "/api/health/providers/{provider}/diagnostics";
     public const string HealthStorage = "/api/health/storage";
     public const string HealthEvents = "/api/health/events";
+    public const string HealthObjectives = "/api/health/objectives";
     public const string HealthMetrics = "/api/health/metrics";
     public const string HealthProviderTest = "/api/health/providers/{provider}/test";
     public const string HealthDiagnosticsBundle = "/api/health/diagnostics/bundle";

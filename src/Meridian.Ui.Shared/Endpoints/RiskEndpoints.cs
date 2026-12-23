@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity;
@@ -142,6 +143,31 @@ public static class RiskEndpoints
         })
         .RequireAnyPermission(UserPermission.ViewTrades, UserPermission.ManageOrders)
         .Produces<IReadOnlyList<RiskRuleStatusDto>>(200)
+        .Produces(403)
+        .Produces(503);
+
+        // Room left before each limit. Same permission and redaction rule as the statuses above: a
+        // caller limited to part of the book sees each rule's tightest reading but not whose it is.
+        group.MapGet("/headroom", async (HttpContext context) =>
+        {
+            if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.ViewTrades, UserPermission.ManageOrders))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            var runtime = context.RequestServices.GetService<RiskRuleRuntimeService>();
+            if (runtime is null)
+            {
+                return Results.Problem("Risk runtime service is not available.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var hideSymbols = await ShouldRedactViolationDetailAsync(context).ConfigureAwait(false);
+            return Results.Json(
+                await runtime.GetHeadroomAsync(hideSymbols, context.RequestAborted).ConfigureAwait(false),
+                jsonOptions);
+        })
+        .RequireAnyPermission(UserPermission.ViewTrades, UserPermission.ManageOrders)
+        .Produces<RiskHeadroomBoardDto>(200)
         .Produces(403)
         .Produces(503);
 

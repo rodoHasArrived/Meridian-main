@@ -129,6 +129,9 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
+    /// <summary>Losses these holdings would have had on past market days. Runs only when asked.</summary>
+    public HoldingsLossStudyViewModel LossStudy { get; }
+
     public IAsyncRelayCommand RefreshCommand { get; }
     public IRelayCommand OpenSelectedSecurityCommand { get; }
 
@@ -138,6 +141,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _authenticationSession = authenticationSession;
+        LossStudy = new HoldingsLossStudyViewModel(_apiClient);
 
         PositionsTable = new WorkstationTableModel<AggregatedPositionRow>(
             Positions,
@@ -190,6 +194,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         }
 
         _isDisposed = true;
+        LossStudy.Dispose();
         _apiClient.ServiceUrlChanged -= OnServiceUrlChanged;
         if (_authenticationSession is not null)
             _authenticationSession.SignedOut -= OnSignedOut;

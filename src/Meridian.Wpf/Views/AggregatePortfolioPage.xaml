@@ -20,6 +20,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0"
@@ -218,6 +219,8 @@
                     </Border>
                 </workstation:WorkstationTableInspectorControl.InspectorContent>
             </workstation:WorkstationTableInspectorControl>
+
+            <controls:HoldingsLossStudyPanel Grid.Row="4" Margin="0,16,0,0" DataContext="{Binding LossStudy}" />
         </Grid>
     </ScrollViewer>
 </Page>
