@@ -354,6 +354,9 @@ The storage sink has failed three or more write attempts in five minutes, sustai
 minutes (`mdc_sink_write_failures_total`, labelled by `sink`). Failed batches are restored and
 retried, so a single failure that the next flush clears does not fire this alert. Sustained
 failures mean the data root is not accepting writes: events are held in memory and the WAL only.
+With more than one sink configured, the count also includes events a failing sink was not offered
+while its circuit was open. `mdc_sink_undelivered_events` shows how many it still has to receive;
+they are recorded on disk and delivered when it recovers.
 
 This is distinct from [Storage write errors](#storage-write-errors), which reports WAL corruption
 found at recovery.
@@ -392,7 +395,8 @@ another process filling the volume.
 2. Check `mdc_sink_write_failures_total`; if it is rising, also follow
    [Sink write failures](#sink-write-failures).
 3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
-   and archive directories under the data root.
+   and archive directories under the data root. `mdc_wal_archive_bytes` reports archived WAL
+   segments, bounded by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes`.
 4. To reclaim market data through retention, preview first. `GET
    /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
    assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
