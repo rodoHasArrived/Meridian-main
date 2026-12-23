@@ -481,9 +481,13 @@ metrics on a failed or cancelled attempt never establish eligibility. `Promotion
 continues to classify terminal lifecycle states independently of eligibility.
 Evaluation also reports what a reviewer should weigh, without changing eligibility
 (`PromotionService.Disclosures.cs`): fills that used questionable market data, day-end differences
-between a backtest's ledger and its portfolio, how many recorded
-variants the run was chosen from with its deflated Sharpe, and, for a paper run, fill timing and price
-differences from its backtest. Each disclosure's id changes with its text. `ApprovalBlockers` names
+between a backtest's ledger and its portfolio, how many recorded variants the run was chosen from with
+its probabilistic and deflated Sharpe, whether the backtest used same-bar fills or charged no costs,
+and, for a paper run, fill timing and price differences from its backtest. A paper run also carries its
+source backtest's ledger differences, assumptions and variant count into the live decision. Runs with
+equal settings count once unless different saved strategy artifacts gave different results. The count
+is a minimum, though a rebuild over revised data can add one. Each disclosure's id changes with its
+text. `ApprovalBlockers` names
 what would refuse the approval whatever the reviewer enters, such as a backtest that recorded no
 Evidence Vault reference. References are part of a run's input hash, so the document must be cited when
 the run starts; retaining it afterwards does not unblock that run.

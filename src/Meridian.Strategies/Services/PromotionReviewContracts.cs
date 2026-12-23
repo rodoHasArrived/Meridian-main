@@ -12,6 +12,7 @@ public static class PromotionDisclosureCodes
     public const string LedgerIntegrity = "LEDGER_INTEGRITY";
     public const string Selection = "SELECTION";
     public const string FillParity = "FILL_PARITY";
+    public const string SimulationAssumptions = "SIMULATION_ASSUMPTIONS";
 }
 
 public static class PromotionDisclosureSeverity
@@ -50,7 +51,9 @@ public sealed record PromotionApprovalBlocker(string Code, string Message);
 /// How many variants were tried before this run was chosen, and what is left of its Sharpe ratio
 /// once that is allowed for.
 /// </summary>
-/// <param name="TrialCount">Distinct recorded variants, this run included.</param>
+/// <param name="TrialCount">
+/// Distinct recorded variants, this run included. A minimum: work outside the run store is not seen.
+/// </param>
 /// <param name="RawSharpeRatio">The annualized ratio the promotion policy judged.</param>
 /// <param name="ExpectedMaximumSharpeRatio">
 /// Annualized ratio the best of that many variants would be expected to show with no skill at all.
@@ -68,7 +71,14 @@ public sealed record PromotionSelectionAssessment(
     double? ExpectedMaximumSharpeRatio,
     double? DeflatedSharpeProbability,
     bool ReturnsRetained,
-    string? NotComputedReason);
+    string? NotComputedReason)
+{
+    /// <summary>
+    /// Probability, from 0 to 1, that this run's true Sharpe ratio is above zero given how long it
+    /// ran, before allowing for the other variants. Null when it cannot be calculated.
+    /// </summary>
+    public double? ProbabilisticSharpeRatio { get; init; }
+}
 
 /// <summary>What the reviewer confirmed for one checklist item, and what they read to do so.</summary>
 /// <param name="EvidenceReference">The retained reference relied on for this item.</param>
@@ -109,12 +119,17 @@ public sealed record PromotionEvaluationResult(
     public StrategyRunWalkForwardEvidence? WalkForwardEvidence { get; init; }
 
     /// <summary>
-    /// Facts to weigh before approving: market data quality and how many variants were tried for a
-    /// backtest, and fill parity for a paper run. None changes <see cref="IsEligible"/>.
+    /// Facts to weigh before approving: market data quality for a backtest, fill parity for a paper
+    /// run, and for both the ledger differences, simulation assumptions and variants tried behind
+    /// the backtest. None
+    /// changes <see cref="IsEligible"/>.
     /// </summary>
     public IReadOnlyList<PromotionDisclosure> Disclosures { get; init; } = [];
 
-    /// <summary>The figures behind the selection disclosure of a backtest; null for a paper run.</summary>
+    /// <summary>
+    /// The figures behind the selection disclosure. For a paper run they describe the backtest it was
+    /// promoted from, and are null when that backtest cannot be read.
+    /// </summary>
     public PromotionSelectionAssessment? Selection { get; init; }
 
     /// <summary>The items an approval must confirm, in review order.</summary>
