@@ -144,7 +144,7 @@ W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The deskto
 | Priority | high |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-15 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -153,7 +153,7 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Provider admis
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3974](https://github.com/rodoHasArrived/Meridian-main/pull/3974), [#3975](https://github.com/rodoHasArrived/Meridian-main/pull/3975), [#4045](https://github.com/rodoHasArrived/Meridian-main/pull/4045), [#4092](https://github.com/rodoHasArrived/Meridian-main/pull/4092), [#4103](https://github.com/rodoHasArrived/Meridian-main/pull/4103), [#4361](https://github.com/rodoHasArrived/Meridian-main/pull/4361)
+- PR references (not inferred acceptance): [#3974](https://github.com/rodoHasArrived/Meridian-main/pull/3974), [#3975](https://github.com/rodoHasArrived/Meridian-main/pull/3975), [#4045](https://github.com/rodoHasArrived/Meridian-main/pull/4045), [#4092](https://github.com/rodoHasArrived/Meridian-main/pull/4092), [#4103](https://github.com/rodoHasArrived/Meridian-main/pull/4103), [#4361](https://github.com/rodoHasArrived/Meridian-main/pull/4361), [#4518](https://github.com/rodoHasArrived/Meridian-main/pull/4518)
 - Evidence: [docs/reference/provider-validation-matrix.md](../../reference/provider-validation-matrix.md)
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs)
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs)
@@ -184,7 +184,7 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Provider admis
 | Priority | medium |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-15 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -193,7 +193,7 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706), [#3923](https://github.com/rodoHasArrived/Meridian-main/pull/3923), [#3962](https://github.com/rodoHasArrived/Meridian-main/pull/3962), [#4003](https://github.com/rodoHasArrived/Meridian-main/pull/4003), [#4018](https://github.com/rodoHasArrived/Meridian-main/pull/4018), [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043), [#4047](https://github.com/rodoHasArrived/Meridian-main/pull/4047), [#4050](https://github.com/rodoHasArrived/Meridian-main/pull/4050), [#4056](https://github.com/rodoHasArrived/Meridian-main/pull/4056), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057), [#4344](https://github.com/rodoHasArrived/Meridian-main/pull/4344)
+- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706), [#3923](https://github.com/rodoHasArrived/Meridian-main/pull/3923), [#3962](https://github.com/rodoHasArrived/Meridian-main/pull/3962), [#4003](https://github.com/rodoHasArrived/Meridian-main/pull/4003), [#4018](https://github.com/rodoHasArrived/Meridian-main/pull/4018), [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043), [#4047](https://github.com/rodoHasArrived/Meridian-main/pull/4047), [#4050](https://github.com/rodoHasArrived/Meridian-main/pull/4050), [#4056](https://github.com/rodoHasArrived/Meridian-main/pull/4056), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057), [#4344](https://github.com/rodoHasArrived/Meridian-main/pull/4344), [#4368](https://github.com/rodoHasArrived/Meridian-main/pull/4368)
 - Evidence: [src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs](../../../src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs)
 - Evidence: [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs](../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs)
 - Evidence: [tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs](../../../tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs)
@@ -229,7 +229,7 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection
 | Priority | medium |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -238,11 +238,12 @@ W1-DATA-RETAIN-001: in_progress; health green; evidence in_progress. Registered 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#4021](https://github.com/rodoHasArrived/Meridian-main/pull/4021), [#4040](https://github.com/rodoHasArrived/Meridian-main/pull/4040), [#4049](https://github.com/rodoHasArrived/Meridian-main/pull/4049)
+- PR references (not inferred acceptance): [#4021](https://github.com/rodoHasArrived/Meridian-main/pull/4021), [#4040](https://github.com/rodoHasArrived/Meridian-main/pull/4040), [#4049](https://github.com/rodoHasArrived/Meridian-main/pull/4049), [#4396](https://github.com/rodoHasArrived/Meridian-main/pull/4396), [#4474](https://github.com/rodoHasArrived/Meridian-main/pull/4474)
 - Evidence: [docs/architecture/storage-design.md](../../architecture/storage-design.md)
 - Evidence: [tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs](../../../tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs](../../../tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs)
 - Evidence: [tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs](../../../tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs)
+- Evidence: [tests/Meridian.Tests/Storage/Lifecycle/OrphanCleanupDispositionTests.cs](../../../tests/Meridian.Tests/Storage/Lifecycle/OrphanCleanupDispositionTests.cs)
 
 
 ### Exit Criteria
@@ -1046,7 +1047,7 @@ W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Anchors the 20
 | Priority | high |
 | Owner lane | Desktop Workstation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -1055,7 +1056,7 @@ W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remai
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3854](https://github.com/rodoHasArrived/Meridian-main/pull/3854), [#3894](https://github.com/rodoHasArrived/Meridian-main/pull/3894), [#3908](https://github.com/rodoHasArrived/Meridian-main/pull/3908), [#4014](https://github.com/rodoHasArrived/Meridian-main/pull/4014), [#4112](https://github.com/rodoHasArrived/Meridian-main/pull/4112)
+- PR references (not inferred acceptance): [#3854](https://github.com/rodoHasArrived/Meridian-main/pull/3854), [#3894](https://github.com/rodoHasArrived/Meridian-main/pull/3894), [#3908](https://github.com/rodoHasArrived/Meridian-main/pull/3908), [#4014](https://github.com/rodoHasArrived/Meridian-main/pull/4014), [#4112](https://github.com/rodoHasArrived/Meridian-main/pull/4112), [#4434](https://github.com/rodoHasArrived/Meridian-main/pull/4434)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md)
 - Evidence: [docs/engineering/plans/wpf-web-ui-alignment-plan.md](../../engineering/plans/wpf-web-ui-alignment-plan.md)
 - Evidence: [docs/development/wpf-implementation-notes.md](../../development/wpf-implementation-notes.md)
@@ -1065,6 +1066,7 @@ W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remai
 - Evidence: [tests/Meridian.Wpf.Tests/Views/IntercompanyNativeControlSmokeTests.CounterpartProposals.cs](../../../tests/Meridian.Wpf.Tests/Views/IntercompanyNativeControlSmokeTests.CounterpartProposals.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/WorkstationKpiDefinitions.cs](../../../src/Meridian.Ui.Shared/Services/WorkstationKpiDefinitions.cs)
 - Evidence: [tests/Meridian.Tests/Ui/WorkstationKpiDefinitionsTests.cs](../../../tests/Meridian.Tests/Ui/WorkstationKpiDefinitionsTests.cs)
+- Evidence: [tests/Meridian.Ui.Tests/Services/LoanObligationAgendaPresentationTests.cs](../../../tests/Meridian.Ui.Tests/Services/LoanObligationAgendaPresentationTests.cs)
 
 
 ### Exit Criteria
@@ -1684,7 +1686,7 @@ W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 imple
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-14 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -1693,11 +1695,14 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 ### Status References
 
 - Decisions: DEC-FOUNDATION-BOUND-001
-- PR references (not inferred acceptance): [#4020](https://github.com/rodoHasArrived/Meridian-main/pull/4020), [#4190](https://github.com/rodoHasArrived/Meridian-main/pull/4190)
+- PR references (not inferred acceptance): [#4020](https://github.com/rodoHasArrived/Meridian-main/pull/4020), [#4190](https://github.com/rodoHasArrived/Meridian-main/pull/4190), [#4384](https://github.com/rodoHasArrived/Meridian-main/pull/4384), [#4388](https://github.com/rodoHasArrived/Meridian-main/pull/4388), [#4459](https://github.com/rodoHasArrived/Meridian-main/pull/4459), [#4543](https://github.com/rodoHasArrived/Meridian-main/pull/4543), [#4545](https://github.com/rodoHasArrived/Meridian-main/pull/4545), [#4563](https://github.com/rodoHasArrived/Meridian-main/pull/4563), [#4593](https://github.com/rodoHasArrived/Meridian-main/pull/4593), [#4600](https://github.com/rodoHasArrived/Meridian-main/pull/4600)
 - Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs)
 - Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs)
 - Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs](../../../tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingStressTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingStressTests.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs](../../../tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs)
 
 
 ### Exit Criteria
@@ -1725,7 +1730,7 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-16 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -1734,13 +1739,16 @@ W10-ARRANGE-001: in_progress; health yellow; evidence in_progress. Registered 20
 ### Status References
 
 - Decisions: DEC-FOUNDATION-BOUND-001
-- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028), [#4275](https://github.com/rodoHasArrived/Meridian-main/pull/4275), [#4295](https://github.com/rodoHasArrived/Meridian-main/pull/4295)
+- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028), [#4275](https://github.com/rodoHasArrived/Meridian-main/pull/4275), [#4295](https://github.com/rodoHasArrived/Meridian-main/pull/4295), [#4410](https://github.com/rodoHasArrived/Meridian-main/pull/4410), [#4415](https://github.com/rodoHasArrived/Meridian-main/pull/4415), [#4421](https://github.com/rodoHasArrived/Meridian-main/pull/4421), [#4428](https://github.com/rodoHasArrived/Meridian-main/pull/4428), [#4472](https://github.com/rodoHasArrived/Meridian-main/pull/4472), [#4568](https://github.com/rodoHasArrived/Meridian-main/pull/4568), [#4592](https://github.com/rodoHasArrived/Meridian-main/pull/4592), [#4606](https://github.com/rodoHasArrived/Meridian-main/pull/4606), [#4608](https://github.com/rodoHasArrived/Meridian-main/pull/4608)
 - Evidence: [src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs](../../../src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs)
 - Evidence: [src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs](../../../src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs)
 - Evidence: [docs/domain/financial-arrangement-builder.md](../../domain/financial-arrangement-builder.md)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementPutAndRateShiftTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementPutAndRateShiftTests.cs)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementRevisionTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementRevisionTests.cs)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementDelayedDrawTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementDelayedDrawTests.cs)
 
 
 ### Exit Criteria
@@ -1983,7 +1991,7 @@ W10-STRESS-001: in_progress; health yellow; evidence in_progress. User-authorize
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -1992,10 +2000,11 @@ W10-VERIFY-001: in_progress; health green; evidence in_progress. Registered 2026
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#4060](https://github.com/rodoHasArrived/Meridian-main/pull/4060), [#4063](https://github.com/rodoHasArrived/Meridian-main/pull/4063), [#4078](https://github.com/rodoHasArrived/Meridian-main/pull/4078), [#4082](https://github.com/rodoHasArrived/Meridian-main/pull/4082)
+- PR references (not inferred acceptance): [#4060](https://github.com/rodoHasArrived/Meridian-main/pull/4060), [#4063](https://github.com/rodoHasArrived/Meridian-main/pull/4063), [#4078](https://github.com/rodoHasArrived/Meridian-main/pull/4078), [#4082](https://github.com/rodoHasArrived/Meridian-main/pull/4082), [#4569](https://github.com/rodoHasArrived/Meridian-main/pull/4569)
 - Evidence: [docs/reference/third-party-components.md](../../reference/third-party-components.md)
 - Evidence: [tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs](../../../tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs)
 - Evidence: [tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs](../../../tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/QlNetFloatingBondScheduleCheckTests.cs](../../../tests/Meridian.Tests/FixedIncome/QlNetFloatingBondScheduleCheckTests.cs)
 
 
 ### Exit Criteria
@@ -3029,7 +3038,7 @@ W12-BOOK-001: in_progress; health green; evidence in_progress. Multi-book founda
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -3038,10 +3047,12 @@ W12-CAPITAL-001: in_progress; health green; evidence in_progress. Deepens capita
 ### Status References
 
 - Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
-- PR references (not inferred acceptance): [#3985](https://github.com/rodoHasArrived/Meridian-main/pull/3985)
+- PR references (not inferred acceptance): [#3985](https://github.com/rodoHasArrived/Meridian-main/pull/3985), [#4570](https://github.com/rodoHasArrived/Meridian-main/pull/4570), [#4595](https://github.com/rodoHasArrived/Meridian-main/pull/4595)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-CAPITAL-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 - Evidence: [docs/engineering/plans/carta-inspired-capital-lifecycle.md](../../engineering/plans/carta-inspired-capital-lifecycle.md)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/PrivateCapital/FundUnitRegisterServiceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/PrivateCapital/FundUnitRegisterServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Storage/FundAccounts/PostgresFundUnitRegisterTests.cs](../../../tests/Meridian.Tests/Storage/FundAccounts/PostgresFundUnitRegisterTests.cs)
 
 
 ### Exit Criteria
@@ -3777,7 +3788,7 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -3786,11 +3797,12 @@ W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 202
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3984](https://github.com/rodoHasArrived/Meridian-main/pull/3984), [#4004](https://github.com/rodoHasArrived/Meridian-main/pull/4004), [#4006](https://github.com/rodoHasArrived/Meridian-main/pull/4006), [#4010](https://github.com/rodoHasArrived/Meridian-main/pull/4010), [#4038](https://github.com/rodoHasArrived/Meridian-main/pull/4038), [#4042](https://github.com/rodoHasArrived/Meridian-main/pull/4042)
+- PR references (not inferred acceptance): [#3984](https://github.com/rodoHasArrived/Meridian-main/pull/3984), [#4004](https://github.com/rodoHasArrived/Meridian-main/pull/4004), [#4006](https://github.com/rodoHasArrived/Meridian-main/pull/4006), [#4010](https://github.com/rodoHasArrived/Meridian-main/pull/4010), [#4038](https://github.com/rodoHasArrived/Meridian-main/pull/4038), [#4042](https://github.com/rodoHasArrived/Meridian-main/pull/4042), [#4349](https://github.com/rodoHasArrived/Meridian-main/pull/4349), [#4578](https://github.com/rodoHasArrived/Meridian-main/pull/4578)
 - Evidence: [docs/reference/security-master-exchange.md](../../reference/security-master-exchange.md)
 - Evidence: [docs/operators/external-gl-providers.md](../../operators/external-gl-providers.md)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs](../../../tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs)
 - Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs)
+- Evidence: [tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs](../../../tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs)
 
 
 ### Exit Criteria
@@ -3816,7 +3828,7 @@ W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -3825,10 +3837,12 @@ W12-RULES-001: in_progress; health green; evidence in_progress. Registered 2026-
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#4026](https://github.com/rodoHasArrived/Meridian-main/pull/4026), [#4080](https://github.com/rodoHasArrived/Meridian-main/pull/4080)
+- PR references (not inferred acceptance): [#4026](https://github.com/rodoHasArrived/Meridian-main/pull/4026), [#4080](https://github.com/rodoHasArrived/Meridian-main/pull/4080), [#4424](https://github.com/rodoHasArrived/Meridian-main/pull/4424), [#4471](https://github.com/rodoHasArrived/Meridian-main/pull/4471), [#4621](https://github.com/rodoHasArrived/Meridian-main/pull/4621)
 - Evidence: [docs/reference/accounting-configuration.md](../../reference/accounting-configuration.md)
 - Evidence: [tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs](../../../tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Ledger/PostingRuleScopeTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Ledger/PostingRuleScopeTests.cs)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPostingCandidateServiceTests.RuleEvidence.cs](../../../tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPostingCandidateServiceTests.RuleEvidence.cs)
 
 
 ### Exit Criteria
@@ -3903,7 +3917,7 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 | Priority | medium |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-14 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -3912,12 +3926,14 @@ W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 202
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3928](https://github.com/rodoHasArrived/Meridian-main/pull/3928), [#3935](https://github.com/rodoHasArrived/Meridian-main/pull/3935), [#3936](https://github.com/rodoHasArrived/Meridian-main/pull/3936), [#3937](https://github.com/rodoHasArrived/Meridian-main/pull/3937), [#3943](https://github.com/rodoHasArrived/Meridian-main/pull/3943), [#3949](https://github.com/rodoHasArrived/Meridian-main/pull/3949), [#3968](https://github.com/rodoHasArrived/Meridian-main/pull/3968), [#4012](https://github.com/rodoHasArrived/Meridian-main/pull/4012), [#4077](https://github.com/rodoHasArrived/Meridian-main/pull/4077), [#4093](https://github.com/rodoHasArrived/Meridian-main/pull/4093)
+- PR references (not inferred acceptance): [#3928](https://github.com/rodoHasArrived/Meridian-main/pull/3928), [#3935](https://github.com/rodoHasArrived/Meridian-main/pull/3935), [#3936](https://github.com/rodoHasArrived/Meridian-main/pull/3936), [#3937](https://github.com/rodoHasArrived/Meridian-main/pull/3937), [#3943](https://github.com/rodoHasArrived/Meridian-main/pull/3943), [#3949](https://github.com/rodoHasArrived/Meridian-main/pull/3949), [#3968](https://github.com/rodoHasArrived/Meridian-main/pull/3968), [#4012](https://github.com/rodoHasArrived/Meridian-main/pull/4012), [#4077](https://github.com/rodoHasArrived/Meridian-main/pull/4077), [#4093](https://github.com/rodoHasArrived/Meridian-main/pull/4093), [#4506](https://github.com/rodoHasArrived/Meridian-main/pull/4506), [#4572](https://github.com/rodoHasArrived/Meridian-main/pull/4572)
 - Evidence: [docs/architecture/provider-management.md](../../architecture/provider-management.md)
 - Evidence: [tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs](../../../tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs)
 - Evidence: [tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs](../../../tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs)
 - Evidence: [tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/BrokerFinancingCapacityTests.cs](../../../tests/Meridian.Tests/Ui/BrokerFinancingCapacityTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/BrokerAccountStateChangesTests.cs](../../../tests/Meridian.Tests/Ui/BrokerAccountStateChangesTests.cs)
 
 
 ### Exit Criteria
@@ -3944,7 +3960,7 @@ W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | medium |
 | Owner lane | Strategy Analytics |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-13 |
+| Last reviewed | 2026-12-23 |
 
 ### Current Summary
 
@@ -3953,11 +3969,13 @@ W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 202
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#4062](https://github.com/rodoHasArrived/Meridian-main/pull/4062), [#4075](https://github.com/rodoHasArrived/Meridian-main/pull/4075)
+- PR references (not inferred acceptance): [#4062](https://github.com/rodoHasArrived/Meridian-main/pull/4062), [#4075](https://github.com/rodoHasArrived/Meridian-main/pull/4075), [#4427](https://github.com/rodoHasArrived/Meridian-main/pull/4427), [#4432](https://github.com/rodoHasArrived/Meridian-main/pull/4432)
 - Evidence: [docs/integrations/external-engine-interop.md](../../integrations/external-engine-interop.md)
 - Evidence: [tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs)
 - Evidence: [tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs)
 - Evidence: [tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs)
+- Evidence: [tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs)
+- Evidence: [tests/Meridian.QuantScript.Tests/Indicators/LeanIndicatorParityTests.cs](../../../tests/Meridian.QuantScript.Tests/Indicators/LeanIndicatorParityTests.cs)
 
 
 ### Exit Criteria
