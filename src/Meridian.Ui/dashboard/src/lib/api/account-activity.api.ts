@@ -2,7 +2,7 @@
 // the activity register are retained evidence, so reads never fall back to development fixtures.
 // `retainAccountActivityStage` appends source observations to the register; nothing here posts.
 import { apiGetBlob, apiGetJson, apiPostFileBody, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api/http-client";
-import type { HoldingsDiagnostic, HoldingsReconciliationStatus, HoldingsStageStatus } from "@/lib/api/holdings-migration.api";
+import type { ExchangeIdentityLine, HoldingsDiagnostic, HoldingsReconciliationStatus, HoldingsStageStatus } from "@/lib/api/holdings-migration.api";
 import {
   activityExchangeJournalPreviewEndpoint,
   activityExchangeProfileEndpoint,
@@ -18,10 +18,11 @@ import {
   holdingsMigrationStagesEndpoint,
   type ActivityCashDateBasis,
   type ActivityStageExport,
+  type ExchangeIdentityBasis,
   type RollForwardActivitySource
 } from "@/lib/workstation-endpoints";
 
-export type { ActivityCashDateBasis, ActivityStageExport, RollForwardActivitySource };
+export type { ActivityCashDateBasis, ActivityStageExport, ExchangeIdentityBasis, RollForwardActivitySource };
 
 /** The canonical v1 profile the server always provides; it reads files already in Meridian's activity format. */
 export const CANONICAL_ACTIVITY_PROFILE_ID = "meridian-account-activity-v1";
@@ -55,9 +56,9 @@ export interface AccountActivityProfileList {
 }
 
 export type ActivityType =
-  | "Buy" | "Sell" | "Dividend" | "Interest" | "Fee" | "Deposit" | "Withdrawal" | "TransferIn" | "TransferOut" | "LoanRepayment";
+  | "Buy" | "Sell" | "Dividend" | "Interest" | "Fee" | "Deposit" | "Withdrawal" | "TransferIn" | "TransferOut" | "LoanRepayment" | "CorporateAction";
 export type ActivityRowDisposition = "Accepted" | "Rejected" | "Duplicate" | "Superseded";
-export type ActivityClassification = "New" | "Unchanged" | "Revision" | "Conflict" | "Stale";
+export type ActivityClassification = "New" | "Unchanged" | "Revision" | "Conflict" | "Stale" | "Cancelled";
 export type ActivityStageStatus = "Ready" | "ReadyWithExclusions" | "Blocked";
 
 export interface ActivityComponent {
@@ -109,7 +110,23 @@ export interface StagedActivityRow {
   sourceRevision: number;
   supersedesContentHash: string | null;
   sourceValues: string[];
+  /** Corporate-action ratio: every splitFrom units became splitTo. */
+  splitFrom?: number;
+  splitTo?: number;
   journalPreview?: ActivityJournalPreview | null;
+}
+
+/** A retained transaction that a later file covering its date does not list. */
+export interface RetainedActivityNotInFile {
+  sourceTransactionId: string;
+  sourceRevision: number;
+  activityType: ActivityType;
+  tradeDate: string;
+  instrumentIdType: string | null;
+  instrumentId: string | null;
+  quantity: number | null;
+  netCashAmount: number | null;
+  currency: string;
 }
 
 export interface ActivityCurrencyTotals {
@@ -145,6 +162,7 @@ export interface AccountActivityStage extends AccountActivityStageSummary {
   unmappedColumns: string[];
   rows: StagedActivityRow[];
   diagnostics: HoldingsDiagnostic[];
+  notInFile?: RetainedActivityNotInFile[];
   controlTotals: {
     rows: number;
     rowsByType: Record<string, number>;
@@ -182,6 +200,8 @@ export interface AccountActivityRetentionReceipt {
   revisions: number;
   /** Higher source revisions of unchanged content: recorded, but not corrections. */
   acknowledgedRevisions: number;
+  /** Retained transactions this stage recorded as cancelled by the source. */
+  cancelled: number;
   unchanged: number;
   excluded: number;
   headHash: string;
@@ -215,7 +235,7 @@ export interface AccountActivityRollForwardReport {
   activityRowsOutsideWindow: number;
   instruments: {
     instrumentKey: string; opening: number; activityDelta: number; expectedClosing: number;
-    actualClosing: number | null; difference: number | null; status: RollForwardLineStatus;
+    actualClosing: number | null; difference: number | null; status: RollForwardLineStatus; sourceKeys?: string[]; note?: string;
   }[];
   cash: {
     currency: string; opening: number | null; activityNet: number; activityRows: number; expectedClosing: number | null;
@@ -223,6 +243,12 @@ export interface AccountActivityRollForwardReport {
   }[];
   notes: string[];
   historyClaim: string;
+  identities: ExchangeIdentityLine[];
+  /** Corporate actions in the window that state a ratio, checked against the units held before them. */
+  corporateActions: {
+    instrumentKey: string; sourceTransactionId: string; tradeDate: string; unitsBefore: number; splitFrom: number; splitTo: number;
+    statedChange: number; ratioChange: number | null; status: RollForwardLineStatus; note: string | null;
+  }[];
 }
 
 /** The most the server lists in one call. */
@@ -259,9 +285,17 @@ export function getAccountActivityRetention(stageId: string, options: ApiRequest
   return apiGetJson<AccountActivityStageRetention>(activityExchangeStageRetentionEndpoint(stageId), { ...options, ...evidenceRead });
 }
 
-/** Appends exactly the previewed new transactions and corrections. Retrying a retained stage appends nothing. */
+export interface AccountActivityRetainCommand {
+  expectedStageHash: string;
+  retainWithExclusions: boolean;
+  /** Transactions from the stage's notInFile list to record as cancelled by the source. */
+  cancelTransactionIds?: string[];
+  cancellationReason?: string;
+}
+
+/** Appends exactly the previewed new transactions, corrections and named cancellations. Retrying a retained stage appends nothing. */
 export function retainAccountActivityStage(
-  stageId: string, request: { expectedStageHash: string; retainWithExclusions: boolean }, options: ApiRequestOptions = {}
+  stageId: string, request: AccountActivityRetainCommand, options: ApiRequestOptions = {}
 ) {
   return apiPostJson<AccountActivityRetentionReceipt>(activityExchangeStageRetainEndpoint(stageId), request, options);
 }
@@ -282,7 +316,7 @@ export function previewAccountActivityJournal(
 }
 
 export function rollForwardAccountActivity(
-  query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis } & RollForwardActivitySource,
+  query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis; identityBasis?: ExchangeIdentityBasis } & RollForwardActivitySource,
   options: ApiRequestOptions = {}
 ) {
   return apiGetJson<AccountActivityRollForwardReport>(activityExchangeRollForwardEndpoint(query), { ...options, ...evidenceRead });

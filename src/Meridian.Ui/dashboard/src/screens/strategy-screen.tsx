@@ -5,6 +5,7 @@ import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
+import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.promotion-review-form";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
@@ -703,6 +704,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   )}
                 </div>
               )}
+              <PromotionReviewBlockers blockers={vm.promotionPanel.reviewBlockers} />
               {vm.promotionPanel.approval && (
                 <div className="space-y-2">
                   <div className="text-sm font-semibold text-success">{vm.promotionPanel.approval.title}</div>
@@ -721,59 +723,12 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 </div>
               )}
               {vm.promotionPanel.showApprovalForm && (
-                <form
-                  className="flex flex-wrap items-center gap-3"
-                  onSubmit={(e) => { e.preventDefault(); void vm.confirmPromotion(); }}
-                  aria-label="Paper promotion approval"
-                  noValidate
-                >
-                  <label
-                    htmlFor={vm.promotionApprovalForm.acknowledgementId}
-                    className="flex max-w-sm items-start gap-2 rounded-md border border-border/70 bg-background/45 px-3 py-2 text-xs leading-5 text-muted-foreground"
-                  >
-                    <input
-                      id={vm.promotionApprovalForm.acknowledgementId}
-                      type="checkbox"
-                      checked={vm.promotionApprovalForm.acknowledgementChecked}
-                      onChange={(e) => vm.setPromotionAcknowledgement(e.target.checked)}
-                      disabled={vm.promotionApprovalForm.acknowledgementDisabled}
-                      title={vm.promotionApprovalForm.acknowledgementDisabledReason ?? undefined}
-                      aria-describedby={vm.promotionApprovalForm.acknowledgementDescribedBy}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                    />
-                    <span className="grid gap-1">
-                      <span>{vm.promotionApprovalForm.acknowledgementLabel}</span>
-                      {vm.promotionApprovalForm.acknowledgementDisabledReason ? (
-                        <span
-                          id={vm.promotionApprovalForm.acknowledgementDisabledReasonId ?? undefined}
-                          className="rounded-sm border border-warning/30 bg-warning/10 px-2 py-1 text-xs leading-4 text-warning"
-                        >
-                          {vm.promotionApprovalForm.acknowledgementDisabledReason}
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={!vm.promotionApprovalForm.canSubmit}
-                    disabledReason={vm.promotionApprovalForm.disabledReason}
-                    aria-label={vm.promotionApprovalForm.submitAriaLabel}
-                  >
-                    {vm.promotionApprovalForm.submitLabel}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={vm.cancelPromotion}
-                    disabled={vm.promotionApprovalForm.cancelDisabled}
-                    disabledReason={vm.promotionApprovalForm.cancelDisabledReason}
-                    aria-label={vm.promotionApprovalForm.cancelAriaLabel}
-                  >
-                    {vm.promotionApprovalForm.cancelLabel}
-                  </Button>
-                </form>
+                <PromotionReviewForm
+                  form={vm.promotionApprovalForm}
+                  onChange={vm.updatePromotionReview}
+                  onSubmit={() => void vm.confirmPromotion()}
+                  onCancel={vm.cancelPromotion}
+                />
               )}
               {vm.promotionPanel.showIneligibleDismiss && (
                 <Button size="sm" variant="ghost" onClick={vm.cancelPromotion}>Dismiss</Button>

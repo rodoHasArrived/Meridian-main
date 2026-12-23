@@ -217,7 +217,16 @@ public sealed record HoldingsMigrationAcceptRequest(
 public enum HoldingsReconciliationStatus { Reconciled, Breaks, NotComparable }
 
 public sealed record HoldingsQuantityBreak(
-    string InstrumentKey, decimal? SourceQuantity, decimal? DestinationQuantity, decimal? Difference);
+    string InstrumentKey, decimal? SourceQuantity, decimal? DestinationQuantity, decimal? Difference)
+{
+    /// <summary>The source identifiers behind this line; set when instruments are matched through the Security Master.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SourceKeys { get; init; }
+
+    /// <summary>Why the quantities could not be compared; null when they were.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; init; }
+}
 
 public sealed record HoldingsMonetaryBreak(
     string Currency, string Measure, decimal? Source, decimal? Destination, decimal? Difference, string Note);
@@ -236,7 +245,13 @@ public sealed record HoldingsReconciliationReport(
     int MatchedInstruments,
     IReadOnlyList<HoldingsQuantityBreak> QuantityBreaks,
     IReadOnlyList<HoldingsMonetaryBreak> MonetaryBreaks,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    public ExchangeIdentityBasis IdentityBasis { get; init; }
+
+    /// <summary>How each source identifier was matched; empty when identifiers are compared as written.</summary>
+    public IReadOnlyList<ExchangeIdentityLine> Identities { get; init; } = [];
+}
 
 public sealed record HoldingsExportResult(
     string SchemaId, int SchemaVersion, string Csv, string ContentHash, int Rows, IReadOnlyList<string> OmittedFields);

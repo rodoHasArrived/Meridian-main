@@ -71,3 +71,23 @@ it("keeps an unmeasured observed cost apart from zero and shows no block without
   expect(await screen.findByText(/not-comparable/)).toBeVisible();
   expect(screen.queryByTestId("parity-cost")).toBeNull();
 });
+
+it("shows how fills differ from the parent backtest in timing, price and coverage", async () => {
+  vi.spyOn(api, "apiGetJson").mockResolvedValue({
+    ...report,
+    fills: {
+      status: "differences", detail: "", from: "2026-08-03", to: "2026-08-07", matched: 9, backtestOnly: 2, observedOnly: 0, quantityDifferences: 1,
+      medianDelaySeconds: 95, largestDelaySeconds: 10_800, priceEffectBasisPoints: 4.2, commissionDifference: 3.5,
+      symbols: [{ symbol: "SPY", matched: 9, backtestOnly: 2, observedOnly: 0 }]
+    }
+  });
+  renderWithRouter(<StrategyRunParityPanel runId="paper" accountId="a" />);
+  const fills = await screen.findByTestId("parity-fills");
+  expect(fills).toHaveTextContent("Filled orders differ from the parent backtest, 2026-08-03 to 2026-08-07.");
+  expect(fills).toHaveTextContent("Orders in both runs9 · 1 with different quantities");
+  expect(fills).toHaveTextContent("Only in the backtest / only in this run2 / 0");
+  expect(fills).toHaveTextContent("Median fill time against the backtest95 s later");
+  expect(fills).toHaveTextContent("Largest time difference3.0 h later");
+  expect(fills).toHaveTextContent("Price cost against the backtest+4.20 bp");
+  expect(fills).toHaveTextContent("SPY without a counterpart2 backtest / 0 this run");
+});

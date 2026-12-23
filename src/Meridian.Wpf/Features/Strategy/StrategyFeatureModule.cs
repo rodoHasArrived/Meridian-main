@@ -226,6 +226,8 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetService<IPromotionRecordStore>()));
         services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
         services.AddSingleton<PromotionService>();
+        services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
+        services.AddTransient<StrategyPromotionReviewViewModel>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
         services.AddSingleton<FundOperationsWorkspaceReadService>();

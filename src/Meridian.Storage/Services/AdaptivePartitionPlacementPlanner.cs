@@ -27,6 +27,8 @@ public sealed class AdaptivePartitionPlacementPlanner
             FilePrefix = filePrefix ?? baseOptions.FilePrefix,
             RetentionDays = baseOptions.RetentionDays,
             MaxTotalBytes = baseOptions.MaxTotalBytes,
+            WalArchiveRetentionDays = baseOptions.WalArchiveRetentionDays,
+            WalArchiveMaxBytes = baseOptions.WalArchiveMaxBytes,
             Tiering = baseOptions.Tiering,
             Quotas = baseOptions.Quotas,
             Policies = baseOptions.Policies,

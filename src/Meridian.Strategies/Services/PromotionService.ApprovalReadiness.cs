@@ -115,14 +115,7 @@ public sealed partial class PromotionService
             policyReasons.Length == 0 ? PromotionReadinessStatus.Passed : PromotionReadinessStatus.Blocked,
             policyReasons));
 
-        var simulated = !string.IsNullOrWhiteSpace(run.DataProvenanceToken)
-            && !string.Equals(run.DataProvenanceToken.Trim(), "real", StringComparison.OrdinalIgnoreCase);
-        gates.Add(Gate(
-            PromotionReadinessGateCodes.DataProvenance, "Data provenance",
-            simulated
-                ? $"Source run {run.RunId} is marked '{run.DataProvenanceToken!.Trim().ToLowerInvariant()}': " +
-                  "figures derived from simulated or seeded data cannot enter promotion evidence."
-                : null));
+        gates.Add(Gate(PromotionReadinessGateCodes.DataProvenance, "Data provenance", DescribeSimulatedProvenance(run)));
 
         var required = PromotionApprovalChecklist.CreateRequiredFor(targetRunType);
         var missingChecklist = PromotionApprovalChecklist.GetMissingRequiredItems(targetRunType, approvalChecklist);
@@ -140,6 +133,21 @@ public sealed partial class PromotionService
         var unused = evidenceReferences
             .Where(reference => !requiredSet.Contains(PromotionEvidenceReference.GetRequirementKey(reference)))
             .ToArray();
+
+        // A draft that carries neither is one from a caller that does not show them, as in the approval.
+        var reviewBlockers = new[]
+            {
+                ValidateChecklistReviews(targetRunType, NormalizeChecklistReviews(request.ChecklistReviews), evidenceReferences),
+                ValidateAcknowledgements(request.AcknowledgedDisclosures, evaluation)
+            }
+            .OfType<string>().ToArray();
+        if (request.ChecklistReviews is not null || request.AcknowledgedDisclosures is not null)
+        {
+            gates.Add(new PromotionReadinessGate(
+                PromotionReadinessGateCodes.ReviewDetail, "Review detail",
+                reviewBlockers.Length == 0 ? PromotionReadinessStatus.Passed : PromotionReadinessStatus.Blocked,
+                reviewBlockers));
+        }
 
         if (targetRunType == RunType.Live && _operatorControls is null)
         {
@@ -229,6 +237,7 @@ public sealed partial class PromotionService
             invalidEvidence.Length > 0
                 ? $"{GetPromotionPath(targetRunType)} promotion evidence references are invalid: {string.Join(", ", invalidEvidence)}."
                 : null,
+            Blocked(PromotionReadinessGateCodes.ReviewDetail),
             Blocked(PromotionReadinessGateCodes.ExecutionControls));
     }
 
@@ -251,6 +260,7 @@ public static class PromotionReadinessGateCodes
     public const string PromotionPolicy = "PROMOTION_POLICY";
     public const string DataProvenance = "DATA_PROVENANCE";
     public const string ExecutionControls = "EXECUTION_CONTROLS";
+    public const string ReviewDetail = "REVIEW_DETAIL";
 }
 
 /// <summary>Serialized by name so the readiness route answers "Passed" or "Blocked".</summary>

@@ -230,6 +230,7 @@ public sealed class ProviderRouteScopeDto
 /// Meridian's own configuration only: it is not evidence of what the institution has granted the
 /// account, and it does not report whether the connection is healthy at the moment.
 /// </summary>
+/// <param name="Runtime">Which paths of the running host use the connection. Null when the host does not report it.</param>
 public sealed record ProviderConnectionCapabilityReportDto(
     string ConnectionId,
     string DisplayName,
@@ -241,7 +242,26 @@ public sealed record ProviderConnectionCapabilityReportDto(
     string? ExternalAccountId,
     ProviderConnectionCertificationSummaryDto? Certification,
     IReadOnlyList<ProviderConnectionCapabilityRowDto> Capabilities,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null);
+
+/// <summary>
+/// Whether the adapter this host is running for one path acts for a connection. The host runs one
+/// adapter per provider family, so a saved and tested connection may be used by nothing. This is
+/// an observation of the running host; it grants nothing and does not say that an order would pass.
+/// </summary>
+/// <param name="Path"><c>MarketData</c>, <c>AccountSync</c> or <c>OrderRouting</c>.</param>
+/// <param name="State">
+/// <c>Serving</c> (the running adapter is known to act for this connection),
+/// <c>ConfiguredNotServed</c>, <c>NotConfirmed</c> (nothing rules it out, and nothing proves which
+/// connection the adapter acts for) or <c>NotApplicable</c>.
+/// </param>
+/// <param name="Environment">The environment the running adapter uses, when it is known.</param>
+public sealed record ProviderConnectionRuntimePathDto(
+    string Path,
+    string State,
+    string Reason,
+    string? Environment = null);
 
 /// <summary>The certification last retained for a connection. Null on the report when none was retained.</summary>
 public sealed record ProviderConnectionCertificationSummaryDto(
@@ -423,6 +443,7 @@ public sealed record ProviderInstitutionRelationshipDto(
 
 /// <summary>One connection within an institution relationship.</summary>
 /// <param name="StatedInstitution">The label as stated on this connection; null when none is stated.</param>
+/// <param name="Runtime">Which paths of the running host use the connection. Null when the host does not report it.</param>
 public sealed record ProviderInstitutionConnectionDto(
     string ConnectionId,
     string DisplayName,
@@ -433,7 +454,8 @@ public sealed record ProviderInstitutionConnectionDto(
     bool ProductionReady,
     string? ExternalAccountId,
     string? CredentialEnvironment,
-    string? StatedInstitution = null);
+    string? StatedInstitution = null,
+    IReadOnlyList<ProviderConnectionRuntimePathDto>? Runtime = null);
 
 /// <summary>
 /// One external account at the institution in one environment, and the connections that reach it.

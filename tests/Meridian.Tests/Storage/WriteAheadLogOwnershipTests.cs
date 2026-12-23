@@ -157,6 +157,79 @@ public sealed class WriteAheadLogOwnershipTests : IDisposable
         SnapshotSegments(legacyDir).Should().BeEquivalentTo(before);
     }
 
+    [Fact]
+    public async Task LegacyAdoption_AfterARollbackReusedSequences_IsRefusedAndMovesNothing()
+    {
+        var (legacyDir, options) = await RollBackAfterUpgradeAsync(commitLegacy: false);
+        var before = SnapshotSegments(legacyDir);
+
+        await using var collector = new WriteAheadLog(Path.Combine(legacyDir, "collector"), options);
+        var initialize = () => collector.InitializeAsync();
+
+        (await initialize.Should().ThrowAsync<WalLegacySegmentConflictException>())
+            .Which.Message.Should().Contain("overlap");
+        SnapshotSegments(legacyDir).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task LegacyAdoption_WhenTheRolledBackHistoryWasFullyCommitted_LeavesItInPlaceAndStarts()
+    {
+        var (legacyDir, options) = await RollBackAfterUpgradeAsync(commitLegacy: true);
+        var before = SnapshotSegments(legacyDir);
+
+        await using var collector = new WriteAheadLog(Path.Combine(legacyDir, "collector"), options);
+        await collector.InitializeAsync();
+
+        SnapshotSegments(legacyDir).Should().BeEquivalentTo(before);
+        (await collector.AppendAsync("next", "Trade")).Sequence.Should().Be(4, "only its own three records count");
+    }
+
+    [Fact]
+    public async Task LegacyAdoption_InterruptedPartWay_IsFinishedByTheNextStart()
+    {
+        var legacyDir = Path.Combine(_root, "_wal");
+        for (var run = 1; run <= 2; run++)
+        {
+            await using var legacy = new WriteAheadLog(legacyDir);
+            await legacy.InitializeAsync();
+            await legacy.AppendAsync($"run-{run}", "Trade");
+        }
+
+        var collectorDir = Path.Combine(legacyDir, "collector");
+        Directory.CreateDirectory(collectorDir);
+        var first = Directory.GetFiles(legacyDir, "*.wal").Order(StringComparer.Ordinal).First();
+        File.Move(first, Path.Combine(collectorDir, Path.GetFileName(first)));
+
+        await using var collector = new WriteAheadLog(collectorDir, new WalOptions { LegacySegmentDirectory = legacyDir });
+        await collector.InitializeAsync();
+
+        var uncommitted = new List<string>();
+        await foreach (var record in collector.GetUncommittedRecordsAsync())
+            uncommitted.Add(record.DeserializePayload<string>()!);
+        uncommitted.Should().Equal("run-1", "run-2");
+    }
+
+    // The upgraded version used sequences 1 to 3; the older one then ran again on the shared
+    // directory, which it found empty, and numbered its own records from 1.
+    private async Task<(string LegacyDirectory, WalOptions Options)> RollBackAfterUpgradeAsync(bool commitLegacy)
+    {
+        var legacyDir = Path.Combine(_root, "_wal");
+        var options = new WalOptions { LegacySegmentDirectory = legacyDir };
+        await using (var upgraded = new WriteAheadLog(Path.Combine(legacyDir, "collector"), options))
+        {
+            await upgraded.InitializeAsync();
+            for (var i = 0; i < 3; i++)
+                await upgraded.AppendAsync($"upgraded-{i}", "Trade");
+        }
+
+        await using var older = new WriteAheadLog(legacyDir);
+        await older.InitializeAsync();
+        var record = await older.AppendAsync("rolled-back", "Trade");
+        if (commitLegacy)
+            await older.CommitAsync(record.Sequence);
+        return (legacyDir, options);
+    }
+
     private static Dictionary<string, long> SnapshotSegments(string directory)
         => Directory.GetFiles(directory, "*.wal").ToDictionary(static f => Path.GetFileName(f)!, static f => new FileInfo(f).Length);
 }
