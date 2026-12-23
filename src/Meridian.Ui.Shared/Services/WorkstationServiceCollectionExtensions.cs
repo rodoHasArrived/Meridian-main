@@ -1321,6 +1321,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IFundProfileTenancyRegistry>(sp => sp.GetRequiredService<FileFundProfileTenancyRegistry>());
         services.TryAddSingleton<IFundProfileTenantGuard, RegistryFundProfileTenantGuard>();
         services.TryAddSingleton<IAccountingConfigurationService, AccountingConfigurationService>();
+        services.AddPostingRuleEvidence();
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateWriteBuilder, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateAuthorityBuilder>(sp =>
@@ -1348,7 +1349,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAtomicTaxLotJournalStore>(),
                 sp.GetService<IAssetAccountingEventProjectionStore>(),
                 sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>(),
-                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>()));
+                instrumentPositions: sp.GetService<IInstrumentPositionProjectionStore>(), activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
         services.TryAddSingleton<IManualJournalEntryDraftStore>(sp =>
             new FileManualJournalEntryDraftStore(
