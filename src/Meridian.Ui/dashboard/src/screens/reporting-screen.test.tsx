@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
+import { normalizeDesignSystemSeverity } from "@/design-system/status";
 import { ReportingScreen } from "@/screens/reporting-screen";
 import { renderWithRouter, TestMemoryRouter } from "@/test/render";
 import { useReportRunStream } from "@/hooks/use-report-run-stream";
@@ -1699,7 +1700,11 @@ describe("ReportingScreen", () => {
     expect(freshness).toHaveTextContent("No as-of date retained");
     expect(screen.getAllByText("Investor Monthly Statement").length).toBeGreaterThan(0);
     const queue = screen.getByRole("list", { name: "Report run review queue" });
-    expect(within(queue).getByText("Published")).toBeVisible();
+    // The badge says "Published", so it takes the colour every other screen gives that status;
+    // the missing period is reported by its own text and warning below.
+    const badge = within(queue).getByText("Published");
+    expect(badge).toBeVisible();
+    expect(badge).toHaveAttribute("data-severity", normalizeDesignSystemSeverity("Published"));
     expect(within(queue).getByText("Incomplete evidence · 1/2 sections linked")).toBeVisible();
     expect(screen.getByText("Period confirmation required")).toBeInTheDocument();
     expect(screen.getByText("The workflow state is retained, but this run has no as-of date. Confirm the report period before treating the output as approved or published.")).toBeInTheDocument();
