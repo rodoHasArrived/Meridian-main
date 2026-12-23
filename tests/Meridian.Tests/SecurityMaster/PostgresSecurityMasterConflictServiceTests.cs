@@ -116,6 +116,28 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task GetStoredOpenConflictsAsync_ReadsOneSecurityForEitherClaimant_WithoutScanning()
+    {
+        var securityA = Guid.NewGuid();
+        var securityB = Guid.NewGuid();
+        await NewService(StoreReturning(
+                MakeProjection(securityA, "Isin", "US5949181045", "alpaca"),
+                MakeProjection(securityB, "Isin", "US5949181045", "polygon")))
+            .GetOpenConflictsAsync(CancellationToken.None);
+
+        var store = Substitute.For<ISecurityMasterStore>();
+        var reader = NewService(store);
+
+        foreach (var claimant in new[] { securityA, securityB })
+        {
+            (await reader.GetStoredOpenConflictsAsync(claimant, CancellationToken.None))
+                .Should().ContainSingle(conflict => IsPairConflict(conflict, securityA, securityB));
+        }
+        (await reader.GetStoredOpenConflictsAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ResolveAsync_PersistsWinnerAndResolverAcrossInstances()
         => await AssertResolutionPersistsAcrossInstancesAsync(reverseClaimants: false);
 
