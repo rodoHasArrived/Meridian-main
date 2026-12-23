@@ -261,6 +261,8 @@ public sealed partial class StatementRunWorkflowService(
                 // comparison. A checkpointed receipt must always reproduce its exact payload.
                 if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
                     comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
+                if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
+                    comparableArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(comparableArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {
@@ -470,7 +472,9 @@ public sealed partial class StatementRunWorkflowService(
             return null;
         var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations);
         return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
-            HashMatchArtifact(preview) == retained.MatchArtifactSha256);
+            HashMatchArtifact(preview) == retained.MatchArtifactSha256
+            // A run retained before skipped value checks were recorded has not changed because of the note.
+            || HashMatchArtifact(StatementRunComparisonEvidence.WithoutSkippedValueNotes(preview)) == retained.MatchArtifactSha256);
     }
 
     private Task<InternalReconciliationPopulations> ReadPopulationsAsync(

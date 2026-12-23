@@ -11,6 +11,7 @@ import type {
   ContextDimension,
   ContextScope,
   ContextValues,
+  FloatingWindow,
   LayoutNode,
   PanelGroup,
   PanelInstance,
@@ -26,6 +27,7 @@ export const MAX_LAYOUT_DEPTH = 8;
 export const MAX_WORKSPACE_NAME_LENGTH = 80;
 export const MAX_WORKSPACE_DESCRIPTION_LENGTH = 240;
 export const MIN_PANE_SHARE = 0.05;
+const MAX_WINDOW_COORDINATE = 100_000;
 const RECOVERED_NAME = "Untitled workspace";
 
 export type WorkspaceIssueCode =
@@ -145,6 +147,7 @@ export function encodeWorkspace(document: PanelWorkspaceDocument): string {
       ...(panel.unresolved?.length ? { unresolved: panel.unresolved } : {})
     })),
     layout: document.layout,
+    ...(document.windows?.length ? { windows: document.windows } : {}),
     maximizedPanelId: document.maximizedPanelId,
     inspectorCollapsed: document.inspectorCollapsed
   });
@@ -178,6 +181,7 @@ function validate(source: JsonObject, schemaVersion: number, issues: WorkspaceIs
   const groups = readGroups(source.groups, report);
   const panels = readPanels(source.panels, groups, report);
   const layout = readLayout(source.layout, panels, report);
+  const windows = readWindows(source.windows, panels, layout, report);
 
   let maximizedPanelId: string | null = null;
   if (typeof source.maximizedPanelId === "string") {
@@ -201,6 +205,7 @@ function validate(source: JsonObject, schemaVersion: number, issues: WorkspaceIs
       groups,
       panels,
       layout,
+      ...(windows.length ? { windows } : {}),
       maximizedPanelId,
       inspectorCollapsed: source.inspectorCollapsed === true
     }
@@ -209,9 +214,10 @@ function validate(source: JsonObject, schemaVersion: number, issues: WorkspaceIs
 
 const ROOT_FIELDS = [
   "schemaVersion", "workspaceId", "name", "description", "templateId", "context", "unresolved",
-  "groups", "panels", "layout", "maximizedPanelId", "inspectorCollapsed"
+  "groups", "panels", "layout", "windows", "maximizedPanelId", "inspectorCollapsed"
 ];
 const GROUP_FIELDS = ["id", "name", "context", "unresolved"];
+const WINDOW_FIELDS = ["left", "top", "width", "height", "layout"];
 const PANEL_FIELDS = ["id", "type", "title", "groupId", "overrides", "unresolved"];
 
 type Report = (code: WorkspaceIssueCode, path: string, message: string) => void;
@@ -371,11 +377,16 @@ function orderContext(context: ContextValues): ContextValues {
 
 // --- Layout ---------------------------------------------------------------------
 
-function readLayout(value: unknown, panels: PanelInstance[], report: Report): LayoutNode | null {
-  if (panels.length === 0) return null;
-  const known = new Set(panels.map((panel) => panel.id));
+interface ReadTree {
+  /** Null when nothing in it could be read. */
+  tree: LayoutNode | null;
+  placed: ReadonlySet<string>;
+  repaired: boolean;
+}
+
+function readTree(value: unknown, known: ReadonlySet<string>, usedTabIds: Iterable<string>): ReadTree {
   const placed = new Set<string>();
-  const tabIds = new Set<string>();
+  const tabIds = new Set(usedTabIds);
   let repaired = false;
   let readable = true;
 
@@ -440,8 +451,15 @@ function readLayout(value: unknown, panels: PanelInstance[], report: Report): La
     return null;
   };
 
-  let layout = value === undefined || value === null ? null : visit(value, 1);
-  if (!readable || !layout) {
+  const tree = visit(value, 1);
+  return { tree: readable ? tree : null, placed, repaired };
+}
+
+function readLayout(value: unknown, panels: PanelInstance[], report: Report): LayoutNode | null {
+  if (panels.length === 0) return null;
+  const { tree, placed, repaired } = readTree(value, new Set(panels.map((panel) => panel.id)), []);
+  let layout = tree;
+  if (!layout) {
     report("layout-rebuilt", "layout", "The saved arrangement could not be read. Every panel is kept, in one tab group.");
     return { type: "tabs", id: "tabs-1", panelIds: panels.map((panel) => panel.id), activePanelId: panels[0].id };
   }
@@ -454,6 +472,44 @@ function readLayout(value: unknown, panels: PanelInstance[], report: Report): La
     layout = mapFirstTabs(layout, (tabs) => ({ ...tabs, panelIds: [...tabs.panelIds, panel.id] }));
   }
   return layout;
+}
+
+/** A window that cannot be restored is left out. Its panels are still placed in the main layout. */
+function readWindows(value: unknown, panels: PanelInstance[], layout: LayoutNode | null, report: Report): FloatingWindow[] {
+  const windows: FloatingWindow[] = [];
+  const free = new Set(panels.map((panel) => panel.id));
+  // Tab group ids are unique across the workspace, so a group can move between windows.
+  const tabIds = new Set(tabIdsOf(layout));
+  readArray(value, "windows", "layout-repaired", report).forEach((entry, index) => {
+    const path = `windows[${index}]`;
+    const source = isObject(entry) ? entry : {};
+    const left = readCoordinate(source.left, -MAX_WINDOW_COORDINATE);
+    const top = readCoordinate(source.top, -MAX_WINDOW_COORDINATE);
+    const width = readCoordinate(source.width, 1);
+    const height = readCoordinate(source.height, 1);
+    const { tree, placed, repaired } = readTree(source.layout, free, tabIds);
+    if (left === null || top === null || width === null || height === null || !tree) {
+      report("layout-repaired", path, "A separate window could not be restored. Its panels are in the main window.");
+      return;
+    }
+    dropUnknown(source, WINDOW_FIELDS, `${path}.`, report);
+    if (repaired) report("layout-repaired", path, "Part of a separate window was repaired.");
+    placed.forEach((id) => free.delete(id));
+    tabIdsOf(tree).forEach((id) => tabIds.add(id));
+    windows.push({ left, top, width, height, layout: tree });
+  });
+  return windows;
+}
+
+function readCoordinate(value: unknown, minimum: number): number | null {
+  if (typeof value !== "number") return null;
+  const rounded = Math.floor(value + 0.5);
+  return rounded >= minimum && rounded <= MAX_WINDOW_COORDINATE ? rounded : null;
+}
+
+export function tabIdsOf(node: LayoutNode | null): string[] {
+  if (!node) return [];
+  return node.type === "tabs" ? [node.id] : node.children.flatMap(tabIdsOf);
 }
 
 /** Shares that add up to 1. Sizes already within range are only rounded, so a stored layout is stable. */

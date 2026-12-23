@@ -7,9 +7,41 @@ namespace Meridian.Application.DirectLending;
 public static partial class DirectLendingJournalLines
 {
     /// <summary>
+    /// Projects one loan event for a specific journal entry. Any failure is reported as a validation
+    /// error that names the journal entry, the loan and the source event, so a refused posting can be
+    /// traced to the event that caused it.
+    /// </summary>
+    public static IReadOnlyList<DirectLendingJournalLine> ForEvent(
+        string eventType,
+        JsonElement root,
+        Guid loanId,
+        Guid journalEntryId,
+        Guid sourceEventId)
+    {
+        try
+        {
+            return ForEvent(eventType, root, loanId.ToString("D"));
+        }
+        catch (DirectLendingCommandException ex)
+        {
+            throw new DirectLendingCommandException(Identify(ex.Error.Code, ex.Message), ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // An allocation that disagrees with its amount, or a payload member of the wrong shape.
+            throw new DirectLendingCommandException(Identify(DirectLendingErrorCode.Validation, ex.Message), ex);
+        }
+
+        DirectLendingCommandError Identify(DirectLendingErrorCode code, string message) =>
+            new(code, $"{message} (journal entry '{journalEntryId:D}', loan '{loanId:D}', source event '{sourceEventId:D}' of type '{eventType}')");
+    }
+
+    /// <summary>
     /// Projects one loan event for both authoritative journal posting and outbox draft creation.
     /// Account names and classifications are resolved only through the shared chart; zero-amount
-    /// and non-accounting events produce no lines. Historical account identities are preserved.
+    /// and known non-accounting events produce no lines. An event type that is neither mapped to
+    /// accounts nor listed as non-accounting is refused rather than read as having no accounting
+    /// impact. Historical account identities are preserved.
     /// </summary>
     public static IReadOnlyList<DirectLendingJournalLine> ForEvent(
         string eventType,
@@ -177,6 +209,34 @@ public static partial class DirectLendingJournalLines
                 Add(LedgerAccountRole.LoanRestructuringLoss, principalHaircut, 0m);
                 Add(LedgerAccountRole.LoanPrincipal, 0m, principalHaircut);
                 break;
+
+            // Known events that post nothing. Keep this list explicit: a new loan event must be mapped
+            // to accounts above or declared here before it can be recorded.
+            case "loan.created":
+            case "loan.terms-amended":
+            case "loan.activated":
+            case "loan.rate-reset-applied":
+            case "loan.pik-toggled":
+            case "PikToggled":
+            case "loan.collateral-added":
+            case "CollateralAdded":
+            case "loan.collateral-removed":
+            case "CollateralRemoved":
+            case "loan.collateral-value-updated":
+            case "CollateralValueUpdated":
+            case "loan.status-transitioned":
+            case "LoanStatusTransitioned":
+            case "loan.commitment-cancelled":
+            // A servicer's reported position restates servicing balances without an offsetting account.
+            // LoanLedgerReconciliation reports the resulting difference from the ledger.
+            case "loan.servicer-position-imported":
+                break;
+
+            default:
+                throw new DirectLendingCommandException(
+                    new DirectLendingCommandError(
+                        DirectLendingErrorCode.Validation,
+                        $"Direct-lending ledger event '{eventType}' has no account mapping and is not a known non-accounting event; the journal was not posted."));
         }
 
         if (lines.Sum(line => line.Debit) != lines.Sum(line => line.Credit))

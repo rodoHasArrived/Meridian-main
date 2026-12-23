@@ -370,6 +370,9 @@ internal static class StatementRunMatcher
             marketValue,
             evidence)
         {
+            MarketValueNotCompared = marketValue is null
+                ? DescribeMissingRate(row.Currency, baseCurrency, row.TradeDate)
+                : null,
             // With a stated market value the quoted price may be per 100 face rather than per unit,
             // so the engine derives the comparable unit price from value and quantity instead.
             Price = marketValue is null || !isUnitPrice
@@ -377,6 +380,12 @@ internal static class StatementRunMatcher
                 : NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider)
         };
     }
+
+    private static string DescribeMissingRate(string? currency, string baseCurrency, DateOnly asOf)
+        => string.IsNullOrWhiteSpace(currency)
+            ? $"Market value not compared: the statement row states no currency to convert to {baseCurrency}."
+            : string.Create(CultureInfo.InvariantCulture,
+                $"Market value not compared: no {currency.Trim().ToUpperInvariant()}\u2192{baseCurrency} rate for {asOf:yyyy-MM-dd}.");
 
     private static NormalizedStatementCashBalance MapCash(
         CanonicalStatementRow row,

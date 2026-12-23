@@ -2,9 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-17
-
-This update reviewed navigation and evidence routes.
+**Reviewed:** 2026-12-23
 
 This is the canonical front door for Meridian documentation. Start from an audience or task below,
 then follow the named source of truth. Folder names alone do not establish current status: roadmap,
@@ -20,7 +18,7 @@ Meridian distinguishes current source evidence from broader delivery status:
    implemented but not accepted, and an accepted capability may still be outside the supported
    release envelope.
 
-Use the [latest documentation review](engineering/documentation-review-2026-12-21.md) for the
+Use the [latest documentation review](engineering/documentation-review-2026-12-23.md) for the
 evidence-based assessment of this documentation batch. Provider claims use
 `synthetic-verified`, `live-untested`, `live-verified`, and `unsupported` as defined in
 [Provider evidence labels](ai/solo-developer-workflow.md#provider-evidence-labels).
@@ -58,7 +56,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | Repository entrypoint | [../README.md](../README.md) |
 | Documentation ownership and migration rules | [Documentation Ownership Contract](documentation-ownership.md) |
 | Current documentation folder inventory | [Documentation Inventory](documentation-inventory.md) |
-| Dated documentation findings and next review targets | [December 14 posting, close and acquisition authorization review](engineering/documentation-review-2026-12-14.md), which follows the [December 13 API authorization review](engineering/documentation-review-2026-12-13-api-authorization.md) |
+| Dated documentation findings and next review targets | [December 23 configuration review](engineering/documentation-review-2026-12-23.md); earlier reviews are listed in the [Documentation Inventory](documentation-inventory.md) |
 | Current development status | [Program State](roadmap/data/program-state.yml) and [Roadmap Summary](roadmap/generated/ROADMAP_SUMMARY.md) |
 | Release posture and production-readiness checklist | [Implementation and Readiness Tracker](product/implementation-todo-list.md) |
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
@@ -73,6 +71,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | Architecture and module boundaries | [Engineering](engineering/README.md), [Project Structure](architecture/project-structure.md), and [Module Map](architecture/module-map.md) |
 | Domain dictionary | [Domain](domain/README.md) and [Meridian Domain Model](architecture/meridian-domain-model.md) |
 | Build, test, and run commands | [Engineering](engineering/README.md), [Start](start/README.md), and [HELP](HELP.md) |
+| Where each setting is read from, and which ones the config file cannot set | [Environment Variables](reference/environment-variables.md#where-a-setting-is-read-from) and [host-bound sections](reference/appsettings-schema.md#host-bound-sections); `check-config-reference-coverage.py` fails when source reads a variable or section these pages do not name |
 | Host command-line flags | [CLI Reference](reference/cli-reference.md); `check-cli-flag-docs.py` keeps documented flags declared in source |
 | HTTP API routes | [API Reference](reference/api-reference.md); `check-api-reference-routes.py` stops a merge from silently dropping documented routes; `check-doc-route-citations.py` fails when a canonical guide cites a route that is no longer mapped, or names a method that path does not map |
 | Ledger schema, migrations and database-enforced journal integrity | [Ledger Journal Store](reference/ledger-journal-store.md) and the generated [PostgreSQL schema catalog](generated/database/schema-catalog.md) |

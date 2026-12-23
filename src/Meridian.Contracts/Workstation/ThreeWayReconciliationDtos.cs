@@ -47,6 +47,14 @@ public sealed record ThreeWaySourceSnapshotDto(
     /// </summary>
     public IReadOnlyList<ThreeWayFillDto> Fills { get; init; } = [];
     public bool FillCoverageComplete { get; init; }
+
+    /// <summary>
+    /// Corporate-action operands within the comparison period. Null means the source captured no
+    /// corporate-action evidence, never "no corporate actions". Omitted when null so receipts and
+    /// source files retained before this field existed keep their content hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ThreeWayCorporateActionDto>? CorporateActions { get; init; }
 }
 
 public sealed record ThreeWayReconciliationCheckDto(
@@ -65,7 +73,10 @@ public sealed record ThreeWayReconciliationCheckDto(
     /// <summary>Operator-facing difference type, for example MissingFillInLedger or FeeMismatch.</summary>
     public string? Classification { get; init; }
 
-    /// <summary>Broker activity ids and journal entry ids that this check compared.</summary>
+    /// <summary>
+    /// Prefixed trace ids for the operands of this check: <c>broker-activity:</c>, <c>broker-order:</c>,
+    /// <c>order:</c> (client order id), <c>fill:</c> (Meridian fill id) and <c>journal-entry:</c>.
+    /// </summary>
     public IReadOnlyList<string> EvidenceIds { get; init; } = [];
 }
 
@@ -89,6 +100,24 @@ public sealed record ThreeWayFillDto(
     public IReadOnlyList<string> JournalEntryIds { get; init; } = [];
 }
 
+/// <summary>
+/// One corporate action as one source recorded it. A broker row carries the provider activity id; a
+/// ledger row is a posted journal that can evidence one, with its cash effect on the account.
+/// </summary>
+public sealed record ThreeWayCorporateActionDto(
+    string ActionKey,
+    string ActionType,
+    string? Symbol,
+    DateOnly EffectiveDate,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? CashAmount,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? ShareQuantity,
+    string Currency,
+    string EvidenceReference)
+{
+    public string? BrokerActivityId { get; init; }
+    public IReadOnlyList<string> JournalEntryIds { get; init; } = [];
+}
+
 public sealed record ThreeWayReconciliationResultDto(
     string RunId,
     string OperationId,
@@ -109,6 +138,10 @@ public sealed record ThreeWayCashActivityDto(string TransactionId, string Transa
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount,
     string Currency, DateTimeOffset PostedAtUtc, string EvidenceReference);
 
+/// <summary>
+/// A suggested correction. <c>Ready</c> can prepare an unposted draft; <c>ManualReview</c> names the
+/// evidence and amount for a person to book; <c>InsufficientEvidence</c> explains why neither applies.
+/// </summary>
 public sealed record ThreeWayAdjustmentProposalDto(string CheckId, string Status, string Description,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? Amount,
     string Currency, IReadOnlyList<string> EvidenceIds, string EvidenceHash);

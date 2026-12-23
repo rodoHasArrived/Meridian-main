@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-21
+**Reviewed:** 2026-12-22
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -212,7 +212,7 @@ Checked and kept:
 | `IBBrokerageGateway`, `EnhancedIBConnectionManager` CS0067 blocks | Events required by the `IIBBrokerageClient` contract in non-IBAPI builds. | Retain; already justified inline. |
 | `DirectLendingDatabaseFactAttribute` skip-register entry with reason `"reason"` | Looks like a placeholder, but `check-test-skip-register.py` keys non-literal skips on the expression text (`Skip = reason;`). | Retain. Not stale. |
 | `ConflictStrategy` | Unused enum, but `docs/architecture/storage-design.md` shows it in a design snippet. | Candidate with that doc edit. |
-| `ReportingApprovalDecision`, `ReportingApprovalAction` | Unused, but the dated reporting operating-model review names them as the approval model. Approvals actually run on `GovernedReportingState` and the governance coordinator. | Remove, in a separate change (decided 2026-12-23): they describe a second approval model that nothing enforces. |
+| `ReportingApprovalDecision`, `ReportingApprovalAction` | Unused, but the dated reporting operating-model review named them as the approval model. Approvals actually run on `GovernedReportingState` and the governance coordinator. | Removed 2026-12-23: they described a second approval model that nothing enforced. The review now names the live types. |
 | `LedgerReportSchedule`, `LedgerReportSchedulePlanner.Project`, `LedgerScheduledReportExportPackageBuilder`, `LedgerClientReportExportService.BuildClientDeliverables` | Only tests build a schedule. The hosted scheduler shares the planner's period boundaries, `docs/architecture/ledger-architecture.md` documents the contract, and accepted roadmap item `W9-REPORT-005` cites the builder as evidence. | Retain (decided 2026-12-23). It is a library contract, not a second scheduler. |
 | `CreateManualOverrideCommandRequest`, `ClearManualOverrideCommandRequest` | Unused public aliases documented as "preserved for older callers". | Retain under the route-alias rule. |
 | `IConfigurationProvider.cs` (`Meridian.Core.Config`) and `ServiceRegistryExtensions` | No implementation or caller, but carry `[ImplementsAdr("ADR-001", ...)]`. | Decide together with `ServiceRegistry`. |
@@ -493,6 +493,71 @@ Checked and kept:
 | `PositionSyncOptions.MaxConsecutiveFailures`, `BackOffInterval` | Describe a back-off that no code applies. | Candidate; public options. |
 | `IExternalStatementSource`, `NullExternalStatementSource`, `ExternalStatementReconciliationSourceAdapter` | A forwarding adapter over a seam whose only implementation returns nothing. | Candidate; it is the plug-in point for a statement provider. |
 | `RiskEscalationQueueService.JoinTokens` | Public forwarder to `RiskEscalationMetadata.JoinTokens` with two source callers and six test callers. | Candidate. |
+
+### 2026-12-22 pass: one strategy-run scope, one visible-run lookup and three shared rules
+
+Baseline `a10961a2`. A second architectural-subtraction review of strategy, backtest, portfolio,
+order and execution code. Candidates came from a rerun of the identical-method-body scan, a read of
+every performance and order-quantity calculation, and a whole-word reference index over C#, F#,
+XAML, TypeScript, JSON and docs. None of the 14 open pull requests changes `src/Meridian.Strategies`
+or adds a use of a removed name. No booked amount, order decision, visibility decision, serialized
+contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `StrategyRunRepositoryScope` and `StrategyRunReadScope` | Two public records in `Meridian.Strategies` with the same two fields (`TenantId`, `CompanyId`) and the same fail-closed meaning. Eleven sites copied one into the other (`new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId)`, two private `ToRepositoryScope` helpers, and `ResolveDesignerScope` in the workstation endpoints, which 40 routes called). Neither was serialized or stored. | Merged into `StrategyRunReadScope`, now in its own file with the fail-closed rule in its remarks. The copies and both helpers are gone; the 40 routes call `ResolveStrategyRunReadScope`. Conversions from a retained scope key or a tenant context stay: those change type. See the 2026-12-22 note in `docs/reference/contract-compatibility-matrix.md`. |
+| `GetVisibleRunAsync` | Five private copies (`StrategyRunReviewService`, `StrategyDeploymentDraftService`, `InvestmentThesisService`, `StrategyVersionDiffService`, `StrategyRunResearchComparisonService`) of "read the run, return it only if this scope may see it", plus the same two lines inline in `StrategyRunReadService`, `StrategyRunReviewQueueService` and `StrategyRevisionAssessmentService`. A tenant-isolation rule with eight spellings. | One internal extension, `StrategyRunRepositoryVisibility.GetVisibleRunAsync`, beside `IsVisible`. `StrategyRunReadService.IsVisibleWithoutScope` / `IsVisibleToScope` and the queue service's `IsVisible` wrapper are removed; callers name the owner. `StrategyRunVisibleLookupTests` pins 28 scope and run combinations by hand, including that a foreign run reads the same as a missing one. |
+| Unfilled order quantity, `Math.Max(0m, quantity - filled)` | Six identical sites: the intervention preview, the amendment book, the amendment risk probe, covered-sale availability, brokerage recovery and the live portfolio sync. | `OrderQuantities.Unfilled` in `Meridian.Execution.Sdk`. `SharedOrderRulesTests` holds hand-written cases, including an over-fill and the spelling of zero. |
+| Compound annual growth of a run | `BacktestMetricsEngine` and `LiveRunMetricsTracker` each raised `1 + totalReturn` to `1 / years`, reported a total loss as -100% and capped at `1e12`; a comment on `ReportedReturn` said the cap "matches the live-run tracker". | `PerformanceStatistics.AnnualizedReturn` and `MaxReportedReturn` in `Meridian.FSharp.Trading`. Each caller still measures `years` its own way (snapshot dates, session time). The two differed only on a not-a-number result (0 against the cap), which a positive base and a positive exponent cannot produce. `AnnualizedReturnRuleTests` holds hand-worked values. |
+| `OrderAuthorityMetadata.Submitter` | A private copy of `OrderAuthorityResolver.Root`: the walk from an escalation release back to the authority the order was parked with. | Removed; the metadata writer calls `Root`. A test covers a release of a re-parked release. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each of the five.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| Unfilled quantity in `ExecutionJournal.ExecutionQuality` and four sites in `IBBrokerageGateway` | Written `Math.Max(quantity - filled, 0m)`. `Math.Max` returns its first argument on a tie, so a fully filled `100.00` order yields `0.00` here and `0` from the shared rule. The journal retains the value and the adapter reports it as leaves quantity. | Retain. Equal in value, not in spelling. |
+| `AggregatePortfolioExposureProvider` working quantity, `RiskRules.workingQuantity`, `CancelIncidents`, `Backtesting.Sdk.Order.RemainingQuantity` | Absolute values without a floor, a nullable "unknown", and a signed `long`. | Retain; each answers a different question. |
+| `ExecutionJournal.OriginalAuthority` | The same walk as `OrderAuthorityResolver.Root`, over `OrderSubmissionAuthorityRecord`, the retained form of an authority. | Retain. A different type; sharing the walk needs an interface over the live and the retained authority. |
+| `StrategyRunRepositoryScopeKey` | A third tenant and company pair, but both parts are required and trimmed: it is the comparison key, not the request. | Retain. |
+| `PromotionService.IsVisibleToPromotionScope` | Stricter than `IsVisible`: a scoped caller may not promote a legacy unscoped run. | Retain as a separate rule. |
+| Order side, type, time-in-force and status enums in `Execution.Sdk`, `Backtesting.Sdk` and `Backtesting.Interop` | Only the two `TimeInForce` enums have the same members. The live order type has nine values against four, and the status enums describe different lifecycles. | Retain. Simulation, live execution and the engine-neutral scenario are separate vocabularies. |
+| Sharpe, Sortino and volatility in `QuantScript.StatisticsEngine`, `OptionsOverwriteMetricsCalculator`, `WalkForward.fs` | Different annualisation (252 against 365), sample against population deviation, and different answers with no downside. | Retain. |
+| Maximum drawdown in `StrategyBuilderDiscoveryMetrics`, `StatisticsEngine`, `RiskRuleRuntimeService` | Negative results, compounded returns or a moving baseline; not `PerformanceStatistics.MaxDrawdown`. | Retain. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| Median of a sorted list | Six `double` copies (both TCA reporters, discovery liquidity, the composed-strategy vocabulary and reports) and two `decimal` copies in the preferred-stock strategies. They disagree on an empty input (0, null, throw), and `Meridian.Backtesting.Sdk` cannot see `Meridian.FSharp.Trading`. |
+| Commission rate in basis points | The same expression four times in each TCA reporter; the inputs differ (see the 2026-12-21 third pass). |
+| Symbol concentration percent | `RiskRules.concentrationPercent` (private, enforced) and `RiskRuleRuntimeService` (displayed) each compute `exposure / portfolioValue * 100`. |
+| Weighted average cost | `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation`; the endpoint's comment says it repeats the service's arithmetic. |
+| `OptionsOverwriteMetricsCalculator.Drawdown`, `DecisionStudy` path drawdown | Same amounts as `PerformanceStatistics.MaxDrawdown`; the first needs a project reference the SDK does not have. |
+| `RegTMarginOptions` | Bound from `Execution:Margin:RegT` by the host, read only by a constructor that only a test calls; the paper book builds `RegTMarginModel` with defaults. Remove the binding or wire it: an owner decision, and the README says the rates are configurable. |
+| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last needs a Windows build to remove its registration. |
+| KillSwitch reducing-order sum | Still counts an over-filled order's excess as remaining (2026-12-21 third pass). No test pins it. |
+
+### 2026-12-22 second pass: the four high-confidence candidates of the first
+
+Same baseline and pull request (#4610) as the pass above. Each item was a candidate there. No open
+pull request adds a use of a removed name. No order decision, stored record or lock behaviour
+changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `CancelAtGatewayAsync` | The same private method in `OrderManagementSystem.Cancellation` and `BrokerOrderSweep`: cancel through `IExplicitOrderCancellationGateway` when the gateway has it, otherwise pass the bare identifier value. | One internal extension, `ExecutionGatewayCancellation.CancelByIdentifierAsync`. `ExecutionGatewayCancellationTests` covers both gateway kinds and both identifier kinds. |
+| Reconciliation mutation lease | Three identical loops in `FileReconciliationBreakQueueStateStore`, `FileReconciliationRunRepository` and `ReconciliationGovernanceService`: open the lock file exclusively, retry every 25 ms, no time limit. | `ReconciliationMutationLease.AcquireAsync(lockPath, ct)`. The state store keeps its `IReconciliationBreakQueueStateStore.AcquireMutationLeaseAsync` member and calls it. `StrategyFileSeamTests` covers exclusion, release and cancellation. |
+| `OpenHistory` / `HistoryIsAbsent` | Identical in `JsonlStrategyRunReviewStore` and `JsonlStrategyDeploymentDraftStore`: only a missing file or directory is an empty store. | `JsonlHistoryFile.OpenOrNull` and `IsAbsent`. `StrategyFileSeamTests` covers a missing file, a missing directory, a readable history and one that exists but cannot be opened. The two stores keep their own load and append code, which differ in record type and validity checks. |
+| `StrategyRunReadService.GetActiveRunsAsync`, `GetRunsByModeAsync` | Public, with no caller in C#, F#, XAML, TypeScript, tests or docs (the ignored generated API reference aside). Both read runs without a tenant scope. | Removed. A scoped caller uses `GetRunsAsync(query, scope, ct)` with `Modes` or a status filter. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `JsonlPromotionRecordStore.AcquireAuthorityLockAsync`, `ArchiveAppendLock`, the `Meridian.Storage` `AcquireMutationLeaseAsync` helpers | Locks that time out, and the first also creates its directory. | Retain; not the untimed reconciliation lease. |
+| 25 ms retry loops in `BrokerActivityImportService`, `FileEntityLifecycleStore` and `PaperSessionDailyReconciliationStore` | Similar shape in three other projects; not compared line by line. | Candidate. |
 
 ## Removal Rules
 
