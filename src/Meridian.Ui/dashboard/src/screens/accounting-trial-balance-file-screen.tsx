@@ -605,14 +605,16 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
     fiscalYearStart: fiscalYearInputs(form).fiscalYearStart, retainedEarningsAccountCode: form.balanceScope === "CumulativeBalances" ? account.trim() || null : null };
   const key = JSON.stringify(request);
 
-  const run = async () => {
+  const run = async (parquet: boolean) => {
     setBusy(true);
     setError(null);
     setExported(null);
     try {
-      const result = await exportMeridianTrialBalance(request);
+      const result = await exportMeridianTrialBalance(parquet ? { ...request, includeParquet: true } : request);
       setExported({ key, result });
-      if (result.rowCount > 0) saveBlob(new Blob([result.content], { type: "text/csv;charset=utf-8" }), result.fileName);
+      if (result.rowCount > 0 && result.parquet) {
+        saveBlob(new Blob([Uint8Array.from(atob(result.parquet.contentBase64), (char) => char.charCodeAt(0))], { type: "application/vnd.apache.parquet" }), result.parquet.fileName);
+      } else if (result.rowCount > 0) saveBlob(new Blob([result.content], { type: "text/csv;charset=utf-8" }), result.fileName);
     } catch (failure) {
       setError(describeTrialBalanceError(failure, "export"));
     } finally {
@@ -627,7 +629,7 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
       <CardHeader>
         <CardTitle>Export Meridian&apos;s trial balance</CardTitle>
         <CardDescription>
-          Writes posted balances as a CSV in the same format, for the period and measure chosen above. Use it to send balances out, or to see the account names to pair with.
+          Writes posted balances in the same format, as CSV or Parquet, for the period and measure chosen above. Use it to send balances out, or to see the account names to pair with.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -639,7 +641,8 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => void run()} busy={busy} busyLabel="Exporting…" disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export CSV</Button>
+          <Button size="sm" variant="outline" onClick={() => void run(false)} busy={busy} busyLabel="Exporting…" disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export CSV</Button>
+          <Button size="sm" variant="outline" onClick={() => void run(true)} disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export Parquet</Button>
           {blocker ? <p className="text-xs text-muted-foreground">{blocker}</p> : null}
         </div>
         {error ? <Failure error={error} /> : null}
@@ -648,7 +651,7 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
         ) : null}
         {shown && shown.rowCount > 0 ? (
           <section aria-label="Export result" className="flex flex-col gap-3">
-            <StatusBanner role="status" tone="success" title={<span className="break-all">{`Exported ${pluralizeCount(shown.rowCount, "account")} to ${shown.fileName}`}</span>} />
+            <StatusBanner role="status" tone="success" title={<span className="break-all">{`Exported ${pluralizeCount(shown.rowCount, "account")} to ${shown.parquet?.fileName ?? shown.fileName}`}</span>} />
             <DenseDataTable ariaLabel="Export totals" rows={shown.currencyTotals} getRowId={(total) => total.currency} emptyText="No totals." columns={totalColumns} />
             <ul className="list-disc pl-5 text-xs text-muted-foreground">{shown.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
           </section>

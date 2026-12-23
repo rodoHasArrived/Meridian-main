@@ -1631,11 +1631,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Application-local display primitives. Runtime colocation profile activation is provided by
   `Meridian.Platform.Performance.CoLocationProfileActivator`. Application startup composition owns
   the host-side lifecycle state machine, readiness checks, shutdown stage coordination, supervisor
-  named-pipe bridge, and participant ordering. The participants consume Core-owned
-  `Meridian.Core.Services.IFlushable` and `IFlushableQueueDiagnostics` contracts, while shared DTOs
-  remain in Contracts and the installed process/database owner remains the Lifecycle Supervisor.
-  The former Platform Runtime graceful-shutdown services are compatibility-only and are not newly
-  registered. Diagnostic bundle generation lives in
+  named-pipe bridge, and participant ordering. Shared DTOs remain in Contracts and the installed
+  process/database owner remains the Lifecycle Supervisor. Diagnostic bundle generation lives in
   `Meridian.Platform.Diagnostics`; Application composition and endpoints consume it with Core-owned
   redaction/masking helpers, Platform-owned error tracking, and friendly error formatting rather
   than Application-local utility services. Sample market-event
@@ -1675,8 +1672,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   accounting, connection-health monitoring, connection-status notification, provider latency
   histograms, provider metrics status snapshots, provider degradation scoring/config/calibration records, market-data validators, and
   data-quality analyzers live in `Meridian.DataIntegration.Monitoring`. Runtime circuit-breaker
-  status dashboards, pipeline backpressure alerting, alert dispatch, health aggregation, SLO
-  definitions, and alert-runbook registries live in `Meridian.Platform.Monitoring`; shared alert and health-check contracts live
+  status dashboards, pipeline backpressure alerting, alert dispatch, SLO
+  definitions, and alert-runbook registries live in `Meridian.Platform.Monitoring`; shared alert and connection-health contracts live
   in `Meridian.Core.Monitoring`; runtime error ring-buffer diagnostics and system-health snapshots
   live in `Meridian.Platform.Diagnostics`.
   Named HTTP circuit breakers resolve their transition callback and policy from the owning

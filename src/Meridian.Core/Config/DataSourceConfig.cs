@@ -143,7 +143,8 @@ public sealed record IBOptions(
     int Port = 7497,
 
     // <summary>
-    // Client ID for the IB connection.
+    // Base client ID. The brokerage connection uses it unchanged; the other
+    // connections default to the next IDs (see IBClientIdOptions).
     // </summary>
     int ClientId = 1,
 
@@ -165,8 +166,67 @@ public sealed record IBOptions(
     // <summary>
     // Whether to request tick-by-tick data.
     // </summary>
-    bool TickByTick = true
-);
+    bool TickByTick = true,
+
+    // <summary>
+    // Optional client ID per connection role. Unset roles are derived from ClientId.
+    // </summary>
+    IBClientIdOptions? ClientIds = null
+)
+{
+    /// <summary>
+    /// Returns the client ID each IB connection uses. TWS/Gateway accepts one socket per client ID,
+    /// so every role that can be connected at the same time needs its own.
+    /// </summary>
+    /// <remarks>
+    /// Brokerage keeps <see cref="ClientId"/>: TWS returns open orders only to the client ID that
+    /// placed them, so moving it would hide working orders from cancel and recovery.
+    /// </remarks>
+    public IBClientIdAssignments ResolveClientIds() => new(
+        Brokerage: ClientIds?.Brokerage ?? ClientId,
+        Data: ClientIds?.Data ?? unchecked(ClientId + 1),
+        Backfill: ClientIds?.Backfill ?? unchecked(ClientId + 2),
+        DataServices: ClientIds?.DataServices ?? unchecked(ClientId + 3));
+}
+
+/// <summary>
+/// Optional Interactive Brokers client ID overrides, one per connection role.
+/// </summary>
+/// <param name="Brokerage">Order routing and account sync. Defaults to <see cref="IBOptions.ClientId"/>.</param>
+/// <param name="Data">Streaming market data. Defaults to the base ID + 1.</param>
+/// <param name="Backfill">Historical bars. Defaults to the base ID + 2.</param>
+/// <param name="DataServices">On-demand reads such as contract details, scanners and news. Defaults to the base ID + 3.</param>
+public sealed record IBClientIdOptions(
+    int? Brokerage = null,
+    int? Data = null,
+    int? Backfill = null,
+    int? DataServices = null);
+
+/// <summary>
+/// The client ID each Interactive Brokers connection role uses after defaults are applied.
+/// </summary>
+public sealed record IBClientIdAssignments(int Brokerage, int Data, int Backfill, int DataServices)
+{
+    /// <summary>Role names paired with their client IDs, in display order.</summary>
+    public IReadOnlyList<KeyValuePair<string, int>> ByRole() =>
+    [
+        new(nameof(Brokerage), Brokerage),
+        new(nameof(Data), Data),
+        new(nameof(Backfill), Backfill),
+        new(nameof(DataServices), DataServices)
+    ];
+
+    /// <summary>Describes each client ID shared by more than one role; empty when all are distinct.</summary>
+    public IReadOnlyList<string> DescribeConflicts() => ByRole()
+        .GroupBy(static role => role.Value)
+        .Where(static group => group.Count() > 1)
+        .Select(static group => $"{string.Join(" and ", group.Select(static role => role.Key))} share client ID {group.Key}")
+        .ToArray();
+
+    /// <inheritdoc/>
+    public override string ToString()
+        => string.Join(", ", ByRole().Select(static role => $"{role.Key}={role.Value}"));
+}
 
 /// <summary>
 /// Interactive Brokers Client Portal HTTP configuration.

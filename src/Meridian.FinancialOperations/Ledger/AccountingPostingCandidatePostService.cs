@@ -188,6 +188,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                         assetAuthority,
                         ct)
                     .ConfigureAwait(false);
+                replayWrite = WithRetainedChartReferences(replayWrite, existing);
                 replayWrite = VerifyReplayAccountBindings(existing, replayWrite, approvalId, request.ExpectedResolvedAccounts);
                 candidateForReplay = replayWrite.Candidate;
                 EnsureRetainedJournalIsThisPosting(existing, replayWrite, ledgerBookId, sourceEventId, approvalId, request);
@@ -247,6 +248,8 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 assetAuthority.Drafted.Projection.SpineVersion);
             candidateWrite = ValidateRebuiltAssetCandidate(assetAuthority, candidateWrite, existing);
         }
+        if (existing is not null)
+            candidateWrite = WithRetainedChartReferences(candidateWrite, existing);
         var candidate = candidateWrite.Candidate;
         if (candidate.HasBlockingIssues)
         {
@@ -830,6 +833,12 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 "The retained asset accounting spine fingerprint does not match its immutable payload.");
         }
     }
+
+    private static AccountingPostingCandidateWriteResult WithRetainedChartReferences(
+        AccountingPostingCandidateWriteResult rebuilt, LedgerJournalEntryRecord existing)
+        => rebuilt.Write is not { } write
+            ? rebuilt
+            : rebuilt with { Write = write with { Entry = PostingChartAccounts.WithRetainedReferences(write.Entry, existing.Entry) } };
 
     private static AccountingPostingCandidateWriteResult ValidateRebuiltAssetCandidate(
         AssetPostingAuthoritySnapshot authority,

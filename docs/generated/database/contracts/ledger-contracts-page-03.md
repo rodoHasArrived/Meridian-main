@@ -2,11 +2,17 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 707. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingPolicyRulePackDto["AccountingPolicyRulePackDto"] {
+        +string? Description
+        +string RulePackId
+        +string RulePackVersion
+        +IReadOnlyList~AccountingPolicyRuleDto~ Rules
+    }
     class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto["AccountingPolicyRuleSelectionBasisDto"] {
     }
     class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto["AccountingPolicyRuleSelectionDto"] {
@@ -641,19 +647,6 @@ classDiagram
         +Guid LedgerBookId
         +IReadOnlyList~CapitalPostingWorkpaperRowDto~ Rows
     }
-    class Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto["CapitalPostingWorkpaperRowDto"] {
-        +decimal? ActivityAmount
-        +string? CapitalAccountId
-        +string? Currency
-        +Guid? DraftId
-        +string? FundEventId
-        +string? InvestorId
-        +string? Issue
-        +Guid? JournalEntryId
-        +decimal? LedgerAmount
-        +string? PeriodId
-        +string Status
-    }
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto
@@ -701,5 +694,4 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto
     Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingCurrencyTotalDto
-    Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto
 ```
