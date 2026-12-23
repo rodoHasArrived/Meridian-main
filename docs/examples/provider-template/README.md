@@ -46,9 +46,13 @@ Implement only the file(s) relevant to your provider — not every provider need
      `BackfillProvidersConfig` (backfill).
 
 6. **Register the provider** — follow the integration checklist at the top of `TemplateFactory.cs`:
-   - **Backfill / search**: add the Create* methods to `ProviderFactory` and call them
-     from `CreateBackfillProviders()` / `CreateSymbolSearchProviders()`.
-   - **Streaming**: register the factory lambda in `ServiceCompositionRoot.RegisterStreamingFactories()`.
+   - Add a `Create*` method to `ProviderFactory` for each capability (backfill, search, streaming).
+   - Add one descriptor for your provider to `ProviderCapabilityDescriptorCatalog` in
+     `src/Meridian.Infrastructure/Adapters/Core/`. Name each implemented type and its factory, for
+     example `Historical:` with `HistoricalFactory:` or `Streaming:` with `StreamingFactory:`.
+     Composition registers every descriptor, so no separate registration call is needed.
+   - Declare unsupported contracts under `Exclusions:` with the reason. See the
+     [provider implementation guide](../../development/provider-implementation.md#11-step-by-step-adding-a-new-provider).
 
 7. **Write tests** — place them in `tests/Meridian.Tests/Infrastructure/Providers/`.
    Use `MarketDataClientContractTests<T>` as the base class for streaming-client tests.

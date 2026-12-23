@@ -150,7 +150,7 @@ A weaker sync setting is not permission to advertise the stronger durability gua
 
 ## Schema Versioning
 
-Read `SchemaVersionManager`, serialization contexts, and actual persisted version fields before
+Read the serialization contexts, `src/Meridian.Application/Commands/SchemaCheckCommand.cs`, and actual persisted version fields before
 changing a schema. The former generic `RegisterSchema<T>` / `MigrateAsync<T>` examples were not a
 substitute for those declarations. Separate WAL format version, event/schema version, and dedup
 ledger version; advancing one does not migrate the others.

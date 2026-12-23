@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-23
 
 Task-oriented entry points for the things people most often want to do with Meridian. Each
 workflow gives a starting point, prerequisites and links to the owning procedure. Run the source
@@ -25,13 +25,17 @@ flowchart LR
     subgraph Data
         P[Connect a provider] --> H[Retrieve historical prices]
         H --> Q[Check data quality]
+        Q --> X[Compare providers]
     end
     subgraph Research
-        H --> B[Run a backtest]
+        H --> F[Find candidates]
+        F --> B[Run a backtest]
+        H --> B
         B --> S[Promote to paper]
     end
     subgraph Trading
         A[Sync a broker account] --> E[Review execution evidence]
+        A --> W[See possible losses]
     end
     subgraph Operations
         I[Import a statement] --> R[Reconcile and work breaks]
@@ -329,6 +333,82 @@ holds the NAV trend. The desktop has no daily mark-to-market preview; use the ro
 
 **Owners:** [Fail-closed marks blueprint](../engineering/blueprints/w10-mark-001-fail-closed-marks.md)
 (design, not delivery) and [mark acceptance walkthrough](../testing/w10-mark-seam-operator-acceptance.md).
+
+## 11. Find out why two data providers disagree
+
+Open the instrument's record and choose **Source agreement**
+(`/records/instrument/{securityId}?tab=sources`), or use **Compare across providers** on a gap in
+**Data → Review data diagnostics → Data quality**. Pick the UTC day, the ticker, and trades or
+quotes. Then choose **Inspect** on a difference to see each provider's exact value and event time.
+
+This needs two or more providers streaming the same ticker into this host. Read the outcome first:
+
+| Outcome | What it means |
+| --- | --- |
+| No observations, or one source | Nothing was compared, so agreement is unknown |
+| Several sources, never close enough in time | Nothing was compared |
+| No retained alerts | Comparisons were made and no difference above tolerance is still held. Older ones may have been dropped |
+| Disagreement recorded | At least one difference exceeded the tolerance |
+
+**Financial semantics:** Meridian does not say which provider is right. Streams are matched by
+ticker text, so currency, price basis and unit are not verified, and two events at the same time may
+be different trades. Agreement does not make a price fit for valuation; see
+[Check marks before valuation](#10-check-marks-before-valuation).
+
+**Not covered:** this evidence is held in memory for up to seven days and is lost when the host
+restarts. Export what you need to keep. To ask whether a *backtest* or a *shortlist* depends on the
+provider, use the source checks in the Strategy Builder instead.
+
+**Owner:** [Operator runbook, data-quality gap procedure](../operators/operator-runbook.md).
+
+## 12. Find investments to research
+
+Open **Strategy → Strategy Builder → Discovery** in the browser. It screens stored daily bars and
+retained company filings. It contacts no provider, so load prices first
+([step 3](#3-retrieve-historical-prices)). Reported figures need
+[EDGAR data](../reference/edgar-reference-data.md) frozen as a research dataset.
+
+1. Choose a universe and a screen date, then add criteria such as return, volatility, revenue growth
+   or net margin.
+2. Rank the shortlist. Each row shows how every term contributed.
+3. Compare two to eight candidates.
+4. Save the screen to rerun it, or turn on daily monitoring. A change in the shortlist appears in the
+   operator inbox.
+5. Freeze the shortlist as a population and backtest it. The population never changes afterwards.
+
+You need `ViewStrategies` to screen and compare, and `ManageStrategies` to save, freeze or backtest.
+
+**Financial semantics:** a missing value makes a criterion **unknown**, never zero. Filings count from
+the day after they were filed. Stored bars carry no record of when they became known, so a past
+screen date reads prices as stored now, including later corrections. A ranking is an ordering, not a
+recommendation, and backtesting a shortlist over the period that chose it flatters the result.
+
+**Not covered:** the desktop app has no discovery panel. Bonds are screened separately, in
+[Bond workflows](../operators/bond-workflows.md).
+
+**Owner:** [Strategy builder discovery](../engineering/strategy-builder-discovery.md).
+
+## 13. See what your holdings could lose
+
+Open **Portfolio** and find **What could these holdings lose?** All three studies read current
+holdings and need permission to view trades. The first two replay stored daily prices; the third
+reprices from current quotes.
+
+| Question | Study | Where |
+| --- | --- | --- |
+| What if the worst days in stored history happened now? | [Worst single days](../operators/holdings-loss-study.md) | Browser and desktop |
+| What if a past stretch, such as early 2020, happened again? | [A past period](../operators/holdings-period-replay.md) | Browser |
+| What if prices, volatility or rates moved by an amount I choose? | [Moves I choose](../operators/holdings-scenario.md) | Browser |
+
+Each study can include draft trades, so you can see whether a hedge helps before you place it.
+To see how close you are to a limit, open **Trading → Risk → Room left before each limit**
+([guide](../operators/risk-limit-board.md)).
+
+**Financial semantics:** every figure is hypothetical. A holding that cannot be priced or replayed is left
+out and listed, so the total can understate the loss. Check the holdings left out before you use a figure.
+
+**Not covered:** no study saves a result, places an order or feeds a risk limit. The pre-trade
+rules enforce limits; the board only displays them.
 
 ## Where to go next
 
