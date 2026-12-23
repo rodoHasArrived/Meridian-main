@@ -1267,6 +1267,8 @@ public static class UiApiRoutes
     public const string LedgerAccountAssetLiabilityComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}";
     public const string LedgerAccountAssetLiabilityAlternatives = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives";
     public const string LedgerAccountAssetLiabilityAlternativesRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives/{runId}";
+    public const string LedgerAccountAssetLiabilityFinancingCheck = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/financing-check";
+    public const string LedgerAccountAssetLiabilityProfileImport = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-profile-import";
     public const string LedgerAccountAssetLiabilityDedication = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication";
     public const string LedgerAccountAssetLiabilityDedicationRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication/{runId}";
     public const string LedgerAccountBondComparisons = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons";

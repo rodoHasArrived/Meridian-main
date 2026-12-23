@@ -1,3 +1,4 @@
+using Meridian.Application.FixedIncome;
 using Meridian.Application.Integrations;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.AssetOperations;
@@ -50,6 +51,7 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondPortfolioRiskService, BondPortfolioRiskService>();
         services.TryAddSingleton<IAssetLiabilityAnalysisService, AssetLiabilityAnalysisService>();
         services.TryAddSingleton<IAssetLiabilityAlternativeService, AssetLiabilityAlternativeService>();
+        services.TryAddScoped<LiabilityFinancingCheckService>(sp => new(sp));
         // Dedicated funding proposals solve on the governed HiGHS seam; a missing native runtime reports SolverUnavailable.
         services.TryAddSingleton<IAssetLiabilityDedicationService>(sp => new AssetLiabilityDedicationService(
             sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),
