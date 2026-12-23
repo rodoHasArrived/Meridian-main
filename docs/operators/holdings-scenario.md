@@ -4,7 +4,7 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-22
 
-Portfolio → **What if the market moves** answers: if prices, volatility, interest rates or the calendar
+Portfolio → **What could these holdings lose?** → **Moves I choose** answers: if prices, volatility, interest rates or the calendar
 changed, what would the holdings you have now gain or lose, options included? It reads only. It saves
 nothing, creates no order, and no risk limit uses the result. Every figure is hypothetical.
 
@@ -80,4 +80,5 @@ The put is half a year from expiry, at 20% volatility and a 4% rate.
 It is not a forecast, a balance or a margin figure. Cash and borrowing stay as they are: financing cost,
 maintenance and margin deficits are in [Margin control](cash-and-collateral.md). One dividend yield applies
 to every option, one volatility change applies to every strike and expiry, and assignment is not modeled.
-For what past days would have done, see [Losses on past market days](holdings-loss-study.md).
+For what past days would have done, see [Losses on past market days](holdings-loss-study.md). To use the
+moves of a real period, start from [Replay a past period](holdings-period-replay.md).
