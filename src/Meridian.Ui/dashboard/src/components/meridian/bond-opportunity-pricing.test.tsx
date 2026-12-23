@@ -1,10 +1,14 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render as renderBare, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { axe } from "jest-axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shiftDecimalPoint } from "@/lib/bond-decimal-format";
-import type { BondOpportunityReading, BondOpportunityRequest, BondOpportunityResult, BondOpportunityRow } from "@/types/bond-opportunity.types";
+import type { BondOpportunityMonitor, BondOpportunityReading, BondOpportunityRequest, BondOpportunityResult, BondOpportunityRow } from "@/types/bond-opportunity.types";
 import type { BondWorkflowRequest } from "@/types/bond-workflow.types";
 import { BondOpportunityResearch } from "./bond-opportunity-research";
+
+const render = (ui: ReactElement, at = "/accounting/security-master") => renderBare(<MemoryRouter initialEntries={[at]}>{ui}</MemoryRouter>);
 
 const alpha = "b6a60a37-a6a3-4b1c-b31a-cb241386357c";
 const beta = "c55bc569-ab5c-4f97-9970-987533cecc03";
@@ -45,10 +49,12 @@ function fill(label: string, value: string) {
 describe("Priced bond screen", () => {
   const posted: Array<{ path: string; body: unknown }> = [];
   let failSave = false;
+  let monitor: BondOpportunityMonitor | undefined;
 
   beforeEach(() => {
     posted.length = 0;
     failSave = false;
+    monitor = undefined;
     let saved: { studyId: string; name: string; savedAtUtc: string; savedBy: string; result: BondOpportunityResult } | undefined;
     vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const path = String(url);
@@ -63,8 +69,18 @@ describe("Priced bond screen", () => {
       }
       if (path.endsWith("/recheck")) return Response.json({ study: null, result: priced(saved!.result.request), joined: [], unresolved: [{ securityId: alpha, displayName: "SYN 5 28", reasons: ["It has no usable quote now."] }],
         left: [{ securityId: beta, displayName: "SYN 5 28", reasons: ["Yield to worst: met at 6.651% → not met at 3.944%."] }] });
+      if (path.endsWith("/monitor") || path.endsWith("/monitor/review")) {
+        if (body?.enabled) monitor = { studyId: "study-1", studyName: "S", enabled: true, enabledBy: "operator", enabledAtUtc: cutoff, runsAwaitingReview: 0, runs: [] };
+        if (body?.throughUtc) monitor = { ...monitor!, runsAwaitingReview: 0, reviewedThroughUtc: body.throughUtc, reviewedBy: "operator" };
+        return monitor ? Response.json(monitor) : new Response(null, { status: 404 });
+      }
+      if (path.endsWith("/bond-holdings/overlap")) return Response.json({ accountId: "acct", holdingsAsOf: "2025-12-31", holdingsBatchId: "b", holdingsContentHash: "h",
+        notes: ["Issuers are matched on the exact recorded name."], rows: [
+          { securityId: beta, currency: "USD", issuerName: "Issuer", held: { securityId: beta, displayName: "SYN", currency: "USD", currentFace: "100000" },
+            sameIssuer: [{ securityId: "s", displayName: "SYN 6 30", currency: "USD", currentFace: "-50000" }], issuerShare: "0.75", issuerShareReason: null, reachesIssuerLimit: true },
+          { securityId: alpha, currency: "USD", issuerName: null, held: null, sameIssuer: [], issuerShare: null, issuerShareReason: "The candidate's issuer is not recorded", reachesIssuerLimit: false }] });
       if (path.endsWith("/studies/study-1")) return Response.json(saved);
-      if (path.endsWith("/studies")) return Response.json({ unreadableStudies: 1, studies: saved ? [{ studyId: saved.studyId, name: saved.name, savedAtUtc: cutoff, savedBy: "operator", asOf: "2026-01-01", bonds: 3, shortlisted: 2 }] : [] });
+      if (path.endsWith("/studies")) return Response.json({ unreadableStudies: 1, studies: saved ? [{ monitored: monitor?.enabled ?? false, runsAwaitingReview: monitor?.runsAwaitingReview ?? 0, studyId: saved.studyId, name: saved.name, savedAtUtc: cutoff, savedBy: "operator", asOf: "2026-01-01", bonds: 3, shortlisted: 2 }] : [] });
       if (path.endsWith("/workflow")) return Response.json({ securityId: body.securityId, context: body.context, currency: "USD", modelVersion: "bond-workflow-v3", originalFace: body.originalFace,
         totalCash: "9700", yield: "0.06", cashFlows: [], metrics: [], issues: [], inputs: [], isBlocked: false, request: body });
       return new Response(null, { status: 404 });
@@ -167,6 +183,58 @@ describe("Priced bond screen", () => {
     expect(changes.getByText("Yield to worst: met at 6.651% → not met at 3.944%.")).toBeInTheDocument();
     expect(changes.getByText("Can no longer be judged (1)")).toBeInTheDocument();
     expect(changes.getByText("No bond newly qualifies.")).toBeInTheDocument();
+  });
+
+  it("shows what an account already holds, and an unknown share as unknown", async () => {
+    render(<BondOpportunityResearch />);
+    await screenTerms();
+    const result = await price();
+    fireEvent.click(result.getByRole("button", { name: "Compare with holdings", hidden: true }));
+    expect(screen.getByText("Enter the account and its ledger book.")).toBeInTheDocument();
+    fill("Holdings account ID", "acct");
+    fill("Holdings ledger book ID", "book");
+    fill("Flag issuers at or above (%, optional)", "7.5");
+    fireEvent.click(result.getByRole("button", { name: "Compare with holdings", hidden: true }));
+    expect(await result.findByText("Holds 100,000 USD face")).toBeInTheDocument();
+    expect(posted.at(-1)).toMatchObject({ path: "/api/ledger/books/book/accounts/acct/bond-holdings/overlap",
+      body: { asOf: "2026-01-01", securityIds: [beta, alpha, split], issuerLimit: "0.075" } });
+    expect(result.getByText("At issuer limit")).toBeInTheDocument();
+    expect(result.getByText("Same issuer: SYN 6 30, -50,000 USD")).toBeInTheDocument();
+    expect(result.getByText("Issuer is 75% of USD bond face")).toBeInTheDocument();
+    expect(result.getByText("Issuer share not available: The candidate's issuer is not recorded")).toBeInTheDocument();
+    fill("Holdings account ID", "another");
+    expect(result.queryByText("Holds 100,000 USD face")).toBeNull();
+  });
+
+  it("schedules a study, opens from the inbox link and clears what was reviewed", async () => {
+    const first = render(<BondOpportunityResearch />);
+    await screenTerms();
+    await price();
+    fill("Study name", "Two-year carry");
+    fireEvent.click(screen.getByRole("button", { name: "Save study" }));
+    await screen.findByText(/Saved “/);
+    fireEvent.click(screen.getByRole("button", { name: "Show saved studies" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Open study/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Recheck every weekday" }));
+    expect(await screen.findByText("No recheck has run yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Rechecked weekdays")).toBeInTheDocument();
+    first.unmount();
+
+    monitor = { ...monitor!, runsAwaitingReview: 1, runs: [
+      { ranAtUtc: "2026-01-06T12:00:00+00:00", asOf: "2026-01-05", settlementDate: "2026-01-06", shortlisted: 1, joined: [], unresolved: [], needsReview: true,
+        left: [{ securityId: beta, displayName: "SYN 5 28", reasons: ["Yield to worst: met at 6.651% → not met at 3.944%."] }] },
+      { ranAtUtc: "2026-01-03T12:00:00+00:00", asOf: "2026-01-02", settlementDate: "2026-01-05", shortlisted: 2, joined: [], left: [], unresolved: [], needsReview: false }] };
+    const { container } = render(<BondOpportunityResearch />, "/accounting/security-master#saved-bond-studies");
+    expect(await screen.findByText("1 recheck to review")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Saved bond studies" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: /Open study/ }));
+    const schedule = within(await screen.findByRole("region", { name: "Scheduled recheck" }));
+    expect(await schedule.findByText("Yield to worst: met at 6.651% → not met at 3.944%.")).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    fireEvent.click(schedule.getByRole("button", { name: "Mark reviewed" }));
+    await vi.waitFor(() => expect(screen.queryByText("1 recheck to review")).toBeNull());
+    expect(posted.at(-1)).toMatchObject({ path: expect.stringMatching(/monitor\/review$/), body: { throughUtc: "2026-01-06T12:00:00+00:00" } });
+    expect(schedule.queryByRole("button", { name: "Mark reviewed" })).toBeNull();
   });
 
   it("says why a study was not saved when its evidence changed", async () => {

@@ -5,6 +5,7 @@ using FluentAssertions;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Identity.Auth;
 using Meridian.Instruments.FixedIncome;
 using Meridian.Storage.FixedIncome;
@@ -22,7 +23,7 @@ namespace Meridian.Tests.Ui;
 /// workflow and study store over synthetic bonds. Every bond pays an annual coupon on 1 January and
 /// settles on 1 January 2026, so expected yields are solved here by hand from one or two cash flows.
 /// </summary>
-public sealed class BondOpportunityEndpointsTests : IDisposable
+public sealed partial class BondOpportunityEndpointsTests : IDisposable
 {
     private const string Screen = "/api/reference-data/bonds/opportunities/screen";
     private const string Studies = "/api/reference-data/bonds/opportunities/studies";
@@ -34,6 +35,8 @@ public sealed class BondOpportunityEndpointsTests : IDisposable
     private readonly MutableClock _clock = new(Noon);
     private readonly List<BondReferenceDto> _references = [];
     private readonly Dictionary<Guid, SecurityDetailDto> _securities = [];
+    // The workflow reads quotes as whoever is calling: an HTTP request here, or a declared background job.
+    private readonly AsyncLocal<string?> _requestTenant = new();
     private int _quotes;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -498,7 +501,8 @@ public sealed class BondOpportunityEndpointsTests : IDisposable
         });
         var market = new BondMarketDataService(new FileBondMarketDataStore(_root), _clock);
         var workflow = new BondWorkflowService(securities, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]),
-            quotes: new BondMarketWorkflowObservationSource(market, () => "tenant"));
+            quotes: new BondMarketWorkflowObservationSource(market, () => FundScopeTenantAuthority.CurrentTenantId ?? _requestTenant.Value
+                ?? throw new InvalidOperationException("No tenant is established for this read.")));
         var screening = new BondScreeningService(references, market, _clock);
 
         var builder = WebApplication.CreateBuilder();
@@ -509,7 +513,12 @@ public sealed class BondOpportunityEndpointsTests : IDisposable
         builder.Services.AddSingleton<IBondScreeningService>(screening);
         builder.Services.AddSingleton<IBondComparisonService>(new BondComparisonService(workflow));
         builder.Services.AddSingleton<IBondOpportunityService>(new BondOpportunityService(screening, market, workflow, _clock));
-        builder.Services.AddSingleton<IBondOpportunityStudyStore>(new FileBondOpportunityStudyStore(_root));
+        var studies = new FileBondOpportunityStudyStore(_root);
+        var monitors = new FileBondOpportunityMonitorStore(_root);
+        builder.Services.AddSingleton<IBondOpportunityStudyStore>(studies);
+        builder.Services.AddSingleton<IBondOpportunityMonitorStore>(monitors);
+        builder.Services.AddSingleton(new BondOpportunityMonitorService(
+            new BondOpportunityService(screening, market, workflow, _clock), studies, monitors, _clock));
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -517,9 +526,11 @@ public sealed class BondOpportunityEndpointsTests : IDisposable
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
             context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
+            _requestTenant.Value = "tenant";
             await next();
         });
         app.MapBondWorkflowEndpoints();
+        app.MapWorkstationEndpoints(Transport);
         await app.StartAsync();
         return app;
     }

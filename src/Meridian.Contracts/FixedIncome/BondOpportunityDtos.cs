@@ -140,9 +140,16 @@ public sealed record BondOpportunityStudy(Guid StudyId, string Name, DateTimeOff
     BondOpportunityResult Result);
 
 public sealed record BondOpportunityStudySummary(Guid StudyId, string Name, DateTimeOffset SavedAtUtc,
-    string SavedBy, DateOnly AsOf, int Bonds, int Shortlisted);
+    string SavedBy, DateOnly AsOf, int Bonds, int Shortlisted)
+{
+    /// <summary>Rechecked every weekday by the server.</summary>
+    public bool Monitored { get; init; }
 
-/// <summary><see cref="UnreadableStudies"/> counts retained files that failed verification.</summary>
+    /// <summary>Scheduled rechecks with a change or a failure that nobody has marked reviewed.</summary>
+    public int RunsAwaitingReview { get; init; }
+}
+
+/// <summary><see cref="UnreadableStudies"/> counts retained studies and schedules that failed verification.</summary>
 public sealed record BondOpportunityStudyList(IReadOnlyList<BondOpportunityStudySummary> Studies, int UnreadableStudies);
 
 /// <summary>New dates for the criteria of a retained study. Nothing else can be changed.</summary>

@@ -7,7 +7,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { TimeText } from "@/components/ui/time-text";
 import { VALUE_STATE_LABELS } from "@/lib/format";
-import type { BondOpportunityMetric, BondOpportunityResult, BondOpportunityRow } from "@/types/bond-opportunity.types";
+import type { BondHoldingsOverlapResult, BondOpportunityMetric, BondOpportunityResult, BondOpportunityRow } from "@/types/bond-opportunity.types";
+import { BondHoldingsOverlapCell, BondHoldingsOverlapForm } from "./bond-holdings-overlap";
 import { BOND_OPPORTUNITY_METRICS, BOND_QUOTE_CATEGORIES, BOND_STATUS_LABELS, bondMetricText } from "./bond-opportunity-metrics";
 
 const MAX_SELECTED = 10;
@@ -39,6 +40,7 @@ export function BondOpportunityResultView({ result, label, onShortlist }: {
   onShortlist?: (shortlist: BondResearchShortlist) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [overlap, setOverlap] = useState<BondHoldingsOverlapResult | null>(null);
   const ranked = BOND_OPPORTUNITY_METRICS.find((row) => row.metric === result.request.rankBy)!;
   const used = new Set<BondOpportunityMetric>(["YieldToWorst", "Duration", result.request.rankBy,
     ...(result.request.criteria ?? []).map((row) => row.metric)]);
@@ -69,6 +71,8 @@ export function BondOpportunityResultView({ result, label, onShortlist }: {
       {row.shortlisted && row.status !== "Qualifies" ? <span className="block text-xs">Shortlisted as unverified</span> : null}
       {row.statusReason ? <span className="block text-xs text-muted-foreground">{row.statusReason}</span> : null}
       {row.restrictions.map((restriction) => <span key={restriction} className="block text-xs">{restriction}</span>)}</div> },
+    ...(overlap ? [{ id: "holdings", label: "Account holdings", render: (row: BondOpportunityRow) =>
+      <BondHoldingsOverlapCell row={overlap.rows.find((item) => item.securityId === row.securityId)} /> }] : []),
     ...(onShortlist ? [{ id: "select", label: "Compare", render: (row: BondOpportunityRow) => <Checkbox
       aria-label={`Compare ${bondName(row)} (${row.securityId})`} checked={selected.includes(row.securityId)}
       disabled={selected.length >= MAX_SELECTED && !selected.includes(row.securityId)}
@@ -85,6 +89,7 @@ export function BondOpportunityResultView({ result, label, onShortlist }: {
     {/* Wide rows scroll inside the table instead of widening the page. */}
     <div className="contain-inline-size"><DenseDataTable ariaLabel={`${label} table`} caption={null} columns={columns} rows={result.rows} maxVisibleRows={null}
       getRowId={(row) => row.securityId} emptyText="No bond matches the reference-term filters." /></div>
+    <BondHoldingsOverlapForm result={result} overlap={overlap} onOverlap={setOverlap} />
     {result.termsGaps.length ? <details><summary className="cursor-pointer text-xs">Bonds left out because their reference evidence is missing ({result.termsGaps.length})</summary>
       <ul className="space-y-1 pt-2 text-xs">{result.termsGaps.map((gap, index) => <li className="break-all" key={index}>{gap.securityId}: {gap.reason}</li>)}</ul></details> : null}
     <details><summary className="cursor-pointer text-xs">What this screen does not establish</summary>

@@ -45,10 +45,31 @@ export interface BondOpportunityResult {
 export interface BondOpportunityStudy { studyId: string; name: string; savedAtUtc: string; savedBy: string; result: BondOpportunityResult }
 export interface BondOpportunityStudySummary {
   studyId: string; name: string; savedAtUtc: string; savedBy: string; asOf: string; bonds: number; shortlisted: number;
+  monitored?: boolean; runsAwaitingReview?: number;
 }
 export interface BondOpportunityStudyList { studies: BondOpportunityStudySummary[]; unreadableStudies: number }
 export interface BondOpportunityChange { securityId: string; displayName: string; reasons: string[] }
 export interface BondOpportunityRecheck {
   study: BondOpportunityStudySummary; result: BondOpportunityResult;
   joined: BondOpportunityChange[]; left: BondOpportunityChange[]; unresolved: BondOpportunityChange[];
+}
+/** One scheduled recheck. Changes are since each bond could last be judged, so each is reported once. */
+export interface BondOpportunityMonitorRun {
+  ranAtUtc: string; asOf: string; settlementDate: string; shortlisted: number;
+  joined: BondOpportunityChange[]; left: BondOpportunityChange[]; unresolved: BondOpportunityChange[];
+  needsReview: boolean; error?: string | null;
+}
+export interface BondOpportunityMonitor {
+  studyId: string; studyName: string; enabled: boolean; enabledBy: string; enabledAtUtc: string;
+  runs: BondOpportunityMonitorRun[]; runsAwaitingReview: number; reviewedThroughUtc?: string | null; reviewedBy?: string | null;
+}
+export interface BondHeldPosition { securityId: string; displayName: string; currency: string; currentFace: BondDecimal }
+export interface BondHoldingsOverlapRow {
+  securityId: string; currency: string; issuerName: string | null; held: BondHeldPosition | null; sameIssuer: BondHeldPosition[];
+  /** Fraction of the account's gross bond face in this currency. */
+  issuerShare: BondDecimal | null; issuerShareReason: string | null; reachesIssuerLimit: boolean;
+}
+export interface BondHoldingsOverlapResult {
+  accountId: string; holdingsAsOf: string | null; holdingsBatchId: string | null; holdingsContentHash: string | null;
+  rows: BondHoldingsOverlapRow[]; notes: string[];
 }

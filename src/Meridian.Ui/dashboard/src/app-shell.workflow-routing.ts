@@ -19,6 +19,9 @@ export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
     return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId, brokerageEvidenceAccountId }), item);
   }
   if (item.kind === "DiscoveryMembershipChange") {
+    if (item.targetRoute === UI_API_ROUTES.ReferenceDataBondOpportunityStudies) {
+      return `${WORKSTATION_ROUTE_CATALOG.accountingSecurityMaster}#saved-bond-studies`;
+    }
     // The item names a saved discovery screen; its explanations live in the builder's discovery panel.
     return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
   }
@@ -69,7 +72,7 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
     case "BrokerExecutionReconciliation":
       return "Review broker orders";
     case "DiscoveryMembershipChange":
-      return "Review discovery screen";
+      return item.targetRoute === UI_API_ROUTES.ReferenceDataBondOpportunityStudies ? "Review bond study" : "Review discovery screen";
     case "StrategyRunReview":
       return item.runId ? "Open run review" : "Open review queue";
   }
