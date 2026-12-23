@@ -130,10 +130,18 @@ public static class AccountActivityStager
             { NotInFile = notInFile.Count == 0 ? null : notInFile };
         }
 
-        var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
-                .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision),
-            MaxRows, "Activity files");
+        var conventions = new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+            .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision);
+        var isOfx = OfxActivityReader.IsOfx(content);
+        if (isOfx && (profile.ActivityTypeValues is not { Count: > 0 } || cashSign != ActivityCashSignConvention.InflowPositive))
+        {
+            fileBlocked = true;
+            diagnostics.Add(new(null, null, "ProfileNotForOfx", HoldingsDiagnosticSeverity.Blocking,
+                $"The file is OFX. Use '{AccountActivitySchema.OfxProfileId}', or a profile that maps OFX transaction codes and states InflowPositive cash."));
+            return Finish();
+        }
+        var table = isOfx ? OfxActivityReader.Read(content, conventions, MaxRows)
+            : ExchangeTableReader.Read(content, profile.Delimiter, conventions, MaxRows, "Activity files");
         ExchangeTableReader.AddNotes(table, diagnostics);
         if (table.FileIssue is { } fileIssue)
         {

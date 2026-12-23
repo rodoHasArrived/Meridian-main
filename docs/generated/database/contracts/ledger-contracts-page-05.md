@@ -2,11 +2,23 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 707. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CreatePrivateCapitalCommitmentRequest["CreatePrivateCapitalCommitmentRequest"] {
+        +string CapitalAccountId
+        +DateOnly CommitmentDate
+        +string CommitmentId
+        +DateOnly EffectiveFrom
+        +IReadOnlyList~string~ EvidenceLinks
+        +int ExpectedRevision
+        +DateOnly? InvestmentPeriodEndDate
+        +string InvestorId
+        +bool IsActive
+        +decimal TotalCommitment
+    }
     class Meridian_Contracts_Ledger_CurrencyMinorUnits["CurrencyMinorUnits"] {
     }
     class Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest["DecideIntercompanyAccrualScheduleRequest"] {
@@ -460,8 +472,6 @@ classDiagram
     class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleJsonContext["IntercompanyAccrualScheduleJsonContext"] {
     }
     class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto["IntercompanyAccrualScheduleKindDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleOutcomeDto["IntercompanyAccrualScheduleOutcomeDto"] {
     }
     Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
