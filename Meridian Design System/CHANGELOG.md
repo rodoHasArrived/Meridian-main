@@ -4,7 +4,28 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 **MINOR** = new components/tokens/templates, behavior changes with compatible APIs ·
 **PATCH** = fixes with no API surface change.
 
-## [Unreleased] — work after 4.3.0
+## [Unreleased] — work after 4.4.0
+
+### Changed
+- **WPF desktop palette follows the package for the 13 colours previously recorded as
+  divergences.** `src/Meridian.Wpf/Styles/ThemeTokens.xaml` now uses the package's light values
+  for the chart border and plot area, the five dimmed accents, the modal scrim, the sidebar
+  active indicator, the status-bar and masthead dividers, and the two quieter masthead text
+  colours. `tokens/wpf-token-map.json` maps all 13 and records no divergences, so
+  `check_token_parity.py` now fails if any of them drifts again. No package token changed.
+
+## [4.4.0] — 2026-12-22 (stable)
+
+Minor release: no token removed, no component API broken. Narrative in
+`docs/RELEASE_NOTES_4.4.0.md`; what was run on this tree in `docs/QA_REPORT_4.4.0.md` and
+`tests/A11Y_RUN_4.4.0.md`.
+
+### Fixed — specimen mount check counts framed content (2026-12-22)
+
+- **`tests/conformance-rules.js`** — the `mounted` card assertion counted only the outer document's
+  text, so `guidelines/dark-mode-validation.card.html`, which draws each theme in its own frame,
+  was reported as rendering nothing. Visible text inside a card's own same-origin frames now counts;
+  an empty frame still fails. Regression cases added to `tests/conformance-card-regression.mjs`.
 
 ### Changed — package workflow runs when a native consumer's palette changes (2026-12-21)
 

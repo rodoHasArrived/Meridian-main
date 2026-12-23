@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+Security Master file imports return the IDs opened or reopened by each confirmed write on its existing row receipt. An empty list confirms zero. A legacy writer, missing committed readback, newer revision or recording failure leaves attribution unknown (null). The import counts distinct IDs only when every confirmed row has known attribution. Conflict refresh availability is independent of that count. Completed status retains only aggregates.
+
 `BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
 historical routes from the service that validates requests. The adapter catalog
 stays separate. A composite route can combine several adapters and their
@@ -1650,7 +1652,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   also exports, on the scrape, pipeline backlog and consumer health (`mdc_pipeline_*`), backfill
   run outcomes (`mdc_backfill_*`; each run counts into its own `RunScopedEventMetrics`) and
   data-root disk space (`mdc_disk_*`); `ErrorLogRecorder` feeds `/api/errors` from Error/Fatal
-  log events. `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
+  log events. `ServiceObjectiveMonitor` judges the service objectives from the same process metrics
+  every 30 seconds and publishes alerts for `/api/health/events` and `/api/health/objectives`.
+  `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
   from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
   path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
   the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients

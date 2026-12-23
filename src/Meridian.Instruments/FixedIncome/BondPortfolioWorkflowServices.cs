@@ -54,6 +54,43 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
     public static IReadOnlyList<BondWorkflowRatePillar> DefaultSteepeningPillars(DateOnly date)
         => [new(date.AddYears(2), -25m), new(date.AddYears(10), 25m)];
 
+    private static List<(string Name, BondWorkflowRequest Request)> ScenarioRequests(BondWorkflowRequest calculation,
+        BondPortfolioRiskRequest request, DateOnly date) =>
+    [
+        ("parallel-up", calculation with { RateShiftBps = request.ParallelShiftBps }),
+        ("parallel-down", calculation with { RateShiftBps = -request.ParallelShiftBps }),
+        ("steepening", calculation with { RatePillars = request.SteepeningPillars ?? DefaultSteepeningPillars(date) }),
+        ("spread-widening", calculation with { SpreadShiftBps = request.SpreadWideningBps })
+    ];
+
+    /// <summary>
+    /// Values one hypothetical long purchase with the same model and scenarios as an accepted holding. It reads no
+    /// holdings authority and is never part of an accepted population. Null means the security is unavailable.
+    /// </summary>
+    internal static async Task<(BondPortfolioRiskPosition Position, BondWorkflowResult Baseline)?> HypotheticalPurchaseAsync(
+        IBondWorkflowService bonds, BondWorkflowRequest purchase, BondPortfolioRiskRequest request, CancellationToken ct)
+    {
+        var baseline = await bonds.CalculateAsync(purchase, ct).ConfigureAwait(false);
+        if (baseline is null)
+            return null;
+        var calculation = (baseline.Request ?? purchase) with { ModelVersion = baseline.ModelVersion };
+        var issues = baseline.Issues.Select(row => row.Code + ": " + row.Reason).ToList();
+        var values = new List<BondPortfolioScenarioValue>();
+        foreach (var scenario in ScenarioRequests(calculation, request, DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await bonds.CalculateAsync(scenario.Request, ct).ConfigureAwait(false);
+            var value = result?.IsBlocked == false && !baseline.IsBlocked ? result.PresentValue : null;
+            values.Add(new(scenario.Name, value, value - baseline.PresentValue));
+            if (value is null)
+                issues.Add($"{scenario.Name}: complete retained repricing is unavailable.");
+        }
+        var covered = !baseline.IsBlocked;
+        return (new(purchase.SecurityId, null, baseline.Currency, null, purchase.OriginalFace,
+            covered ? baseline.PresentValue : null, covered ? baseline.Dv01 : null, covered ? baseline.Cs01 : null, values, issues)
+        { CalculationRequest = calculation }, baseline);
+    }
+
     public async Task<BondPortfolioRiskResult> CalculateAsync(AccountCashForecastScopeDto scope,
         BondPortfolioRiskRequest request, CancellationToken ct = default)
     {
@@ -144,14 +181,7 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                     refs = null;
                 }
                 var scenarioValues = new List<BondPortfolioScenarioValue>();
-                var pillars = request.SteepeningPillars ?? DefaultSteepeningPillars(date);
-                var scenarios = new List<(string Name, BondWorkflowRequest Request)>
-                {
-                    ("parallel-up", calculation with { RateShiftBps = request.ParallelShiftBps }),
-                    ("parallel-down", calculation with { RateShiftBps = -request.ParallelShiftBps }),
-                    ("steepening", calculation with { RatePillars = pillars }),
-                    ("spread-widening", calculation with { SpreadShiftBps = request.SpreadWideningBps })
-                };
+                var scenarios = ScenarioRequests(calculation, request, date);
                 if (request.IncludeCombinedRateSpread)
                     scenarios.Add((BondPortfolioScenarioAnalysisBuilder.CombinedScenario,
                         calculation with { RateShiftBps = request.ParallelShiftBps, SpreadShiftBps = request.SpreadWideningBps }));

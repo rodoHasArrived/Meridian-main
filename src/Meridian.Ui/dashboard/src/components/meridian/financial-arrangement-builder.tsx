@@ -47,6 +47,8 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
   currency: string;
   startDate: string;
   maturityDate: string;
+  /** End of a short first period; blank means every period is regular from the start date. */
+  firstRegularDate?: string;
   principal: string;
   paymentMonths: string;
   dayCount: string;
@@ -86,12 +88,12 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
 }
 
 const initialDraft: ArrangementDraft = {
-  templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", principal: "",
+  templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", firstRegularDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
   floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "",
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
-  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender", commitmentTerminationDate: "", draws: [], commitmentFeeRate: ""
+  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender", commitmentTerminationDate: "", draws: [], reductions: [], commitmentFeeRate: ""
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
@@ -167,7 +169,16 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
     ...(template?.usesDelayedDraw
       ? { delayedDraw: {
         commitmentTerminationDate: draft.commitmentTerminationDate ?? "",
-        draws: (draft.draws ?? []).map((row) => ({ date: row.date, amount: row.amount.trim() }))
+        draws: (draft.draws ?? []).map((row) => ({ date: row.date, amount: row.amount.trim() })),
+        ...(draft.reductions?.length
+          ? { reductions: draft.reductions.map((row) => ({ date: row.date, amount: row.amount.trim(), reason: row.reason.trim() })) }
+          : {})
+      } }
+      : {}),
+    ...(draft.firstRegularDate
+      ? { conventions: {
+        businessDayConvention: null, accrualAdjusted: null, paymentCalendars: [], paymentLagBusinessDays: null, rollConvention: null, endOfMonthRule: null,
+        firstRegularDate: draft.firstRegularDate, lastRegularDate: null, direction: null, stubPolicy: null, couponRateUnit: null, couponCashBasis: null
       } }
       : {}),
     perspective: draft.perspective,
@@ -222,12 +233,15 @@ export function FinancialArrangementBuilder() {
   const installments = draft.installments ?? [];
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.spreadStepRate ?? "", draft.fixingRate, draft.upfrontFee, draft.callPrice, draft.putPrice ?? "",
     draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? "", ...(explicitSchedule ? installments.map((row) => row.amount) : []),
-    ...(template?.usesDelayedDraw ? [draft.commitmentFeeRate ?? "", ...(draft.draws ?? []).map((row) => row.amount)] : [])]
+    ...(template?.usesDelayedDraw ? [draft.commitmentFeeRate ?? "", ...(draft.draws ?? []).map((row) => row.amount), ...(draft.reductions ?? []).map((row) => row.amount)] : [])]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
   const installmentsIncomplete = explicitSchedule
     && (installments.length === 0 || installments.some((row) => row.paymentDate === "" || row.amount.trim() === ""));
   const drawsIncomplete = Boolean(template?.usesDelayedDraw)
     && (!draft.commitmentTerminationDate || !draft.draws?.length || draft.draws.some((row) => row.date === "" || row.amount.trim() === ""));
+  const reductionsIncomplete = Boolean(template?.usesDelayedDraw)
+    && (draft.reductions ?? []).some((row) => row.date === "" || row.amount.trim() === "" || row.reason.trim() === "");
+  const interestOnlyMissing = draft.repayment === "InterestOnlyThenEqualPrincipal" && !/^[1-9]\d*$/.test(draft.interestOnlyPeriods.trim());
   const updateInstallment = (index: number, change: Partial<ArrangementInstallmentDraft>) =>
     update({ installments: installments.map((row, i) => (i === index ? { ...row, ...change } : row)) });
 
@@ -236,6 +250,8 @@ export function FinancialArrangementBuilder() {
     if (numericInvalid) { setError("Enter plain decimal numbers (for example 6 or 0.06) without exponents."); return; }
     if (installmentsIncomplete) { setError("Give every principal repayment a date and an amount, or choose another repayment structure."); return; }
     if (drawsIncomplete) { setError("Give the commitment a termination date and at least one draw, each with a date and an amount."); return; }
+    if (reductionsIncomplete) { setError("Give every commitment reduction a date, an amount and a reason, or remove it."); return; }
+    if (interestOnlyMissing) { setError("State how many interest-only periods come before the first equal repayment, as a whole number of at least one."); return; }
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -298,6 +314,7 @@ export function FinancialArrangementBuilder() {
         {text("Currency", "currency")}
         {text("Start date", "startDate", { type: "date" })}
         {text("Maturity date", "maturityDate", { type: "date" })}
+        {text("First regular payment date (optional, short first period)", "firstRegularDate", { type: "date" })}
         {text(template?.usesDelayedDraw ? "Total commitment" : "Principal", "principal", { placeholder: "100000" })}
         <label className="grid gap-1 font-medium text-muted-foreground">Payment frequency
           <Select aria-label="Payment frequency" value={draft.paymentMonths} onChange={(e) => update({ paymentMonths: e.target.value })}>
@@ -338,10 +355,13 @@ export function FinancialArrangementBuilder() {
         ) : text("Fixed rate", "fixedRate")}
         <label className="grid gap-1 font-medium text-muted-foreground">Repayment
           <Select aria-label="Repayment" value={draft.repayment} onChange={(e) => update({ repayment: e.target.value as ArrangementRepaymentKind })}>
-            {(template?.repayments ?? []).map((r) => <option key={r} value={r}>{r === "ExplicitSchedule" ? "Explicit principal schedule" : r}</option>)}
+            {(template?.repayments ?? []).map((r) => <option key={r} value={r}>{r === "ExplicitSchedule" ? "Explicit principal schedule" : r === "InterestOnlyThenEqualPrincipal" ? "Interest-only, then equal principal" : r}</option>)}
           </Select>
         </label>
         {draft.repayment === "InterestOnlyThenEqualPrincipal" ? text("Interest-only periods", "interestOnlyPeriods") : null}
+        {draft.repayment === "InterestOnlyThenEqualPrincipal" && template?.usesDelayedDraw ? (
+          <p className="text-muted-foreground md:col-span-4">Equal repayments divide the total drawn. The first one must fall after the commitment terminates.</p>
+        ) : null}
         {explicitSchedule && (
           <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4" aria-label="Explicit principal repayments">
             <legend>Principal repayments</legend>

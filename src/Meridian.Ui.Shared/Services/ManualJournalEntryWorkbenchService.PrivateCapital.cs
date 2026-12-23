@@ -5,6 +5,19 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class ManualJournalEntryWorkbenchService
 {
+    // A posted journal is history and a correction restates one, so neither is held to today's register.
+    // The key decides what is a correction: the link to a reversed journal can be set by a client.
+    private async Task<string?> FindUnitRegisterConflictAsync(ManualJournalEntryDraftDto draft, CancellationToken ct)
+    {
+        if (!FundUnitCapitalJournals.IsRegisterKey(draft.TreasuryContext?.IdempotencyKey)
+            || FundUnitCapitalJournals.IsCorrectionKey(draft.TreasuryContext?.IdempotencyKey)
+            || draft.Status is not (ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix or ManualJournalEntryStatusDto.Rejected
+                or ManualJournalEntryStatusDto.Submitted or ManualJournalEntryStatusDto.Approved))
+            return null;
+        return _unitRegister is null ? "The unit register behind this draft is unavailable, so it cannot be verified."
+            : await _unitRegister.FindDraftConflictAsync(draft, ct).ConfigureAwait(false);
+    }
+
     private async Task<string?> ValidateCurrentCapitalAuthorityAsync(ManualJournalEntryDraftDto draft, CancellationToken ct)
     {
         if (_privateCapitalAuthorityStore is null)

@@ -114,7 +114,8 @@ public sealed class SecurityValidationGateServiceTests
             SecurityId = SecurityId
         };
         var store = Substitute.For<ISecurityMasterStore>();
-        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<SecurityProjectionRecord>>([record]));
+        store.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(record);
+        store.FindIdentifierCandidatesAsync(default!, default!, default).ReturnsForAnyArgs(Array.Empty<SecurityProjectionRecord>());
         var validation = new SecurityValidationService(store, AssetClassValidatorRegistry.CreateDefault());
         var gate = new SecurityValidationGateService(
             Substitute.For<ISecurityMasterQueryService>(),

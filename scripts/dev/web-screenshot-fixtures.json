@@ -303,6 +303,144 @@
       },
       "readiness": null
     },
+    "/api/health/events": [],
+    "/api/health/objectives": {
+      "evaluatedAt": "2026-07-13T18:55:00Z",
+      "objectives": [
+        {
+          "id": "SLO-ING-002",
+          "name": "Event Drop Rate",
+          "description": "Percentage of events dropped due to pipeline capacity",
+          "state": "healthy",
+          "value": 0,
+          "targetValue": 0.1,
+          "criticalThreshold": 1,
+          "unit": "percent",
+          "reason": null,
+          "violatedSince": null,
+          "alertRaised": false,
+          "alertAfterSeconds": 300,
+          "runbookSection": "docs/operators/operator-runbook.md#high-drop-rate",
+          "immediateActions": []
+        },
+        {
+          "id": "SLO-DF-001",
+          "name": "Data Freshness P95",
+          "description": "P95 data age since last event per symbol",
+          "state": "not-measured",
+          "value": null,
+          "targetValue": 60000,
+          "criticalThreshold": 300000,
+          "unit": "milliseconds",
+          "reason": "The market is closed.",
+          "violatedSince": null,
+          "alertRaised": false,
+          "alertAfterSeconds": 300,
+          "runbookSection": "docs/operators/operator-runbook.md#freshness-sla-violation",
+          "immediateActions": []
+        },
+        {
+          "id": "SLO-AV-001",
+          "name": "Service Uptime",
+          "description": "Application uptime during market hours",
+          "state": "not-measured",
+          "value": null,
+          "targetValue": 0.999,
+          "criticalThreshold": 0.995,
+          "unit": "ratio",
+          "reason": "A stopped service cannot report its own downtime. Prometheus measures this from outside.",
+          "violatedSince": null,
+          "alertRaised": false,
+          "alertAfterSeconds": 60,
+          "runbookSection": "docs/operators/operator-runbook.md#application-down",
+          "immediateActions": []
+        }
+      ]
+    },
+    "/api/risk/headroom": {
+      "asOf": "2026-07-13T18:55:00Z",
+      "currency": "USD",
+      "symbolsHidden": false,
+      "limits": [
+        {
+          "ruleName": "SymbolConcentration",
+          "measure": "Share of portfolio value in one symbol",
+          "subject": "AAPL",
+          "status": "measured",
+          "unit": "percent",
+          "limitValue": 25,
+          "usedValue": 21,
+          "remainingValue": 4,
+          "utilizationPercent": 84.0,
+          "remainingMoney": 4000,
+          "isAtLimit": false,
+          "severity": "Error",
+          "note": null
+        },
+        {
+          "ruleName": "DrawdownCircuitBreaker",
+          "measure": "Fall from peak equity",
+          "subject": null,
+          "status": "measured",
+          "unit": "percent",
+          "limitValue": 5,
+          "usedValue": 2,
+          "remainingValue": 3,
+          "utilizationPercent": 40.0,
+          "remainingMoney": 3000,
+          "isAtLimit": false,
+          "severity": "Critical",
+          "note": null
+        },
+        {
+          "ruleName": "OrderRateThrottle",
+          "measure": "Orders in the last minute",
+          "subject": null,
+          "status": "measured",
+          "unit": "orders-per-minute",
+          "limitValue": 60,
+          "usedValue": 13,
+          "remainingValue": 47,
+          "utilizationPercent": 21.67,
+          "remainingMoney": null,
+          "isAtLimit": false,
+          "severity": "Error",
+          "note": null
+        },
+        {
+          "ruleName": "GrossExposure",
+          "measure": "Gross exposure",
+          "subject": null,
+          "status": "measured",
+          "unit": "money",
+          "limitValue": 1000000,
+          "usedValue": 61000,
+          "remainingValue": 939000,
+          "utilizationPercent": 6.1,
+          "remainingMoney": null,
+          "isAtLimit": false,
+          "severity": "Critical",
+          "note": null
+        },
+        {
+          "ruleName": "OrderNotional",
+          "measure": "Value of one order, refused above",
+          "subject": null,
+          "status": "per-order",
+          "unit": "money",
+          "limitValue": 100000,
+          "usedValue": null,
+          "remainingValue": null,
+          "utilizationPercent": null,
+          "remainingMoney": null,
+          "isAtLimit": false,
+          "severity": "Error",
+          "note": null
+        }
+      ],
+      "omittedSymbolRows": 0,
+      "notices": []
+    },
     "/api/risk/rules": [
       {
         "ruleName": "PositionLimit",
@@ -2012,6 +2150,95 @@
         "accountingPolicyVersion": "1"
       }
     ],
+    "/api/ledger/fixed-assets/depreciation": {
+      "fundProfileId": "fund-alpha",
+      "ledgerBookId": "00000000-0000-0000-0000-0000000000aa",
+      "currency": "USD",
+      "canManage": true,
+      "canSetUpScheduling": false,
+      "schedulingIssue": null,
+      "assets": [
+        {
+          "currency": "USD",
+          "method": "StraightLine",
+          "decliningBalanceFactor": 2,
+          "retiredOn": null,
+          "withdrawn": 0,
+          "chargedAfterRetirement": 0,
+          "issue": null,
+          "registeredBy": "demo.controller",
+          "registeredAtUtc": "2026-05-04T09:00:00Z",
+          "revisions": [],
+          "salvageValue": 0,
+          "awaitingPosting": 1000,
+          "assetId": "00000000-0000-0000-0000-0000000000f1",
+          "displayName": "Office server",
+          "cost": 36000,
+          "inServiceDate": "2026-01-01",
+          "usefulLifeMonths": 36,
+          "depreciatedThrough": "2026-04-30",
+          "recordedBefore": 4000,
+          "posted": 0,
+          "netBookValue": 32000,
+          "remaining": 31000,
+          "evidenceUri": "evidence://demo/server-invoice"
+        },
+        {
+          "currency": "USD",
+          "method": "StraightLine",
+          "decliningBalanceFactor": 2,
+          "retiredOn": null,
+          "withdrawn": 0,
+          "chargedAfterRetirement": 0,
+          "issue": null,
+          "registeredBy": "demo.controller",
+          "registeredAtUtc": "2026-05-04T09:00:00Z",
+          "revisions": [],
+          "salvageValue": 0,
+          "awaitingPosting": 1000,
+          "assetId": "00000000-0000-0000-0000-0000000000f2",
+          "displayName": "Meeting room fit-out",
+          "cost": 60000,
+          "inServiceDate": "2025-07-01",
+          "usefulLifeMonths": 60,
+          "depreciatedThrough": "2026-04-30",
+          "recordedBefore": 10000,
+          "posted": 0,
+          "netBookValue": 50000,
+          "remaining": 49000,
+          "evidenceUri": "evidence://demo/fit-out-invoice"
+        }
+      ],
+      "schedules": [
+        {
+          "scheduleId": "depreciation:000000000000000000000000000000aa:20260531",
+          "version": 1,
+          "entityId": "demo-entity",
+          "cadence": "Monthly",
+          "firstRunOn": "2026-05-31",
+          "endsOn": null,
+          "monthEnd": true,
+          "createdBy": "demo.controller",
+          "createdAtUtc": "2026-05-04T09:10:00Z"
+        }
+      ],
+      "runs": [
+        {
+          "occurrenceId": "demo-depreciation-202605",
+          "scheduleId": "depreciation:000000000000000000000000000000aa:20260531",
+          "effectiveDate": "2026-05-31",
+          "state": "Drafted",
+          "amount": 2000,
+          "assetCount": 2,
+          "journalEntryId": "demo-depreciation-journal",
+          "journalStatus": "Draft",
+          "periodId": "11111111-1111-1111-1111-111111111111",
+          "reason": null,
+          "lockOwner": null,
+          "reopenPath": null
+        }
+      ]
+    },
     "/api/ledger/periods": [
       {
         "periodId": "11111111-1111-1111-1111-111111111111",

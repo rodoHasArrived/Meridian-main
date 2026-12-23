@@ -6,8 +6,9 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>
 /// A screening metric. Every metric is calculated by Meridian from stored daily bars, except
 /// <see cref="TrailingDividendYield"/>, which divides confirmed Security Master distributions by
-/// the stored close, and <see cref="ReportedFact"/>, which reads an issuer's reported XBRL value
-/// from retained EDGAR filings. No valuation multiple is calculated.
+/// the stored close, and the fundamental metrics, which read an issuer's reported XBRL values from
+/// retained EDGAR filings: <see cref="ReportedFact"/> as reported, and <see cref="ReportedGrowth"/>,
+/// <see cref="ReportedRatio"/> and <see cref="EarningsYield"/> calculated from them.
 /// </summary>
 public enum StrategyBuilderDiscoveryMetric
 {
@@ -43,11 +44,31 @@ public enum StrategyBuilderDiscoveryMetric
     /// was reported in: the latest period of the requested shape, named by the criterion's
     /// <see cref="StrategyBuilderDiscoveryCriterion.Fact"/>. Reported, not calculated.
     /// </summary>
-    ReportedFact
+    ReportedFact,
+
+    /// <summary>
+    /// The latest reported value over the value for the period that ended a year earlier, less one,
+    /// as a fraction. Unavailable when the year-earlier value is zero or negative.
+    /// </summary>
+    ReportedGrowth,
+
+    /// <summary>
+    /// One reported value over another in the same unit for the same period (or, for a flow over a
+    /// balance, the balance at the period's end), as a fraction: a net margin, for example.
+    /// Unavailable when the denominator is zero or negative.
+    /// </summary>
+    ReportedRatio,
+
+    /// <summary>
+    /// Annual earnings per share reported in a 10-K over the latest as-traded close, as a fraction.
+    /// Unavailable unless the share class, currency and share basis of the two can be matched.
+    /// </summary>
+    EarningsYield
 }
 
 /// <summary>
-/// Which reported value a <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> term reads. No
+/// Which reported value a fundamental term (<see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/>,
+/// growth, ratio or earnings yield) reads. No
 /// concept, unit or period shape is substituted for another, and no currency is converted.
 /// </summary>
 /// <param name="Concept">XBRL concept, for example <c>NetIncomeLoss</c>.</param>
@@ -58,12 +79,32 @@ public enum StrategyBuilderDiscoveryMetric
 /// Calendar days the latest admissible period may have ended before the screen date; older values
 /// are treated as unavailable. 456 for annual periods and 200 otherwise when omitted.
 /// </param>
+/// <param name="Denominator">
+/// The value divided by, required for <see cref="StrategyBuilderDiscoveryMetric.ReportedRatio"/> and
+/// not allowed otherwise. It has the same unit, and the same period shape or a period-end balance.
+/// </param>
 public sealed record StrategyBuilderDiscoveryFact(
     string Concept,
     string Unit,
     Meridian.Contracts.SecurityMaster.EdgarReportingPeriod Period = Meridian.Contracts.SecurityMaster.EdgarReportingPeriod.Annual,
     string Taxonomy = "us-gaap",
-    int? MaxPeriodAgeDays = null);
+    int? MaxPeriodAgeDays = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StrategyBuilderDiscoveryFact? Denominator = null);
+
+/// <summary>One amount a calculated fundamental metric was worked out from.</summary>
+/// <param name="Role">Its place in the calculation, for example <c>Year earlier</c> or <c>Denominator</c>.</param>
+/// <param name="Name">The reported concept, or the price read.</param>
+/// <param name="Value">The amount.</param>
+/// <param name="Unit">Its unit.</param>
+/// <param name="Date">Period end, balance date or price date.</param>
+/// <param name="Reported">The filing it was read from; null for a price.</param>
+public sealed record StrategyBuilderDiscoveryInput(
+    string Role,
+    string Name,
+    double Value,
+    string Unit,
+    DateOnly Date,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StrategyBuilderDiscoveryReportedEvidence? Reported = null);
 
 /// <summary>The filing a reported value was read from.</summary>
 /// <param name="Cik">The issuer's SEC Central Index Key.</param>
@@ -181,7 +222,7 @@ public enum StrategyBuilderDiscoveryIdentity
 /// <param name="UpperValue">The upper threshold for <see cref="StrategyBuilderDiscoveryComparison.Between"/>.</param>
 /// <param name="Window">Stored bars the metric looks back over; ignored by metrics that read one day.</param>
 /// <param name="Currency">Currency of the threshold, required for currency-denominated metrics; other currencies are not converted.</param>
-/// <param name="Fact">The reported value read, required for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> and not allowed otherwise.</param>
+/// <param name="Fact">The reported value read, required for fundamental metrics and not allowed otherwise.</param>
 public sealed record StrategyBuilderDiscoveryCriterion(
     StrategyBuilderDiscoveryMetric Metric,
     StrategyBuilderDiscoveryComparison Comparison,
@@ -197,7 +238,7 @@ public sealed record StrategyBuilderDiscoveryCriterion(
 /// <param name="Weight">Relative weight; the weights are normalised to sum to one.</param>
 /// <param name="Window">Stored bars the metric looks back over.</param>
 /// <param name="Currency">Currency, required for currency-denominated metrics.</param>
-/// <param name="Fact">The reported value read, required for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> and not allowed otherwise.</param>
+/// <param name="Fact">The reported value read, required for fundamental metrics and not allowed otherwise.</param>
 public sealed record StrategyBuilderDiscoveryRankTerm(
     StrategyBuilderDiscoveryMetric Metric,
     StrategyBuilderDiscoveryDirection Direction = StrategyBuilderDiscoveryDirection.HigherIsBetter,
@@ -258,13 +299,17 @@ public sealed record StrategyBuilderDiscoveryMetricValue(
     string? Basis = null,
     string? Unavailable = null)
 {
-    /// <summary>The reported value read, for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/>.</summary>
+    /// <summary>The reported value read, for fundamental metrics.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyBuilderDiscoveryFact? Fact { get; init; }
 
-    /// <summary>The filing the value was read from, when one was admitted.</summary>
+    /// <summary>The filing the value was read from, when one was admitted; for a calculated fundamental metric, the filing of its latest period.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyBuilderDiscoveryReportedEvidence? Reported { get; init; }
+
+    /// <summary>The amounts a calculated fundamental metric was worked out from.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderDiscoveryInput>? Inputs { get; init; }
 }
 
 /// <summary>One criterion's outcome for one candidate.</summary>
@@ -622,12 +667,21 @@ public sealed record StrategyBuilderPopulationScanResponse(
 /// <param name="Window">Stored bars to compare over, ending on the latest common bar.</param>
 /// <param name="PriceBasis">Which declared price basis to read.</param>
 /// <param name="BarSource">The one source to read; required when an instrument's bars come from more than one.</param>
+/// <param name="Fundamentals">Fundamental metrics to show for every candidate, read as a screen reads them on the as-of date.</param>
+/// <param name="StaleAfterDays">Calendar days the latest close may precede the as-of date before an earnings yield on it is unavailable.</param>
 public sealed record StrategyBuilderDiscoveryCompareRequest(
     IReadOnlyList<string>? Symbols,
     DateOnly? AsOf = null,
     int Window = 252,
     StrategyBuilderDiscoveryPriceBasis PriceBasis = StrategyBuilderDiscoveryPriceBasis.AsTraded,
-    string? BarSource = null);
+    string? BarSource = null,
+    IReadOnlyList<StrategyBuilderDiscoveryFundamental>? Fundamentals = null,
+    int StaleAfterDays = 5);
+
+/// <summary>A fundamental metric to compare candidates on.</summary>
+/// <param name="Metric">A reported fact, or a growth, ratio or earnings yield calculated from reported facts.</param>
+/// <param name="Fact">What it reads.</param>
+public sealed record StrategyBuilderDiscoveryFundamental(StrategyBuilderDiscoveryMetric Metric, StrategyBuilderDiscoveryFact? Fact);
 
 /// <summary>One candidate in a comparison.</summary>
 /// <param name="Symbol">Symbol.</param>
@@ -644,7 +698,15 @@ public sealed record StrategyBuilderDiscoveryCompareSeries(
     IReadOnlyList<double>? Growth,
     IReadOnlyList<StrategyBuilderDiscoveryMetricValue> Metrics,
     StrategyBuilderDiscoveryDataQuality Quality,
-    string? Error = null);
+    string? Error = null)
+{
+    /// <summary>
+    /// The requested fundamental metrics, in request order. They do not depend on common price dates,
+    /// so they are given even when <see cref="Error"/> says prices could not be compared.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderDiscoveryMetricValue>? Fundamentals { get; init; }
+}
 
 /// <summary>Result of a comparison.</summary>
 /// <param name="Dates">Dates on which every compared candidate has a bar, oldest first.</param>

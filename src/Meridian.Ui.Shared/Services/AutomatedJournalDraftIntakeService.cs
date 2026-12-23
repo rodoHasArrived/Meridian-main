@@ -188,6 +188,13 @@ public sealed class AutomatedJournalDraftIntakeService
         return IntakeCoreAsync(request, [], ct);
     }
 
+    /// <summary>Admits unit-register capital journals; the <c>AdmitCapitalJournalDrafts</c> port.</summary>
+    public async Task<IReadOnlySet<Guid>> AdmitCapitalDraftsAsync(PrivateCapitalScopeDto scope, IReadOnlyList<AutomatedJournalDraft> drafts,
+        string periodId, AccountingBasisKindDto accountingBasis, string actor, CancellationToken ct)
+        => (await IntakeDraftsAsync(new(scope.FundProfileId, scope.Currency, drafts, actor, scope.LedgerBookId, periodId,
+            scope.EntityId, scope.TenantId, scope.CompanyId, AccountingBasis: accountingBasis), ct).ConfigureAwait(false))
+            .Created.Select(static draft => draft.JournalEntryId).ToHashSet();
+
     private async Task<AutomatedJournalDraftIntakeResult> IntakeCoreAsync(
         AutomatedJournalPreparedDraftIntakeRequest request,
         List<AutomatedJournalDraftIntakeSkip> skipped,
@@ -544,6 +551,9 @@ public sealed class AutomatedJournalDraftIntakeService
             // A declared distribution posts as the sanctioned Distribution kind so the
             // private-capital projection reports it as one.
             AutomatedJournalEventKind.DistributionDeclared => ManualJournalEntryTypeDto.Distribution,
+            // A payment of either stays General: its capital effect was posted with the payable.
+            AutomatedJournalEventKind.FundUnitsSubscribed => ManualJournalEntryTypeDto.Subscription,
+            AutomatedJournalEventKind.FundUnitsRedeemed => ManualJournalEntryTypeDto.Redemption,
             _ => ManualJournalEntryTypeDto.General
         };
 

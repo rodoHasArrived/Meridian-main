@@ -1,8 +1,10 @@
+using Meridian.Application.FixedIncome;
 using Meridian.Application.Integrations;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Instruments.FixedIncome;
 using Meridian.Infrastructure.Adapters.Fred;
@@ -34,7 +36,10 @@ internal static class BondWorkflowServiceRegistration
         // The delegate reads the current AsyncLocal request on every call; no tenant is captured in a singleton.
         services.TryAddSingleton<BondMarketWorkflowObservationSource>(sp => new(
             sp.GetRequiredService<IBondMarketDataService>(),
-            () => sp.GetRequiredService<IWorkstationTenantContextAccessor>().GetRequired().TenantId!));
+            () => sp.GetRequiredService<IWorkstationTenantContextAccessor>() is var request && request.TryGetCurrent(out _)
+                ? request.GetRequired().TenantId!
+                // Out of request, only the tenant a background job declared it is acting for; otherwise this throws.
+                : FundScopeTenantAuthority.CurrentTenantId ?? request.GetRequired().TenantId!));
         services.TryAddSingleton<IBondWorkflowObservationSource>(sp => sp.GetRequiredService<BondMarketWorkflowObservationSource>());
         services.TryAddSingleton<IBondWorkflowQuoteSource>(sp => sp.GetRequiredService<BondMarketWorkflowObservationSource>());
         services.TryAddSingleton<IBondWorkflowService, BondWorkflowService>();
@@ -49,11 +54,21 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondComparisonService, BondComparisonService>();
         services.TryAddSingleton<IBondPortfolioRiskService, BondPortfolioRiskService>();
         services.TryAddSingleton<IAssetLiabilityAnalysisService, AssetLiabilityAnalysisService>();
+        services.TryAddSingleton<IAssetLiabilityAlternativeService, AssetLiabilityAlternativeService>();
+        services.TryAddScoped<LiabilityFinancingCheckService>(sp => new(sp));
         // Dedicated funding proposals solve on the governed HiGHS seam; a missing native runtime reports SolverUnavailable.
         services.TryAddSingleton<IAssetLiabilityDedicationService>(sp => new AssetLiabilityDedicationService(
             sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),
             Meridian.Optimization.OptimizationEngine.CreateDefault(), sp.GetService<IBondReferenceService>()));
         services.TryAddSingleton<IBondScreeningService, BondScreeningService>();
+        services.TryAddSingleton<IBondOpportunityService, BondOpportunityService>();
+        services.TryAddSingleton<IBondOpportunityStudyStore>(sp =>
+            new FileBondOpportunityStudyStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        services.TryAddSingleton<IBondOpportunityMonitorStore>(sp =>
+            new FileBondOpportunityMonitorStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        services.TryAddSingleton<BondOpportunityMonitorService>();
+        services.TryAddSingleton<IBondHoldingsOverlapService>(sp => new BondHoldingsOverlapService(
+            sp.GetRequiredService<IBondReferenceService>(), sp.GetService<IAccountBondHoldingsSource>()));
         services.TryAddSingleton<IBondPerformanceTransactionPopulationStore>(sp =>
             new FileBondPerformanceTransactionStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<BondPerformanceTransactionSource>();

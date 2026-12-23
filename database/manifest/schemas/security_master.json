@@ -5591,7 +5591,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "d8a4c816dda9256bf1f08d0d11517ee5ec45fd20dab03d2185e339d4a5aa3d70",
+  "fingerprint": "6a9ae9a6c6616fbfad17bfbc37f096dd94bb0408c6532d7cbb6b5a30bcc61226",
   "foreign_tables": [],
   "functions": [
     {
@@ -42889,7 +42889,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b417bfb4fc802217d5919a9d5b3d1d0947e53de6e48b0ea41bfcd30aba385b67",
+      "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -42934,6 +42934,28 @@
           "live": true,
           "method": "btree",
           "name": "ix_security_aliases_normalized_lookup",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_security_aliases_security_id ON security_master.security_aliases USING btree (security_id)",
+          "expression": null,
+          "fingerprint": "480877f3b3b1ace879e3a3a75269ac52baca03d7773922fbd90ee1c70f818dd8",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "security_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_security_aliases_security_id",
           "options": [],
           "owner": "meridian",
           "predicate": null,
@@ -99026,7 +99048,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b417bfb4fc802217d5919a9d5b3d1d0947e53de6e48b0ea41bfcd30aba385b67",
+      "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -99071,6 +99093,28 @@
           "live": true,
           "method": "btree",
           "name": "ix_security_aliases_normalized_lookup",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_security_aliases_security_id ON security_master.security_aliases USING btree (security_id)",
+          "expression": null,
+          "fingerprint": "480877f3b3b1ace879e3a3a75269ac52baca03d7773922fbd90ee1c70f818dd8",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "security_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_security_aliases_security_id",
           "options": [],
           "owner": "meridian",
           "predicate": null,

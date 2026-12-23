@@ -25,26 +25,40 @@ namespace Meridian.Storage.Ledger;
 /// the same event posted to the account in both books at different amounts is a
 /// <see cref="LedgerBasisDifferenceKindDto.Measurement"/> difference; an event both books posted, but
 /// to different accounts, is a <see cref="LedgerBasisDifferenceKindDto.Classification"/> difference;
-/// an event only one book has posted by the cutoff is <see cref="LedgerBasisDifferenceKindDto.RecognitionOrTiming"/>.
+/// an event only one book carries by the cutoff is settled by the other book's retained
+/// event-recognition declaration for the policy in force on the event's date: declared as recognized it
+/// is <see cref="LedgerBasisDifferenceKindDto.AwaitingPosting"/>, declared without it
+/// <see cref="LedgerBasisDifferenceKindDto.NotRecognized"/>, and with no declaration (or no single
+/// retained event type) <see cref="LedgerBasisDifferenceKindDto.RecognitionOrTiming"/>.
 /// Postings without an economic-event identity cannot be attributed and remain an explicit residual.
+/// </para>
+/// <para>
+/// Corrections are read through <see cref="LedgerCorrectionLineage"/>: a reversal or rebook belongs to
+/// the event it corrects, and a book that reversed its posting no longer carries the event. A book's own
+/// closing entries are <see cref="LedgerBasisDifferenceKindDto.PeriodClose"/>, so closing one book while
+/// the other stays open is not reported as an unexplained or economic difference.
 /// </para>
 /// <para>
 /// Economic-event identity is resolved in a fixed order: the execution fill the posting recorded,
 /// then its retained source event, then its fund-administration event. Trade-fill accounting stamps
 /// a book-scoped source event (so a replay in one book cannot suppress the other book's posting);
-/// the fill is therefore the identity both books share.
+/// the fill is therefore the identity both books share. A manual journal stamps its own draft id, which
+/// no other book shares, and its fund-administration event is not used in its place: one fund event covers
+/// every investor and stage of a call, so grouping by it would hide a book that posted only some of them.
 /// </para>
 /// </remarks>
 public static class LedgerBasisReconciliation
 {
     private const string UnattributedKey = "";
+    private const string PeriodCloseKey = "period-close";
 
     public static LedgerBasisReconciliationDto Reconcile(
         LedgerBookRecord primary,
         IReadOnlyList<LedgerJournalEntryRecord> primaryRecords,
         LedgerBookRecord comparison,
         IReadOnlyList<LedgerJournalEntryRecord> comparisonRecords,
-        DateTimeOffset asOf)
+        DateTimeOffset asOf,
+        LedgerEventRecognitionRequirements? declarations = null)
     {
         ArgumentNullException.ThrowIfNull(primary);
         ArgumentNullException.ThrowIfNull(comparison);
@@ -62,6 +76,12 @@ public static class LedgerBasisReconciliation
         {
             return Incompatible(primary, comparison, asOf,
                 "The books belong to different reporting entities. Comparing separate entities is consolidation, which this reconciliation does not perform.");
+        }
+
+        if (LedgerEconomicEventCoverage.IsConsolidationBook(primary) || LedgerEconomicEventCoverage.IsConsolidationBook(comparison))
+        {
+            return Incompatible(primary, comparison, asOf,
+                "One of the books is a consolidation book. It holds eliminations, not an accounting basis of this entity, so its balances are not compared.");
         }
 
         if (!string.Equals(primary.BaseCurrency?.Trim(), comparison.BaseCurrency?.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -86,29 +106,35 @@ public static class LedgerBasisReconciliation
             .ThenBy(static account => account.Symbol, StringComparer.Ordinal)
             .ToArray();
 
-        var lines = accounts.Select(account => BuildLine(account, primarySide, comparisonSide)).ToArray();
+        var lines = accounts.Select(account => BuildLine(account, primarySide, comparisonSide, declarations)).ToArray();
         var events = BuildLineage(primarySide, comparisonSide);
         var status = lines.Any(static line => line.UnexplainedResidual != 0m)
             ? LedgerBasisReconciliationStatusDto.UnexplainedResidual
             : LedgerBasisReconciliationStatusDto.Explained;
-        var reason = status == LedgerBasisReconciliationStatusDto.UnexplainedResidual
-            ? "Some differences come from postings without an economic-event identity. They are shown as an unexplained residual."
-            : null;
-
         var primaryDto = primarySide.ToDto();
         var comparisonDto = comparisonSide.ToDto();
-        var result = new LedgerBasisReconciliationDto(status, reason, asOf, currency, primaryDto, comparisonDto, lines, events, null)
+        var result = new LedgerBasisReconciliationDto(status, null, asOf, currency, primaryDto, comparisonDto, lines, events, null)
         {
             Bridge = BuildBridge(lines)
         };
-        return result with { ContentHash = ComputeContentHash(result) };
+        return result with { Reason = Explain(result), ContentHash = ComputeContentHash(result) };
+    }
+
+    private static string? Explain(LedgerBasisReconciliationDto result)
+    {
+        var reasons = new List<string>(2);
+        if (result.Status == LedgerBasisReconciliationStatusDto.UnexplainedResidual)
+            reasons.Add("Some differences come from postings without an economic-event identity. They are shown as an unexplained residual.");
+        if (result.EventsAwaitingPosting is > 0 and var awaiting)
+            reasons.Add($"{awaiting} economic event(s) that a book's own policy declaration requires are not posted in that book.");
+        return reasons.Count == 0 ? null : string.Join(" ", reasons);
     }
 
     /// <summary>
     /// Sums the account lines into statement sections. Each line already satisfies
     /// <c>Difference = Explained + UnexplainedResidual</c> with the explained part split by
     /// attribution kind, so every section satisfies
-    /// <c>Primary + Measurement + Classification + RecognitionOrTiming + Residual = Comparison</c>
+    /// <c>Primary + every attributed step + Residual = Comparison</c>
     /// exactly. Net assets is assets less liabilities; nothing else is combined across signs.
     /// </summary>
     internal static IReadOnlyList<LedgerBasisBridgeSectionDto> BuildBridge(IReadOnlyList<LedgerBasisReconciliationLineDto> lines)
@@ -126,7 +152,12 @@ public static class LedgerBasisReconciliation
                 SumKind(typed, LedgerBasisDifferenceKindDto.Classification),
                 SumKind(typed, LedgerBasisDifferenceKindDto.RecognitionOrTiming),
                 typed.Sum(static line => line.UnexplainedResidual),
-                typed.Sum(static line => line.ComparisonBalance)));
+                typed.Sum(static line => line.ComparisonBalance))
+            {
+                NotRecognized = SumKind(typed, LedgerBasisDifferenceKindDto.NotRecognized),
+                AwaitingPosting = SumKind(typed, LedgerBasisDifferenceKindDto.AwaitingPosting),
+                PeriodClose = SumKind(typed, LedgerBasisDifferenceKindDto.PeriodClose)
+            });
         }
 
         if (lines.Any(static line => !SectionTypes.Any(pair => string.Equals(pair.Type.ToString(), line.AccountType, StringComparison.Ordinal))))
@@ -141,13 +172,18 @@ public static class LedgerBasisReconciliation
             sections.Add(new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.NetAssets,
                 (assets?.AccountCount ?? 0) + (liabilities?.AccountCount ?? 0),
                 Net(static s => s.PrimaryTotal), Net(static s => s.Measurement), Net(static s => s.Classification),
-                Net(static s => s.RecognitionOrTiming), Net(static s => s.UnexplainedResidual), Net(static s => s.ComparisonTotal)));
+                Net(static s => s.RecognitionOrTiming), Net(static s => s.UnexplainedResidual), Net(static s => s.ComparisonTotal))
+            {
+                NotRecognized = Net(static s => s.NotRecognized),
+                AwaitingPosting = Net(static s => s.AwaitingPosting),
+                PeriodClose = Net(static s => s.PeriodClose)
+            });
         }
 
         foreach (var section in sections)
         {
             if (section.PrimaryTotal + section.Measurement + section.Classification + section.RecognitionOrTiming
-                + section.UnexplainedResidual != section.ComparisonTotal)
+                + section.NotRecognized + section.AwaitingPosting + section.PeriodClose + section.UnexplainedResidual != section.ComparisonTotal)
             {
                 throw new InvalidDataException($"The {section.Section} bridge does not reconcile; the account lines are inconsistent.");
             }
@@ -170,7 +206,8 @@ public static class LedgerBasisReconciliation
             .Where(attribution => attribution.Kind == kind)
             .Sum(static attribution => attribution.Difference);
 
-    private static LedgerBasisReconciliationLineDto BuildLine(LedgerAccount account, Side primary, Side comparison)
+    private static LedgerBasisReconciliationLineDto BuildLine(
+        LedgerAccount account, Side primary, Side comparison, LedgerEventRecognitionRequirements? declarations)
     {
         primary.Accounts.TryGetValue(account, out var primaryBuckets);
         comparison.Accounts.TryGetValue(account, out var comparisonBuckets);
@@ -183,40 +220,54 @@ public static class LedgerBasisReconciliation
 
         var attributions = new List<LedgerBasisDifferenceAttributionDto>();
         var keys = primaryBuckets.Keys.Concat(comparisonBuckets.Keys)
-            .Where(static key => key.Length > 0)
+            .Where(static key => key is not (UnattributedKey or PeriodCloseKey))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
         foreach (var key in keys)
         {
-            var inPrimary = primaryBuckets.TryGetValue(key, out var p);
-            var inComparison = comparisonBuckets.TryGetValue(key, out var c);
+            primaryBuckets.TryGetValue(key, out var p);
+            comparisonBuckets.TryGetValue(key, out var c);
             var primaryAmount = p?.Balance(account) ?? 0m;
             var comparisonAmount = c?.Balance(account) ?? 0m;
             var eventDifference = comparisonAmount - primaryAmount;
             if (eventDifference == 0m)
                 continue;
 
-            var kind = inPrimary && inComparison
-                ? LedgerBasisDifferenceKindDto.Measurement
-                : primary.EventKeys.Contains(key) && comparison.EventKeys.Contains(key)
-                    ? LedgerBasisDifferenceKindDto.Classification
-                    : LedgerBasisDifferenceKindDto.RecognitionOrTiming;
             var (keyKind, keyValue) = SplitKey(key);
-            attributions.Add(new LedgerBasisDifferenceAttributionDto(kind, keyKind, keyValue,
-                primaryAmount, comparisonAmount, eventDifference,
-                p?.JournalIds.Order().ToArray() ?? [], c?.JournalIds.Order().ToArray() ?? []));
+            var attribution = new LedgerBasisDifferenceAttributionDto(LedgerBasisDifferenceKindDto.RecognitionOrTiming,
+                keyKind, keyValue, primaryAmount, comparisonAmount, eventDifference, JournalIds(p), JournalIds(c));
+            var primaryCarries = primary.EffectiveEvents.Contains(key);
+            var comparisonCarries = comparison.EffectiveEvents.Contains(key);
+            attributions.Add((primaryCarries, comparisonCarries) switch
+            {
+                // Both books carry the event. It is measured differently here only if both still carry an
+                // amount here: one rebooked to another account leaves zero, which is a classification.
+                (true, true) => attribution with
+                {
+                    Kind = primaryAmount != 0m && comparisonAmount != 0m
+                        ? LedgerBasisDifferenceKindDto.Measurement
+                        : LedgerBasisDifferenceKindDto.Classification
+                },
+                (true, false) => SettleOneSided(attribution, key, comparison, comparisonAmount, primary, declarations),
+                (false, true) => SettleOneSided(attribution, key, primary, primaryAmount, comparison, declarations),
+                _ => attribution with { UnsettledReason = "Both books reversed the event, but a reversal left a balance on this account." }
+            });
         }
 
-        primaryBuckets.TryGetValue(UnattributedKey, out var primaryUnattributed);
-        comparisonBuckets.TryGetValue(UnattributedKey, out var comparisonUnattributed);
-        var primaryResidualAmount = primaryUnattributed?.Balance(account) ?? 0m;
-        var comparisonResidualAmount = comparisonUnattributed?.Balance(account) ?? 0m;
-        if (comparisonResidualAmount - primaryResidualAmount != 0m)
+        AddWhole(PeriodCloseKey, LedgerBasisDifferenceKindDto.PeriodClose);
+        AddWhole(UnattributedKey, LedgerBasisDifferenceKindDto.Unattributed);
+
+        void AddWhole(string key, LedgerBasisDifferenceKindDto kind)
         {
-            attributions.Add(new LedgerBasisDifferenceAttributionDto(LedgerBasisDifferenceKindDto.Unattributed, null, null,
-                primaryResidualAmount, comparisonResidualAmount, comparisonResidualAmount - primaryResidualAmount,
-                primaryUnattributed?.JournalIds.Order().ToArray() ?? [],
-                comparisonUnattributed?.JournalIds.Order().ToArray() ?? []));
+            primaryBuckets.TryGetValue(key, out var p);
+            comparisonBuckets.TryGetValue(key, out var c);
+            var primaryAmount = p?.Balance(account) ?? 0m;
+            var comparisonAmount = c?.Balance(account) ?? 0m;
+            if (comparisonAmount != primaryAmount)
+            {
+                attributions.Add(new LedgerBasisDifferenceAttributionDto(kind, null, null, primaryAmount, comparisonAmount,
+                    comparisonAmount - primaryAmount, JournalIds(p), JournalIds(c)));
+            }
         }
 
         var explained = attributions
@@ -227,6 +278,51 @@ public static class LedgerBasisReconciliation
         return new LedgerBasisReconciliationLineDto(account.Name, account.AccountType.ToString(), account.Symbol,
             account.SecurityId, account.FinancialAccountId, primaryBuckets.Count > 0, comparisonBuckets.Count > 0,
             primaryBalance, comparisonBalance, difference, explained, residual, attributions);
+    }
+
+    private static Guid[] JournalIds(Bucket? bucket) => bucket?.JournalIds.Order().ToArray() ?? [];
+
+    /// <summary>
+    /// Settles an event only <paramref name="carrying"/> still carries, from the declaration of the
+    /// <paramref name="absent"/> book. Anything the retained evidence does not settle stays
+    /// <see cref="LedgerBasisDifferenceKindDto.RecognitionOrTiming"/> with the reason.
+    /// </summary>
+    private static LedgerBasisDifferenceAttributionDto SettleOneSided(
+        LedgerBasisDifferenceAttributionDto attribution, string key, Side absent, decimal absentAmount, Side carrying,
+        LedgerEventRecognitionRequirements? declarations)
+    {
+        var types = absent.EventTypes.GetValueOrDefault(key, []).Concat(carrying.EventTypes.GetValueOrDefault(key, []))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var dates = new[] { absent, carrying }
+            .Where(side => side.EventDates.ContainsKey(key)).Select(side => side.EventDates[key]).ToArray();
+        attribution = attribution with
+        {
+            EventType = types.Length == 1 ? types[0] : null,
+            AccountingDate = dates.Length == 0 ? null : dates.Min()
+        };
+        if (absentAmount != 0m)
+            return attribution with { UnsettledReason = $"'{absent.Book.DisplayName}' reversed the event, but the reversal left a balance on this account." };
+        if (declarations is null)
+            return attribution with { UnsettledReason = "This ledger source retains no event-recognition declarations." };
+        if (types.Length != 1 || attribution.AccountingDate is not { } date)
+        {
+            return attribution with
+            {
+                UnsettledReason = types.Length > 1
+                    ? $"The event's postings retained conflicting source event types ({string.Join(", ", types)})."
+                    : "No source event type was retained on the event's postings, so no declaration can apply to it."
+            };
+        }
+
+        return declarations.Decide(absent.Book, types[0], date) switch
+        {
+            LedgerEventRequirementDecision.Required => attribution with { Kind = LedgerBasisDifferenceKindDto.AwaitingPosting },
+            LedgerEventRequirementDecision.NotRequired => attribution with { Kind = LedgerBasisDifferenceKindDto.NotRecognized },
+            _ => attribution with
+            {
+                UnsettledReason = $"'{absent.Book.DisplayName}' has no event-recognition declaration for its policy in force on {date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}."
+            }
+        };
     }
 
     private static IReadOnlyList<LedgerEconomicEventLineageDto> BuildLineage(Side primary, Side comparison)
@@ -241,8 +337,8 @@ public static class LedgerBasisReconciliation
                     .ThenBy(static posting => posting.JournalEntryId)
                     .ToArray();
                 var (kind, value) = SplitKey(key);
-                return new LedgerEconomicEventLineageDto(kind!.Value, value!, primary.EventKeys.Contains(key),
-                    comparison.EventKeys.Contains(key), postings);
+                return new LedgerEconomicEventLineageDto(kind!.Value, value!, primary.EffectiveEvents.Contains(key),
+                    comparison.EffectiveEvents.Contains(key), postings);
             })
             .ToArray();
 
@@ -284,6 +380,7 @@ public static class LedgerBasisReconciliation
         {
             null => "~",
             decimal amount => amount.ToString(CultureInfo.InvariantCulture),
+            DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             DateTimeOffset at => at.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             Guid id => id.ToString("D"),
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
@@ -329,6 +426,8 @@ public static class LedgerBasisReconciliation
                 Field(attribution.PrimaryAmount);
                 Field(attribution.ComparisonAmount);
                 Field(attribution.Difference);
+                Field(attribution.EventType);
+                Field(attribution.AccountingDate);
                 foreach (var id in attribution.PrimaryJournalEntryIds)
                     Field(id);
                 builder.Append(';');
@@ -342,6 +441,8 @@ public static class LedgerBasisReconciliation
         {
             Field(economicEvent.EventKeyKind);
             Field(economicEvent.EventKey);
+            Field(economicEvent.PostedInPrimary);
+            Field(economicEvent.PostedInComparison);
             foreach (var posting in economicEvent.Postings)
             {
                 Field(posting.LedgerBookId);
@@ -350,6 +451,8 @@ public static class LedgerBasisReconciliation
                 Field(posting.PostingKind);
                 Field(posting.AccountingPolicyId);
                 Field(posting.AccountingPolicyVersion);
+                Field(posting.ReversalOfJournalEntryId);
+                Field(posting.ReversedByJournalEntryId);
             }
             builder.Append('\n');
         }
@@ -372,10 +475,14 @@ public static class LedgerBasisReconciliation
 
         public LedgerBookRecord Book { get; }
         public Dictionary<LedgerAccount, Dictionary<string, Bucket>> Accounts { get; } = [];
-        public HashSet<string> EventKeys { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Events of which this book still carries an effective posting at the cutoff.</summary>
+        public HashSet<string> EffectiveEvents { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, HashSet<string>> EventTypes { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, DateOnly> EventDates { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<LedgerEconomicEventBookPostingDto>> EventPostings { get; } = new(StringComparer.Ordinal);
         private readonly Dictionary<(string PolicyId, string PolicyVersion), HashSet<Guid>> _policies = [];
-        private readonly HashSet<Guid> _journals = [];
+        private readonly Dictionary<Guid, LedgerJournalEntryRecord> _journals = [];
 
         public static Side Build(LedgerBookRecord book, IReadOnlyList<LedgerJournalEntryRecord> records, DateTimeOffset asOf, string currency)
         {
@@ -392,7 +499,7 @@ public static class LedgerBasisReconciliation
                 }
                 if (string.IsNullOrWhiteSpace(record.AccountingPolicyId) || string.IsNullOrWhiteSpace(record.AccountingPolicyVersion))
                     throw new InvalidDataException($"Journal '{record.Entry.JournalEntryId}' has no retained accounting policy attribution.");
-                if (!side._journals.Add(record.Entry.JournalEntryId))
+                if (!side._journals.TryAdd(record.Entry.JournalEntryId, record))
                     throw new InvalidDataException($"Journal '{record.Entry.JournalEntryId}' was read twice for ledger book '{book.LedgerBookId}'.");
 
                 var policyKey = (record.AccountingPolicyId.Trim(), record.AccountingPolicyVersion.Trim());
@@ -400,16 +507,25 @@ public static class LedgerBasisReconciliation
                     side._policies[policyKey] = policyJournals = [];
                 policyJournals.Add(record.Entry.JournalEntryId);
 
-                var economic = ResolveEconomicEvent(record);
-                var key = economic is { } resolved ? ComposeKey(resolved.Kind, resolved.Value) : UnattributedKey;
-                if (economic is not null)
+            }
+
+            var lineage = LedgerCorrectionLineage.Build(book.LedgerBookId, side._journals);
+            foreach (var (id, record) in side._journals)
+            {
+                var effective = lineage.IsEffectivePosting(id);
+                string key;
+                if (lineage.IsPeriodClose(id) && MovesOnlyTemporaryBalancesToEquity(record))
                 {
-                    side.EventKeys.Add(key);
-                    if (!side.EventPostings.TryGetValue(key, out var postings))
-                        side.EventPostings[key] = postings = [];
-                    postings.Add(new LedgerEconomicEventBookPostingDto(book.LedgerBookId, book.AccountingBasis,
-                        record.Entry.JournalEntryId, record.SourceEventId, record.PostingKind,
-                        record.AccountingPolicyId.Trim(), record.AccountingPolicyVersion.Trim()));
+                    key = PeriodCloseKey;
+                }
+                else if (lineage.EconomicEvent(id) is not { } resolved)
+                {
+                    key = UnattributedKey;
+                }
+                else
+                {
+                    key = ComposeKey(resolved.Kind, resolved.Value);
+                    side.AddEventPosting(key, record, lineage, effective);
                 }
 
                 foreach (var line in record.Entry.Lines)
@@ -432,6 +548,47 @@ public static class LedgerBasisReconciliation
             }
 
             return side;
+        }
+
+        private void AddEventPosting(string key, LedgerJournalEntryRecord record, LedgerCorrectionLineage lineage, bool effective)
+        {
+            var id = record.Entry.JournalEntryId;
+            var reversalOf = lineage.ReversalOf(id);
+            if (effective)
+                EffectiveEvents.Add(key);
+            if (reversalOf is null)
+            {
+                if (LedgerCorrectionLineage.SourceEventType(record) is { } type)
+                {
+                    if (!EventTypes.TryGetValue(key, out var types))
+                        EventTypes[key] = types = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    types.Add(type);
+                }
+                var date = DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
+                EventDates[key] = EventDates.TryGetValue(key, out var earlier) && earlier < date ? earlier : date;
+            }
+
+            if (!EventPostings.TryGetValue(key, out var postings))
+                EventPostings[key] = postings = [];
+            postings.Add(new LedgerEconomicEventBookPostingDto(Book.LedgerBookId, Book.AccountingBasis, id,
+                record.SourceEventId, record.PostingKind, record.AccountingPolicyId.Trim(), record.AccountingPolicyVersion.Trim())
+            {
+                ReversalOfJournalEntryId = reversalOf,
+                ReversedByJournalEntryId = lineage.ReversedBy(id)
+            });
+        }
+
+        /// <summary>
+        /// A closing entry rolls temporary balances into equity and nothing else. One that touches an
+        /// asset or liability, or only reclassifies within income or within equity, did something else, so
+        /// it is attributed like any other posting. Whether the amount closed was right is not judged here.
+        /// </summary>
+        private static bool MovesOnlyTemporaryBalancesToEquity(LedgerJournalEntryRecord record)
+        {
+            var types = record.Entry.Lines.Select(static line => line.Account.AccountType).ToHashSet();
+            return types.Contains(LedgerAccountType.Equity)
+                && (types.Contains(LedgerAccountType.Revenue) || types.Contains(LedgerAccountType.Expense))
+                && !types.Contains(LedgerAccountType.Asset) && !types.Contains(LedgerAccountType.Liability);
         }
 
         public static LedgerBasisReconciliationBookDto Empty(LedgerBookRecord book)

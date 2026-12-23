@@ -9,7 +9,14 @@ namespace Meridian.Application.Setup;
 public sealed record SetupLifecycleCheckEvidence(LifecycleCheckStatus Status, string Message);
 
 /// <summary>Which PostgreSQL schemas the host attested as migrated during this process.</summary>
-public sealed record SetupSchemaEvidence(bool LedgerReady, bool FundAccountsReady, bool FundStructureReady);
+public sealed record SetupSchemaEvidence(
+    bool LedgerReady,
+    bool FundAccountsReady,
+    bool FundStructureReady,
+    bool DirectLendingReady = false,
+    bool BankingReady = false,
+    bool MoneyMarketReady = false,
+    bool AssetOperationsReady = false);
 
 /// <summary>Brokerage gateway posture bound from the host's <c>Execution:Brokerage</c> section.</summary>
 public sealed record SetupBrokerageEvidence(string Gateway, bool LiveExecutionEnabled);
@@ -123,9 +130,17 @@ public static class SetupAssistantPlanner
         new("persistence-ledger", "Ledger database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-fund-accounts", "Fund accounts database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-fund-structure", "Fund structure database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-direct-lending", "Direct lending database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-banking", "Banking database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-money-market", "Money-market database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-asset-operations", "Asset operations database connection", SetupConfigurationAuthority.HostEnvironment),
         new("schema-ledger", "Ledger schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-accounts", "Fund accounts schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-structure", "Fund structure schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-direct-lending", "Direct lending schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-banking", "Banking schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-money-market", "Money-market schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-asset-operations", "Asset operations schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("reporting-durability", "Durable reporting components", SetupConfigurationAuthority.HostEnvironment),
         new("market-data-source", "Market data source", SetupConfigurationAuthority.HostConfiguration),
         new("brokerage-gateway", "Brokerage gateway", SetupConfigurationAuthority.HostConfiguration),
@@ -140,6 +155,10 @@ public static class SetupAssistantPlanner
         ["schema-ledger"] = "persistence-ledger",
         ["schema-fund-accounts"] = "persistence-fund-accounts",
         ["schema-fund-structure"] = "persistence-fund-structure",
+        ["schema-direct-lending"] = "persistence-direct-lending",
+        ["schema-banking"] = "persistence-banking",
+        ["schema-money-market"] = "persistence-money-market",
+        ["schema-asset-operations"] = "persistence-asset-operations",
         ["reporting-durability"] = "persistence-ledger"
     };
 
@@ -157,6 +176,15 @@ public static class SetupAssistantPlanner
             ["persistence-fund-accounts", "schema-fund-accounts"], [], "Open Portfolio", "/portfolio"),
         new("investment-accounting", "Investment accounting", "Post to books, reconcile, and close periods with retained evidence.",
             ["persistence-ledger", "schema-ledger", "persistence-fund-structure", "schema-fund-structure"], ["persistence-security-master"], "Open Accounting", "/accounting"),
+        new("loan-servicing", "Loan servicing", "Set up loans and keep their servicing history.",
+            ["persistence-direct-lending", "schema-direct-lending"], [], "Open the loan book", "/portfolio/loan-book"),
+        new("payment-approvals", "Payment approvals", "Review payments and keep bank transactions.",
+            ["persistence-banking", "schema-banking"], [], "Open approvals", "/accounting/approvals"),
+        new("asset-operations", "Asset operations", "Keep instrument positions and their accounting events, such as factor paydowns.",
+            ["persistence-asset-operations", "schema-asset-operations"], ["persistence-security-master"], "Open factor paydown", "/accounting/factor-paydown"),
+        // Read through the API only: no workstation page shows these records yet.
+        new("money-market-funds", "Money-market funds", "Keep money-market fund records and liquidity settings.",
+            ["persistence-money-market", "schema-money-market"], [], null, null),
         new("governed-reporting", "Governed reporting", "Run reports whose evidence survives a restart.",
             ["persistence-ledger", "schema-ledger", "reporting-durability"], [], "Run a report", "/reporting/run"),
         new("paper-execution", "Paper trading", "Simulate orders against a paper gateway; no real orders are sent.",
@@ -367,6 +395,14 @@ public static class SetupAssistantPlanner
             "persistence-ledger" => EvaluatePersistence(evidence, "ledger", "MERIDIAN_LEDGER_CONNECTION_STRING"),
             "persistence-fund-accounts" => EvaluatePersistence(evidence, "fund-accounts", "MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING"),
             "persistence-fund-structure" => EvaluatePersistence(evidence, "fund-structure", "MERIDIAN_FUND_STRUCTURE_CONNECTION_STRING"),
+            "persistence-direct-lending" => EvaluatePersistence(evidence, "direct-lending", "MERIDIAN_DIRECT_LENDING_CONNECTION_STRING"),
+            "persistence-banking" => EvaluatePersistence(evidence, "banking", "MERIDIAN_BANKING_CONNECTION_STRING"),
+            "persistence-money-market" => EvaluatePersistence(evidence, "money-market", "MERIDIAN_MONEY_MARKET_CONNECTION_STRING"),
+            "persistence-asset-operations" => EvaluatePersistence(evidence, "asset-operations", "MERIDIAN_ASSET_OPERATIONS_CONNECTION_STRING"),
+            "schema-direct-lending" => EvaluateSchema(evidence, "direct-lending", schemas => schemas.DirectLendingReady),
+            "schema-banking" => EvaluateSchema(evidence, "banking", schemas => schemas.BankingReady),
+            "schema-money-market" => EvaluateSchema(evidence, "money-market", schemas => schemas.MoneyMarketReady),
+            "schema-asset-operations" => EvaluateSchema(evidence, "asset-operations", schemas => schemas.AssetOperationsReady),
             "schema-ledger" => EvaluateSchema(evidence, "ledger", schemas => schemas.LedgerReady),
             "schema-fund-accounts" => EvaluateSchema(evidence, "fund-accounts", schemas => schemas.FundAccountsReady),
             "schema-fund-structure" => EvaluateSchema(evidence, "fund-structure", schemas => schemas.FundStructureReady),
@@ -503,7 +539,7 @@ public static class SetupAssistantPlanner
     /// <summary>
     /// What the host does without each database, as <c>StorageFeatureRegistration</c> and
     /// <c>PortfolioRecordsServiceRegistration</c> compose it. The domains differ: some have no
-    /// store at all, others fall back to a local file.
+    /// store at all, others fall back to a local file or to memory.
     /// </summary>
     private static string DescribeUnconfiguredStore(string domain) => domain switch
     {
@@ -511,6 +547,10 @@ public static class SetupAssistantPlanner
         "security-master" => "This host has no Security Master store: instruments cannot be created or amended, and lookups return no records.",
         "fund-accounts" => "Fund accounts are kept in a local file under the data directory (governance/fund-accounts.json). That mode is for development only.",
         "fund-structure" => "The fund structure is kept in a local file under the data directory (governance/fund-structure.json). That mode is for development only.",
+        "direct-lending" => "Loans and their servicing history are held in memory and lost when the host restarts. That mode is for development only.",
+        "banking" => "Payments and bank transactions are held in memory and lost when the host restarts. That mode is for development only.",
+        "money-market" => "Money-market fund records are held in memory and lost when the host restarts. That mode is for development only.",
+        "asset-operations" => "Instrument positions and their accounting events are held in memory and lost when the host restarts. That mode is for development only.",
         _ => "This host has no database-backed store for it."
     };
 

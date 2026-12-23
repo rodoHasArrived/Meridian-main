@@ -26,7 +26,7 @@ namespace Meridian.Application.Monitoring;
 /// allowlist. Symbols not in the allowlist are aggregated under "__other__".
 /// This prevents metric explosion with dynamic/large symbol universes.
 /// </summary>
-public static class PrometheusMetrics
+public static partial class PrometheusMetrics
 {
     /// <summary>
     /// Maximum number of symbols allowed as metric labels before aggregation kicks in.
@@ -139,7 +139,7 @@ public static class PrometheusMetrics
         {
             // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
             // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
-            Buckets = new double[] { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 1000000 }
+            Buckets = ProcessingLatencyBuckets.Bounds
         });
 
     private static readonly Gauge AverageLatencyUs = Prometheus.Metrics.CreateGauge(
@@ -780,6 +780,7 @@ public static class PrometheusMetrics
     public static void RecordProcessingLatency(double latencyMicroseconds)
     {
         ProcessingLatency.Observe(latencyMicroseconds);
+        ProcessingLatencyBuckets.Count(latencyMicroseconds);
     }
 
     /// <summary>
@@ -857,6 +858,7 @@ public static class PrometheusMetrics
     /// </summary>
     public static void UpdateSlaMetrics(SlaStatusSnapshot snapshot)
     {
+        Volatile.Write(ref _lastSlaSnapshot, snapshot);
         SlaViolationsTotal.IncTo(snapshot.TotalViolations);
         SlaCurrentViolations.Set(snapshot.ViolationSymbols);
         SlaMonitoredSymbols.Set(snapshot.TotalSymbols);

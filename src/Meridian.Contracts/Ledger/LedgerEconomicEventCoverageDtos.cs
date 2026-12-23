@@ -47,7 +47,7 @@ public sealed record LedgerEconomicEventCoverageBookDto(
     int UnattributedJournalCount)
 {
     /// <summary>
-    /// Period-close closing entries read for this book. They finalize the book's own period and are
+    /// Period-close closing entries, and reversals of them, read for this book. They finalize the book's own period and are
     /// never another book's consequence of an economic event, so they are counted here, not as events.
     /// </summary>
     public int ClosingEntryJournalCount { get; init; }
@@ -111,7 +111,7 @@ public sealed record LedgerEconomicEventCoverageDto(
     IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-economic-event-coverage-v4";
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v5";
 
     public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
     public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];

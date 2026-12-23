@@ -2,7 +2,7 @@
 
 **Status:** active guidance
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-22
 
 A recurring journal schedules a versioned, balanced journal template for a cadence and an exact
 tenant, company, fund profile, ledger book, entity and currency. Each effective date identifies one
@@ -100,9 +100,22 @@ Rules that keep an amount from being drafted twice:
   book-currency amounts of foreign legs with prior posted revaluations for the same account.
   Functional-currency activity on that account is excluded. An account with legs in multiple
   foreign currencies is blocked.
-- **A depreciation period belongs to one window.** Each registered asset's scheduled monthly
-  charge is drafted by the occurrence whose window contains its period end, and stops at
-  retirement. Assets are registered through `/api/ledger/fixed-assets`. A registered asset's cost,
+- **A depreciation period is charged once.** Each asset month has its own economic obligation key, so
+  overlapping schedules, retries and later occurrences cannot charge it again. The occurrence whose
+  window contains the period end drafts it, and charges stop at retirement. A blocked occurrence keeps
+  its own periods; the next one does not absorb them. A rejected draft also keeps its keys, so
+  correct and resubmit that draft.
+- **An earlier depreciation period is never lost silently.** `DepreciatedThrough` on a register entry
+  states the last month already recorded elsewhere, or a date before the in-service date for none.
+  Later uncharged months join the next occurrence and are named in its memo. When it is not stated and a
+  month would be missed, the occurrence blocks. It cannot be changed once set.
+- **Month-end schedules stay on month end.** A schedule with `MonthEnd` runs on the last day of each
+  target month. Without it, dates step from the anchor, so 30 November leads to 30 December.
+  Depreciation schedules always set it; it is omitted from retained content when false, so
+  existing definitions keep their hashes and dates. Accrual schedules do not set it yet.
+- **Registration refuses what would block the book.** The register accepts only the book's currency and
+  a time-based method. Operator steps are in [Fixed assets](../operators/fixed-assets.md).
+  Assets are registered through `/api/ledger/fixed-assets`. A registered asset's cost,
   salvage value, life, method, currency and in-service date cannot be changed, because periods
   already depreciated are not recomputed; retire it and register the revised asset under a new id.
   Each asset's charge is retained as source evidence with a SHA-256 content hash of the book scope,

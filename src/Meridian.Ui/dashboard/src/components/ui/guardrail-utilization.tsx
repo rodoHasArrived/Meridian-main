@@ -18,16 +18,18 @@ const guardrailStateTextTone: Record<RiskGuardrail["state"], string> = {
   Constrained: "text-danger"
 };
 
-const guardrailRuleLabel: Record<string, string> = {
+export const guardrailRuleLabel: Record<string, string> = {
   PositionLimit: "Position limit",
   DrawdownCircuitBreaker: "Drawdown circuit breaker",
   OrderRateThrottle: "Order rate throttle",
   GrossExposure: "Gross exposure ceiling",
   SymbolConcentration: "Single-name concentration",
-  OrderNotional: "Per-order notional"
+  OrderNotional: "Per-order notional",
+  FatFinger: "Order size and price check",
+  PriceCollar: "Price collar"
 };
 
-const guardrailSeverityLabel: Record<RiskGuardrail["severity"], string> = {
+export const guardrailSeverityLabel: Record<RiskGuardrail["severity"], string> = {
   Info: "flags",
   Warning: "flags",
   Error: "rejects",

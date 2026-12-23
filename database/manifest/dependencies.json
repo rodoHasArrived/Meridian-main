@@ -4360,6 +4360,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentReduction"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentUtilization"
     },
     {
@@ -8332,6 +8338,48 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasure"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasuresDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeTradeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto"
     },
     {
@@ -8351,6 +8399,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmBucketFrequency"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCashContributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCheckChangeDto"
     },
     {
       "kind": "contract-set-member",
@@ -8428,6 +8488,60 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmEffectDirection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseAssumptionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchStrength"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingRecordKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto"
     },
     {
@@ -8494,6 +8608,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityDiscountDto"
     },
     {
@@ -8513,6 +8645,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto"
     },
     {
       "kind": "contract-set-member",
@@ -8567,6 +8705,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmTradeEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRunSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesSnapshotDto"
     },
     {
       "kind": "contract-set-member",
@@ -8794,6 +8962,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHeldPosition"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondIdentifierCandidateDto"
     },
     {
@@ -9011,6 +9203,204 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondOperationCapability"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterion"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityFunding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetric"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetricValue"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMissingData"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitor"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorList"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorPass"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorReviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRun"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorState"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOrder"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityQuoteRule"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRank"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRating"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheckRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudy"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudyList"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySaveRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySummary"
     },
     {
       "kind": "contract-set-member",
@@ -9520,6 +9910,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IAssetLiabilityAlternativeService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.IAssetLiabilityAnalysisService"
     },
     {
@@ -9545,6 +9941,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.IBondComparisonService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondHoldingsOverlapService"
     },
     {
       "kind": "contract-set-member",
@@ -9581,6 +9983,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.IBondObservedFixingStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityMonitorStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityStudyStore"
     },
     {
       "kind": "contract-set-member",
@@ -13486,6 +13906,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -13595,6 +14045,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "kind": "contract-set-member",
@@ -27496,6 +27964,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RunAttributionSummary"
     },
     {
@@ -28103,6 +28595,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveStates"
     },
     {
       "kind": "contract-set-member",
@@ -29626,6 +30136,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SystemEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ThreeWayAdjustmentProposalDto"
     },
     {
@@ -29921,6 +30437,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult"
     },
     {
       "kind": "contract-set-member",
@@ -36640,6 +37180,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -36749,6 +37319,24 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "kind": "contract-set-member",
@@ -47602,6 +48190,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDelayedDrawTerms",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentReduction"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDelayedDrawTerms",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDraw"
     },
     {
@@ -51399,6 +51993,84 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasuresDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasure"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmEffectDirection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCheckChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmImmunizationCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmTradeEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowEvidence"
     },
@@ -51429,6 +52101,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmCheckChangeDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto"
     },
@@ -51455,6 +52133,48 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmScenarioDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmExerciseAssumptionDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmExerciseEvidenceDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFinancingCheckDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFinancingCheckDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingSourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchStrength"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingRecordKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFinancingSourceDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingRecordKind"
     },
     {
       "kind": "contract-reference",
@@ -51495,6 +52215,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFinancingCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityProfileDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCashFlowDto"
     },
@@ -51503,6 +52241,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityValuationFlowDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeTradeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmCashContributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmExerciseAssumptionDto"
     },
     {
       "kind": "contract-reference",
@@ -51521,6 +52277,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffect"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesSnapshotDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesSnapshotDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult"
     },
     {
       "kind": "contract-reference",
@@ -51933,6 +52719,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRow",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondHeldPosition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondIdentifierDiscoveryResult",
       "target": "contract:Meridian.Contracts.FixedIncome.BondIdentifierCandidateDto"
     },
@@ -52175,6 +52973,228 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondObservedFixingReceipt",
       "target": "contract:Meridian.Contracts.FixedIncome.BondObservedFixingCandidate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCoverage",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterion",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetric"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterion"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetricValue",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetric"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitor",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorList",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorState"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRun",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorState",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitor"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorState",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityQuoteRule",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondQuoteCategory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondCalculationInput"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketObservationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetricValue"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheck",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheck",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheck",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterion"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityFunding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetric"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMissingData"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOrder"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityQuoteRule"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScreeningQuery"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScreeningGap"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRank"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRating"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudy",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudyList",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySaveRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest"
     },
     {
       "kind": "contract-reference",
@@ -57399,6 +58419,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCertificationStateDto"
     },
@@ -57599,6 +58631,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto",
       "target": "contract:Meridian.Contracts.Ledger.FiscalYearClosePlanDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
     },
     {
       "kind": "contract-reference",
@@ -72135,6 +73191,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RunAttributionSummary",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
     },
@@ -72857,6 +73925,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
       "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto"
     },
     {
       "kind": "contract-reference",
@@ -74837,6 +75911,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ValuationFreshnessPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.MarkFreshnessAssessmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult",
+      "target": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
     },
     {
       "kind": "contract-reference",
@@ -92917,6 +94003,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentReduction",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentReduction"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentUtilization",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCommitmentUtilization"
@@ -96889,6 +97981,48 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeCurrencyDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeEffectDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasure",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeMeasure"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeMeasuresDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeMeasuresDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeResultDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmAlternativeTradeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmAlternativeTradeDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto"
@@ -96910,6 +98044,18 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmBucketFrequency",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmBucketFrequency"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmCashContributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmCashContributionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmCheckChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmCheckChangeDto"
     },
     {
       "classification": "enum",
@@ -96984,6 +98130,60 @@
       "label": "Meridian.Contracts.FixedIncome.AlmEconomicPositionDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmEffectDirection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmEffectDirection"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmExerciseAssumptionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmExerciseAssumptionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmExerciseEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmExerciseEvidenceDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmExerciseKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmExerciseKind"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFinancingCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFinancingCheckDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFinancingMatchDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFinancingMatchStrength",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFinancingMatchStrength"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFinancingRecordKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFinancingRecordKind"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFinancingSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFinancingSourceDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
       "kind": "contract-type",
@@ -97050,6 +98250,24 @@
       "label": "Meridian.Contracts.FixedIncome.AlmLiabilityCashFlowDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmLiabilityCsvImportResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityCsvIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmLiabilityCsvIssueDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityDiscountDto",
       "kind": "contract-type",
@@ -97072,6 +98290,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmPortfolioAlternativeDto"
     },
     {
       "classification": "dto",
@@ -97126,6 +98350,36 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmSurplusEffectDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmSurplusEffectDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmTradeEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmTradeEvidenceDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRunSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesRunSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesSnapshotDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AssetLiabilityAlternativesSnapshotDto"
     },
     {
       "classification": "request",
@@ -97350,6 +98604,30 @@
       "label": "Meridian.Contracts.FixedIncome.BondGoverningYieldScenario"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondHeldPosition",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondHeldPosition"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondHoldingsOverlapRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondHoldingsOverlapResult"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondHoldingsOverlapRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondHoldingsOverlapRow"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.BondIdentifierCandidateDto",
       "kind": "contract-type",
@@ -97570,6 +98848,204 @@
       "id": "contract:Meridian.Contracts.FixedIncome.BondOperationCapability",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondOperationCapability"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityCoverage"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterion",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityCriterion"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityCriterionResult"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityFunding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityFunding"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityJsonContext"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetric",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMetric"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMetricValue",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMetricValue"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMissingData",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMissingData"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitor",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitor"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorJsonContext"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorList",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorList"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorPass",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorPass"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorReviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorReviewRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorRun",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorRun"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityMonitorState",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityMonitorState"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOrder",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityOrder"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityOutcome"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityQuoteRule",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityQuoteRule"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRank",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRank"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRating",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRating"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityReading",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityReading"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRecheck"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRecheckRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRecheckRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityResult"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityRow"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityStatus"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudy",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityStudy"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudyList",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityStudyList"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySaveRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityStudySaveRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStudySummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpportunityStudySummary"
     },
     {
       "classification": "dto",
@@ -98077,6 +99553,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IAssetLiabilityAlternativeService",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IAssetLiabilityAlternativeService"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.FixedIncome.IAssetLiabilityAnalysisService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.IAssetLiabilityAnalysisService"
@@ -98104,6 +99586,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.IBondComparisonService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.IBondComparisonService"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondHoldingsOverlapService",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondHoldingsOverlapService"
     },
     {
       "classification": "service_contract",
@@ -98140,6 +99628,24 @@
       "id": "contract:Meridian.Contracts.FixedIncome.IBondObservedFixingStore",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.IBondObservedFixingStore"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityMonitorStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondOpportunityMonitorStore"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityService",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondOpportunityService"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondOpportunityStudyStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondOpportunityStudyStore"
     },
     {
       "classification": "service_contract",
@@ -102043,6 +103549,36 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewAssetDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewAssetDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationPreviewRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationPreviewRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DepreciationScheduleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DepreciationScheduleDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.DimensionMappingProfileDto"
@@ -102154,6 +103690,24 @@
       "id": "contract:Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.FiscalYearCloseReceiptDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetRevisionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
     },
     {
       "classification": "request",
@@ -116052,6 +117606,30 @@
       "label": "Meridian.Contracts.Workstation.RevokePreparerAttestationRequestDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomBoardDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomBoardDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomLimitDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomLimitDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomNoticeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomNoticeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.RiskHeadroomTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RiskHeadroomTokens"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.RunAttributionSummary",
       "kind": "contract-type",
@@ -116662,6 +118240,24 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityWindowInterest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveBoardDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveBoardDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.ServiceObjectiveStates",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ServiceObjectiveStates"
     },
     {
       "classification": "request",
@@ -118183,6 +119779,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SystemEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SystemEventDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ThreeWayAdjustmentProposalDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ThreeWayAdjustmentProposalDto"
@@ -118480,6 +120082,30 @@
       "id": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationLineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPlanDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPreviewRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WholeUnitAllocationPreviewResult"
     },
     {
       "classification": "request",

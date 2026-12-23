@@ -116,3 +116,19 @@ transaction costs, FX, leverage and automatic scenario calibration are outside t
 See the [acquisition assessment](../../engineering/open-source-acquisition-2026-12-20/README.md),
 [actual validation](../../engineering/open-source-acquisition-2026-12-20/validation.md), and
 [component provenance](../../../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md).
+
+## Turn weights into whole quantities
+
+[whole-unit-allocation.csx](whole-unit-allocation.csx) splits USD 1,000 as 80% A at 300 and 20% B at 90
+with `AllocateWholeUnits(request)`. The tracking cost is the total gap between final and target value
+across both assets and cash, plus fees:
+
+| Method | A | B | Cash left | Tracking cost |
+| --- | ---: | ---: | ---: | ---: |
+| Round down | 2 | 2 | 220 | 200 + 20 + 220 = 440 |
+| Optimized | 3 | 1 | 10 | 100 + 110 + 10 = 220 |
+
+Weights are fractions of cash plus current holdings, so set `CurrentQuantity` for anything already held.
+Only purchases are proposed unless `AllowSales` is set. Prices older than `MaximumPriceAge` at `EvaluatedAt`
+are refused. The [operator guide](../../operators/whole-unit-allocation.md) covers fees, spread, tax,
+settlement dates and shorts, and the browser and desktop screens. The result is a proposal and places no order.
