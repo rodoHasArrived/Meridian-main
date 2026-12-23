@@ -4,6 +4,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- An incomplete pattern match (FS0025) is an error, as in Meridian.FSharp. -->
+    <WarningsAsErrors>$(WarningsAsErrors);FS0025</WarningsAsErrors>
     <AssemblyName>Meridian.FSharp.DirectLending.Aggregates</AssemblyName>
     <RootNamespace>Meridian.FSharp.DirectLending.Aggregates</RootNamespace>
     <Version>1.0.0</Version>

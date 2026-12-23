@@ -447,6 +447,44 @@ public sealed class CompletenessScoreCalculatorTests : IDisposable
 
     #endregion
 
+    [Fact]
+    public void GetScore_EventInClosingMinute_DoesNotExceedFullCompleteness()
+    {
+        using var calculator = CreatePropertyCalculator();
+        for (var minute = 0; minute <= 390; minute++)
+        {
+            for (var i = 0; i < 2; i++)
+                calculator.RecordEvent("SPY", PropertyTradingStart.AddMinutes(minute), "trade");
+        }
+
+        var score = calculator.GetScore("SPY", PropertyDate)!;
+
+        score.Score.Should().Be(1.0);
+        score.CoveragePercent.Should().Be(100.0);
+        score.CoveredDuration.Should().Be(score.TradingDuration);
+    }
+
+    [Theory]
+    [InlineData(-5)]
+    [InlineData(-4)]
+    [InlineData(9)]
+    public void GetScore_SameInstantsWithNonUtcOffset_ScoresAsUtc(int offsetHours)
+    {
+        using var calculator = CreatePropertyCalculator();
+        for (var minute = 0; minute < 390; minute++)
+        {
+            var timestamp = PropertyTradingStart.AddMinutes(minute);
+            calculator.RecordEvent("UTC", timestamp, "trade");
+            calculator.RecordEvent("OFFSET", timestamp.ToOffset(TimeSpan.FromHours(offsetHours)), "trade");
+        }
+
+        var expected = calculator.GetScore("UTC", PropertyDate)!;
+        var actual = calculator.GetScore("OFFSET", PropertyDate)!;
+
+        actual.CoveragePercent.Should().Be(100.0);
+        actual.Score.Should().Be(expected.Score);
+    }
+
     private static readonly DateOnly PropertyDate = new(2026, 2, 11);
     private static readonly DateTimeOffset PropertyTradingStart = new(2026, 2, 11, 13, 30, 0, TimeSpan.Zero);
 

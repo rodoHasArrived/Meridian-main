@@ -140,7 +140,7 @@ Apply the decision-kernel pattern in this order.
 
 Best-fit boundaries:
 
-- `CompletenessScoreCalculator`
+- `CompletenessScoreCalculator` (scoring now lives in `src/Meridian.FSharp/Calculations/CompletenessScoring.fs`)
 - `GapAnalyzer`
 - `SequenceErrorTracker`
 
