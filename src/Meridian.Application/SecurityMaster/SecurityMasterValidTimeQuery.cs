@@ -21,6 +21,8 @@ public sealed record SecurityTermsAsOf(
 /// later valid-from. Recording time is the event timestamp. "Terms valid at V as known at T" is the event
 /// recorded by T with the latest valid-from not after V; equal valid-froms resolve to the later recording,
 /// so a back-dated correction recorded later wins for the dates it covers without rewriting history.
+/// Events that change only identifiers or display data assert no terms and never bound another event's
+/// (<see cref="SecurityTermsValidTime.Place"/>).
 /// </summary>
 public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
 {
@@ -39,28 +41,16 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
     {
         var asKnownAt = knownAt ?? DateTimeOffset.UtcNow;
         var events = await _events.LoadAsync(securityId, ct).ConfigureAwait(false);
-        SecurityTermsAsOf? best = null;
-        foreach (var @event in events)
-        {
-            if (@event.EventTimestamp > asKnownAt)
-                continue;
-
-            var definition = Decode(securityId, @event);
-
-            var assertedFrom = ReadValidFrom(@event.Metadata) ?? definition.EffectiveFrom;
-            if (assertedFrom > validAt)
-                continue;
-
-            if (Wins(assertedFrom, @event.StreamVersion, best))
-                best = new SecurityTermsAsOf(securityId, validAt, asKnownAt, @event.StreamVersion, assertedFrom, @event.EventTimestamp, definition);
-        }
-
-        return best;
+        var known = DecodeKnown(securityId, events, asKnownAt);
+        var governing = SecurityTermsValidTime.Place(known)
+            .Where(placement => placement.Assertion is { Governs: true } && placement.Event.ValidFrom <= validAt)
+            .MaxBy(static placement => placement.Event.ValidFrom);
+        return governing is null
+            ? null
+            : new SecurityTermsAsOf(
+                securityId, validAt, asKnownAt, governing.Event.StreamVersion, governing.Event.ValidFrom, governing.Event.RecordedAt,
+                SecurityTermsValidTime.WithIdentityAt(governing.Definition, known, validAt.AddTicks(1)));
     }
-
-    private static bool Wins(DateTimeOffset validFrom, long version, SecurityTermsAsOf? incumbent)
-        => incumbent is null || validFrom > incumbent.AssertedValidFrom
-            || (validFrom == incumbent.AssertedValidFrom && version > incumbent.StreamVersion);
 
     // Walk V = T, unlike GetTimelineAsync which fixes T for the entire timeline.
     // A correction can first affect replay once both dates have arrived. An older
@@ -68,32 +58,22 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
     internal static IEnumerable<SecurityTermsAsOf> ReplayChanges(
         Guid securityId, IReadOnlyList<SecurityMasterEventEnvelope> events, DateTimeOffset through, CancellationToken ct)
     {
-        var candidates = new List<SecurityTermsAsOf>();
-        foreach (var item in events)
+        var known = DecodeKnown(securityId, events, through).Where(item => item.ValidFrom <= through).ToArray();
+        SecurityTermsEventPlacement? previous = null;
+        // An event can first matter once it has been recorded and its valid-from has arrived.
+        foreach (var at in known.Select(static item => item.ValidFrom > item.RecordedAt ? item.ValidFrom : item.RecordedAt).Distinct().Order())
         {
             ct.ThrowIfCancellationRequested();
-            if (item.EventTimestamp > through)
+            var governing = SecurityTermsValidTime.Place(known.Where(item => item.RecordedAt <= at))
+                .Where(placement => placement.Assertion is { Governs: true } && placement.Event.ValidFrom <= at)
+                .MaxBy(static placement => placement.Event.ValidFrom);
+            if (governing is null
+                || (previous is not null && previous.Event.StreamVersion == governing.Event.StreamVersion
+                    && SecurityTermsValidTime.EconomicallyEqual(previous.Definition, governing.Definition)))
                 continue;
-            var definition = Decode(securityId, item);
-            var validFrom = ReadValidFrom(item.Metadata) ?? definition.EffectiveFrom;
-            if (validFrom > through)
-                continue;
-            var at = validFrom > item.EventTimestamp ? validFrom : item.EventTimestamp;
-            candidates.Add(new SecurityTermsAsOf(securityId, at, at, item.StreamVersion, validFrom, item.EventTimestamp, definition));
-        }
-
-        SecurityTermsAsOf? best = null;
-        foreach (var group in candidates.GroupBy(row => row.ValidAt).OrderBy(group => group.Key))
-        {
-            ct.ThrowIfCancellationRequested();
-            var previous = best;
-            foreach (var row in group)
-            {
-                if (Wins(row.AssertedValidFrom, row.StreamVersion, best))
-                    best = row;
-            }
-            if (best is not null && !ReferenceEquals(previous, best))
-                yield return best;
+            previous = governing;
+            yield return new SecurityTermsAsOf(
+                securityId, at, at, governing.Event.StreamVersion, governing.Event.ValidFrom, governing.Event.RecordedAt, governing.Definition);
         }
     }
 
@@ -105,7 +85,8 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
         CancellationToken ct = default)
     {
         // The governing segment covering V is exactly the event GetAsync selects: the latest governing
-        // valid-from not after V, equal valid-froms already resolved to the later recording.
+        // valid-from not after V, equal valid-froms already resolved to the later recording. Its
+        // identifiers are those known for the whole segment; GetAsync reads them at V.
         var timeline = await GetTimelineAsync(securityId, knownAt, ct).ConfigureAwait(false);
         return timeline.LastOrDefault(segment => segment.ValidFrom <= validAt);
     }
@@ -118,30 +99,42 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
     {
         var asKnownAt = knownAt ?? DateTimeOffset.UtcNow;
         var events = await _events.LoadAsync(securityId, ct).ConfigureAwait(false);
-        var definitions = new Dictionary<long, SecurityEconomicDefinitionRecord>();
-        var inputs = new List<(long StreamVersion, DateTimeOffset RecordedAt, DateTimeOffset ValidFrom)>();
-        foreach (var @event in events)
-        {
-            if (@event.EventTimestamp > asKnownAt)
-                continue;
-
-            var definition = Decode(securityId, @event);
-            definitions[@event.StreamVersion] = definition;
-            inputs.Add((@event.StreamVersion, @event.EventTimestamp, ReadValidFrom(@event.Metadata) ?? definition.EffectiveFrom));
-        }
-
-        return SecurityTermsValidTime.Assign(inputs)
-            .Where(static assertion => assertion.Governs)
-            .OrderBy(static assertion => assertion.ValidFrom)
-            .Select(assertion => new SecurityTermsValidTimeSegment(
+        var known = DecodeKnown(securityId, events, asKnownAt);
+        var placements = SecurityTermsValidTime.Place(known);
+        return placements
+            .Where(static placement => placement.Assertion is { Governs: true })
+            .OrderBy(static placement => placement.Event.ValidFrom)
+            .Select(placement => new SecurityTermsValidTimeSegment(
                 securityId,
-                assertion.StreamVersion,
-                assertion.RecordedAt,
-                assertion.ValidFrom,
-                assertion.ValidTo,
-                definitions[assertion.StreamVersion]))
+                placement.Event.StreamVersion,
+                placement.Event.RecordedAt,
+                placement.Event.ValidFrom,
+                placement.Assertion!.ValidTo,
+                SecurityTermsValidTime.WithIdentityAt(placement.Definition, known, placement.Assertion.ValidTo))
+            {
+                Kind = placement.Kind,
+                RecordedStreamVersion = placements
+                    .Where(other => other.Kind == SecurityTermsEventKind.IdentityOnly
+                        && other.Event.StreamVersion > placement.Event.StreamVersion
+                        && SecurityTermsValidTime.EconomicallyEqual(other.Definition, placement.Definition))
+                    .Select(static other => other.Event.StreamVersion)
+                    .DefaultIfEmpty(placement.Event.StreamVersion)
+                    .Max()
+            })
             .ToArray();
     }
+
+    private static SecurityTermsEvent[] DecodeKnown(
+        Guid securityId, IReadOnlyList<SecurityMasterEventEnvelope> events, DateTimeOffset knownAt)
+        => events
+            .Where(item => item.EventTimestamp <= knownAt)
+            .Select(item =>
+            {
+                var definition = Decode(securityId, item);
+                return new SecurityTermsEvent(
+                    item.StreamVersion, item.EventTimestamp, ReadValidFrom(item.Metadata) ?? definition.EffectiveFrom, definition);
+            })
+            .ToArray();
 
     private static SecurityEconomicDefinitionRecord Decode(Guid securityId, SecurityMasterEventEnvelope @event)
     {

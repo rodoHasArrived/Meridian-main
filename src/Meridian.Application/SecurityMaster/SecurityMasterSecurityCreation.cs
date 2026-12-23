@@ -28,6 +28,34 @@ public static class SecurityMasterSecurityCreation
     internal static string Serialize(SecurityMasterSecurityCreationPayload payload)
         => JsonSerializer.Serialize(payload, SecurityMasterSecurityCreationJsonContext.Default.SecurityMasterSecurityCreationPayload);
 
+    /// <summary>One line naming the proposed security, or null when the revision is not a readable creation.</summary>
+    public static string? Describe(SecurityMasterRevisionRecord revision)
+    {
+        if (!IsCreationRevision(revision) || TryRead(revision) is not { } security)
+        {
+            return null;
+        }
+
+        var name = security.CommonTerms.ValueKind == JsonValueKind.Object
+            && security.CommonTerms.TryGetProperty("displayName", out var displayName)
+            && displayName.ValueKind == JsonValueKind.String ? displayName.GetString() : null;
+        var identifiers = string.Join(", ", (security.Identifiers ?? []).Select(static identifier => $"{identifier.Kind} {identifier.Value}"));
+        return $"New {security.AssetClass}: {(string.IsNullOrWhiteSpace(name) ? "unnamed" : name)} ({identifiers})";
+    }
+
+    /// <summary>The proposed security, or null when the recorded payload cannot be read.</summary>
+    internal static CreateSecurityRequest? TryRead(SecurityMasterRevisionRecord revision)
+    {
+        try
+        {
+            return revision.FieldValueRecorded ? Parse(revision.RevisionId, revision.FieldValue).Security : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Parses a recorded payload; a missing or unreadable one is refused.</summary>
     internal static SecurityMasterSecurityCreationPayload Parse(Guid revisionId, string? recorded)
     {

@@ -843,11 +843,15 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
 
     private static ISecurityMasterQueryService Securities(string currency, string assetClass)
     {
+        // Structured credit accrues only on its own stated conventions; these match the projections used here.
+        var terms = assetClass == "StructuredCredit"
+            ? System.Text.Json.JsonSerializer.SerializeToElement(new { issueDate = "2025-12-31", paymentFrequency = "Monthly", dayCount = "ACT/365" })
+            : default;
         var service = Substitute.For<ISecurityMasterQueryService>();
         service.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns((SecurityDetailDto?)null);
         service.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>())
-            .Returns(new SecurityDetailDto(SecurityId, assetClass, SecurityStatusDto.Active, Ticker, currency, default, default, [], [], 1,
+            .Returns(new SecurityDetailDto(SecurityId, assetClass, SecurityStatusDto.Active, Ticker, currency, default, terms, [], [], 1,
                 Registered, null));
         return service;
     }

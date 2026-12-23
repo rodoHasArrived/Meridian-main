@@ -589,6 +589,16 @@ public sealed partial class AccountingConfigureViewModel
                 string.Empty)
         };
 
+        if (result.RuleEvidence is { } ruleEvidence)
+        {
+            rows.Add(new AccountingWorkbenchRow(
+                "Rule activation",
+                ruleEvidence.IsBackedByActivation ? "Activated" : "Not activated",
+                ruleEvidence.StandingSummary,
+                string.Join(" ", ruleEvidence.DifferencesFromActivated),
+                ruleEvidence.RuleDefinitionDigest));
+        }
+
         rows.AddRange(result.GeneratedPostingLines.Select(line =>
             new AccountingWorkbenchRow(
                 line.AccountPath,

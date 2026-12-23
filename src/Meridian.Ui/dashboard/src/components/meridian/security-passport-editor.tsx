@@ -8,11 +8,13 @@ import { cn } from "@/lib/utils";
 import {
   approveSecurityMasterRevision as defaultApprove,
   classifyWorkbenchWriteError,
+  getSecurityCorrectionWindow as defaultGetWindow,
   proposeHistoricalIdentifierWindow as defaultProposeHistoricalWindow,
   publishSecurityMasterRevision as defaultPublish,
   resolveSourceConflict as defaultResolveConflict,
   submitSecurityMasterRevision as defaultSubmit,
   updateSecurityField as defaultUpdateField,
+  type SecurityCorrectionWindow,
   type SecurityMasterEditResult,
   type SecurityMasterPublishResult,
   type SecurityMasterRevisionState
@@ -49,6 +51,7 @@ import {
 
 import { createSecurityImpactPreview } from "@/lib/api/security-impact-preview.api";
 import { SecurityPublishedImpacts } from "./security-published-impacts";
+import { SecurityCorrectionWindowNotice } from "./security-correction-window";
 import { SecurityImpactPreview } from "./security-impact-preview";
 
 /** Injectable workbench client so the editor can be unit-tested without the network. */
@@ -58,6 +61,8 @@ export interface SecurityPassportWorkbenchService {
   submit: typeof defaultSubmit;
   approve: typeof defaultApprove;
   publish: typeof defaultPublish;
+  /** Reads how long the working correction would govern, before approval and publication. */
+  getWindow: typeof defaultGetWindow;
   /** Stages a governed historical identifier window as a Draft revision. */
   proposeHistoricalWindow: typeof defaultProposeHistoricalWindow;
   /** Loads the asset-class schema the term picker is built from. */
@@ -143,6 +148,7 @@ export function SecurityPassportEditor({
       submit: service?.submit ?? defaultSubmit,
       approve: service?.approve ?? defaultApprove,
       publish: service?.publish ?? defaultPublish,
+      getWindow: service?.getWindow ?? defaultGetWindow,
       proposeHistoricalWindow: service?.proposeHistoricalWindow ?? defaultProposeHistoricalWindow,
       getAssetClassDefinition: service?.getAssetClassDefinition ?? defaultGetAssetClassDefinition
     }),
@@ -152,6 +158,7 @@ export function SecurityPassportEditor({
       service?.submit,
       service?.approve,
       service?.publish,
+      service?.getWindow,
       service?.proposeHistoricalWindow,
       service?.getAssetClassDefinition
     ]
@@ -167,6 +174,24 @@ export function SecurityPassportEditor({
   useEffect(() => {
     if (!revision) setSelectedFundProfileId(fundProfileId?.trim() ?? "");
   }, [fundProfileId, revision, securityId]);
+
+  const [correction, setCorrection] = useState<SecurityCorrectionWindow | null>(null);
+  const [windowSeen, setWindowSeen] = useState(false);
+  const reviewedRevisionId = revision?.state === "Submitted" || revision?.state === "Approved" ? revision.revisionId : null;
+  useEffect(() => {
+    setCorrection(null);
+    setWindowSeen(false);
+    if (!reviewedRevisionId) return;
+    const controller = new AbortController();
+    // A failed read does not block here: the server refuses an unacknowledged end date and names it.
+    Promise.resolve()
+      .then(() => client.getWindow(securityId, reviewedRevisionId, controller.signal))
+      .then((value) => { if (!controller.signal.aborted) setCorrection(value); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [client, securityId, reviewedRevisionId, revision?.state]);
+  const windowUnseen = Boolean(correction?.governsUntil) && !windowSeen;
+  const acknowledgedEnd = windowSeen ? (correction?.governsUntil ?? null) : null;
 
   const [isBusy, setBusy] = useState(false);
   const [banner, setBanner] = useState<PassportBannerViewModel | null>(null);
@@ -322,22 +347,24 @@ export function SecurityPassportEditor({
         expectedWorkflowVersion: approval.expectedWorkflowVersion,
         rationale: justification.trim() || "Approved via passport workbench.",
         reportPackId: approval.reportPackId.trim(),
-        ...(impactReceiptId ? { impactReceiptId } : {})
+        ...(impactReceiptId ? { impactReceiptId } : {}),
+        ...(acknowledgedEnd ? { acknowledgedGovernsUntil: acknowledgedEnd } : {})
       });
       applyEditResult(result);
     });
-  }, [run, client, securityId, revision, approval, justification, applyEditResult, impactReceiptId, inspectedReceiptId]);
+  }, [run, client, securityId, revision, approval, justification, applyEditResult, impactReceiptId, inspectedReceiptId, acknowledgedEnd]);
 
   const handlePublish = useCallback(() => {
     if (!revision || !impactReceiptId || inspectedReceiptId !== impactReceiptId) return;
     void run(async () => {
       const result: SecurityMasterPublishResult = await client.publish(securityId, {
         revisionId: revision.revisionId,
-        ...(impactReceiptId ? { impactReceiptId } : {})
+        ...(impactReceiptId ? { impactReceiptId } : {}),
+        ...(acknowledgedEnd ? { acknowledgedGovernsUntil: acknowledgedEnd } : {})
       });
       setRevision({ revisionId: result.revisionId, state: "Published", version: result.newVersion, fundProfileId: revision.fundProfileId });
     });
-  }, [run, client, securityId, revision, impactReceiptId, inspectedReceiptId]);
+  }, [run, client, securityId, revision, impactReceiptId, inspectedReceiptId, acknowledgedEnd]);
 
   const handleProposeHistoricalWindow = useCallback(
     async (draft: HistoricalWindowDraft): Promise<boolean> => {
@@ -391,7 +418,7 @@ export function SecurityPassportEditor({
         setResolvedConflictIds((ids) => (ids.includes(conflictId) ? ids : [...ids, conflictId]));
       });
     },
-    [run, client, securityId, expectedVersion]
+    [run, client, securityId, expectedVersion, draftFundProfileId]
   );
 
   const handleAcceptConflict = useCallback(
@@ -599,6 +626,8 @@ export function SecurityPassportEditor({
           }} /> : <p className="text-sm text-muted-foreground">Create retained impact evidence before review. Unsupported prior cash flows remain explicit.</p>}
         </section> : null}
 
+        <SecurityCorrectionWindowNotice correction={correction} seen={windowSeen} onSeenChange={setWindowSeen} />
+
         {conflictRows.length > 0 ? (
           <section className="space-y-2" aria-label="Source conflicts">
             <h3 className="text-sm font-medium">Source conflicts</h3>
@@ -709,7 +738,7 @@ export function SecurityPassportEditor({
               type="button"
               variant={action.action === "save-draft" ? "secondary" : "default"}
               disabled={!action.enabled || (action.action === "submit" && !draftFundProfileId)
-                || ((action.action === "approve" || action.action === "publish") && (!impactReceiptId || inspectedReceiptId !== impactReceiptId))}
+                || ((action.action === "approve" || action.action === "publish") && (windowUnseen || !impactReceiptId || inspectedReceiptId !== impactReceiptId))}
               title={action.disabledReason ?? undefined}
               aria-label={action.disabledReason ? `${action.label} — ${action.disabledReason}` : action.label}
               onClick={actionHandlers[action.action]}

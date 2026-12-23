@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-22
+**Date:** 2026-03-04 | **Updated:** 2026-12-23
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -10,7 +10,8 @@ historical replay spool as UTF-8 bytes (2026-12-14);
 posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
 book receipt evidence journal and expectation lookups (2026-12-15);
 ledger summary benchmark fixture ids (2026-12-20);
-Security Master universe and validation reads (2026-12-22)
+Security Master universe and validation reads (2026-12-22);
+backtest retained input history (2026-12-23)
 
 ---
 
@@ -1285,3 +1286,23 @@ dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -
 **Still open, not changed here.** Source lines are still decoded to strings and re-encoded for
 validation; reading them as bytes needs its own decision on CRLF, whitespace-only and invalid-UTF-8
 lines. Each event is still deserialized, re-serialized into its run and deserialized on read-back.
+
+---
+
+## Backtest Retained Input History (2026-12-23)
+
+**Scope:** memory held by a finished `BacktestEngine.RunAsync` result, and fill-journal tagging.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Doubling the days tripled the live heap | Each closing journal held its own copy of every market input its position had used | Closes keep an immutable snapshot of one shared history and build the same text when it is read |
+| Fill posting was 56.5% of allocation | Tags were copied, normalized and validated several times per fill | One-step tagging for drafts without earlier attribution, and one copy in `Normalize` |
+
+At 40 symbols with the equity-sizing strategy, live heap with the result held fell from 237 to 93 MB
+at 500 days and from 758 to 184 MB at 1,000 days, with run time down about 17–24%. Output digests
+were identical on five workloads. Building the text on read makes serializing every journal about
+15% slower. Evidence, limits and the ranked opportunity list:
+[results/backtest-retained-input-history-2026-12-23](results/backtest-retained-input-history-2026-12-23/README.md).
+
+**Still open, not changed here.** Durable ledger journals still store the full history on every close,
+so their size grows with the square of the fills held.

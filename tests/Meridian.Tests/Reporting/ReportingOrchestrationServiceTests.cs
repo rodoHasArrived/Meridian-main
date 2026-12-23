@@ -425,6 +425,12 @@ public sealed class ReportingOrchestrationServiceTests
         Download("pdf").Should().Equal(pdf);
     }
 
+    [Theory]
+    [InlineData(28, null)]
+    [InlineData(29, "PARTIAL REPORT: this PDF shows the first 28 of 29 rows. Download the XLSX or CSV for all rows.")]
+    public void PdfRowLimitNotice_AppearsOnlyWhenRowsAreOmitted(int rowCount, string? expected) =>
+        ReportWriterGridArtifactService.BuildPdfRowLimitNotice(rowCount).Should().Be(expected);
+
     [Fact]
     public async Task ExecuteAndTransitionApproval_PersistsManifestAndAuditTrailToRunStore()
     {

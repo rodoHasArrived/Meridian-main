@@ -268,8 +268,8 @@ const NUMBER_FIELDS: { key: keyof ScenarioForm; label: string; placeholder?: str
  * changes, why, how it varies, what would reach a chosen loss, and what a trade would do to it. It
  * reads only; no order is created. The inputs live in the address, so a scenario reopens.
  */
-export function PortfolioScenarioPanel() {
-  const { form, setForm, problems, busy, error, result, start, edited } = useAddressedStudy(SCENARIO);
+export function PortfolioScenarioPanel({ shown = true }: { shown?: boolean }) {
+  const { form, setForm, problems, busy, error, result, start, edited } = useAddressedStudy(SCENARIO, shown);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

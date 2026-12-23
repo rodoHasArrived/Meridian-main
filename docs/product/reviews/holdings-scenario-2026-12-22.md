@@ -75,7 +75,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 3 | Show the change across a price and volatility grid | Options trader | S | **Built** |
 | 4 | Find the price move that reaches a chosen loss | Risk reviewer | S | **Built** |
 | 5 | Compare holdings with and without a trade or hedge | Trader | S | **Built** |
-| 6 | Replay a dated past period's moves on holdings and their options | Portfolio manager | M | Now |
+| 6 | Replay a dated past period's moves on holdings and their options | Portfolio manager | M | Built 2026-12-23: [review](holdings-period-replay-2026-12-23.md) |
 | 7 | Keep a scenario with its inputs and compare two | Risk reviewer | M | Next, after #4484 settles run comparison |
 | 8 | Include an account's bonds through the bond repricing service | Fixed-income analyst | M | Next |
 | 9 | Give desktop the scenario over the same route | Desktop user | M | Next; needs Windows |

@@ -118,8 +118,8 @@ public static partial class LedgerCashFlowAttribution
 
     private static IReadOnlyList<ActivityGroup>? ReadGroups(JournalEntry entry)
     {
-        var tags = entry.Metadata.Tags?.Where(pair => IsAttributionTag(pair.Key)).ToArray();
-        if (tags is not { Length: > 0 })
+        var tags = TagsWhere(entry, IsAttributionTag).ToArray();
+        if (tags.Length == 0)
         {
             if (entry.Metadata.Tags?.Keys.Any(IsCategoryTag) is true)
                 throw InvalidAttribution(entry);

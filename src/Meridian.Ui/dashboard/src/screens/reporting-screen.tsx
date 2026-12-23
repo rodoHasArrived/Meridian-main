@@ -38,6 +38,7 @@ import {
 } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import { ReportingTemplateDecisionReview, useReportingTemplateDecision } from "@/screens/reporting-template-decision-review";
+import { StatusBanner } from "@/components/ui/status-banner";
 import { cn } from "@/lib/utils";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { buildReportingHubModel, formatReportingFamilyLabel } from "@/lib/reporting-hub";
@@ -880,6 +881,15 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
         compact={isDailyReportingCockpitLanding}
         context={isDailyReportingCockpitLanding ? reportingConfidence : undefined}
       />
+      {reportingData?.recordLimitWarning ? (
+        <StatusBanner
+          role="status"
+          aria-label="Report data limit"
+          tone="warning"
+          title="Some report packs are not included"
+          detail={reportingData.recordLimitWarning}
+        />
+      ) : null}
       {isExportsTaskMode ? <GeneralLedgerExportPanel /> : null}
       {!isDailyReportingCockpitLanding ? reportingConfidence : null}
 

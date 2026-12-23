@@ -39,14 +39,15 @@ public static class FinancialArrangementTemplates
         "Principal is the total commitment. Only the stated draws are advanced; a draw is the borrower's election and is an assumption, not an obligation or a forecast.",
         "Non-revolving: repaid principal cannot be drawn again, and the undrawn commitment expires on the commitment termination date. A stated reduction permanently cancels undrawn commitment before then; it never repays drawn principal. Incremental facilities are not modeled.",
         "Repayment is a bullet, an explicit dated schedule, or interest-only periods followed by equal principal. Equal principal starts only after the commitment terminates, because the amount to repay is not settled before then. Level-payment amortization, prepayment rights, calls, puts and payment-in-kind interest are not combined with delayed draws.",
-        "Draw conditions, notice periods, minimum draw amounts and fees charged per draw are not modeled."
+        "Draw conditions, notice periods and minimum draw amounts are not modeled. A fee on each draw or cancellation is due on that date and is never netted from the advance or charged on commitment that expires."
     ];
 
     private static readonly ArrangementRepaymentKind[] DelayedDrawRepayments =
         [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule, ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal];
 
     private static readonly ArrangementFeeKind[] DelayedDrawFees =
-        [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit, ArrangementFeeKind.Commitment];
+        [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit, ArrangementFeeKind.Commitment,
+            ArrangementFeeKind.PerDraw, ArrangementFeeKind.PerCancellation];
 
     public static IReadOnlyList<FinancialArrangementTemplateDescriptor> All { get; } =
     [

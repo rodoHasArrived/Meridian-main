@@ -325,6 +325,9 @@ public sealed class AssetAmortizationPostgresRoundTripTests : IDisposable
         reloaded.Acquisition.Should().BeEquivalentTo(lot.Acquisition);
         var batch = (await journal.GetAtomicTaxLotPostingAsync(posted.TaxLotMutationBatchId!.Value, ct))!;
         batch.MutationKind.Should().Be(AtomicTaxLotMutationKind.Amortization);
+        // Asset journals keep the rule evidence too, although their fingerprinted draft does not carry it.
+        var ruleEvidence = batch.Journal.Entry.Metadata.Tags![PostingRuleEvidenceDto.JournalTag];
+        ruleEvidence.Should().Contain("\"standing\":\"NoActivatedRevision\"", "this fixture never activates its configuration");
         batch.Journal.Entry.Lines.Where(line => line.Account == account).Sum(line => line.Debit - line.Credit)
             .Should().Be(reloaded.OpenFunctionalCostBasis - lot.ToOpenLot().OpenFunctionalCostBasis);
         using var restartedProvider = ComposePrimaryHost(ledgerOptions, securityOptions, assetOptions);
@@ -336,7 +339,8 @@ public sealed class AssetAmortizationPostgresRoundTripTests : IDisposable
         replay.WasReplay.Should().BeTrue();
         replay.TaxLotMutationBatchId.Should().Be(posted.TaxLotMutationBatchId);
         (await restartedAssets.GetLatestAsync(eventId, 1, ct))!.Projection.SpineVersion.Should().Be(5);
-        (await restartedJournal.GetByPeriodAsync(period.PeriodId, ct)).Should().ContainSingle();
+        (await restartedJournal.GetByPeriodAsync(period.PeriodId, ct)).Should().ContainSingle()
+            .Which.Entry.Metadata.Tags![PostingRuleEvidenceDto.JournalTag].Should().Be(ruleEvidence);
         (await restartedJournal.GetTaxLotsByIdsAsync(bookId, [lotId], ct)).Single().Version.Should().Be(lot.Version + 1);
         if (reversalReferenceChange is null)
             return;

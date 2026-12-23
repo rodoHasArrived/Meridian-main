@@ -8,7 +8,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Application;
 
-public sealed class SecurityMasterFactorAccrualProjectionTests
+public sealed partial class SecurityMasterFactorAccrualProjectionTests
 {
     [Fact]
     public async Task ZeroCouponBondCanCarryFactorEvidenceWithoutInventingARateUnit()
@@ -245,17 +245,20 @@ public sealed class SecurityMasterFactorAccrualProjectionTests
         }
     };
 
+    private static SecurityDetailDto Security(Dictionary<string, object?> terms, string assetClass = "StructuredCredit")
+        => new(Guid.Parse("53d59514-b9c8-42e4-8f69-39821733ba80"), assetClass, SecurityStatusDto.Active,
+            "Synthetic pool", "USD", JsonSerializer.SerializeToElement(new { }),
+            JsonSerializer.SerializeToElement(terms), [], [], 1,
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null);
+
     private static async Task<StructuredCashFlowProjectionDto> ProjectAsync(
         Dictionary<string, object?> terms,
         StructuredCashFlowSourceKind sourceKind = StructuredCashFlowSourceKind.CalculatedBullet,
         DateOnly? asOf = null,
         string assetClass = "StructuredCredit")
     {
-        var securityId = Guid.Parse("53d59514-b9c8-42e4-8f69-39821733ba80");
-        var security = new SecurityDetailDto(securityId, assetClass, SecurityStatusDto.Active,
-            "Synthetic pool", "USD", JsonSerializer.SerializeToElement(new { }),
-            JsonSerializer.SerializeToElement(terms), [], [], 1,
-            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null);
+        var security = Security(terms, assetClass);
+        var securityId = security.SecurityId;
         var store = Substitute.For<ISecurityMasterCashFlowStore>();
         store.GetSourceAsync(securityId, Arg.Any<CancellationToken>()).Returns(
             new SecurityCashFlowSourceDto(securityId, sourceKind, DateTimeOffset.UtcNow, false, null, null));

@@ -235,7 +235,9 @@ public sealed partial class SecurityMasterCashFlowService
             reviewedAccrualProfiles: receipt.ModelVersion == ReviewedAccrualContextCalculationVersion,
             // A receipt retained before mixed-currency legs were refused replays the calculation it
             // captured; one retained since carries the refusal, which replays as the refusal.
-            refuseMixedCurrencyLegs: receipt.Projection.Blocker?.Code == SecurityLegCurrencySupport.MixedCurrencyLegs)
+            refuseMixedCurrencyLegs: receipt.Projection.Blocker?.Code == SecurityLegCurrencySupport.MixedCurrencyLegs,
+            // Likewise for a structured-credit receipt retained before its conventions were required.
+            requireStatedConventions: false)
             with
         { InputManifest = receipt.Projection.InputManifest };
         if (JsonSerializer.Serialize(replay, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto) != JsonSerializer.Serialize(receipt.Projection, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto))
@@ -248,14 +250,15 @@ public sealed partial class SecurityMasterCashFlowService
         IReadOnlyDictionary<string, SecurityForwardCurve> curves, StructuredCashFlowStaleness? retainedFreshness = null,
         bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         int rowVersion = SecurityCashFlowScheduleRowCodec.CurrentVersion, bool factorAwareEconomics = true,
-        bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true)
+        bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true, bool requireStatedConventions = true)
     {
         var assessmentTime = context.KnownAt ?? _clock.GetUtcNow();
         var freshness = retainedFreshness ?? (source.LastUpdatedUtc is not { } updated ? StructuredCashFlowStaleness.Unknown
             : assessmentTime - updated > StalenessThreshold ? StructuredCashFlowStaleness.Stale : StructuredCashFlowStaleness.Fresh);
         var projection = BuildCalculatedProjectionCore(security, source.SourceKind, scenario, freshness,
             source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics, rejectNegativeInterest,
-            factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs);
+            factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
+            requireStatedConventions: requireStatedConventions);
         projection = SecurityCashFlowScheduleRowCodec.ForVersion(projection, rowVersion);
         return UsesNormalizedBasis(terms) ? projection with
         {

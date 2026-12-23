@@ -1412,6 +1412,128 @@ public sealed class ReportPackWorkflowServiceTests
     }
 
     [Fact]
+    public void ReportingReads_KeepTenantReportPacks_WhenOtherTenantsHoldTheNewestTwoHundred()
+    {
+        var workflow = new ReportPackWorkflowService();
+        var caller = BoundAccessContext("report.viewer");
+        var owned = CreatePublishedSourcePack(workflow, "fund-owned", caller);
+        CreateForeignPacks(workflow, 200, newerThan: owned.UpdatedAt);
+        workflow.ListRecords(200).Should().NotContain(
+            item => item.ReportId == owned.ReportId,
+            "the fixture must reproduce the crowding-out that a pre-filter cap causes");
+
+        var datasetSource = new ReportWriterDatasetSourceService(workflow);
+        datasetSource.BuildDatasetRowsForSource("portfolio-reporting-cuts", caller)
+            .Should().ContainSingle().Which["grossExposure"].Should().Be("2500000");
+        datasetSource.BuildDatasetRows(caller).Should().NotBeEmpty();
+
+        var payload = new ReportPackRunReadService(new DefaultReportingTemplateCatalog(), workflowService: workflow)
+            .BuildPayload(caller);
+        payload.PortfolioCuts.Should().ContainSingle().Which.GrossExposure.Should().Be(2500000m);
+        payload.RecordLimitWarning.Should().BeNull("no pack the caller can read was dropped");
+        payload.AccessAudit!.VisibleReportPackCount.Should().Be(1);
+        payload.AccessAudit.HiddenReportPackCount.Should().Be(0, "a bound caller must not learn other tenants hold packs");
+    }
+
+    [Fact]
+    public async Task ReportingReads_WarnWhenTheRecordCapDropsAccessiblePacks()
+    {
+        var workflow = new ReportPackWorkflowService();
+        var caller = BoundAccessContext("report.viewer");
+        CreateForeignPacks(workflow, 3, newerThan: DateTimeOffset.MinValue);
+        for (var i = 0; i < 200; i++)
+        {
+            workflow.Create($"fund-{i}", $"acct-{i}", "2026-03", new VersionedReportTemplateIdDto("board-pack", 1),
+                "report.viewer", accessContext: caller);
+        }
+
+        var readService = new ReportPackRunReadService(new DefaultReportingTemplateCatalog(), workflowService: workflow);
+        readService.BuildPayload(caller).RecordLimitWarning.Should().BeNull("exactly 200 accessible packs all fit");
+
+        CreatePublishedSourcePack(workflow, "fund-newest", caller);
+        const string expected =
+            "Only the 200 most recently updated of 201 report packs are included; totals and rows omit the older 1.";
+        readService.BuildPayload(caller).RecordLimitWarning.Should().Be(expected);
+
+        var dataset = new ReportWriterDatasetSourceService(workflow).ResolveDataset("portfolio-reporting-cuts", caller);
+        dataset.LimitWarning.Should().Be(expected);
+        var template = new DefaultReportingTemplateCatalog().Get("investor-monthly-statement") with
+        {
+            ReportWriterGrids =
+            [
+                new ReportWriterGridDefinitionDto("exposure", "Exposure", ReportWriterGridKindDto.Pivot, RowFields: ["kind"],
+                    Metrics: [new("gross", "grossExposure")])
+            ]
+        };
+        var catalog = new FixedTemplateCatalog(template);
+        var orchestration = new ReportingOrchestrationService(
+            catalog,
+            new DeterministicReportingSectionRenderer(),
+            () => new DateTimeOffset(2026, 5, 6, 12, 0, 0, TimeSpan.Zero));
+        var command = new ReportingRunCommandService(
+            orchestration,
+            catalog,
+            datasetSourceService: new ReportWriterDatasetSourceService(workflow),
+            readinessService: LegacyDraftReadiness(catalog));
+        var result = await command.RunAsync(
+            new ReportingRunRequestDto(template.TemplateId, new DateOnly(2026, 5, 6), JobId: "capped"),
+            "report.viewer",
+            CancellationToken.None);
+
+        orchestration.GetManifest(result.Run.RunId)!.RenderedReportWriterGrids.Should().ContainSingle()
+            .Which.Warnings.Should().ContainSingle(warning =>
+                warning.StartsWith("Only the 200 most recently updated of 204 report packs", StringComparison.Ordinal));
+    }
+
+    private sealed class FixedTemplateCatalog(ReportingTemplateMetadata template) : IReportingTemplateCatalog
+    {
+        public ReportingTemplateMetadata Get(string templateId) => template;
+
+        public IReadOnlyList<ReportingTemplateMetadata> ListTemplates() => [template];
+    }
+
+    private static ReportPackWorkflowRecordDto CreatePublishedSourcePack(
+        ReportPackWorkflowService workflow,
+        string fundProfileId,
+        ReportAccessQueryContext accessContext)
+    {
+        var pack = workflow.Create(
+            fundProfileId,
+            "acct-main",
+            "2026-05",
+            new VersionedReportTemplateIdDto("shadow-nav-pack", 1),
+            "report.viewer",
+            [SourcePortfolioReportingLine("portfolio.gross-exposure", "evidence-gross", "2500000", "/evidence/gross")],
+            accessContext: accessContext);
+        workflow.Transition(pack.ReportId, ReportPackWorkflowStateDto.InReview, "reviewer", "reviewer");
+        workflow.Transition(pack.ReportId, ReportPackWorkflowStateDto.Approved, "approver", "approver");
+        return workflow.Publish(
+            pack.ReportId,
+            "publisher",
+            "publisher",
+            "controller",
+            "sha256:source-pack",
+            "manifest-source-pack",
+            "vault/report-packs/manifest-source-pack.json",
+            CompleteLineProvenanceEvidenceLinks("evidence-gross"));
+    }
+
+    private static void CreateForeignPacks(ReportPackWorkflowService workflow, int count, DateTimeOffset newerThan)
+    {
+        SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > newerThan, TimeSpan.FromSeconds(1)).Should().BeTrue();
+        var foreign = new ReportAccessQueryContext(
+            ActorPrincipalId: "foreign.author",
+            CompanyId: "company-foreign",
+            TenantId: "tenant-foreign",
+            RequireBoundScope: true);
+        for (var i = 0; i < count; i++)
+        {
+            workflow.Create($"fund-foreign-{i}", $"acct-foreign-{i}", "2026-03",
+                new VersionedReportTemplateIdDto("board-pack", 1), "foreign.author", accessContext: foreign);
+        }
+    }
+
+    [Fact]
     public void ReportPackRunReadService_ProjectsReportWriterDatasetSources()
     {
         var workflow = new ReportPackWorkflowService();

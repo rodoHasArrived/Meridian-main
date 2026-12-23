@@ -2,6 +2,7 @@
 // the same account, or opened from an order ticket. The host validates the ranges and calculates.
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { parseSymbolNumbers, parseTrades, tradeTextForOrder } from "@/screens/portfolio-symbol-list";
+import { RISK_STUDY_QUERY_KEY } from "@/screens/portfolio-risk-study-key";
 import type { ParsedStudy } from "@/hooks/use-addressed-study";
 import type { HoldingsScenarioRequest } from "@/types/holdings-scenario";
 
@@ -48,6 +49,7 @@ export function readScenarioForm(params: URLSearchParams): ScenarioForm | null {
 /** The address with this scenario in it; everything else is kept. */
 export function writeScenarioForm(params: URLSearchParams, form: ScenarioForm): URLSearchParams {
   const next = new URLSearchParams(params);
+  next.set(RISK_STUDY_QUERY_KEY, PORTFOLIO_SCENARIO_SECTION_ID);
   for (const field of FIELDS) {
     const value = form[field].trim();
     if (value || EMPTY_SCENARIO_FORM[field]) next.set(KEYS[field], value);

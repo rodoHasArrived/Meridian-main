@@ -2,6 +2,7 @@
 // exactly one module under ./types/; add new declarations there, not here.
 export type * from "./types/financial-value";
 export type * from "./types/configuration-change";
+export type * from "./types/posting-rule-evidence";
 export type * from "./types/export-usage-rights";
 export * from "./types/accounting-onboarding";
 export * from "./types/accounting-integration";
@@ -30,6 +31,7 @@ export type * from "./types/setup-assistant";
 export type * from "./types/analytical-classifications";
 export type * from "./types/portfolio-watch-conditions";
 export type * from "./types/holdings-loss-study";
+export type * from "./types/holdings-period-replay";
 export type * from "./types/risk-headroom";
 export type * from "./types/service-objectives";
 export type * from "./types/holdings-scenario";
@@ -96,6 +98,8 @@ export * from "./types/financial-arrangement-obligations.types";
 export * from "./types/financial-arrangement-break-even.types";
 export * from "./types/financial-arrangement-sensitivity.types";
 export * from "./types/financial-arrangement-revisions.types";
+export * from "./types/financial-arrangement-financials.types";
+export * from "./types/financial-arrangement-overlay.types";
 export * from "./types/provider-ownership.types";
 export * from "./types/private-capital";
 export * from "./types/private-capital.types";

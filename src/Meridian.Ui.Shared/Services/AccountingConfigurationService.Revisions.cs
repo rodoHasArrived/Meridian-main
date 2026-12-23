@@ -112,15 +112,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
 
         var baselineWorkspace = baseline is null
             ? EmptyWorkspace(workspace.FundProfileId, workspace.LedgerBookId, workspace.TenantId, workspace.CompanyId)
-            : workspace with
-            {
-                Status = AccountingConfigurationStatusDto.Active,
-                ConfigurationVersion = baseline.ConfigurationVersion,
-                ChartOfAccounts = baseline.ChartOfAccounts,
-                JournalTemplates = baseline.JournalTemplates,
-                PostingRules = baseline.PostingRules,
-                RuleTestCases = baseline.RuleTestCases,
-            };
+            : WithRevisionContent(workspace, baseline);
 
         var scenarios = CollectImpactScenarios(workspace, baseline, request);
         if (scenarios.Count == 0)

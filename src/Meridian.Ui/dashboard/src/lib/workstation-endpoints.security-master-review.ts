@@ -43,6 +43,12 @@ export function securityMasterWorkbenchPublishEndpoint(securityId: string): stri
   return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchPublish, securityId);
 }
 
+/** How long a proposed correction would govern before a later recorded change ends it (ADR-034). */
+export function securityMasterWorkbenchCorrectionWindowEndpoint(securityId: string, revisionId: string): string {
+  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchCorrectionWindow, securityId)
+    .replace("{revisionId:guid}", encodeURIComponent(revisionId));
+}
+
 export function securityMasterWorkbenchDiscardEndpoint(securityId: string): string {
   return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchDiscard, securityId);
 }
