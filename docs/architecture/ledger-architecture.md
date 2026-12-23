@@ -98,6 +98,11 @@ raised before anything is mutated:
 | Line without currency | `PostLines` overloads without currency stamp `LedgerPolicy.FunctionalAmount` (functional currency, FX 1). `Post` rejects a line with no currency. |
 | Line in another functional currency | Rejected. Foreign transaction currencies are fine when converted into the functional currency. |
 
+`StandardChartOfAccounts` also registers the shared fund, investor, valuation, FX and fixed-asset
+accounts. Accounts owned by a fund, investor, broker account or fixed asset are registered only with that owner's id,
+and all currencies of `Cash (<ISO code>)` share code `1010` while keeping separate balances. A ledger
+bound to this chart therefore accepts those accounts too.
+
 `LedgerPolicy.Trading(currency)` binds `StandardChartOfAccounts`. The backtest engine creates its
 run ledger this way. `new Ledger()` (unbound) is **transitional**: fund, partnership,
 consolidation, lending and workbench callers still post accounts outside the posting chart and
