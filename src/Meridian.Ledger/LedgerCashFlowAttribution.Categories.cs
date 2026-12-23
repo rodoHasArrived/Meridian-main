@@ -17,14 +17,41 @@ public static partial class LedgerCashFlowAttribution
         ArgumentNullException.ThrowIfNull(draft);
         if (category != LedgerCashFlowCategory.Investing)
             throw new ArgumentOutOfRangeException(nameof(category));
-        // Equivalent to WithCategories(WithGroups(draft, ...), ...) without materializing and
-        // validating the intermediate group-only journal: the group tags feed the category step
-        // directly, in the same order, and the finished journal is validated once. That final
-        // ReadGroups check covers everything the intermediate one did (one tag per line, known
-        // line ids, non-blank groups, every group balanced) plus the category evidence.
+        // Every trade fill takes this path, so a draft without earlier attribution is tagged in one
+        // step. Anything else (re-attribution, malformed evidence) keeps the general path, which
+        // strips the earlier tags and re-reads the finished journal.
+        if (draft.Metadata.Tags?.Keys.Any(static key => IsAttributionTag(key) || IsCategoryTag(key)) is not true)
+            return WithSingleActivity(draft, category, activity);
+
         var groupTags = BuildGroupTags(draft, Enumerable.Repeat(activity, draft.Lines.Count).ToArray());
         return WithCategoryTags(draft, groupTags,
             Enumerable.Repeat<string?>(category.ToString(), draft.Lines.Count).ToArray());
+    }
+
+    /// <summary>
+    /// Tags every line of a not-yet-attributed draft with one activity and category. The journal's
+    /// constructor already guarantees at least one line and distinct line ids, and the tags are
+    /// generated here from those ids, so what is left of the ReadGroups contract is a non-blank
+    /// activity whose lines balance exactly. Tag order matches the general path (the draft's own
+    /// tags, then one v2 group per line, then one category per line) because retained journals
+    /// serialize tags in enumeration order.
+    /// </summary>
+    private static JournalEntry WithSingleActivity(JournalEntry draft, LedgerCashFlowCategory category, string activity)
+    {
+        var net = 0m;
+        foreach (var line in draft.Lines)
+            net += line.Debit - line.Credit;
+        if (string.IsNullOrWhiteSpace(activity) || net != 0m)
+            throw InvalidAttribution(draft);
+
+        var tags = JournalTags.Copy(draft.Metadata.Tags, 2 * draft.Lines.Count, out var inputHistory);
+        var group = activity.Trim();
+        foreach (var line in draft.Lines)
+            tags.Add($"{CategorizedGroupPrefix}{line.EntryId:D}", group);
+        var categoryName = category.ToString();
+        foreach (var line in draft.Lines)
+            tags.Add($"{CategoryPrefix}{line.EntryId:D}", categoryName);
+        return draft.WithNormalizedTags(JournalTags.Freeze(tags, inputHistory));
     }
 
     private static JournalEntry WithCategories(JournalEntry draft, IReadOnlyList<string?> categories)
@@ -54,7 +81,7 @@ public static partial class LedgerCashFlowAttribution
     private static Dictionary<Guid, LedgerCashFlowCategory> ReadCategories(JournalEntry entry, HashSet<Guid> knownIds)
     {
         var categories = new Dictionary<Guid, LedgerCashFlowCategory>();
-        foreach (var tag in entry.Metadata.Tags!.Where(pair => IsCategoryTag(pair.Key)))
+        foreach (var tag in TagsWhere(entry, IsCategoryTag))
         {
             if (!tag.Key.StartsWith(CategoryPrefix, StringComparison.OrdinalIgnoreCase)
                 || !Guid.TryParseExact(tag.Key[CategoryPrefix.Length..], "D", out var id)
@@ -78,6 +105,12 @@ public static partial class LedgerCashFlowAttribution
             throw InvalidAttribution(entry);
         return categories[classified[0].EntryId];
     }
+
+    // Select on keys first: reading a value can build a position's whole market-input history.
+    private static IEnumerable<KeyValuePair<string, string>> TagsWhere(JournalEntry entry, Func<string, bool> matches)
+        => entry.Metadata.Tags is { } tags
+            ? tags.Keys.Where(matches).Select(key => KeyValuePair.Create(key, tags[key]))
+            : [];
 
     private static bool IsCategoryTag(string key) => key.StartsWith(CategoryNamespace, StringComparison.OrdinalIgnoreCase);
 }

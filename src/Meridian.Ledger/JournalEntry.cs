@@ -91,6 +91,14 @@ public sealed record JournalEntry
     }
 
     /// <summary>
+    /// Returns this entry with <paramref name="tags"/> as its metadata tags, keeping its already
+    /// validated lines and already normalized metadata. The tags must be frozen, compare keys
+    /// ignoring case and be trimmed, as <see cref="JournalEntryMetadata.Normalize"/> leaves them.
+    /// </summary>
+    internal JournalEntry WithNormalizedTags(IReadOnlyDictionary<string, string> tags)
+        => this with { Metadata = Metadata with { Tags = tags } };
+
+    /// <summary>
     /// Tolerance used when comparing total debits to total credits.
     /// Prevents false negatives caused by separate rounding paths.
     /// </summary>
