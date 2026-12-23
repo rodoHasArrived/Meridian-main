@@ -72,6 +72,7 @@ public sealed class SecurityMasterExceptionQueueViewModel : BindableBase, IDispo
         _assignee = defaultAssignee?.Trim() ?? string.Empty;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy);
         SyncCommand = new AsyncRelayCommand(SyncAsync, () => !IsBusy);
+        ScanCommand = new AsyncRelayCommand(ScanAsync, () => !IsBusy);
         AssignCommand = new AsyncRelayCommand(AssignAsync, CanAssign);
         OpenSecurityCommand = new AsyncRelayCommand<SecurityMasterExceptionCaseRow>(
             row => row?.SecurityId is { } id && _openSecurity is not null ? _openSecurity(id) : Task.CompletedTask,
@@ -82,6 +83,8 @@ public sealed class SecurityMasterExceptionQueueViewModel : BindableBase, IDispo
     public ObservableCollection<SecurityMasterExceptionCaseRow> Rows { get; } = new();
     public IAsyncRelayCommand RefreshCommand { get; }
     public IAsyncRelayCommand SyncCommand { get; }
+    /// <summary>Runs the data-quality scan; the queue changes only when the operator then syncs.</summary>
+    public IAsyncRelayCommand ScanCommand { get; }
     public IAsyncRelayCommand AssignCommand { get; }
     public IAsyncRelayCommand<SecurityMasterExceptionCaseRow> OpenSecurityCommand { get; }
 
@@ -126,6 +129,7 @@ public sealed class SecurityMasterExceptionQueueViewModel : BindableBase, IDispo
             {
                 RefreshCommand.NotifyCanExecuteChanged();
                 SyncCommand.NotifyCanExecuteChanged();
+                ScanCommand.NotifyCanExecuteChanged();
                 AssignCommand.NotifyCanExecuteChanged();
             }
         }
@@ -240,6 +244,35 @@ public sealed class SecurityMasterExceptionQueueViewModel : BindableBase, IDispo
         }
 
         await LoadAsync(notice).ConfigureAwait(true);
+    }
+
+    private async Task ScanAsync()
+    {
+        IsBusy = true;
+        ErrorText = null;
+        StatusText = "Checking every active security…";
+        try
+        {
+            var response = await _client.RunQualityScanAsync().ConfigureAwait(true);
+            if (response.Success && response.Data is { } report)
+            {
+                StatusText = $"Scan checked {report.SecuritiesScanned} active securities and found {report.ViolationCount} violation(s). Sync cases to update the queue.";
+                return;
+            }
+
+            ErrorText = SecurityMasterWorkbenchFailure.Parse(response.StatusCode, response.ErrorMessage)
+                .DescribeQueueAction("run the Security Master quality scan");
+            StatusText = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            ErrorText = $"The quality scan could not be run: {ex.Message}";
+            StatusText = string.Empty;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private async Task AssignAsync()

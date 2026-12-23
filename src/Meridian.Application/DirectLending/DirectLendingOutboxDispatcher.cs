@@ -210,6 +210,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         using var payload = JsonDocument.Parse(sourceEvent.PayloadJson);
+        var draftId = BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null);
         var lines = new List<JournalLineDto>();
         var description = sourceEvent.EventType switch
         {
@@ -231,7 +232,9 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         foreach (var line in DirectLendingJournalLines.ForEvent(
             sourceEvent.EventType,
             payload.RootElement,
-            envelope.LoanId.ToString("D")))
+            envelope.LoanId,
+            draftId,
+            envelope.SourceEventId))
         {
             // ForEvent retains the role and resolves its historical name/type in the one registry.
             DirectLendingJournalLines.RequiredRole(line);
@@ -269,7 +272,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         // Identity and recorded time derive from the source event, so a redelivered or concurrent
         // request writes the same draft row rather than a second journal for one event.
         var entry = new JournalEntryDto(
-            BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null),
+            draftId,
             envelope.LoanId,
             accountingDate,
             accountingDate,

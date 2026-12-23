@@ -262,6 +262,9 @@ internal sealed class NullSecurityMasterConflictService : ISecurityMasterConflic
     public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct)
         => Task.FromResult(_empty);
 
+    public Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+        => Task.FromResult(_empty);
+
     public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
         => Task.FromResult<SecurityMasterConflict?>(null);
 

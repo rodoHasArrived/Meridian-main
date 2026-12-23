@@ -74,6 +74,49 @@ public sealed class DirectLendingJournalLinesTests
             ((LedgerAccountRole?)LedgerAccountRole.LoanPrincipal, LedgerAccountType.Asset, 0m, 1000m));
     }
 
+    [Theory]
+    [InlineData("loan.amount-corrected", """{"amount":100}""", "no account mapping")]
+    [InlineData("loan.unknown-movement", """{"amount":100}""", "no account mapping")]
+    [InlineData("loan.mixed-payment-applied", """{"amount":100,"resolution":{"excessToPrincipal":99}}""", "would not balance")]
+    [InlineData("loan.drawdown-booked", """{"amount":-1}""", "negative amount")]
+    [InlineData("loan.drawdown-booked", "{}", "missing required amount")]
+    public void ForEvent_RefusalNamesJournalEntryLoanAndSourceEvent(string eventType, string payloadJson, string reason)
+    {
+        using var payload = JsonDocument.Parse(payloadJson);
+        var (loanId, journalEntryId, sourceEventId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        var act = () => DirectLendingJournalLines.ForEvent(
+            eventType, payload.RootElement, loanId, journalEntryId, sourceEventId);
+
+        act.Should().Throw<DirectLendingCommandException>()
+            .Where(ex => ex.Error.Code == DirectLendingErrorCode.Validation && ex.InnerException != null)
+            .WithMessage($"*{reason}*journal entry '{journalEntryId:D}'*loan '{loanId:D}'*source event '{sourceEventId:D}'*'{eventType}'*");
+    }
+
+    [Theory]
+    [InlineData("loan.created")]
+    [InlineData("loan.terms-amended")]
+    [InlineData("loan.activated")]
+    [InlineData("loan.rate-reset-applied")]
+    [InlineData("loan.pik-toggled")]
+    [InlineData("PikToggled")]
+    [InlineData("loan.collateral-added")]
+    [InlineData("CollateralAdded")]
+    [InlineData("loan.collateral-removed")]
+    [InlineData("CollateralRemoved")]
+    [InlineData("loan.collateral-value-updated")]
+    [InlineData("CollateralValueUpdated")]
+    [InlineData("loan.status-transitioned")]
+    [InlineData("LoanStatusTransitioned")]
+    [InlineData("loan.commitment-cancelled")]
+    [InlineData("loan.servicer-position-imported")]
+    public void ForEvent_KnownNonAccountingEventsPostNothing(string eventType)
+    {
+        using var payload = JsonDocument.Parse("""{"amount":100}""");
+
+        DirectLendingJournalLines.ForEvent(eventType, payload.RootElement, Guid.NewGuid().ToString("D")).Should().BeEmpty();
+    }
+
     [Fact]
     public void CompatibilityAccrualProjection_UsesDefinitionsWithoutPostingScope()
     {

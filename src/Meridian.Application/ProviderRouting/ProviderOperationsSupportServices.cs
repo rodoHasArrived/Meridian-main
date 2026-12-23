@@ -1,6 +1,7 @@
 using Meridian.Core.Config;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.RuleEvaluation;
+using Meridian.FSharp.Operations;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -57,7 +58,7 @@ public sealed class ProviderPresetService
 public sealed class ProviderTrustScoringService
 {
     internal const string DecisionSchemaVersion = "1.0.0";
-    internal const string KernelVersion = "provider-trust-csharp-v1";
+    internal const string KernelVersion = "provider-trust-fsharp-v1";
 
     private readonly UI.ConfigStore _store;
     private readonly ProviderSdk.IProviderConnectionHealthSource _healthSource;
@@ -101,102 +102,27 @@ public sealed class ProviderTrustScoringService
                 ? await _healthSource.GetHealthAsync(connection.ConnectionId, connection.ProviderFamilyId, ct).ConfigureAwait(false)
                 : await _healthSource.GetConnectionHealthAsync(connection.ConnectionId, connection.ProviderFamilyId, ct).ConfigureAwait(false);
             certifications.TryGetValue(connection.ConnectionId, out var certification);
-            var reasons = new List<DecisionReason>();
-            var score = 100.0;
-
-            if (!connection.Enabled)
-            {
-                score -= 60;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.connection-enabled",
-                    Weight: -60,
-                    ReasonCode: "CONNECTION_DISABLED",
-                    HumanExplanation: "Connection is disabled.",
-                    Severity: DecisionSeverity.Critical,
-                    EvidenceRefs: [$"connection:{connection.ConnectionId}"]));
-            }
-
-            if (!health.IsKnown)
-            {
-                score -= 10;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.health-unknown",
-                    Weight: -10,
-                    ReasonCode: "HEALTH_UNKNOWN",
-                    HumanExplanation: "Health is unknown: no telemetry measures this connection.",
-                    Severity: DecisionSeverity.Warning,
-                    EvidenceRefs: [$"health-status:{health.Status}"]));
-            }
-
-            if (!health.IsHealthy)
-            {
-                score -= 35;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.health-status",
-                    Weight: -35,
-                    ReasonCode: "HEALTH_NOT_HEALTHY",
-                    HumanExplanation: $"Health check status is {health.Status}.",
-                    Severity: DecisionSeverity.Error,
-                    EvidenceRefs: [$"health-status:{health.Status}"]));
-            }
-
-            if (!connection.ProductionReady)
-            {
-                score -= 10;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.production-ready",
-                    Weight: -10,
-                    ReasonCode: "PRODUCTION_READY_FALSE",
-                    HumanExplanation: "Connection has not been marked production ready.",
-                    Severity: DecisionSeverity.Warning,
-                    EvidenceRefs: [$"connection:{connection.ConnectionId}"]));
-            }
-
-            var isCertificationFresh = certification is not null &&
-                                       (certification.ExpiresAt is null || certification.ExpiresAt >= DateTimeOffset.UtcNow);
-            if (certification is null)
-            {
-                score -= 15;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.certification-presence",
-                    Weight: -15,
-                    ReasonCode: "CERTIFICATION_MISSING",
-                    HumanExplanation: "No certification run has been recorded.",
-                    Severity: DecisionSeverity.Warning,
-                    EvidenceRefs: [$"connection:{connection.ConnectionId}"]));
-            }
-            else if (string.Equals(certification.Status, nameof(ProviderSdk.ProviderVerificationOutcome.Unverified), StringComparison.OrdinalIgnoreCase))
-            {
-                score -= 15;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.verification",
-                    Weight: -15,
-                    ReasonCode: "CERTIFICATION_UNVERIFIED",
-                    HumanExplanation: "Unverified: certification made no vendor contact with this connection's credentials.",
-                    Severity: DecisionSeverity.Warning,
-                    EvidenceRefs: [$"certification-status:{certification.Status}"]));
-            }
-
-            if (certification is not null && !isCertificationFresh)
-            {
-                score -= 20;
-                reasons.Add(new DecisionReason(
-                    RuleId: "provider-trust.certification-freshness",
-                    Weight: -20,
-                    ReasonCode: "CERTIFICATION_EXPIRED",
-                    HumanExplanation: "Certification has expired.",
-                    Severity: DecisionSeverity.Error,
-                    EvidenceRefs: [$"certification-expiry:{certification.ExpiresAt:O}"]));
-            }
-
-            var clampedScore = Math.Clamp(score, 0, 100);
+            var now = DateTimeOffset.UtcNow;
+            var trust = ProviderTrustScoring.Evaluate(
+                new ProviderTrustFacts(
+                    connectionId: connection.ConnectionId,
+                    isEnabled: connection.Enabled,
+                    isProductionReady: connection.ProductionReady,
+                    isHealthKnown: health.IsKnown,
+                    isHealthy: health.IsHealthy,
+                    healthStatus: health.Status,
+                    certification: certification is null
+                        ? null
+                        : new ProviderTrustCertification(certification.Status, certification.ExpiresAt)),
+                nameof(ProviderSdk.ProviderVerificationOutcome.Unverified),
+                now);
             var decision = new DecisionResult<double>(
-                Score: clampedScore,
-                Reasons: reasons,
+                Score: trust.Score,
+                Reasons: trust.Reasons,
                 Trace: new DecisionTrace(
                     SchemaVersion: DecisionSchemaVersion,
                     KernelVersion: KernelVersion,
-                    EvaluatedAt: DateTimeOffset.UtcNow,
+                    EvaluatedAt: now,
                     CorrelationId: null,
                     Metadata: new Dictionary<string, string?>
                     {
@@ -212,7 +138,7 @@ public sealed class ProviderTrustScoringService
                 IsHealthy: health.IsHealthy,
                 HealthStatus: health.Status,
                 IsProductionReady: connection.ProductionReady,
-                IsCertificationFresh: isCertificationFresh,
+                IsCertificationFresh: trust.IsCertificationFresh,
                 Signals: decision.Reasons.Select(r => r.HumanExplanation).ToArray(),
                 Decision: decision));
         }

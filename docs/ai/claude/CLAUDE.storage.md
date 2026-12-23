@@ -95,7 +95,8 @@ restart never reuses a sequence. Stores that truncate a WAL after publishing a s
 has a partial header and no line break) to `<wal>/quarantine/` without counting it as corruption,
 and keeps the base sequence in its name. It refuses `LegacySegmentDirectory` segments that reuse
 sequences the directory already holds while uncommitted (`WalLegacySegmentConflictException`).
-`TruncateAsync` then applies `ArchiveRetention`/`ArchiveMaxBytes` to `<wal>/archive/`; an archive
+`TruncateAsync` then applies `ArchiveRetention`/`ArchiveMaxBytes` to `<wal>/archive/`. Both are
+unset by default, so nothing is deleted until an operator opts in. An archive
 with a damaged record or payload is renamed `*.wal.damaged.gz` and never deleted.
 
 A `CompositeSink` under `ContinueOnPartialFailure` acknowledges events a failing child missed, so

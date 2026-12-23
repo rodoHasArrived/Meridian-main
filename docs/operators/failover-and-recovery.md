@@ -381,9 +381,9 @@ loss.
   record in place. Gaps from before this record existed are not detected or repaired.
 - A segment that a crash created but never finished opening holds no records. Startup moves it to
   `_wal/{workload}/quarantine/` and continues.
-- Compressed copies of committed segments in `_wal/{workload}/archive/` are deleted after
-  `Storage.WalArchiveRetentionDays` (default 7) or beyond `Storage.WalArchiveMaxMegabytes`
-  (default 10240, oldest first). Copies holding damaged records are renamed `*.wal.damaged.gz` and
+- Compressed copies of committed segments in `_wal/{workload}/archive/` are kept by
+  default. Set `Storage.WalArchiveRetentionDays` to delete them by age, or
+  `Storage.WalArchiveMaxMegabytes` to cap their size per workload, oldest deleted first. Copies holding damaged records are renamed `*.wal.damaged.gz` and
   kept for you to inspect.
 
 ## Executed Fill Delivery Semantics

@@ -1826,7 +1826,7 @@ journals, Asset Operations economic state, projection events, and balance snapsh
 as alternate accounting facts.
 `LedgerChartEnforcement` then checks that every line posts to an account a chart vouches for (a
 bound `ChartAccount` or a `StandardChartOfAccounts` registration). `MERIDIAN_LEDGER_CHART_ENFORCEMENT`
-selects `Report` (default: log a warning), `Enforce` (refuse the append) or `Off`. The posting guard
+selects `Report` (default: log a warning), `Enforce` (refuse the append, naming the journal entry and its source event) or `Off`. The posting guard
 also refuses an approved adjustment whose `PostingCommand.PreparedBy` matches its approver
 (case-insensitive), so maker-checker holds at the store for writers that record a preparer.
 Retained journal aggregates are sealed at the posting transaction's deferred boundary. Parent and

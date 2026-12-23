@@ -252,7 +252,7 @@ public sealed partial class FundOperationsWorkspaceReadService
     {
         var securityResolvedCount = ledger.TrialBalance.Count(static line => line.Security is not null);
         var securityMissingCount = ledger.TrialBalance.Count(static line =>
-            !string.IsNullOrWhiteSpace(line.Symbol) &&
+            (line.SecurityId.HasValue || !string.IsNullOrWhiteSpace(line.Symbol)) &&
             line.Security is null);
 
         return new FundWorkspaceSummary(

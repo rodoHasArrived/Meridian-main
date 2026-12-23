@@ -13,10 +13,12 @@ import {
   describeReviewQueueFailure,
   getSignedInUsername,
   listSecurityMasterExceptionCases,
+  runSecurityMasterQualityScan,
   syncSecurityMasterExceptionCases,
   type SecurityMasterExceptionCaseQueueItem,
   type SecurityMasterExceptionCaseStatus,
-  type SecurityMasterExceptionSyncResult
+  type SecurityMasterExceptionSyncResult,
+  type SecurityMasterQualityScanSummary
 } from "@/lib/api/security-master-review-queues.api";
 import { findingPassportHref } from "./security-master-finding-links";
 
@@ -28,6 +30,8 @@ import { findingPassportHref } from "./security-master-finding-links";
 export interface SecurityMasterExceptionQueuePanelProps {
   load?: (status: SecurityMasterExceptionCaseStatus) => Promise<SecurityMasterExceptionCaseQueueItem[]>;
   sync?: () => Promise<SecurityMasterExceptionSyncResult>;
+  /** Runs the quality scan over every active security. */
+  scan?: () => Promise<SecurityMasterQualityScanSummary>;
   assign?: (caseId: string, assignee: string) => Promise<unknown>;
   onOpenSecurity?: (securityId: string) => void;
   /** Pre-fills the assignee. When omitted, the signed-in operator's username is loaded instead. */
@@ -48,6 +52,7 @@ const defaultLoad = (status: SecurityMasterExceptionCaseStatus) => listSecurityM
 export function SecurityMasterExceptionQueuePanel({
   load,
   sync,
+  scan,
   assign,
   onOpenSecurity,
   defaultAssignee,
@@ -112,6 +117,20 @@ export function SecurityMasterExceptionQueuePanel({
     }
   }, [sync]);
 
+  const onScan = useCallback(async () => {
+    setBusy(true);
+    setNotice(null);
+    setActionError(null);
+    try {
+      const report = await (scan ?? runSecurityMasterQualityScan)();
+      setNotice(`Scan checked ${report.securitiesScanned} active securities and found ${report.violationCount} violation(s). Sync cases to update the queue.`);
+    } catch (error: unknown) {
+      setActionError(describeReviewQueueFailure(error, "run the Security Master quality scan"));
+    } finally {
+      setBusy(false);
+    }
+  }, [scan]);
+
   const onAssign = useCallback(async () => {
     if (!selected || selected.row.status !== "Open" || !assignee.trim()) return;
     const name = assignee.trim();
@@ -157,6 +176,15 @@ export function SecurityMasterExceptionQueuePanel({
             }}
             aria-label="Exception case status"
           />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void onScan()}
+            title="Check every active security against the data-quality rules now."
+          >
+            Run quality scan
+          </Button>
           <Button
             size="sm"
             variant="outline"

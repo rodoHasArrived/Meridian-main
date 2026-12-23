@@ -39,6 +39,13 @@ public sealed record RetainedStatementMatchEvidence(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BankActivityMatchEvidence? BankActivity { get; init; }
+
+    /// <summary>
+    /// Why the stated market value took no part in this comparison, so the result rests on quantity
+    /// alone. Null when nothing was skipped, and on evidence retained before this was recorded.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? MarketValueNotCompared { get; init; }
 }
 
 /// <summary>Case evidence from the immutable match artifact of the originating run.</summary>

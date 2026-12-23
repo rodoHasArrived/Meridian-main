@@ -92,7 +92,7 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (!entry.Entry.IsBalanced)
         {
-            throw new LedgerValidationException($"Journal entry '{entry.Entry.JournalEntryId}' is not balanced.");
+            throw new LedgerValidationException($"Journal entry '{entry.Entry.JournalEntryId}' (source event '{entry.SourceEventId?.ToString("D") ?? "none"}') is not balanced.");
         }
 
         LedgerDurableBalanceRule.Ensure(entry.Entry);
@@ -209,11 +209,11 @@ public sealed partial class PostgresLedgerJournalStore :
 
         if (!entry.Entry.IsBalanced)
         {
-            throw new LedgerValidationException($"Journal entry '{entry.Entry.JournalEntryId}' is not balanced.");
+            throw new LedgerValidationException($"Journal entry '{entry.Entry.JournalEntryId}' (source event '{entry.SourceEventId?.ToString("D") ?? "none"}') is not balanced.");
         }
 
         LedgerDurableBalanceRule.Ensure(entry.Entry);
-        LedgerChartEnforcement.Apply(_options.ChartEnforcement, entry.Entry);
+        LedgerChartEnforcement.Apply(_options.ChartEnforcement, entry.Entry, sourceEventId: entry.SourceEventId);
 
         var entitlementBookId = await AcquireAppendEntitlementBookAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         if (await TryResolveCommittedReplayAsync(connection, transaction, entry, ct).ConfigureAwait(false))

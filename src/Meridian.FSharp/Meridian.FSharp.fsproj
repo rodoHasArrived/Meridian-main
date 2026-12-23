@@ -73,6 +73,7 @@
     <Compile Include="Operations/ReportPackValidationRules.fs" />
     <Compile Include="Operations/SensitiveActionPolicy.fs" />
     <Compile Include="Operations/ProviderDegradationScoring.fs" />
+    <Compile Include="Operations/ProviderTrustScoring.fs" />
     <Compile Include="Operations/SecurityTermValidation.fs" />
     <Compile Include="Operations/ApprovalWorkflowRules.fs" />
     <Compile Include="Operations/TradingReadinessRules.fs" />

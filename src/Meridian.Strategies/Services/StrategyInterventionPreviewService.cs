@@ -286,7 +286,7 @@ public sealed class StrategyInterventionPreviewService(
             order.Type.ToString(),
             order.Quantity,
             order.FilledQuantity,
-            Math.Max(0m, order.Quantity - order.FilledQuantity),
+            OrderQuantities.Unfilled(order.Quantity, order.FilledQuantity),
             order.LimitPrice,
             order.StopPrice,
             order.Status.ToString(),
