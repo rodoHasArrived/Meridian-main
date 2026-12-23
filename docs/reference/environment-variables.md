@@ -25,7 +25,7 @@ name no longer exists. Three kinds of name are not listed one by one:
 
 ## Where a Setting Is Read From
 
-The host reads settings in three ways. A value in the wrong place is ignored without an error, so
+The host reads settings in four ways. A value in the wrong place is ignored without an error, so
 check which path a setting uses before you set it.
 
 ```mermaid
