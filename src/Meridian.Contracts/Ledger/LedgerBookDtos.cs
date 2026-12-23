@@ -48,7 +48,7 @@ public enum LedgerPostingKindDto
     /// Period-close closing entries. Produced only by the governed period-close workflow after
     /// human approval, these are the sanctioned exception to the closed-period posting bar: they
     /// finalize the period being closed by zeroing temporary accounts and rolling net income to
-    /// retained earnings, so the posting guard permits them into soft- and hard-closed periods.
+    /// retained earnings, so the posting guard permits them only into soft-closed periods.
     /// </summary>
     ClosingEntry = 2
 }

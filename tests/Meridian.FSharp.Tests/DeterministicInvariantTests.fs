@@ -98,7 +98,7 @@ let ``Deterministic accounting close guard blocks hard close before prior period
             Label = "2026-P02"
             StartDate = DateOnly(2026, 2, 1)
             EndDate = DateOnly(2026, 2, 28)
-            Status = Open
+            Status = SoftClosed
             OpenedAt = asOf
             ClosedAt = None
         }
