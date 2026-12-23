@@ -8,7 +8,7 @@ registry:
   title: Meridian Roadmap Items
   owner: Core Team
   # Inventory snapshot only; individual rows retain their own evidence review dates.
-  snapshot_date: 2026-12-11
+  snapshot_date: 2026-12-23
 
 items:
   - id: W1-DATA-001
@@ -885,7 +885,7 @@ items:
     health: on_track
     priority: high
     evidence_posture: in_progress
-    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Shared-contract parity and the recorded acceptance matrix remain open."
+    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence."
     decision_ids: []
     pr_references:
     - 3854
@@ -893,6 +893,7 @@ items:
     - 3908
     - 4014
     - 4112
+    - 4434
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md
     exit_criteria:
       - The WPF lane is documented as active and co-equal with the browser workstation across the design charter, product README, CLAUDE.md, and desktop policy.
@@ -922,7 +923,9 @@ items:
         path: src/Meridian.Ui.Shared/Services/WorkstationKpiDefinitions.cs
       - type: test
         path: tests/Meridian.Tests/Ui/WorkstationKpiDefinitionsTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Ui.Tests/Services/LoanObligationAgendaPresentationTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W8-UX-CONSOL-001
     title: Browser workstation screen consolidation
@@ -3047,6 +3050,8 @@ items:
     - DEC-FUND-OPERATIONS-DIRECTION-001
     pr_references:
     - 3985
+    - 4570
+    - 4595
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W12-CAPITAL-001.md
     exit_criteria:
       - Fund, feeder, SPV, class, series, and investor participation retain effective dates, source terms, and approved policy versions. Commitment, subscription request, approved dealing, unit issuance, and observed cash receipt remain distinct linked events.
@@ -3075,7 +3080,11 @@ items:
         path: docs/product/meridian-design-document.md
       - type: reference
         path: docs/engineering/plans/carta-inspired-capital-lifecycle.md
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/PrivateCapital/FundUnitRegisterServiceTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Storage/FundAccounts/PostgresFundUnitRegisterTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W12-YEND-001
     title: Fiscal year-end close and opening-balance roll-forward
@@ -4179,6 +4188,7 @@ items:
     - 4056
     - 4057
     - 4344
+    - 4368
     exit_criteria:
       - Provider connection templates create configuration through one shared service and endpoint consumed by both workstations.
       - Effective configuration never exposes provider secrets, and the redaction rules are covered by tests.
@@ -4209,7 +4219,7 @@ items:
         path: src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs
       - type: test
         path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs
-    last_reviewed: 2026-12-15
+    last_reviewed: 2026-12-23
 
   - id: W8-UX-TRUST-001
     title: Workstation trust-and-figures UX program
@@ -4327,6 +4337,14 @@ items:
     pr_references:
       - 4020
       - 4190
+      - 4384
+      - 4388
+      - 4459
+      - 4543
+      - 4545
+      - 4563
+      - 4593
+      - 4600
     exit_criteria:
       - Inputs are limited to posted positions, Security Master terms and declared liability profiles;
         no behavioural, macroeconomic or stochastic forecast inputs are accepted.
@@ -4351,7 +4369,13 @@ items:
         path: tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs
       - type: test
         path: tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs
-    last_reviewed: 2026-12-14
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingStressTests.cs
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs
+    last_reviewed: 2026-12-23
   - id: W10-CFSCEN-001
     title: Bounded contractual cash-flow scenarios with retained, comparable runs
     wave: W10
@@ -4418,6 +4442,15 @@ items:
       - 4028
       - 4275
       - 4295
+      - 4410
+      - 4415
+      - 4421
+      - 4428
+      - 4472
+      - 4568
+      - 4592
+      - 4606
+      - 4608
     exit_criteria:
       - Arrangements are built only from declared templates; terms outside a template's supported set
         are refused with a capability assessment that names them.
@@ -4446,7 +4479,13 @@ items:
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs
       - type: reference
         path: docs/domain/financial-arrangement-builder.md
-    last_reviewed: 2026-12-16
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementPutAndRateShiftTests.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementRevisionTests.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementDelayedDrawTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W1-DATA-OBS-001
     title: Provider historical observation integrity and source agreement
@@ -4469,6 +4508,7 @@ items:
     - 4092
     - 4103
     - 4361
+    - 4518
     exit_criteria:
       - Each covered provider refuses defective bars, trades, quotes and corporate-action observations at admission instead of storing them, and names the defect.
       - Disagreement between providers about an instrument is visible against the tolerance in force, with the observations that disagreed retained.
@@ -4491,7 +4531,7 @@ items:
         path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs
       - type: test
         path: tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs
-    last_reviewed: 2026-12-15
+    last_reviewed: 2026-12-23
 
   - id: W1-DATA-RETAIN-001
     title: Dependency-aware market-data retention and sealed research working sets
@@ -4511,6 +4551,8 @@ items:
     - 4021
     - 4040
     - 4049
+    - 4396
+    - 4474
     exit_criteria:
       - Retention never removes market data that a preservation hold, a retained backtest or a sealed research working set depends on, and the operator can see why data is kept.
       - Applying retention reports what it removed and what it kept, and a dry run changes nothing.
@@ -4530,7 +4572,9 @@ items:
         path: tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs
       - type: test
         path: tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/Storage/Lifecycle/OrphanCleanupDispositionTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W1-DATA-SYNTH-001
     title: Synthetic financial worlds with an independent oracle and fault-detection coverage
@@ -4583,6 +4627,7 @@ items:
     - 4063
     - 4078
     - 4082
+    - 4569
     exit_criteria:
       - Each verified kernel has a differential test against the independent library with a declared tolerance.
       - The independent check is opt-in and read-only; a disagreement is shown to the operator and never replaces Meridian's figure.
@@ -4600,7 +4645,9 @@ items:
         path: tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs
       - type: test
         path: tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/QlNetFloatingBondScheduleCheckTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W12-INTEROP-001
     title: File-based financial interoperability for ledgers, holdings, statements and reference data
@@ -4623,6 +4670,8 @@ items:
     - 4010
     - 4038
     - 4042
+    - 4349
+    - 4578
     exit_criteria:
       - Every supported file format is declared with a versioned contract, and unsupported files are refused with a reason rather than partly imported.
       - Imports land as reviewable drafts or staged revisions with retained receipts, and repeats, revisions and conflicts across overlapping deliveries are reported.
@@ -4642,7 +4691,9 @@ items:
         path: tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs
       - type: test
         path: tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W12-RULES-001
     title: Governed accounting rules with retained revisions and explainable policy selection
@@ -4661,6 +4712,9 @@ items:
     pr_references:
     - 4026
     - 4080
+    - 4424
+    - 4471
+    - 4621
     exit_criteria:
       - Every posting names the rule version and policy revision that produced it, and an operator can see why that rule was selected.
       - A rule change shows its impact on retained events before activation and is a governed, versioned change.
@@ -4677,7 +4731,11 @@ items:
         path: tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs
       - type: test
         path: tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Ledger/PostingRuleScopeTests.cs
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPostingCandidateServiceTests.RuleEvidence.cs
+    last_reviewed: 2026-12-23
 
   - id: W13-CONNECT-001
     title: Truthful broker, bank and reference-rate connectivity
@@ -4704,6 +4762,8 @@ items:
     - 4012
     - 4077
     - 4093
+    - 4506
+    - 4572
     exit_criteria:
       - A figure a broker or bank does not report is shown as unreported, never as zero.
       - Each connection declares what it is set up to do, and read-only connections never receive orders.
@@ -4726,7 +4786,11 @@ items:
         path: tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs
       - type: test
         path: tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs
-    last_reviewed: 2026-12-14
+      - type: test
+        path: tests/Meridian.Tests/Ui/BrokerFinancingCapacityTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/BrokerAccountStateChangesTests.cs
+    last_reviewed: 2026-12-23
 
   - id: W13-INTEROP-001
     title: External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader)
@@ -4745,6 +4809,8 @@ items:
     pr_references:
     - 4062
     - 4075
+    - 4427
+    - 4432
     exit_criteria:
       - The same strategy and data run in Meridian and each supported external engine produce results that reconcile within declared tolerances, and each difference is named.
       - External engines run isolated from the host, and a run manifest records engine version, data and settings.
@@ -4762,4 +4828,8 @@ items:
         path: tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs
       - type: test
         path: tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs
-    last_reviewed: 2026-12-13
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs
+      - type: test
+        path: tests/Meridian.QuantScript.Tests/Indicators/LeanIndicatorParityTests.cs
+    last_reviewed: 2026-12-23

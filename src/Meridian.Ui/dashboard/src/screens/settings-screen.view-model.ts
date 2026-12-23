@@ -2723,6 +2723,12 @@ function formatProviderRoutingCapability(capability: string): string {
       return "Cash activity";
     case "BankStatements":
       return "Statements";
+    case "SettlementStatus":
+      return "Settlement status";
+    case "MarginAndFinancing":
+      return "Margin and financing";
+    case "SecuritiesBorrow":
+      return "Securities borrow";
     default:
       return capability.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
@@ -2737,6 +2743,9 @@ function providerRoutingCapabilityGroup(capability: string): "brokerage" | "data
     case "ReconciliationFeed":
     case "CashTransactions":
     case "BankStatements":
+    case "SettlementStatus":
+    case "MarginAndFinancing":
+    case "SecuritiesBorrow":
       return "brokerage";
     default:
       return "data";

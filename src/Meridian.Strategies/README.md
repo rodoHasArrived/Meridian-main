@@ -90,9 +90,31 @@ strategy trades against the same book: `Cash`, `PortfolioValue`, `Positions`, `A
 sizing uses the run's capital and a holding that is not the run's is not visible to it. The run
 book's buying power is its cash; it has no margin model. A run that has been active before (an
 open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
-its earlier fills are not retained, so a new book would show it holding nothing it bought and it
-could buy again. Its metrics book starts at that activation. Order routing, pre-trade risk and the
-OMS still use the shared portfolio.
+its journal (below) may lack fills made while the host was down, so it does not rebuild the book,
+and a new book would show the run holding nothing it bought and it could buy again. Its metrics book
+starts at that activation. Order routing, pre-trade risk and the OMS still use the shared portfolio.
+
+Every live or paper run also keeps a double-entry `LiveRunJournal`: its opening capital, then one
+entry per fill, posted by the same `SecurityTradePostingProjector` rules and FIFO lot relief as
+backtests and the paper book. When `ILedgerJournalLogFactory` is registered, each entry is stored in
+the run's hash-chained log (scope: the run id) before the next report is handled.
+
+- **Retry safety.** An entry's id comes from the run, the fill and the posting purpose. A fill
+  delivered again posts nothing, before or after a restart; the same fill id with different
+  economics fails the run. So does a journal write that fails.
+- **Restart.** Reopening verifies the chain and rebuilds the ledger and open lots. Capital is posted
+  once per run, not once per activation.
+- **Scope.** A fill for one of the run's own orders that the current activation is not tracking is
+  journaled, but the strategy and metrics do not see it. A Designer paper run uses its paper
+  session's journal instead. Like the run book, the journal charges the reported commission only,
+  not separate fees or slippage. `BacktestEngineMetadata.CoverageWarnings` names each such gap.
+- **Completion.** A completed run's journal is archived with its metrics (see
+  `JsonlStrategyRunLedgerArchive` below). A failed run keeps only the hash-chained log, so journal
+  size cannot stop its outcome being saved.
+
+The journal is evidence about the run. It grants no authority over a governed accounting book.
+Focused proof: `LiveRunJournalTests`, `LiveStrategyRunSessionJournalTests` and
+`LiveTradingEngineTests.RunJournal`.
 
 Live/paper finalization records financing as `Unavailable` until an explicit complete allocation
 ties account charges to the run. The context's private ledger and an account's expense balance do
@@ -429,6 +451,14 @@ decision write leaves no target for the startup resume sweep to activate.
 Completed runs may receive a subsequent append-only walk-forward evidence snapshot when the
 snapshot changes only that evidence; durable replay preserves the completed lifecycle state while
 allowing paper-to-live promotion to evaluate the newly retained out-of-sample evidence.
+`WalkForwardReportService` derives that evidence. The caller names retained backtests of the run's
+exact artifact as training and test windows; the service computes the stitched out-of-sample Sharpe,
+drawdown and degradation ratio, then retains an append-only `RetainedWalkForwardReport` in
+`strategies/walk-forward-reports/reports.jsonl` with a content-derived id. A live promotion resolves
+the report again and reads the figures from it. A missing, altered or mismatched report, and evidence
+typed before reports existed, are refused. The report measures one fixed revision, not a parameter
+search repeated per window, and discloses that along with gaps and unused sibling backtests.
+Every promotion also needs the run's retained strategy artifact. Runs recorded without one must be run again.
 `LedgerReadService` projects strategy-run trial balance and journal rows with canonical
 `LedgerDimensionSetDto` scope for fund, strategy, portfolio, book, account, entity, sleeve,
 organization, customer, vendor, project, and `externalGl.*` run-parameter filters so workstation
@@ -468,7 +498,7 @@ references must use `TOKEN:retained-evidence` rather than bare checklist tokens,
 `LIVE_OVERRIDE_REVIEWED` reference must name the active manual override id. Required trust freshness
 and completeness gates independently block promotion. The trust provider reads the DK1 packet
 referenced by the source run's retained evidence and binds the assessment to its run ID and input
-hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
+hash. The packet's own `promotionSubject` must name that run and hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
 24 hours (`Dk1TrustGateReadinessOptions.PromotionEvidenceMaximumAge`). Missing or mismatched trust
 evidence fails closed; an operator-controls snapshot cannot substitute for it. Approved,
 checklist-blocked, missing-evidence, invalid-evidence, and execution-control-blocked live promotion

@@ -2,11 +2,24 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 707. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto["CapitalPostingWorkpaperRowDto"] {
+        +decimal? ActivityAmount
+        +string? CapitalAccountId
+        +string? Currency
+        +Guid? DraftId
+        +string? FundEventId
+        +string? InvestorId
+        +string? Issue
+        +Guid? JournalEntryId
+        +decimal? LedgerAmount
+        +string? PeriodId
+        +string Status
+    }
     class Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto["CaptureBookFxSettlementLegRequestDto"] {
         +Guid CommandId
         +string ExpectedPlanHashSha256
@@ -675,18 +688,6 @@ classDiagram
         +string? Actor
         +string IdempotencyKey
         +Guid PreviewId
-    }
-    class Meridian_Contracts_Ledger_CreatePrivateCapitalCommitmentRequest["CreatePrivateCapitalCommitmentRequest"] {
-        +string CapitalAccountId
-        +DateOnly CommitmentDate
-        +string CommitmentId
-        +DateOnly EffectiveFrom
-        +IReadOnlyList~string~ EvidenceLinks
-        +int ExpectedRevision
-        +DateOnly? InvestmentPeriodEndDate
-        +string InvestorId
-        +bool IsActive
-        +decimal TotalCommitment
     }
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto

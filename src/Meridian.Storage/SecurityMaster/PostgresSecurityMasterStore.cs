@@ -351,13 +351,17 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
         var trimmedQuery = request.Query.Trim();
         var useFts = trimmedQuery.Length >= 2;
+        // Every value starts with a blank prefix, so a blank query browses in either mode.
+        var prefixOnly = request.PrefixOnly && trimmedQuery.Length > 0;
 
         // Read metadata in the same statement snapshot as ranking and pagination.
         const string summaryColumns = "security_id, asset_class, status, display_name, primary_identifier_kind, primary_identifier_value, currency, version";
 
+        var assetClassFilter = request.AssetClass is null ? string.Empty : " and asset_class = @asset_class";
+
         // Use full-text search when the query is long enough for meaningful tokenisation.
         // The ILIKE fallback catches short identifiers (e.g. "GE", "T") that tsvector skips.
-        command.CommandText = request.PrefixOnly
+        command.CommandText = prefixOnly
             ? $"""
                select {summaryColumns}
                from {Qualified("securities")}
@@ -368,7 +372,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                        starts_with(security_id::text, lower(@query))
                        or starts_with(lower(primary_identifier_value), lower(@query))
                        or starts_with(lower(display_name), lower(@query)))))
-                 and (@active_only = false or status = 'Active')
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
                order by case
                    when security_id::text = @exact_id then 0
                    when lower(primary_identifier_value) = lower(@query) or lower(display_name) = lower(@query) then 1
@@ -384,7 +388,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                    search_vector @@ plainto_tsquery('simple', @query)
                    or display_name ilike @pattern
                    or primary_identifier_value ilike @pattern)
-                 and (@active_only = false or status = 'Active')
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
                order by ts_rank(search_vector, plainto_tsquery('simple', @query)) desc, display_name, security_id
                limit @take offset @skip;
                """
@@ -394,13 +398,13 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                where (
                    display_name ilike @pattern
                    or primary_identifier_value ilike @pattern)
-                 and (@active_only = false or status = 'Active')
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
                order by display_name, security_id
                limit @take offset @skip;
                """;
 
         command.Parameters.AddWithValue("query", trimmedQuery);
-        if (request.PrefixOnly)
+        if (prefixOnly)
         {
             command.Parameters.AddWithValue("exact_id", Guid.TryParse(trimmedQuery, out var id) ? id.ToString("D") : string.Empty);
         }
@@ -409,6 +413,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             command.Parameters.AddWithValue("pattern", $"%{trimmedQuery}%");
         }
         command.Parameters.AddWithValue("active_only", request.ActiveOnly);
+        if (request.AssetClass is not null)
+            command.Parameters.AddWithValue("asset_class", request.AssetClass);
         command.Parameters.AddWithValue("take", request.Take);
         command.Parameters.AddWithValue("skip", request.Skip);
 

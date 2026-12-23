@@ -44,7 +44,9 @@ export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = 
   NeedsAccountScopedBinding: "Needs an account-specific binding",
   NotProductionReady: "Not routed: not production ready",
   ConnectionDisabled: "Connection disabled",
-  BoundButNotSupported: "Binding skipped"
+  BoundButNotSupported: "Binding skipped",
+  ReportedOnly: "Reported only",
+  NotOffered: "Not offered"
 };
 
 export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
@@ -53,7 +55,10 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
   NotReported: "Not reported",
   ReportedAllowed: "Reported not blocked",
   ReportedBlocked: "Reported blocked",
-  ReportedMixed: "Reported blocked on some accounts"
+  ReportedMixed: "Reported blocked on some accounts",
+  Reported: "Reported by broker",
+  ReportedForSome: "Reported by broker for some accounts",
+  NotOffered: "Not offered"
 };
 
 export const runtimePathLabel: Record<ProviderConnectionRuntimePath["path"], string> = {
@@ -107,6 +112,14 @@ function certificationLabel(report: ProviderConnectionCapabilityReport): string 
   return expiry ? `${certification.status}, expires ${expiry}` : certification.status;
 }
 
+/** The verdict, with the broker's own time when the verdict is that it reported the figures. */
+function entitlementText(match: ProviderConnectionCapabilityEntitlement): string {
+  const label = entitlementLabel[match.entitlement] ?? match.entitlement;
+  const reported = match.entitlement === "Reported" || match.entitlement === "ReportedForSome";
+  if (!reported || !match.lastAnsweredAt) return label;
+  return `${label} at ${new Date(match.lastAnsweredAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: ProviderConnectionEntitlementReport | null, load: EntitlementLoad) {
   if (load === "loading") return <span className="text-muted-foreground">Loading…</span>;
   if (load === "unavailable" || !entitlements) return <span className="text-muted-foreground">Not available</span>;
@@ -114,7 +127,7 @@ function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: Pro
     entitlements.capabilities.find(candidate => candidate.capability === row.capability);
   if (!match) return <span className="text-muted-foreground">Not available</span>;
   return <>
-    <span className="font-medium">{entitlementLabel[match.entitlement] ?? match.entitlement}</span>
+    <span className="font-medium">{entitlementText(match)}</span>
     {match.staleEvidence ? <span className="block font-medium">Stale: last said, not current</span> : null}
     <span className="block text-muted-foreground">{match.entitlementReason}</span>
   </>;

@@ -18,6 +18,7 @@ public partial class PanelWorkspaceDockHost : UserControl
 {
     private readonly Dictionary<ILayoutElement, string> _paneIds = [];
     private readonly HashSet<LayoutDocumentPaneGroup> _watchedWindows = [];
+    private readonly HashSet<LayoutDocumentPaneGroup> _openingWindows = [];
     private PanelWorkspaceViewModel? _viewModel;
     private string? _shown;
     private bool _applying;
@@ -94,6 +95,8 @@ public partial class PanelWorkspaceDockHost : UserControl
         var layout = PanelDockLayout.Build(arrangement, CreateDocument, _paneIds);
         _watchedWindows.Clear();
         WatchWindows(layout);
+        _openingWindows.Clear();
+        _openingWindows.UnionWith(_watchedWindows);
         DockManager.Layout = layout;
         DockManager.Layout.Updated += OnLayoutUpdated;
     }
@@ -145,20 +148,33 @@ public partial class PanelWorkspaceDockHost : UserControl
     }
 
     /// <summary>
-    /// The user finished moving or resizing a window. The layout itself reports nothing for that. A
-    /// window not yet shown is AvalonDock bringing it onto a connected screen, which is not an edit.
+    /// The user finished moving, resizing or maximizing a window. The layout itself reports nothing for
+    /// that. AvalonDock reports the same while a restored window opens, perhaps moved onto a screen that
+    /// is still connected, which is not an edit.
     /// </summary>
     private void OnWindowMoved(object? sender, EventArgs e)
     {
-        if (_applying || !DockManager.FloatingWindows.Any(control => control.IsVisible && (control.Model as LayoutDocumentFloatingWindow)?.RootPanel == sender))
+        if (sender is not LayoutDocumentPaneGroup group)
+            return;
+        if (_openingWindows.Contains(group))
+        {
+            // Opening is over once everything AvalonDock queued for it, at a higher priority, has run.
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => _openingWindows.Remove(group));
+            return;
+        }
+
+        if (_applying || !DockManager.FloatingWindows.Any(control => control.IsVisible && (control.Model as LayoutDocumentFloatingWindow)?.RootPanel == group))
             return;
         _userArranged = true;
         QueueCapture();
     }
 
-    private Rect? BoundsOf(LayoutFloatingWindow window)
+    /// <summary>For a maximized window, the position and size it returns to: its own Width and Height are the screen's.</summary>
+    private (Rect Bounds, bool Maximized)? PlaceOf(LayoutFloatingWindow window)
         => DockManager.FloatingWindows.FirstOrDefault(control => control.Model == window) is LayoutFloatingWindowControl { Width: > 0, Height: > 0 } control
-            ? new Rect(control.Left, control.Top, control.Width, control.Height)
+            ? (control.WindowState == WindowState.Normal || control.RestoreBounds.IsEmpty
+                ? new Rect(control.Left, control.Top, control.Width, control.Height)
+                : control.RestoreBounds, control.IsMaximized)
             : null;
 
     /// <summary>Waits until AvalonDock has finished the whole change before reading it.</summary>
@@ -180,7 +196,7 @@ public partial class PanelWorkspaceDockHost : UserControl
         if (_viewModel?.Document is not { MaximizedPanelId: null, Layout: not null } || _applying || !IsLoaded)
             return;
         var before = _viewModel.VisibleArrangement;
-        var arrangement = PanelDockLayout.Capture(DockManager.Layout, _paneIds, before, BoundsOf);
+        var arrangement = PanelDockLayout.Capture(DockManager.Layout, _paneIds, before, PlaceOf);
         if ((arrangement.Docked is null && arrangement.Windows.Count == 0) || PanelDockLayout.Key(arrangement, withActive: true) == PanelDockLayout.Key(before, withActive: true))
             return;
         _applying = true;

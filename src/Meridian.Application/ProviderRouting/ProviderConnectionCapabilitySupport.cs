@@ -66,6 +66,9 @@ public static class ProviderConnectionCapabilitySupport
         ArgumentNullException.ThrowIfNull(connection);
 
         if (connection.SetupTemplate is { } template && (!connection.Enabled ||
+            // A template requests what is routed. A reported-only fact comes with the account read
+            // whether or not the template names it.
+            !ProviderSafetyModes.IsReportedOnly(capability) &&
             !template.RequestedCapabilities.Any(request => request.Capability == capability.ToString())))
         {
             return new(ProviderCapabilitySupportBasis.NotRequestedByTemplate,
@@ -144,10 +147,11 @@ public static class ProviderConnectionCapabilitySupport
         if (adapter is not null && !isAccountConnection)
             return (ProviderCapabilitySupportBasis.NotSupported, null);
 
-        // Cash transactions on a brokerage connection are offered only when declared: nothing
-        // vouches for them on a family this build has no adapter for.
+        // Cash transactions and reported-only facts on a brokerage connection are offered only when
+        // declared: nothing vouches for them on a family this build has no adapter for.
         var assumed = TypeAllows(connection.ConnectionType, capability) &&
-            !(connection.ConnectionType is ProviderConnectionType.Brokerage && capability is ProviderCapabilityKind.CashTransactions);
+            !(connection.ConnectionType is ProviderConnectionType.Brokerage && capability is ProviderCapabilityKind.CashTransactions) &&
+            !ProviderSafetyModes.IsReportedOnly(capability);
 
         return (assumed
             ? ProviderCapabilitySupportBasis.AssumedFromConnectionType
@@ -167,7 +171,10 @@ public static class ProviderConnectionCapabilitySupport
                 ProviderCapabilityKind.AccountBalances or
                 ProviderCapabilityKind.AccountPositions or
                 ProviderCapabilityKind.CashTransactions or
-                ProviderCapabilityKind.ReconciliationFeed,
+                ProviderCapabilityKind.ReconciliationFeed or
+                ProviderCapabilityKind.SettlementStatus or
+                ProviderCapabilityKind.MarginAndFinancing or
+                ProviderCapabilityKind.SecuritiesBorrow,
 
             ProviderConnectionType.Bank => capability is
                 ProviderCapabilityKind.CashTransactions or

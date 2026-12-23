@@ -7,6 +7,8 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Meridian.Storage.Ledger;
+using PeriodPostingDecision = Meridian.FSharp.Ledger.PeriodPostingDecision;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using SecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 
 namespace Meridian.Application.DirectLending;
@@ -112,7 +114,7 @@ public sealed class LoanAccountingProjector
                 currency: new LedgerEntryCurrency(currency, currency, debit, credit, 1m)));
         }
 
-        foreach (var line in DirectLendingJournalLines.ForEvent(eventType, payload.RootElement, loanId.ToString("D")))
+        foreach (var line in DirectLendingJournalLines.ForEvent(eventType, payload.RootElement, loanId, journalEntryId, sourceEventId))
         {
             Add(DirectLendingJournalLines.RequiredRole(line), line.Debit, line.Credit);
         }
@@ -204,7 +206,7 @@ public sealed class LoanAccountingProjector
             throw new DirectLendingCommandException(
                 new DirectLendingCommandError(
                     DirectLendingErrorCode.Validation,
-                    $"Direct-lending ledger event '{eventType}' produced an unbalanced journal; the journal was not posted."));
+                    $"Direct-lending ledger event '{eventType}' produced an unbalanced journal; the journal was not posted. (journal entry '{journalEntryId:D}', loan '{loanId:D}', source event '{sourceEventId:D}')"));
         }
 
         return
@@ -263,7 +265,7 @@ public sealed class LoanAccountingProjector
     /// <summary>
     /// Reports whether a retained loan event requires a journal, using exactly the same amount
     /// validation and line projection as posting. Zero-value and non-accounting events have no
-    /// required journal; malformed or negative accounting amounts fail closed.
+    /// required journal; unknown event types and malformed or negative accounting amounts fail closed.
     /// </summary>
     public static bool HasAccountingImpact(string eventType, JsonElement payload)
         => DirectLendingJournalLines.ForEvent(eventType, payload, Guid.Empty.ToString("D")).Count > 0;
@@ -296,13 +298,13 @@ public sealed class LoanAccountingProjector
 
     private static bool IsPostableForKind(string status, LedgerPostingKindDto postingKind)
     {
-        if (string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return postingKind == LedgerPostingKindDto.Adjustment &&
-               string.Equals(status, "SoftClosed", StringComparison.OrdinalIgnoreCase);
+        // Loan accounting has always matched status names in any case, and leaves approval evidence to
+        // LedgerPeriodPostingGuard when the entry is stored.
+        return PeriodRules.DecidePosting(
+            PeriodRules.NormalizeStatus(status),
+            isAdjustment: postingKind == LedgerPostingKindDto.Adjustment,
+            isClosingEntry: false,
+            isApproved: true) == PeriodPostingDecision.Allowed;
     }
 
     private List<LedgerEntry> ApplyLedgerScope(

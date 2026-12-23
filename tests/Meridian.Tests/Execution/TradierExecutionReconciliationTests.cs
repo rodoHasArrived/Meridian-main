@@ -145,7 +145,7 @@ public sealed class TradierExecutionReconciliationTests
         reports.Should().ContainSingle();
         reports[0].ProviderName.Should().Be("AlpacaBackup");
         reports[0].IsClean.Should().BeTrue();
-        sut.GetLastReconciliationReport()?.ProviderName.Should().Be("AlpacaBackup");
+        sut.GetLastReconciliationReport("tradier-main")?.ProviderName.Should().Be("AlpacaBackup");
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class TradierExecutionReconciliationTests
         var reports = await sut.ReconcileAsync();
 
         reports.Should().BeEmpty();
-        sut.GetLastReconciliationReport().Should().BeNull();
+        sut.GetLastReconciliationReport("tradier-main").Should().BeNull();
     }
 
     private static PositionReconciliationService CreateService(

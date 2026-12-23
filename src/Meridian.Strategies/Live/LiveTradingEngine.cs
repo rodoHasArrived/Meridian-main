@@ -42,6 +42,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
     private readonly ExecutionAuditTrailService? _auditTrail;
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly DesignerPaperExecution? _designerPaper;
+    private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly CancellationTokenSource _engineCts = new();
@@ -75,7 +76,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         Meridian.Execution.Services.PortfolioRegistry? portfolioRegistry = null,
         StrategyArtifactRegistry? artifacts = null,
         StrategyLiveAuthorizationService? liveAuthorizations = null,
-        DesignerPaperExecution? designerPaper = null)
+        DesignerPaperExecution? designerPaper = null,
+        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -93,6 +95,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         _brokerageConfiguration = brokerageConfiguration;
         _portfolioRegistry = portfolioRegistry;
         _designerPaper = designerPaper;
+        _ledgerJournals = ledgerJournals;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
     }
@@ -278,7 +281,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
             // its own session). Any other run, on its first activation, trades against its own
             // book: the shared portfolio's value now, moved only by its own fills and charges. A
             // run that has been active before (recovered after a host restart, or restored paused)
-            // may already hold positions, and its earlier fills are not retained, so a new book
+            // may already hold positions. Its journal retains the fills it was told about, but not
+            // any the broker made while the host was down, so it cannot rebuild the book; a new book
             // would show it holding nothing it bought and it could buy again. It keeps the shared
             // portfolio view, and its metrics book starts at this activation.
             var firstActivation = !restorePaused && run.LastLifecycleEvent is
@@ -308,7 +312,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
                 _loggerFactory.CreateLogger<LiveStrategyRunSession>(),
                 useSynchronousFillFallback: _orderManager is not OrderManagementSystem,
                 fillReportQueueCapacity: fillQueueCapacity,
-                paperOrders: paperOrders);
+                paperOrders: paperOrders,
+                ledgerJournals: _ledgerJournals);
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);

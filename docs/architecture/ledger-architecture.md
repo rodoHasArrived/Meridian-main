@@ -98,6 +98,11 @@ raised before anything is mutated:
 | Line without currency | `PostLines` overloads without currency stamp `LedgerPolicy.FunctionalAmount` (functional currency, FX 1). `Post` rejects a line with no currency. |
 | Line in another functional currency | Rejected. Foreign transaction currencies are fine when converted into the functional currency. |
 
+`StandardChartOfAccounts` also registers the shared fund, investor, valuation, FX and fixed-asset
+accounts. Accounts owned by a fund, investor, broker account or fixed asset are registered only with that owner's id,
+and all currencies of `Cash (<ISO code>)` share code `1010` while keeping separate balances. A ledger
+bound to this chart therefore accepts those accounts too.
+
 `LedgerPolicy.Trading(currency)` binds `StandardChartOfAccounts`. The backtest engine creates its
 run ledger this way. `new Ledger()` (unbound) is **transitional**: fund, partnership,
 consolidation, lending and workbench callers still post accounts outside the posting chart and
@@ -194,6 +199,12 @@ book, type, and financial scope and retains the chart revision on the posting li
 can carry a line memo separately from the journal description. The posted-journal views and
 audit exports expose those fields and transaction and functional currency evidence.
 
+Manual journals, posting-rule candidates and operations close postings attach the reference when the
+account is coded and the book's configuration is active. Operations lines name accounts rather than
+nodes, so a line whose name matches no account, or more than one, carries no reference. The reference
+records the chart as posted: an exact retry keeps the retained one, even if the chart was revised or
+the journal predates references. A retry that names a different node or code is still refused.
+
 #### Durable run journals (`Meridian.Storage.Ledger`)
 
 `FileLedgerJournalLog` is an append-only, hash-chained journal of posted entries.
@@ -220,6 +231,12 @@ engine journals every run whose request sets `LedgerJournalScopeId`. The native 
 engine and the covered-call service set it to the run id. `GET
 /api/workstation/runs/{runId}/ledger/integrity` and the MCP tool `get_run_ledger_integrity`
 re-verify a run's journal read-only, alongside its writer.
+
+Live and paper strategy runs use the same log, scoped by run id. `LiveRunJournal` posts the opening
+capital and one entry per fill with deterministic ids, so a redelivered fill posts once across
+restarts. A recovered run continues its log. There are no snapshots: a reopen replays and verifies
+the whole chain, because trusting a snapshot would skip that check. See the
+[strategy live-run notes](../../src/Meridian.Strategies/README.md).
 
 Hosted native paper sessions keep separate append-only journal batches for opening balances,
 fills, settlements, and assessed financing. Each batch binds the session, account, source and
@@ -793,6 +810,17 @@ deterministic before they are projected into journals. The kernel validates requ
 event lineage, currency, period-slice dates, non-negative interest/fee/penalty amounts, and
 aggregate version, then summarizes valid entries by loan, reporting period, and normalized
 currency.
+
+### Accounting-period rules
+
+`PeriodRules` in `PeriodManagement.fs` decides whether an entry may post to a period, which close steps
+are allowed (open to soft-closed to hard-closed), and when a period can be reopened. A soft-closed
+period takes only closing entries and approved adjustments; a hard-closed period takes nothing.
+
+`LedgerPeriodPostingGuard` applies the decision when an entry is stored. The posting candidate service
+and loan accounting use the same rules for their earlier checks, but give closing entries no
+soft-close exception. Period close, governed reopen, and the daily accrual check use them too.
+Approval evidence, error messages, locking, and storage stay in C#.
 
 ### Reconciliation
 

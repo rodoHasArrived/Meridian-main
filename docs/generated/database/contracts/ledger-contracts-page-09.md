@@ -2,11 +2,16 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-707 of 707. References crossing pages remain available in the dependency manifest.
+Objects 641-708 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalCallPreviewDto["PrivateCapitalCallPreviewDto"] {
+        +IReadOnlyList~string~ Blockers
+        +PrivateCapitalCallDto? Call
+        +bool IsReady
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountActivityDto["PrivateCapitalCapitalAccountActivityDto"] {
         +string CapitalAccountId
         +decimal Contributions

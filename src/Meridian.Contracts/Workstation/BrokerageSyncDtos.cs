@@ -570,6 +570,13 @@ public sealed record BrokerReportedAccountStateDto(
 
     /// <summary>Market value of short positions as the broker reported it, with the broker's sign. Null when not reported.</summary>
     public decimal? ShortMarketValue { get; init; }
+
+    /// <summary>
+    /// True when the read carried stock-borrow or lending terms for this account: a borrow status,
+    /// rate, cost, availability, collateral or recall date. A short position alone is not a borrow
+    /// term. False means none was reported, or the view predates this field; never "nothing borrowed".
+    /// </summary>
+    public bool BorrowTermsReported { get; init; }
 }
 
 public sealed record BrokerageAmountPassportSnapshotDto(

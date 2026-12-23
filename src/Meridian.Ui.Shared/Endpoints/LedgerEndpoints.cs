@@ -32,6 +32,7 @@ public static partial class LedgerEndpoints
         MapJournalPostingRuleEndpoint(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
         MapJournalFileImportEndpoints(app, jsonOptions);
+        MapAccountActivityJournalEndpoints(app);
         MapConsolidationEndpoints(app, jsonOptions);
         MapConsolidationFxEndpoints(app, jsonOptions);
         MapConsolidationTransitionEndpoints(app, jsonOptions);
@@ -1377,8 +1378,8 @@ public static partial class LedgerEndpoints
                 return ServiceUnavailable();
             }
 
-            var commandCenter = await service
-                .GetCommandCenterAsync(fundProfileId, ledgerBookId, normalizedFundEventId, context.RequestAborted)
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var commandCenter = await service.GetCommandCenterAsync(fundProfileId, ledgerBookId, normalizedFundEventId, context.RequestAborted, tenantContext.TenantId, tenantContext.CompanyId)
                 .ConfigureAwait(false);
             if (commandCenter is null)
             {
