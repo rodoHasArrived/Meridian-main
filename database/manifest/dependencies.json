@@ -20686,6 +20686,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCorporateActionsQueryExtensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponKind"
     },
     {
@@ -21580,6 +21586,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityStructuredCreditSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecuritySummaryDto"
     },
     {
@@ -21623,6 +21635,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEnvelope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEvent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement"
     },
     {
       "kind": "contract-set-member",
@@ -28355,6 +28385,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCorrectionWindowDto"
     },
     {
       "kind": "contract-set-member",
@@ -42562,6 +42598,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCorporateActionsQueryExtensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponKind"
     },
     {
@@ -43456,6 +43498,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityStructuredCreditSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecuritySummaryDto"
     },
     {
@@ -43499,6 +43547,24 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEnvelope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEvent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement"
     },
     {
       "kind": "contract-set-member",
@@ -66015,6 +66081,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEvent",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityEconomicDefinitionRecord"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityEconomicDefinitionRecord"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEvent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsProjectionReadDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsProjectionChildRowsDto"
     },
@@ -66029,6 +66125,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityEconomicDefinitionRecord"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventKind"
     },
     {
       "kind": "contract-reference",
@@ -110862,6 +110964,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityComparisonPriceDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCorporateActionsQueryExtensions",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCorporateActionsQueryExtensions"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponKind",
       "kind": "contract-type",
@@ -111756,6 +111864,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityStatusDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityStructuredCreditSupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityStructuredCreditSupport"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecuritySummaryDto",
       "kind": "contract-type",
@@ -111802,6 +111916,24 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEnvelope",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityTermsEnvelope"
+    },
+    {
+      "classification": "event",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEvent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsEvent"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsEventKind"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsEventPlacement"
     },
     {
       "classification": "class",
@@ -118534,6 +118666,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityClassificationSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCorrectionWindowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCorrectionWindowDto"
     },
     {
       "classification": "dto",

@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 690. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 695. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterProvenanceReader["SecurityMasterProvenanceReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterQualityReportDto["SecurityMasterQualityReportDto"] {
         +DateTimeOffset RunAt
         +int SecuritiesScanned
@@ -218,6 +220,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityStatusDto["SecurityStatusDto"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityStructuredCreditSupport["SecurityStructuredCreditSupport"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecuritySummaryDto["SecuritySummaryDto"] {
         +string AssetClass
         +string Currency
@@ -250,6 +254,20 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermsEnvelope["SecurityTermsEnvelope"] {
         +IReadOnlySet~string~ ReservedKeys
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEvent["SecurityTermsEvent"] {
+        +SecurityEconomicDefinitionRecord Definition
+        +DateTimeOffset RecordedAt
+        +long StreamVersion
+        +DateTimeOffset ValidFrom
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEventKind["SecurityTermsEventKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement["SecurityTermsEventPlacement"] {
+        +SecurityValidTimeAssertion? Assertion
+        +SecurityEconomicDefinitionRecord Definition
+        +SecurityTermsEvent Event
+        +SecurityTermsEventKind Kind
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermsFormatUndeclaredException["SecurityTermsFormatUndeclaredException"] {
         +JsonValueKind PayloadKind
@@ -288,7 +306,9 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment["SecurityTermsValidTimeSegment"] {
         +SecurityEconomicDefinitionRecord Definition
+        +SecurityTermsEventKind Kind
         +DateTimeOffset RecordedAt
+        +long RecordedStreamVersion
         +Guid SecurityId
         +long StreamVersion
         +DateTimeOffset ValidFrom
@@ -357,34 +377,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityValidationSeverityDto["SecurityValidationSeverityDto"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto["SecurityValidationSnapshotDto"] {
-        +string? Actor
-        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
-        +string Reason
-        +DateTimeOffset RecordedAtUtc
-        +SecurityValidationReportDto Report
-        +string ReportHashSha256
-        +string Scope
-        +Guid? SecurityId
-        +Guid SnapshotId
-        +SecurityValidationWorkflowDto Workflow
-        +string? WorkflowReference
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotRequestDto["SecurityValidationSnapshotRequestDto"] {
-        +string? Actor
-        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
-        +string Reason
-        +SecurityValidationWorkflowDto Workflow
-        +string? WorkflowReference
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto["SecurityValidationWorkflowDto"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityValuationAccountingTreatment["SecurityValuationAccountingTreatment"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityValuationBlockerDto["SecurityValuationBlockerDto"] {
-        +string Code
-        +string Reason
-    }
     Meridian_Contracts_SecurityMaster_SecurityMasterReportingReference --> Meridian_Contracts_SecurityMaster_SecurityMasterReportingResolutionMode
     Meridian_Contracts_SecurityMaster_SecurityOverrideAuditEntryDto --> Meridian_Contracts_SecurityMaster_SecurityOverrideApprovalStatusDto
     Meridian_Contracts_SecurityMaster_SecurityPriceGoldenCopyDto --> Meridian_Contracts_SecurityMaster_SecurityPriceKind
@@ -410,17 +402,16 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEvent
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEventKind
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityValidTimeAssertion
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
+    Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment --> Meridian_Contracts_SecurityMaster_SecurityTermsEventKind
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole
     Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationReportDto
-    Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto
-    Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
     Meridian_Contracts_SecurityMaster_SecurityValidationIssueDto --> Meridian_Contracts_SecurityMaster_SecurityValidationSeverityDto
     Meridian_Contracts_SecurityMaster_SecurityValidationReportDto --> Meridian_Contracts_SecurityMaster_SecurityValidationIssueDto
-    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityValidationReportDto
-    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
-    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotRequestDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
 ```
