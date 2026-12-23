@@ -1051,7 +1051,7 @@ W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Anchors the 20
 
 ### Current Summary
 
-W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: shared-contract parity, the acceptance matrix, and account activity, tax lots, asset-liability and walk-forward evidence.
+W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence.
 
 ### Status References
 

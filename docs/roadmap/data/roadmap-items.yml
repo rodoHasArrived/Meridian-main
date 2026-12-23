@@ -885,7 +885,7 @@ items:
     health: on_track
     priority: high
     evidence_posture: in_progress
-    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: shared-contract parity, the acceptance matrix, and account activity, tax lots, asset-liability and walk-forward evidence."
+    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence."
     decision_ids: []
     pr_references:
     - 3854
