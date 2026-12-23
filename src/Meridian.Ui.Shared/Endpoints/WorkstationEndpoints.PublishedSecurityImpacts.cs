@@ -26,7 +26,7 @@ public static partial class WorkstationEndpoints
 
             var ct = context.RequestAborted;
             var scope = scopes.GetRequired();
-            var caller = ResolveDesignerScope(context);
+            var caller = ResolveStrategyRunReadScope(context);
             if (scope.TenantId != caller.TenantId || scope.CompanyId != caller.CompanyId)
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
 

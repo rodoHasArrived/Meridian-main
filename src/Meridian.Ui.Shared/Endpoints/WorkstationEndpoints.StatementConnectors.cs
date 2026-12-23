@@ -27,6 +27,7 @@ public static partial class WorkstationEndpoints
 
     private static void MapStatementConnectorEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        MapSourceCoverageEndpoints(group);
         group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationMarginControl), async (
             HttpContext context,
             [FromServices] Meridian.Ui.Shared.Services.MarginControlCenterReadService? marginControl) =>

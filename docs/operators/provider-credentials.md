@@ -111,10 +111,10 @@ credential editing still selects an already-owned connection.
    stopped while reconstructing provider instances through the lifecycle supervisor. Verify the
    selected connection's actual provider account and environment before an operator releases activity.
    Binding and vault scope identify the intended owner; neither proves which upstream account a secret
-   reaches. When the host starts, the Alpaca and Robinhood gateways take their keys from the selected
-   connection, and account sync of that connection uses the same gateway. Sync of any other Alpaca
-   connection signs in with that connection's own saved credentials. Interactive Brokers does not
-   take its access from the selection. See
+   reaches. When the host starts, the Alpaca and Robinhood order gateways take their keys from the
+   selected connection, and account sync of that connection uses the same gateway. Sync of any other
+   Alpaca connection signs in with that connection's own saved credentials. Interactive Brokers uses
+   the host's own connection settings instead. See
    [Whether the running host uses the connection](#whether-the-running-host-uses-the-connection). Editing credentials does not hot-activate an already running collector. The retained
    selection pins the exact tenant, connection, external account and environment, with a unique
    selection identity. Deleting and recreating a connection ID for another account or environment
@@ -445,6 +445,8 @@ and in the `runtime` field of both reports.
 | Market data | The connection whose credentials the running adapter was built with. |
 | Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
 | Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
+| Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
+| Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
 
 | State | Meaning |
 | --- | --- |

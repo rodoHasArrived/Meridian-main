@@ -54,7 +54,7 @@ public sealed class FileReconciliationRunRepository
 
         // Serialize the full read-normalize-write cycle across repository instances and processes,
         // such as the WPF and browser workstations sharing one data root.
-        await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+        await using var mutationLease = await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
         return await UpdateSnapshotAsync(snapshot =>
         {
             var normalized = ReconciliationRunContinuity.UpsertAndNormalize(
@@ -78,7 +78,7 @@ public sealed class FileReconciliationRunRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(callback);
 
-        await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+        await using var mutationLease = await ReconciliationMutationLease.AcquireAsync(_mutationLockPath, ct).ConfigureAwait(false);
         var latest = await ReadSnapshotAsync(
                 snapshot => ToUniqueRuns(snapshot)
                     .Where(run => string.Equals(run.Summary.RunId, runId, StringComparison.Ordinal))
@@ -147,28 +147,6 @@ public sealed class FileReconciliationRunRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
 
         return Path.Combine(dataDirectory, "reconciliation-runs.json");
-    }
-
-    private async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)
-    {
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                return new FileStream(
-                    _mutationLockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
-            }
-            catch (IOException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(25), ct).ConfigureAwait(false);
-            }
-        }
     }
 
     private static IReadOnlyList<ReconciliationRunDetail> ToUniqueRuns(ReconciliationRunSnapshot snapshot)

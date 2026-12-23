@@ -59,7 +59,9 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
 export const runtimePathLabel: Record<ProviderConnectionRuntimePath["path"], string> = {
   MarketData: "Market data",
   AccountSync: "Account sync",
-  OrderRouting: "Orders"
+  OrderRouting: "Orders",
+  AccountingImport: "Accounting import",
+  StatementDownload: "Statement download"
 };
 
 export const runtimeStateLabel: Record<ProviderConnectionRuntimeState, string> = {

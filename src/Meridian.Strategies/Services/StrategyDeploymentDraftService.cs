@@ -112,7 +112,7 @@ public sealed class StrategyDeploymentDraftService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -184,7 +184,7 @@ public sealed class StrategyDeploymentDraftService(
         if (sourceRunId.Length == 0)
             errors.Add("Name the run this deployment would be promoted from.");
 
-        var run = sourceRunId.Length == 0 ? null : await GetVisibleRunAsync(sourceRunId, scope, ct).ConfigureAwait(false);
+        var run = sourceRunId.Length == 0 ? null : await repository.GetVisibleRunAsync(sourceRunId, scope, ct).ConfigureAwait(false);
         if (sourceRunId.Length > 0 && run is null)
             errors.Add($"Run {sourceRunId} was not found.");
         if (run is { RunType: RunType.Live })
@@ -237,7 +237,7 @@ public sealed class StrategyDeploymentDraftService(
         if (reason is null && errors.Count == 0)
             errors.Add("Write the reason for the revision.");
 
-        var run = await GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
         if (run is null)
             errors.Add($"Source run {state.Source.SourceRunId} can no longer be read, so a revision cannot be bound to it.");
 
@@ -400,7 +400,7 @@ public sealed class StrategyDeploymentDraftService(
     {
         var current = state.Current;
         var findings = new List<StrategyDeploymentDraftFindingDto>();
-        var run = await GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
 
         if (unreadableLines > 0)
         {
@@ -865,15 +865,6 @@ public sealed class StrategyDeploymentDraftService(
         state.Revisions[0].RevisedBy,
         state.Revisions[0].RevisedAt,
         state.LastChangedAt);
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null &&
-            StrategyRunRepositoryVisibility.IsVisible(run, new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId))
-            ? run
-            : null;
-    }
 
     private static bool InScope(StoredStrategyDeploymentDraftEvent stored, StrategyRunReadScope scope) =>
         string.Equals(stored.TenantId, scope.TenantId, StringComparison.Ordinal) &&

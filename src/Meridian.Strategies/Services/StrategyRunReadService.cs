@@ -11,11 +11,6 @@ using DataGranularityExtensions = Meridian.Infrastructure.Adapters.Core.DataGran
 namespace Meridian.Strategies.Services;
 
 /// <summary>
-/// Authoritative tenant and company scope for workstation strategy-run reads.
-/// </summary>
-public sealed record StrategyRunReadScope(string? TenantId, string? CompanyId);
-
-/// <summary>
 /// Provides the shared Phase 12 run browser/read model for backtest, paper, and live history.
 /// </summary>
 public sealed partial class StrategyRunReadService
@@ -87,13 +82,13 @@ public sealed partial class StrategyRunReadService
             Limit: int.MaxValue);
         var runs = await _repository.QueryVisibleRunsAsync(
                 repositoryQuery,
-                ToRepositoryScope(scope),
+                scope,
                 ct)
             .ConfigureAwait(false);
         var promotionLookup = await LoadPromotionLookupAsync(ct).ConfigureAwait(false);
 
         return runs
-            .Where(run => scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope))
+            .Where(run => StrategyRunRepositoryVisibility.IsVisible(run, scope))
             .Select(run => ToSummary(run, promotionLookup))
             .OrderByDescending(static run => run.StartedAt)
             .ThenBy(static run => run.RunId, StringComparer.Ordinal)
@@ -129,13 +124,13 @@ public sealed partial class StrategyRunReadService
             Limit: requestedLimit);
         var runs = await _repository.QueryVisibleRunsAsync(
                 repositoryQuery,
-                ToRepositoryScope(scope),
+                scope,
                 ct)
             .ConfigureAwait(false);
         var promotionLookup = await LoadPromotionLookupAsync(ct).ConfigureAwait(false);
 
         return runs
-            .Where(run => scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope))
+            .Where(run => StrategyRunRepositoryVisibility.IsVisible(run, scope))
             .Take(requestedLimit)
             .Select(run => ToSummary(run, promotionLookup))
             .ToArray();
@@ -462,22 +457,8 @@ public sealed partial class StrategyRunReadService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
-        var run = await _repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is null || (scope is null ? !IsVisibleWithoutScope(run) : !IsVisibleToScope(run, scope))
-            ? null
-            : run;
+        return await _repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
     }
-
-    private static bool IsVisibleWithoutScope(StrategyRunEntry run)
-        => StrategyRunRepositoryVisibility.IsVisible(run, scope: null);
-
-    private static bool IsVisibleToScope(StrategyRunEntry run, StrategyRunReadScope scope)
-        => StrategyRunRepositoryVisibility.IsVisible(run, ToRepositoryScope(scope));
-
-    private static StrategyRunRepositoryScope? ToRepositoryScope(StrategyRunReadScope? scope) =>
-        scope is null
-            ? null
-            : new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
 
     /// <summary>Projects the engine's bias-disclosure report onto the workstation DTO.</summary>
     public static BiasDisclosureDto? MapBiasDisclosure(BiasDisclosureReport? report)
@@ -606,9 +587,7 @@ public sealed partial class StrategyRunReadService
             !StrategyRunRepositoryVisibility.TryGetRetainedScope(sourceRun, out var sourceScope) ||
             !StrategyRunRepositoryVisibility.TryGetRetainedScope(targetRun, out var targetScope) ||
             sourceScope != targetScope ||
-            !StrategyRunRepositoryVisibility.TryCreateScopeKey(
-                new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId),
-                out var requestedScope))
+            !StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out var requestedScope))
         {
             return false;
         }
@@ -740,42 +719,6 @@ public sealed partial class StrategyRunReadService
             : null;
     }
 
-    // ── PR-02: mode-filtered and active-run queries ──────────────────────────
-
-    /// <summary>
-    /// Returns all runs currently in a <see cref="StrategyRunStatus.Running"/> or
-    /// <see cref="StrategyRunStatus.Paused"/> state, ordered most-recently-updated first.
-    /// Used by workspace shell tiles and summary stats to surface active run counts.
-    /// </summary>
-    public async Task<IReadOnlyList<StrategyRunSummary>> GetActiveRunsAsync(CancellationToken ct = default)
-    {
-        var query = new StrategyRunHistoryQuery(
-            Modes: null,
-            Status: null,
-            Limit: 500);
-        var all = await GetRunsAsync(query, ct).ConfigureAwait(false);
-        return all
-            .Where(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused)
-            .OrderByDescending(static run => run.LastUpdatedAt)
-            .ToArray();
-    }
-
-    /// <summary>
-    /// Returns runs filtered to a single <paramref name="mode"/>, ordered most-recently-started first.
-    /// Used by research/trading surfaces that display only backtest, paper, or live rows.
-    /// </summary>
-    public async Task<IReadOnlyList<StrategyRunSummary>> GetRunsByModeAsync(
-        StrategyRunMode mode,
-        int limit = 50,
-        CancellationToken ct = default)
-    {
-        var query = new StrategyRunHistoryQuery(
-            Modes: [mode],
-            Status: null,
-            Limit: Math.Clamp(limit, 1, 500));
-        return await GetRunsAsync(query, ct).ConfigureAwait(false);
-    }
-
     /// <summary>Returns retained source evidence only after the same tenant/company visibility check as other run reads.</summary>
     public async Task<BacktestResult?> GetRetainedResultAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
     {
@@ -863,7 +806,7 @@ public sealed partial class StrategyRunReadService
         var results = new List<StrategyRunComparison>(runs.Count);
 
         foreach (var run in runs.Where(run =>
-                     scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope)))
+                     StrategyRunRepositoryVisibility.IsVisible(run, scope)))
         {
             var performance = ReadPerformance(run);
             var artifactCompleteness = BuildArtifactCompleteness(run);
@@ -939,7 +882,7 @@ public sealed partial class StrategyRunReadService
         var results = new List<RunComparisonDto>(runs.Count);
 
         foreach (var run in runs.Where(run =>
-                     scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope)))
+                     StrategyRunRepositoryVisibility.IsVisible(run, scope)))
         {
             var metrics = run.Metrics?.Metrics;
             var performance = ReadPerformance(run);

@@ -33,6 +33,20 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             return new(null, null, null, projection);
         }
 
+        var coverage = await ReadAsync(() => _coverage?.ReadAsync(scope, tenantId, companyId, ct), ct);
+        var unresolved = coverage?.Rows.SelectMany(row => row.Exceptions.Where(e => e.Disposition == null)
+            .Select(e => $"{row.Expectation.Source.AccountId:D} {row.Expectation.Source.Dataset} {e.Kind} {e.Start:yyyy-MM-dd}–{e.End:yyyy-MM-dd}")).ToArray();
+        var coverageStatus = coverage switch
+        {
+            { Complete: true } => "Ready",
+            { CanClose: true } => "AcceptedExceptions",
+            _ => "Incomplete"
+        };
+        projection.Contribute("source-coverage", "Reconciliation", coverageStatus,
+            evaluatedAt, coverage?.References ?? [], coverage?.AccountDeclared != true
+                ? $"Expected source coverage is required for account {scope.FundAccountId:D} in period {scope.PeriodId}."
+                : string.Join(", ", unresolved!));
+
         var subject = await ReadAsync(() => _closeSubjectSource?.GetSubjectAsync(scope, ct), ct);
         var subjectBound = subject is { Status: "Ready" } && subject.Scope == scope
             && !string.IsNullOrWhiteSpace(subject.EvidenceVersion);
@@ -134,6 +148,13 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             {
                 projection.Contribute("close-plan-snapshot", "Controller", "Stale", null,
                     [plan!.ClosePlanId], "Close evidence changed during evaluation. Refresh the selected close scope.");
+            }
+            if (coverage?.CanClose == true)
+            {
+                var currentCoverage = await ReadAsync(() => _coverage?.ReadAsync(scope, tenantId, companyId, ct), ct);
+                if (currentCoverage?.Id != coverage.Id)
+                    projection.Contribute("source-coverage-snapshot", "Reconciliation", "Stale", null,
+                        coverage.References, "Source coverage changed during close review. Refresh the selected scope.");
             }
             var currentSubject = await ReadAsync(() => _closeSubjectSource?.GetSubjectAsync(scope, ct), ct);
             if (currentSubject is null || currentSubject.Status != "Ready" || currentSubject.Scope != scope
@@ -237,7 +258,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             && plan.Tasks.All(t => t.Status == CloseTaskStatusDto.SignedOff && string.IsNullOrWhiteSpace(t.BlockerReason))
             && plan.LateAdjustments.All(a => a.ApprovalState is ManualJournalEntryStatusDto.Approved or ManualJournalEntryStatusDto.Rejected);
 
-    private static async Task<T?> ReadAsync<T>(Func<Task<T>?> read, CancellationToken ct) where T : class
+    private static async Task<T?> ReadAsync<T>(Func<Task<T>?> read, CancellationToken ct) where T : class?
     {
         ct.ThrowIfCancellationRequested();
         try

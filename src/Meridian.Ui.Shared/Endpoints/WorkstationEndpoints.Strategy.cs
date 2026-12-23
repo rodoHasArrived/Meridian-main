@@ -55,7 +55,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
             {
-                var scope = ResolveDesignerScope(context);
+                var scope = ResolveStrategyRunReadScope(context);
                 var ownedDrafts = await scoped.ListAsync(scope, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(ownedDrafts.Select(draft => WithRetainedStrategyId(draft, scope)).ToArray(), jsonOptions);
             }
@@ -78,7 +78,7 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
             {
-                var ownedDraft = await scoped.GetAsync(ResolveDesignerScope(context), documentId, revision: null,
+                var ownedDraft = await scoped.GetAsync(ResolveStrategyRunReadScope(context), documentId, revision: null,
                     context.RequestAborted).ConfigureAwait(false);
                 return ownedDraft is null
                     ? Results.NotFound(new { error = "Strategy design draft was not found." })
@@ -128,7 +128,7 @@ public static partial class WorkstationEndpoints
                 if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                     return Results.Unauthorized();
 
-                var saved = await scoped.SaveAsync(ResolveDesignerScope(context), actor, document,
+                var saved = await scoped.SaveAsync(ResolveStrategyRunReadScope(context), actor, document,
                     request.ExpectedRevision, context.RequestAborted).ConfigureAwait(false);
                 if (saved is null)
                     return Results.Conflict(new { error = "The saved draft changed. Reopen the latest revision before saving." });
@@ -150,7 +150,7 @@ public static partial class WorkstationEndpoints
             var summary = StrategyDesignService.CreateDraftSummary(document);
             var response = new StrategyDesignDraftSaveResponse(
                 document,
-                scoped is null ? summary : WithRetainedStrategyId(summary, ResolveDesignerScope(context)),
+                scoped is null ? summary : WithRetainedStrategyId(summary, ResolveStrategyRunReadScope(context)),
                 validation,
                 service.BuildRunTrace(document, validation));
             return Results.Json(response, jsonOptions);
@@ -423,14 +423,8 @@ public static partial class WorkstationEndpoints
         .Produces(503);
     }
 
-    private static StrategyDesignDraftSummary WithRetainedStrategyId(StrategyDesignDraftSummary draft, StrategyRunRepositoryScope scope)
+    private static StrategyDesignDraftSummary WithRetainedStrategyId(StrategyDesignDraftSummary draft, StrategyRunReadScope scope)
         => draft with { RetainedStrategyId = DesignerStrategyVersion.ComputeStrategyId(scope, draft.DocumentId) };
-
-    private static StrategyRunRepositoryScope ResolveDesignerScope(HttpContext context)
-    {
-        var scope = ResolveStrategyRunReadScope(context);
-        return new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
-    }
 
     private static async Task<IResult> RunScopedDesignerAsync(
         StrategyDesignRunBacktestRequest request,
@@ -453,7 +447,7 @@ public static partial class WorkstationEndpoints
                 context, jsonOptions).ConfigureAwait(false) is { } denied)
             return denied;
 
-        var scope = ResolveDesignerScope(context);
+        var scope = ResolveStrategyRunReadScope(context);
         var document = await store.GetAsync(scope, request.Document.DocumentId, revision: null, ct).ConfigureAwait(false);
         if (document is null || !string.Equals(document.Revision, request.Document.Revision, StringComparison.Ordinal))
             return Results.Conflict(new { error = "Reopen the latest saved revision before running the design." });

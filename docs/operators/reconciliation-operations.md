@@ -279,7 +279,8 @@ mapping profile, or uploaded file.
    the original certifier, time and note are kept. Margin Control treats evidence older than 72
    hours, or materially future-dated evidence, as stale and requires a fresh fetch before
    certification. The summary shows **EOD certification candidates** (snapshots awaiting
-   certification) beside **Ready to certify** (those the server would accept now).
+   certification) beside **Ready to certify** (those the server would accept now). A count reads
+   **Not available** until the snapshots have been read; **0** means none were found.
 6. The Windows desktop workstation has the same review and certification under
    `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
    detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same

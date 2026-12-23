@@ -68,6 +68,8 @@ public sealed class ProviderConnectionRuntimeService(
     internal const string MarketData = "MarketData";
     internal const string AccountSync = "AccountSync";
     internal const string OrderRouting = "OrderRouting";
+    internal const string AccountingImport = "AccountingImport";
+    internal const string StatementDownload = "StatementDownload";
 
     internal const string Serving = "Serving";
     internal const string NotServed = "ConfiguredNotServed";
@@ -80,6 +82,10 @@ public sealed class ProviderConnectionRuntimeService(
         ArgumentNullException.ThrowIfNull(connection);
 
         var family = ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId);
+        // These providers run no market-data, sync or order adapter, so their one path is the answer.
+        if (DescribeProviderWideImport(config, family) is { } import)
+            return [import];
+
         var paths = new List<ProviderConnectionRuntimePathDto>();
         if (DescribeMarketData(connection, family) is { } marketData)
             paths.Add(marketData);
@@ -104,6 +110,27 @@ public sealed class ProviderConnectionRuntimeService(
         }
 
         return paths;
+    }
+
+    // These imports read credentials through LegacyProviderRuntimeCredentialStore, which refuses a
+    // provider once any of its connections is owned. The host selection does not lift that.
+    private static ProviderConnectionRuntimePathDto? DescribeProviderWideImport(AppConfig config, string family)
+    {
+        var (path, reason) = family.ToLowerInvariant() switch
+        {
+            "quickbooks" => (AccountingImport,
+                "Accounting import cannot use a connection that has an owner, even when it is selected or passes its test. Journal posting is separate: it uses the connection named in the book policy."),
+            "xero" or "netsuite" => (AccountingImport,
+                "Accounting import cannot use a connection that has an owner, even when it is selected or passes its test."),
+            "ib-flex" => (StatementDownload,
+                "Statement download cannot use a connection that has an owner, even when it is selected. Importing a statement file still works."),
+            _ => (null, null)
+        };
+        if (path is null || reason is null)
+            return null;
+        return ProviderOwnershipRules.Evaluate(config.ProviderConnections, family).RequiresScopedOwnership
+            ? new(path, NotServed, reason)
+            : new(path, NotConfirmed, "This provider still uses provider-wide credentials, which are not tied to a connection.");
     }
 
     private ProviderConnectionRuntimePathDto? DescribeMarketData(ProviderConnectionConfig connection, string family)
