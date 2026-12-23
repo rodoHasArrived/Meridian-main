@@ -12,6 +12,7 @@ import type {
   AccountActivityStage,
   ActivityCashDateBasis,
   ActivityCashSign,
+  ActivityDraftState,
   ActivityJournalPreview,
   ExchangeIdentityBasis,
   HoldingsStageSummary,
@@ -23,7 +24,7 @@ import { buildIdentityRows, formatAsOfDate, instrumentLineLabel, UNKNOWN_LABEL, 
 // Errors
 
 export type ActivityAction =
-  | "profiles" | "saveProfile" | "stages" | "stage" | "loadStage" | "retention" | "retain" | "snapshots" | "rollForward" | "journal" | "download";
+  | "profiles" | "saveProfile" | "stages" | "stage" | "loadStage" | "retention" | "retain" | "snapshots" | "rollForward" | "journal" | "draftPreview" | "draftAccept" | "download";
 
 const ACTION_NOUNS: Record<ActivityAction, string> = {
   profiles: "load the mapping profiles",
@@ -36,6 +37,8 @@ const ACTION_NOUNS: Record<ActivityAction, string> = {
   snapshots: "list the holdings snapshots",
   rollForward: "roll the holdings forward",
   journal: "evaluate the posting rules",
+  draftPreview: "preview the journal drafts",
+  draftAccept: "create the journal drafts",
   download: "download the export"
 };
 
@@ -50,6 +53,8 @@ export function describeActivityError(error: unknown, action: ActivityAction): H
         title: "Permission required",
         detail: action === "journal"
           ? "Evaluating posting rules also needs a ledger permission (Manage direct lending or Manage ledger reports) and access to the selected book's fund."
+          : action === "draftPreview" || action === "draftAccept"
+          ? "Drafting journals also needs a ledger permission (Manage direct lending or Manage ledger reports), access to the selected book's fund and a signed-in operator session."
           : `You cannot ${ACTION_NOUNS[action]}. Account activity requires the Admin maintenance or Manage fund structure permission and a resolved tenant and company scope${action === "retain" ? ", in a signed-in operator session" : ""}.`,
         tone: "danger"
       };
@@ -63,6 +68,49 @@ export function describeActivityError(error: unknown, action: ActivityAction): H
     if (error.status === 400 || error.status === 413 || error.status === 422) return { kind: "validation", title, detail, tone: "danger" };
   }
   return { kind: "unavailable", title, detail: detail || "The service did not respond. Try again.", tone: "danger" };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Journal drafts
+
+export interface ActivityDraftForm {
+  ledgerBookId: string;
+  entityId: string;
+  /** Empty until stated; there is no default accounting date. */
+  dateBasis: ActivityCashDateBasis | "";
+  identityBasis: ExchangeIdentityBasis;
+  from: string;
+  to: string;
+  accountPaths: Record<string, string>;
+}
+
+/** The server's accounting roles. A role that is left empty rejects only the journals that need it. */
+export const ACTIVITY_DRAFT_ACCOUNTS: readonly { role: string; label: string; help?: string }[] = [
+  { role: "cash", label: "Cash" },
+  { role: "securities", label: "Securities at cost" },
+  { role: "sale-proceeds-clearing", label: "Sale proceeds clearing", help: "Holds proceeds until the sold lots are relieved. The file states no cost." },
+  { role: "trading-costs", label: "Trading costs", help: "Use the securities account to add commissions to cost, or an expense account to expense them." },
+  { role: "dividend-income", label: "Dividend income" },
+  { role: "interest-income", label: "Interest income" },
+  { role: "income-charges", label: "Charges on income" },
+  { role: "withholding-tax", label: "Withholding tax" },
+  { role: "account-fees", label: "Account fees" },
+  { role: "contributions", label: "Contributions" },
+  { role: "withdrawals", label: "Withdrawals" },
+  { role: "loan-principal", label: "Loan principal" },
+  { role: "accrued-interest", label: "Accrued interest" }
+];
+
+export const DRAFT_STATE_LABELS: Record<ActivityDraftState, string> = {
+  New: "New draft", AlreadyDrafted: "Already drafted", Correction: "Corrected since drafting", Invalid: "Cannot be drafted", Held: "Held"
+};
+
+export function draftRequestBlocker(form: ActivityDraftForm): string | null {
+  if (!form.ledgerBookId) return "Choose a ledger book first.";
+  if (!form.entityId.trim()) return "State the legal entity first.";
+  if (!form.dateBasis) return "State the accounting date first.";
+  if (form.from && form.to && form.from > form.to) return "The window ends before it starts.";
+  return form.accountPaths.cash?.trim() ? null : "Name at least the cash account first.";
 }
 
 // ---------------------------------------------------------------------------------------------

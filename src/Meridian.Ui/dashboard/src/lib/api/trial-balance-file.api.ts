@@ -112,6 +112,7 @@ export interface TrialBalanceFileExportRequest {
   balanceScope: TrialBalanceBalanceScope;
   fiscalYearStart: string | null;
   retainedEarningsAccountCode: string | null;
+  includeParquet?: boolean;
 }
 
 export interface TrialBalanceFileExport {
@@ -122,6 +123,8 @@ export interface TrialBalanceFileExport {
   rowCount: number;
   currencyTotals: TrialBalanceFileCurrencyTotal[];
   limitations: string[];
+  /** The same rows as Parquet, when the request asked for it. */
+  parquet?: { fileName: string; contentBase64: string; contentSha256: string } | null;
 }
 
 export interface TrialBalanceScope {
