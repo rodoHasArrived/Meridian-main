@@ -640,6 +640,27 @@ describe("buildSettingsScreenViewModel", () => {
     });
   });
 
+  it("shows an impaired connection's failure kind and the age of that outcome", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      providerConnections: [],
+      providerRoutingConnections: [{ ...providerRoutingConnections[0], enabled: true, productionReady: true }],
+      providerRoutingBindings,
+      providerRoutingTrustSnapshots: [{
+        ...providerRoutingTrustSnapshots[0],
+        isHealthy: false,
+        healthStatus: "impaired: last sync failed (Unauthorized)",
+        healthCheckedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
+      }]
+    });
+
+    expect(vm.providerConnectionCenter.groups.flatMap((group) => group.rows)[0]).toMatchObject({
+      healthLabel: "impaired: last sync failed (Unauthorized) · 3h ago",
+      healthTone: "danger"
+    });
+  });
+
   it("merges provider-routing connections, bindings, and trust snapshots into the connection center", () => {
     const vm = buildSettingsScreenViewModel({
       session,

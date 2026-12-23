@@ -2,6 +2,7 @@ import { formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-sc
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatRelativeAge } from "@/lib/time";
 import { resolveKpi } from "@/lib/kpi-registry";
 import {
   connectAlpacaConnection,
@@ -2635,7 +2636,8 @@ function providerRoutingHealthLabel(
   }
 
   if (snapshot?.healthStatus?.trim()) {
-    return snapshot.healthStatus.trim();
+    const status = snapshot.healthStatus.trim();
+    return snapshot.healthCheckedAt ? `${status} · ${formatRelativeAge(snapshot.healthCheckedAt)}` : status;
   }
 
   return connection.productionReady ? "Routable" : "Certification needed";
@@ -2662,7 +2664,7 @@ function providerRoutingHealthTone(
   }
 
   const status = snapshot.healthStatus.toLowerCase();
-  return status.includes("blocked") || status.includes("degraded") ? "danger" : "warning";
+  return status.includes("blocked") || status.includes("degraded") || status.includes("impaired") ? "danger" : "warning";
 }
 
 function providerRoutingRecommendedAction(
@@ -2723,6 +2725,12 @@ function formatProviderRoutingCapability(capability: string): string {
       return "Cash activity";
     case "BankStatements":
       return "Statements";
+    case "SettlementStatus":
+      return "Settlement status";
+    case "MarginAndFinancing":
+      return "Margin and financing";
+    case "SecuritiesBorrow":
+      return "Securities borrow";
     default:
       return capability.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
@@ -2737,6 +2745,9 @@ function providerRoutingCapabilityGroup(capability: string): "brokerage" | "data
     case "ReconciliationFeed":
     case "CashTransactions":
     case "BankStatements":
+    case "SettlementStatus":
+    case "MarginAndFinancing":
+    case "SecuritiesBorrow":
       return "brokerage";
     default:
       return "data";

@@ -145,6 +145,10 @@ public sealed partial class AccountingPostingCandidatePostService
 
         if (existing is not null)
         {
+            attestedWrite = attestedWrite with
+            {
+                Entry = PostingChartAccounts.WithRetainedReferences(attestedWrite.Entry, existing.Entry)
+            };
             if (existing.Entry.JournalEntryId != attestedWrite.Entry.JournalEntryId
                 || existing.Entry.Metadata.PreparerAttestation is not { } prior
                 || !PayloadEquals(prior, decision)

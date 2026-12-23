@@ -32,7 +32,16 @@ public enum ProviderCapabilityKind : byte
     Scanner = 19,
     PnLStream = 20,
     MarketRules = 21,
-    InstrumentDiscovery = 22
+    InstrumentDiscovery = 22,
+
+    /// <summary>Settled and unsettled cash as the institution reports it. Declared and reported only; nothing is routed by it.</summary>
+    SettlementStatus = 23,
+
+    /// <summary>Margin loan, margin requirements and excess liquidity as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    MarginAndFinancing = 24,
+
+    /// <summary>Stock-borrow or lending terms as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    SecuritiesBorrow = 25
 }
 
 /// <summary>
@@ -81,7 +90,18 @@ public static class ProviderSafetyModes
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream;
+            ProviderCapabilityKind.PnLStream ||
+            IsReportedOnly(capability);
+
+    /// <summary>
+    /// Account facts the ordinary account read carries along with balances and positions. An adapter
+    /// declares them and the entitlement report says whether each sync delivered them. No caller asks
+    /// the router for one, so a connection template does not request them and no binding is needed.
+    /// </summary>
+    public static bool IsReportedOnly(ProviderCapabilityKind capability)
+        => capability is ProviderCapabilityKind.SettlementStatus or
+            ProviderCapabilityKind.MarginAndFinancing or
+            ProviderCapabilityKind.SecuritiesBorrow;
 
     /// <summary>
     /// True when <paramref name="overrideMode"/> may replace <paramref name="policyMode"/> for
@@ -300,7 +320,10 @@ public sealed record ProviderSafetyPolicy(
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream
+            ProviderCapabilityKind.PnLStream or
+            ProviderCapabilityKind.SettlementStatus or
+            ProviderCapabilityKind.MarginAndFinancing or
+            ProviderCapabilityKind.SecuritiesBorrow
                 => new ProviderSafetyPolicy(
                     capability,
                     ProviderSafetyMode.NoAutomaticFailover,

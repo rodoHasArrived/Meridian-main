@@ -37,11 +37,19 @@ public sealed class SetupAssistantTests
         var plan = SetupAssistantPlanner.Build(MinimalEvidence(), SetupAssistantProgress.Empty with { ProfileId = "minimal-offline" }, Now);
 
         Capability(plan, "local-workspace").Status.Should().Be(SetupCapabilityStatus.Ready);
+        var marketData = Capability(plan, "market-data-collection");
+        marketData.Status.Should().Be(SetupCapabilityStatus.Ready);
+        marketData.UsesSyntheticData.Should().BeTrue("synthetic demonstration data must stay labelled");
+        marketData.Limitations.Should().Contain(item => item.Contains("synthetic", StringComparison.OrdinalIgnoreCase));
+        marketData.FirstUseRoute.Should().Be("/data");
+
+        // Every host refuses a backtest whose instruments Security Master does not know, so the
+        // database-free goal must not promise one.
         var research = Capability(plan, "historical-research");
-        research.Status.Should().Be(SetupCapabilityStatus.Ready);
-        research.UsesSyntheticData.Should().BeTrue("synthetic demonstration data must stay labelled");
-        research.Limitations.Should().Contain(item => item.Contains("synthetic", StringComparison.OrdinalIgnoreCase));
-        research.FirstUseRoute.Should().Be("/strategy");
+        research.IsSelected.Should().BeFalse();
+        research.Status.Should().Be(SetupCapabilityStatus.ConfigurationIncomplete);
+        research.StatusDetail.Should().Contain("Security Master database connection");
+        research.FirstUseRoute.Should().BeNull();
 
         var accounting = Capability(plan, "investment-accounting");
         accounting.Status.Should().Be(SetupCapabilityStatus.NotConfigured);
@@ -53,7 +61,7 @@ public sealed class SetupAssistantTests
         plan.Plan.Should().BeEmpty();
         plan.Capabilities.Where(item => item.Status == SetupCapabilityStatus.Ready)
             .Select(item => item.Id)
-            .Should().NotContain(["investment-accounting", "portfolio-records", "governed-reporting", "security-master", "live-execution"]);
+            .Should().NotContain(["historical-research", "investment-accounting", "portfolio-records", "governed-reporting", "security-master", "live-execution"]);
     }
 
     [Fact]
@@ -469,7 +477,8 @@ public sealed class SetupAssistantTests
         [],
         new SetupSchemaEvidence(false, false, false),
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false),
+        PriceHistory: new SetupPriceHistoryEvidence(SetupPriceHistoryState.DailyBarsStored, 1, ["SPY"], ["synthetic"]));
 
     private static IReadOnlyList<RuntimeLifecycleCheckDto> HealthyChecks() =>
     [

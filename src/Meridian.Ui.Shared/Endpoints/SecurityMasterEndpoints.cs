@@ -338,21 +338,29 @@ public static partial class SecurityMasterEndpoints
 
         /// <summary>
         /// Full-text searches for securities by display name, issuer, identifiers, or profile fields.
-        /// Supports active-only filtering, pagination, and profile-backed custom asset filters.
+        /// Supports active-only and asset-class filtering, pagination, and profile-backed custom asset filters.
         /// </summary>
         /// <remarks>
         /// <para>Returns a paginated list of security summaries matching the search criteria.</para>
         /// <para>Search is case-insensitive and includes partial matching.</para>
+        /// <para>A blank query browses every security by display name, up to 500 per page.</para>
         /// </remarks>
         group.MapPost(UiApiRoutes.SecurityMasterSearch, async (
             SecuritySearchRequest request,
             [FromServices] ISecurityMasterQueryService queryService,
             CancellationToken ct) =>
         {
-            if (!HasSecuritySearchCriteria(request))
+            // Without text or a profile filter the request reads the whole table, so bound the page.
+            if (!HasSecuritySearchCriteria(request) && request.Take is < 1 or > SecuritySearchRequest.MaxBrowseTake)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["query"] = ["Query or a custom asset profile filter is required."]
+                    ["take"] = [$"Take must be between 1 and {SecuritySearchRequest.MaxBrowseTake} when browsing without a query."]
+                });
+
+            if (!IsKnownAssetClassFilter(request.AssetClass))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["assetClass"] = ["Asset class is not a Security Master asset class."]
                 });
 
             if (request.Skip < 0)
@@ -1641,6 +1649,10 @@ public static partial class SecurityMasterEndpoints
 
     private static bool HasModifySecurityMasterPermission(HttpContext context)
         => EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster);
+
+    /// <summary>A blank filter means every class; a misspelled one must not read as "no securities".</summary>
+    internal static bool IsKnownAssetClassFilter(string? assetClass)
+        => string.IsNullOrWhiteSpace(assetClass) || SecurityAssetClassCatalog.TryGet(assetClass, out _);
 
     private static bool HasSecuritySearchCriteria(SecuritySearchRequest request)
         => !string.IsNullOrWhiteSpace(request.Query)

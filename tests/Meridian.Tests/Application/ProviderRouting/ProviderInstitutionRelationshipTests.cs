@@ -504,6 +504,24 @@ public sealed class ProviderInstitutionRelationshipTests : IDisposable
     }
 
     [Fact]
+    public async Task Relationships_AConnectionThatDoesNotReadAFact_IsNotListedAsASourceOfIt()
+    {
+        var store = await SaveAsync(
+            [
+                Gateway() with { ProviderFamilyId = "ibkr" },
+                Statements() with { ProviderFamilyId = "ib-flex" }
+            ],
+            []);
+
+        var relationship = (await Service(store).GetRelationshipsForTenantAsync(Tenant)).Single();
+
+        relationship.Capabilities.Single(capability => capability.Capability == nameof(ProviderCapabilityKind.SecuritiesBorrow))
+            .Sources.Should().ContainSingle().Which.ConnectionId.Should().Be("ib-flex", "the gateway reads no stock-borrow terms");
+        relationship.Capabilities.Single(capability => capability.Capability == nameof(ProviderCapabilityKind.MarginAndFinancing))
+            .Sources.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Relationships_BackupDecisions_AreTheRoutersOwn()
     {
         var connections = new[]
