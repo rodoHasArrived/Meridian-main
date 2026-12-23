@@ -52,10 +52,7 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
 #if IBAPI
         // Only an official-vendor build wires a transport; non-vendor builds remain fail-closed.
         services.TryAddSingleton<EnhancedIBConnectionManager>(sp =>
-        {
-            var options = sp.GetService<Meridian.Core.Config.IBOptions>() ?? new Meridian.Core.Config.IBOptions();
-            return new EnhancedIBConnectionManager(new IBCallbackRouter(), options.Host, options.Port, options.ClientId);
-        });
+            sp.GetRequiredService<Meridian.Infrastructure.Adapters.Core.ProviderFactory>().CreateIbDataServicesConnection());
         services.TryAddSingleton<IBDataServices>(sp => new IBDataServices(
             sp.GetRequiredService<EnhancedIBConnectionManager>(),
             new IBDurableResultProjector(sp.GetRequiredService<IBDurableResultStore>())));
