@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Store;
@@ -400,6 +401,11 @@ public sealed class DailyValuationScheduledWorker
 
         try
         {
+            // The host loop runs outside any request, so the ledger refuses it unless it names the
+            // schedule's tenant. A schedule without one stays refused where tenants are enforced.
+            using var authority = TenantReadPredicate.IsResolvedTenant(item.TenantId)
+                ? FundScopeTenantAuthority.Enter(item.TenantId!, $"daily-valuation:{item.ScheduleId}")
+                : null;
             var positionResolution = await _positionService
                 .ResolveConfiguredAsync(item, scheduledForUtc, ct)
                 .ConfigureAwait(false);
