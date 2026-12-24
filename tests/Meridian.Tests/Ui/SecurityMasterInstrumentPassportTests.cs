@@ -350,6 +350,25 @@ public sealed class SecurityMasterInstrumentPassportTests
                 "fund-admin", valueA, "custodian", valueB, DateTimeOffset.UtcNow.AddMinutes(-5), "Open");
     }
 
+    [Theory]
+    [InlineData("GBX", "250 currency per unit · GBX from lse")]
+    [InlineData(null, "250 currency per unit from lse")]
+    public async Task GetInstrumentPassportAsync_PricingSummary_NamesTheStatedQuoteCurrency(string? quoteCurrency, string expected)
+    {
+        var securityId = Guid.Parse("D85825FA-C568-4F9A-A7B8-2D988D975B6D");
+        var pricingService = Substitute.For<ISecurityMasterPricingService>();
+        pricingService.GetGoldenCopyPriceAsync(securityId, null, Arg.Any<CancellationToken>()).Returns(new SecurityPriceGoldenCopyDto(
+            securityId, 250m, SecurityPriceKind.MarketGoldenCopy, "lse", DateTimeOffset.UtcNow.AddHours(-2), false, 0, [],
+            SecurityPriceUnit.CurrencyPerUnit)
+        { QuoteCurrency = quoteCurrency });
+        var service = CreateService(new StubSecurityMasterQueryService(securityId), pricingService: pricingService);
+
+        var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
+
+        passport!.ReferenceDataWorkbench!.Sections.Single(static section => section.SectionId == "pricing-hierarchy")
+            .Summary.Should().Contain(expected);
+    }
+
     [Fact]
     public async Task GetInstrumentPassportAsync_AttachesReferenceDataControlSectionsWhenServicesAreRegistered()
     {
