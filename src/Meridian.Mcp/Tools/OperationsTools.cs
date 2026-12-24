@@ -172,6 +172,27 @@ public sealed class OperationsTools(LedgerApiClient api)
         }, ct);
     }
 
+    [McpServerTool(Name = "list_investigations")]
+    [Description("List the configured operator's own investigations: each question, its notes, revision, created and updated times, and the pages gathered to answer it (route, label, when added, and the record each page shows when the host recognises one). Investigations are personal working state, never financial records or approvals. Use get_investigation_changes before relying on a page: a page reopens the record as it is now. Reading it changes nothing.")]
+    public Task<string> ListInvestigationsAsync(CancellationToken ct = default) =>
+        ReadAsync("Investigations", "api/workstation/operator/investigations", null, null, ct);
+
+    [McpServerTool(Name = "get_investigation_changes")]
+    [Description("For one of the operator's investigations, say whether the record behind each page changed since the page was added. Status per page: Unchanged, Changed (with the version and state then and now), NoLongerAvailable (not found or no longer visible to this operator), NotCheckable (the page shows no recognised record, or no version was captured) or Unavailable (the source could not be read; nothing is known). Only instruments, reconciliation cases and report runs are checked, under the same permissions as their own pages. Unchanged means the same version and state, not that the underlying figures were re-verified. Reading it changes nothing.")]
+    public Task<string> GetInvestigationChangesAsync(
+        [Description("Investigation identifier, as list_investigations returns it")] string investigationId,
+        CancellationToken ct = default) =>
+        ReadAsync("Investigation changes", "api/workstation/operator/investigations/{investigationId}/freshness",
+            new Dictionary<string, string> { ["investigationId"] = RequireInvestigationId(investigationId) }, null, ct);
+
+    private static string RequireInvestigationId(string value)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length is 0 or > 64 || !trimmed.All(static character => char.IsAsciiLetterOrDigit(character) || character == '-'))
+            throw new ArgumentException("An investigation identifier such as inv-0123456789ab is required.", nameof(value));
+        return trimmed;
+    }
+
     private Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
         IReadOnlyDictionary<string, string?>? query, CancellationToken ct) =>
         WorkstationReads.ReadAsync(api, subject, route, routeValues, query, ct);

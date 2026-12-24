@@ -34,8 +34,12 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         if (checkpoint is null)
             return summary.TrialBalance;
         var projected = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(checkpoint.Records);
+        // A passport handle is issued only for a single-basis population, matching GetPassportAsync.
+        var passport = checkpoint.HasSingleBasis
+            ? new PassportBasis(checkpoint.Last.AccountingBasis.ToString(), AmountPassportFacts.Timestamp(checkpoint.Last.Entry.Timestamp))
+            : null;
         return BindRows(summary.TrialBalance, projected, scope, authorized.Book.BaseCurrency,
-            checkpoint.Last.GlobalSequence, checkpoint.Hash);
+            checkpoint.Last.GlobalSequence, checkpoint.Hash, passport);
     }
 
     /// <summary>
@@ -51,7 +55,8 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         LedgerAmountScopeDto scope,
         string currency,
         long sequence,
-        string populationHash)
+        string populationHash,
+        PassportBasis? passport = null)
     {
         var projectedByIdentity = projected.ToLookup(RowIdentity, StringComparer.Ordinal);
         return rows.Select(row =>
@@ -60,9 +65,18 @@ public sealed partial class TrialBalanceAmountProvenanceService(
             var candidates = projectedByIdentity[identity].Where(candidate => candidate.Balance == row.Balance
                 && candidate.DebitTotal == row.DebitTotal && candidate.CreditTotal == row.CreditTotal
                 && candidate.EntryCount == row.EntryCount).ToArray();
-            return candidates.Length != 1 || candidates[0].LedgerEntryIds.Count == 0 ? row : row with
+            if (candidates.Length != 1 || candidates[0].LedgerEntryIds.Count == 0)
+                return row;
+            var subjectId = $"trial-balance:{sequence.ToString(CultureInfo.InvariantCulture)}:{identity}:{populationHash}";
+            return row with
             {
-                BalanceProofSubjectId = $"trial-balance:{sequence.ToString(CultureInfo.InvariantCulture)}:{identity}:{populationHash}",
+                BalanceAmountPassport = passport is null ? null : new AmountPassportReferenceDto(
+                    new AmountPassportIdentityDto(AmountPassportFacts.LedgerKind, subjectId,
+                        new(scope.TenantId, scope.CompanyId, passport.Basis, scope.FundProfileId, scope.LedgerBookId, scope.PeriodId),
+                        passport.AsOf, sequence.ToString(CultureInfo.InvariantCulture)),
+                    currency, AmountPassportFacts.CurrencyUnit, "calculated", row.Balance == 0m,
+                    ExactValue: AmountPassportFacts.Exact(row.Balance)),
+                BalanceProofSubjectId = subjectId,
                 BalanceProofScope = scope,
                 BalanceProofCurrency = currency,
                 JournalEntryIds = candidates[0].JournalEntryIds,
@@ -218,6 +232,9 @@ public sealed partial class TrialBalanceAmountProvenanceService(
     }
 
     private sealed record AuthorizedScope(LedgerAmountScopeDto Scope, LedgerBookDto Book);
+
+    /// <summary>The population's single accounting basis and the as-of of its last journal.</summary>
+    internal sealed record PassportBasis(string Basis, string AsOf);
 
     private sealed record Checkpoint(IReadOnlyList<LedgerJournalEntryRecord> Records, LedgerJournalEntryRecord Last,
         bool HasSingleBasis, string Hash);

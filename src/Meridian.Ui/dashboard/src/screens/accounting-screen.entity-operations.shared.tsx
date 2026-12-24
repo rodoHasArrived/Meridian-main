@@ -26,7 +26,7 @@ export function OperationError({ error }: { error: string | null }) {
   return error ? <p role="alert" className="whitespace-pre-line rounded border border-danger/35 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null;
 }
 
-function operationFailure(failure: unknown, fallback: string) {
+export function operationFailure(failure: unknown, fallback: string) {
   const display = describeApiError(failure, fallback);
   return [...new Set([display.summary, ...display.details])].join("\n");
 }

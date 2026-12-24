@@ -15,7 +15,8 @@ public sealed class RecurringJournalRunner(
     AutomatedJournalDraftIntakeService intake,
     IManualJournalEntryDraftStore drafts,
     IRecurringJournalPeriodAuthority periods,
-    IEnumerable<IRecurringJournalCalculation>? calculations = null) : IRecurringJournalQueueSource
+    IEnumerable<IRecurringJournalCalculation>? calculations = null,
+    IAutomatedJournalScheduleStore? monthlySchedules = null) : IRecurringJournalQueueSource, IFundFeeCalculator
 {
     private readonly IReadOnlyDictionary<string, IRecurringJournalCalculation> _calculations =
         (calculations ?? []).ToDictionary(item => item.Kind, StringComparer.OrdinalIgnoreCase);
@@ -47,12 +48,13 @@ public sealed class RecurringJournalRunner(
                 throw new RecurringJournalDefinitionChangedException("The schedule changed. Refresh before running.");
             var template = session.GetCurrentTemplate(definition.Schedule.TemplateId);
             var schedule = definition.Schedule.ToSchedule();
+            var lastRun = session.LastRunLimit(definition);
             for (var index = 0; ; index++)
             {
                 ct.ThrowIfCancellationRequested();
                 var date = schedule.EffectiveDateFor(index);
                 var instant = schedule.EffectiveAtUtcFor(index);
-                if (instant > now || (schedule.EndsOn is { } end && date > end))
+                if (instant > now || date > lastRun)
                     break;
                 var key = RecurringJournalIdentity.OccurrenceKey(schedule.ScheduleId, date);
                 RecurringOccurrenceRecord claim;
@@ -110,8 +112,10 @@ public sealed class RecurringJournalRunner(
                         RequireSingleCouponIncomeMethod(session, definition, calculation, date);
                         if (index > 0 && dependent is { DependsOnPostedHistory: true })
                             await RequirePreviousOccurrenceSettledAsync(session, definition, schedule.EffectiveDateFor(index - 1), ct).ConfigureAwait(false);
+                        if (index == 0)
+                            await RequireEarlierFeeScheduleSettledAsync(session, definition, calculation, date, ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
-                            index == 0 ? period.StartDate : schedule.EffectiveDateFor(index - 1).AddDays(1),
+                            index == 0 ? FundFeeScheduleService.FirstWindowStart(schedule, calculation, period) : schedule.EffectiveDateFor(index - 1).AddDays(1),
                             FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
                                 ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
                             ct).ConfigureAwait(false);
@@ -220,8 +224,7 @@ public sealed class RecurringJournalRunner(
         string status;
         // A posted occurrence is marked Blocked once its period closes, so the retained draft's
         // own status decides, not the occurrence's current state.
-        if (previous is null || (previous.State != RecurringOccurrenceState.Drafted &&
-                                 !previous.History.Any(static item => item.State == RecurringOccurrenceState.Drafted)))
+        if (previous is null || !RecurringJournalSettlement.WasDrafted(previous))
         {
             status = previous is null ? "not yet processed" : previous.State.ToString();
         }
@@ -229,19 +232,15 @@ public sealed class RecurringJournalRunner(
         {
             var draft = await drafts.GetAsync(definition.Scope.FundProfileId, previous.DraftId, ct,
                 definition.Scope.TenantId, definition.Scope.CompanyId).ConfigureAwait(false);
-            if (draft?.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
-                or ManualJournalEntryStatusDto.Rejected)
-                return;
-            // Marking a journal reversed or rebooked only opens its correction; the ledger still
-            // holds the original amount until that correction posts.
-            if (draft?.Status is ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked)
+            if (draft is not null)
             {
-                var all = await drafts.ListAsync(definition.Scope.FundProfileId, definition.Scope.LedgerBookId, ct,
+                var all = !RecurringJournalSettlement.IsCorrected(draft) ? [] : await drafts.ListAsync(definition.Scope.FundProfileId, definition.Scope.LedgerBookId, ct,
                     definition.Scope.TenantId, definition.Scope.CompanyId).ConfigureAwait(false);
-                if (CorrectionIsPosted(draft, all))
+                if (RecurringJournalSettlement.IsSettled(draft, all))
                     return;
-                throw new InvalidOperationException(
-                    $"The {previousDate:yyyy-MM-dd} occurrence was reversed or rebooked and its correction journal is not posted yet. This amount depends on it; post the correction first.");
+                if (RecurringJournalSettlement.IsCorrected(draft))
+                    throw new InvalidOperationException(
+                        $"The {previousDate:yyyy-MM-dd} occurrence was reversed or rebooked and its correction journal is not posted yet. This amount depends on it; post the correction first.");
             }
             status = draft is null ? "missing its retained draft" : $"a draft in status {draft.Status}";
         }
@@ -249,6 +248,43 @@ public sealed class RecurringJournalRunner(
         throw new InvalidOperationException(
             $"The {previousDate:yyyy-MM-dd} occurrence is {status}. This amount depends on what it posts; post or reject it first.");
     }
+
+    /// <summary>
+    /// A fee schedule that continues an ended one reads what the ended one posted, exactly as its own later runs do.
+    /// </summary>
+    private async Task RequireEarlierFeeScheduleSettledAsync(IRecurringJournalSession session,
+        RecurringScheduleDefinition definition, JournalTemplateCalculation calculation, DateOnly date, CancellationToken ct)
+    {
+        if (calculation.Kind is not (ManagementFeeAccrualCalculation.CalculationKind or PerformanceFeeAccrualCalculation.CalculationKind))
+            return;
+        foreach (var earlier in session.CurrentSchedules.Where(other => !Same(other.ScheduleId, definition.ScheduleId)
+                     && FundFeeScheduleService.SameBook(other.Scope, definition.Scope)
+                     && session.GetCurrentTemplate(other.Schedule.TemplateId).Template.Calculation?.Kind == calculation.Kind))
+        {
+            if (FundFeeScheduleService.LastRunBefore(earlier.Schedule.ToSchedule(), session.LastRunLimit(earlier), date) is { } last)
+                await RequirePreviousOccurrenceSettledAsync(session, earlier, last, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
+        JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
+        DateOnly windowStart, string periodId, CancellationToken ct)
+    {
+        var outcome = await CalculateAsync(calculation, new RecurringJournalCalculationContext(scope, schedule.ScheduleId, effectiveDate,
+            windowStart, new DateTimeOffset(effectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero), periodId,
+            schedule.Parameters, calculation.Inputs, evidence), ct).ConfigureAwait(false);
+        return outcome.Draft is { } draft
+            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary)
+            : new(0m, false, outcome.Summary);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindMonthlyFeeScheduleAsync(RecurringJournalScope scope, CancellationToken ct)
+        => monthlySchedules is null ? null
+            : (await monthlySchedules.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.IsEnabled
+                && item.Kind == AutomatedJournalScheduleKind.FeeAccrual && item.LedgerBookId == scope.LedgerBookId
+                && Same(item.TenantId, scope.TenantId) && Same(item.CompanyId, scope.CompanyId))?.ScheduleId;
 
     // Both calculations recognize bond coupon income. The governed lot-level calculation is
     // blocked while the same ledger scope still schedules the bridge accrual, so adopting it
@@ -274,14 +310,19 @@ public sealed class RecurringJournalRunner(
         RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
         FixedAssetDepreciationHistory? depreciationHistory, CancellationToken ct)
     {
-        if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
-            throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
         var definition = claim.ScheduleDefinition;
         var schedule = definition.Schedule.ToSchedule();
-        var context = new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
+        return await CalculateAsync(calculation, new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
             windowStart, new DateTimeOffset(claim.EffectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero),
             period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence)
-        { DepreciationHistory = depreciationHistory };
+        { DepreciationHistory = depreciationHistory }, ct).ConfigureAwait(false);
+    }
+
+    private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
+        RecurringJournalCalculationContext context, CancellationToken ct)
+    {
+        if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
+            throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
         RecurringJournalCalculationResult outcome;
         try
         {
@@ -403,7 +444,7 @@ public sealed class RecurringJournalRunner(
             if (draft?.Status is ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked)
             {
                 allDrafts ??= await drafts.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId).ConfigureAwait(false);
-                if (!CorrectionIsPosted(draft, allDrafts))
+                if (!RecurringJournalSettlement.CorrectionIsPosted(draft, allDrafts))
                     reasons.Add("This occurrence's journal was reversed or rebooked and the correction journal is not posted yet.");
             }
             rows.Add(new(item.OccurrenceKey, item.ScheduleDefinition.ScheduleId, item.ScheduleDefinition.Version,
@@ -458,27 +499,6 @@ public sealed class RecurringJournalRunner(
             IntercompanyAgreementVersion = line.IntercompanyAgreementId.HasValue || line.IntercompanyAgreementVersion.HasValue
                 ? line.IntercompanyAgreementVersion : schedule.IntercompanyAgreementVersion
         };
-    }
-
-    private static bool CorrectionIsPosted(ManualJournalEntryDraftDto corrected, IReadOnlyList<ManualJournalEntryDraftDto> all)
-    {
-        var current = corrected;
-        for (var depth = 0; depth < 16; depth++)
-        {
-            var id = current.JournalEntryId;
-            var next = current.Status == ManualJournalEntryStatusDto.Reversed
-                ? all.FirstOrDefault(item => item.ReversalOfJournalEntryId == id && item.Status != ManualJournalEntryStatusDto.Rejected)
-                : all.FirstOrDefault(item => item.RebookedFromJournalEntryId == id && item.Status != ManualJournalEntryStatusDto.Rejected);
-            if (next is null)
-                return false;
-            if (next.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked)
-                return true;
-            if (next.Status is not (ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked))
-                return false;
-            current = next;
-        }
-
-        return false;
     }
 
     private static AutomatedJournalScheduledRunResult Result(RecurringOccurrenceRecord claim, DateTimeOffset instant, string? reason)
