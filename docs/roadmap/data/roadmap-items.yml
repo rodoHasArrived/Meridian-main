@@ -2300,7 +2300,8 @@ items:
     priority: medium
     evidence_posture: in_progress
     status_note: Retained consolidation slices are bounded implementation; exact versioned policy, participating entities and acceptance requirements remain in the linked detail.
-    decision_ids: []
+    decision_ids:
+      - DEC-CONSOL-MAJORITY-001
     pr_references: []
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-CONSOL-001.md
     exit_criteria:
@@ -2321,6 +2322,10 @@ items:
     diagrams:
       - DIA-ASSURANCE-LOOP
     evidence:
+      - type: source
+        path: src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Consolidation/ConsolidationServiceTests.MajorityOwned.cs
       - type: document
         path: docs/domain/intercompany-consolidation.md
       - type: source
@@ -3702,7 +3707,7 @@ items:
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
+    status_note: "Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-ACCRUAL-001
     pr_references:
@@ -3893,7 +3898,7 @@ items:
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
+    status_note: "Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-FLOAT-001
     pr_references:
@@ -3959,7 +3964,7 @@ items:
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
+    status_note: "Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-FEE-001
     pr_references:
@@ -4018,7 +4023,7 @@ items:
     health: green
     priority: medium
     evidence_posture: complete
-    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
+    status_note: "Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-COMPOUND-001
     pr_references:
@@ -4072,7 +4077,7 @@ items:
     health: green
     priority: medium
     evidence_posture: complete
-    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
+    status_note: "Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-SCHEDULE-001
     pr_references:
@@ -4114,6 +4119,55 @@ items:
         path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-17
 
+  - id: W12-ICBOUND-001
+    title: Index floors and caps on floating intercompany loan interest
+    wave: W12
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: partial
+    status_note: "Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and a Windows WPF run are not yet recorded."
+    decision_ids:
+      - DEC-IC-FLOAT-002
+    pr_references: []
+    exit_criteria:
+      - A floating loan may declare an index floor and an index cap as exact annual fractions between -1 and 1 with the floor no higher than the cap; a fixed-rate loan cannot declare either, and retained revisions without them keep their exact review hashes.
+      - Each period's approved fixing is held inside the declared bounds before the declared spread is added; the pin retains the published fixing and the bounds applied, and the evidence guard refuses a slice whose rate differs from that formula.
+      - Windows with a bounded floating version compute under intercompany-accrual-v4; unbounded floating windows stay intercompany-accrual-v2 and fixed windows stay intercompany-accrual-v1 with unchanged evidence.
+      - Browser and WPF term editors declare and display the bounds, and accrual slices show them as exact decimal strings.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-APP
+      - SRC-UI-SERVICES
+      - SRC-WPF
+      - SRC-UI-DASHBOARD
+    diagrams:
+      - DIA-ASSURANCE-LOOP
+    evidence:
+      - type: source
+        path: src/Meridian.Contracts/FundStructure/IntercompanyAccrualDtos.cs
+      - type: source
+        path: src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs
+      - type: source
+        path: src/Meridian.Application/FundStructure/IntercompanyAgreementRules.StructuredTerms.cs
+      - type: source
+        path: src/Meridian.Contracts/Ledger/IntercompanyAccrualEvidenceDtos.cs
+      - type: test
+        path: tests/Meridian.FundStructure.Tests/IntercompanyFloatingAccrualPreviewTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Bounded.cs
+      - type: test
+        path: tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Structured.cs
+      - type: source
+        path: src/Meridian.Ui/dashboard/src/components/accounting/intercompany-structured-terms-editor.tsx
+      - type: source
+        path: src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml
+    last_reviewed: 2026-12-24
   - id: W12-EXTGL-001
     title: Governed external GL posting (QuickBooks Online)
     wave: W12
