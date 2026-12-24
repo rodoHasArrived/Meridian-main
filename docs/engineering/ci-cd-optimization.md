@@ -479,6 +479,11 @@ git print as "Binary files differ", which gitleaks skips. Findings stay redacted
 fingerprint in the log and job summary. The check name, events, draft rule, permissions and
 10-minute timeout are unchanged. The complete scan and the manual all-refs scan are unchanged.
 
+Gitleaks ignores the exit code of the git it starts, so a log cut short partway would pass. The
+scan therefore fails unless `git log` exited 0 and gitleaks read exactly the commits in the range
+that add or change a file. That count matched gitleaks for all 594 replayed pull requests, and
+killing git during a real scan now fails the check.
+
 **Checkout (-017).** The scan reads only its own commits, but the job downloaded 2.2 GB of history:
 median 75 s of an 83 s pull request job and 72 s of a 79 s push job (60 sampled runs each). The
 range scan now uses `filter: blob:none`. The complete scan must stay unfiltered, because its
@@ -505,12 +510,12 @@ There is no change to the Meridian CI critical path. **Measure** 30 pull request
 checkout and job medians, and that the summary's commit count is above zero for merge pushes.
 
 **Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. The
-complete scan does not pass `--text`, so it still skips binary-marked files; adding it needs a
-timing and false-positive measurement over all history first. Pushes superseded while pending are
-not scanned on `main`, but their pull requests now are. About 0.5 s per commit means a range near
-1,200 commits would reach the 10-minute timeout, which fails the check. Reading file contents
-without a token needs the repository to stay public, or the checkout to keep its credentials;
-otherwise the scan fails rather than passing.
+complete scan does not pass `--text` or check git's exit code, so it still skips binary-marked
+files and trusts a truncated log; changing it needs a timing and false-positive measurement over
+all history first. Pushes superseded while pending are not scanned on `main`, but their pull
+requests now are. About 0.5 s per commit means a range near 1,200 commits would reach the 10-minute
+timeout, which fails the check. Reading file contents without a token needs the repository to stay
+public, or the checkout to keep its credentials; otherwise the scan fails rather than passing.
 
 **Rollback.** Each change reverts independently. Revert the filter alone if a run reports git
 errors on valid history; keep the range scan.

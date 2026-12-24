@@ -230,8 +230,11 @@ args = dict(a.split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' 
 log = subprocess.run(['git', 'log', '-p', '-U0', *args['--log-opts'].split()], capture_output=True, text=True)
 open(os.environ['FAKE_LOG'], 'w').write(log.stdout + '\\n' + subprocess.run(
     'git config --get-all gc.auto; git config --get-all maintenance.auto', shell=True, capture_output=True, text=True).stdout)
-if log.returncode or log.stderr:
+if log.stderr:
     sys.exit(1)
+commits = subprocess.run(['git', 'rev-list', '--count', *(a for a in args['--log-opts'].split() if a not in (
+    '--no-renames', '--text'))], capture_output=True, text=True).stdout.strip()
+print(os.environ.get('FAKE_COUNT') or commits, 'commits scanned.', file=sys.stderr)
 found = '+LEAK' in log.stdout
 results = [{'ruleId': 'fixture', 'partialFingerprints': {'commitSha': 'c' * 40}, 'locations': [{'physicalLocation': {
     'artifactLocation': {'uri': 'a\\n::error::`x'}, 'region': {'startLine': 3}}}]}] if found else []
@@ -343,6 +346,33 @@ sys.exit(2 if found else 0)
         self.report.write_text('{"version":"2.1.0","runs":[{}]}', encoding='utf-8')
         with self.assertRaises(FileNotFoundError):
             self.scan(FAKE_NO_REPORT='1')
+
+    def test_a_scan_that_read_fewer_commits_than_the_range_fails(self):
+        with patch('sys.stderr', new_callable=io.StringIO) as output:
+            self.assertEqual(self.scan(FAKE_COUNT='14'), 1)
+        self.assertIn("read ['14'] commits, not 37", output.getvalue())
+        self.assertIn('Incomplete: gitleaks read', (self.out / 'summary.md').read_text(encoding='utf-8'))
+
+    def test_a_git_log_that_dies_partway_fails_even_when_gitleaks_reports_success(self):
+        # Gitleaks ignores git's exit code. The wrapper prints everything, then exits like a killed git.
+        tools = self.out / 'tools'
+        tools.mkdir()
+        wrapper = tools / 'git'
+        wrapper.write_text(f'#!/bin/sh\n"{shutil.which("git")}" "$@" || exit $?\n'
+                           'case " $* " in *" log -p "*) exit 137 ;; esac\n', encoding='utf-8')
+        wrapper.chmod(0o755)
+        with patch('sys.stderr', new_callable=io.StringIO) as output:
+            self.assertEqual(self.scan(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"), 1)
+        self.assertIn("git log did not finish (exit codes: ['137'])", output.getvalue())
+
+    def test_commits_without_readable_content_do_not_fail_the_count(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.git('commit', '-q', '--allow-empty', '-m', 'empty')
+        self.git('rm', '-q', 'first.txt')
+        self.git('commit', '-q', '-m', 'delete only')
+        self.commit('kept.txt', 'KEPT_MARKER')
+        # Real gitleaks reports 1 for this range: it does not count empty or delete-only commits.
+        self.assertEqual(self.scan(base=base, head=self.git('rev-parse', 'HEAD'), FAKE_COUNT='1'), 0)
 
     def test_shallow_history_is_refused(self):
         with patch.object(SCANNER.subprocess, 'check_output', return_value='true'), \

@@ -32,7 +32,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
+import tempfile
 
 # Each pass is (name, gitleaks --log-opts without the commit). Every pass is required evidence.
 PASSES = (
@@ -124,6 +127,48 @@ def scan(binary: str, commit: str, report: Path) -> int:
     return 0
 
 
+# Gitleaks ignores the exit code of the git it starts, so a log that dies partway passes as a clean
+# scan. This stands in front of git on PATH and records how each `git log` ended.
+GIT_RECORDER = """#!/bin/sh
+"$MERIDIAN_REAL_GIT" "$@"
+code=$?
+case " $* " in *" log "*) echo "$code" >> "$MERIDIAN_GIT_LOG_EXITS" ;; esac
+exit "$code"
+"""
+
+
+def _run_complete_range_scan(binary: str, revisions: str, report: Path) -> tuple[int, str | None]:
+    """Return the gitleaks exit code and, if it did not read the whole range, the reason."""
+    # Commits that add or change a file. Gitleaks counts exactly these; it has nothing to read in
+    # an empty or delete-only commit. NUL cannot occur in a printed path.
+    expected = subprocess.check_output(
+        ['git', 'log', '--format=%x00', '--name-only', '--diff-filter=d', *RANGE_LOG_OPTS.split(), revisions],
+        env=_git_environment()).count(b'\0')
+    real_git = shutil.which('git')
+    if real_git is None:
+        raise FileNotFoundError('git is required.')
+    report.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as directory:
+        recorder, exits = Path(directory, 'git'), Path(directory, 'log-exits')
+        recorder.write_text(GIT_RECORDER, encoding='utf-8')
+        recorder.chmod(0o755)
+        environment = _git_environment() | {
+            'PATH': f"{directory}{os.pathsep}{os.environ.get('PATH', '')}",
+            'MERIDIAN_REAL_GIT': real_git, 'MERIDIAN_GIT_LOG_EXITS': str(exits)}
+        result = subprocess.run(
+            [binary, 'git', '--redact', '--no-color', '--config', '.gitleaks.toml', '--exit-code=2',
+             '--report-format=sarif', f'--report-path={report}', f'--log-opts={RANGE_LOG_OPTS} {revisions}', '.'],
+            check=False, env=environment, stderr=subprocess.PIPE, text=True, errors='replace')
+        codes = exits.read_text(encoding='utf-8').split() if exits.exists() else []
+    print(result.stderr, end='', file=sys.stderr)
+    if not codes or any(code != '0' for code in codes):
+        return result.returncode, f'git log did not finish (exit codes: {codes or "none recorded"})'
+    counts = re.findall(r'\b(\d+) commits scanned', result.stderr)
+    if counts != [str(expected)]:
+        return result.returncode, f'gitleaks read {counts or "an unknown number of"} commits, not {expected}'
+    return result.returncode, None
+
+
 def _describe_findings(report: Path) -> list[str]:
     """Name each redacted finding by its .gitleaksignore fingerprint (commit:file:rule:line)."""
     if not report.exists():
@@ -153,7 +198,10 @@ def scan_range(binary: str, base: str, head: str, report: Path) -> int:
     count = int(subprocess.check_output(['git', 'rev-list', '--count', '--full-history', '--no-merges', revisions],
                                         text=True).strip())
     report.parent.mkdir(parents=True, exist_ok=True)
-    code = _scan_pass(binary, revisions, RANGE_LOG_OPTS, report)
+    code, incomplete = _run_complete_range_scan(binary, revisions, report)
+    if incomplete:
+        print(f'Incomplete secret scan: {incomplete}', file=sys.stderr)
+        code = code or 1
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if code:
         findings = _describe_findings(report)
@@ -162,6 +210,8 @@ def scan_range(binary: str, base: str, head: str, report: Path) -> int:
         if summary:
             with open(summary, 'a', encoding='utf-8') as output:
                 output.write(f'### Secret Scan\n\nThe scan of `{revisions}` failed (exit code {code}).\n\n')
+                if incomplete:
+                    output.write(f'Incomplete: {incomplete}.\n\n')
                 output.writelines(f'- `{finding}`\n' for finding in findings)
         return code
     evidence = _load_evidence(report)
