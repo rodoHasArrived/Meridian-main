@@ -230,7 +230,7 @@ public sealed partial class PlaidWorkstationServiceTests
         await fixture.Repository.RecordTransferAsync(latest with { ClientIdDigest = null });
 
         await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*which Plaid credentials sent it*stays blocked*approve a new payment*");
+            .WithMessage("*which Plaid credentials sent it*stays blocked*dashboard of the account whose credentials sent it*Only if you are sure*approve a new payment*");
 
         (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.BlocksFurtherTransfers.Should().BeTrue();
         // Finding the transfer needs no such proof, because it keeps the payment blocked.

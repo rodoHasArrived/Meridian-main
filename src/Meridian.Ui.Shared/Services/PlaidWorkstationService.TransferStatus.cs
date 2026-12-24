@@ -267,7 +267,8 @@ public sealed partial class PlaidWorkstationService
         return missing is null
             ? null
             : $"The record of this transfer lacks {missing}, so Plaid cannot confirm that it was not created and the payment stays blocked. " +
-              "Look the transfer up in the Plaid dashboard. If it is not there, approve a new payment to send the money.";
+              "Look the transfer up in the Plaid dashboard of the account whose credentials sent it; another account does not show it. " +
+              "Only if you are sure it is not there, approve a new payment to send the money.";
     }
 
     private async Task EnsurePaymentIsAccessibleAsync(Guid pendingPaymentId, Guid entityId, PlaidTransferCaller? caller, CancellationToken ct)
