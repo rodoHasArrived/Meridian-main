@@ -55,8 +55,6 @@ public sealed class FundFeeScheduleService(
     public const string FundExpense = "fund-expense-accrual";
     public const string AccrueFromInput = "accrueFrom";
     private const string ExpenseIdInput = "expenseId";
-    private const string HighWaterMarkDateTerm = "highWaterMarkDate";
-    private const string OpeningBalanceDateTerm = "openingBalanceDate";
     private const int FutureRuns = 12;
     private const int MaximumRuns = 240;
 
@@ -288,7 +286,7 @@ public sealed class FundFeeScheduleService(
             }
 
             if (index == 0 && start is { } first)
-                (measurable, coveredThrough) = RequireContinuation(kind, first, date, history.Others, warnings);
+                (measurable, coveredThrough) = RequireContinuation(kind, first, date, input.HighWaterMarkDate, history.Others, warnings);
             // The runner measures the ledger once the run date has ended and any earlier schedule's last run is
             // posted; until then a posting can still change the amount.
             var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today && measurable ? "Exact" : "Estimate";
@@ -307,8 +305,8 @@ public sealed class FundFeeScheduleService(
             }
 
             if (amount is { Reduces: true })
-                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee booked after the high-water mark date. "
-                    + "If that fee was crystallized, enter the close it was crystallized at as the mark date, and net assets after the fee as the mark.");
+                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee booked since the high-water mark date. "
+                    + "If that fee was crystallized under earlier terms, enter the mark it set and its date instead.");
             rows.Add(new(date, start, amount?.Amount, amount?.Reduces ?? false, certainty, amount?.Basis, blocker, periodMissing));
         }
 
@@ -321,7 +319,8 @@ public sealed class FundFeeScheduleService(
 
     /// <param name="LastRun">Its real last run date, or null while it has no end.</param>
     /// <param name="WaitsFor">Its run the new schedule's first run waits for, or null when the ledger already holds everything it needs.</param>
-    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, DateOnly? WaitsFor);
+    /// <param name="Crystallizes">Whether its posted performance fees move the high-water mark.</param>
+    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, DateOnly? WaitsFor, bool Crystallizes);
 
     private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<DateOnly> SettledCrystallizations);
 
@@ -330,10 +329,12 @@ public sealed class FundFeeScheduleService(
     /// Settled is false while the balance the first run is measured from still misses an earlier schedule's journal;
     /// CoveredThrough is the last day an earlier schedule charges, or null when none does.
     /// </summary>
-    private static (bool Settled, DateOnly? CoveredThrough) RequireContinuation(string kind, DateOnly start, DateOnly firstRun, IReadOnlyList<Earlier> others, List<string> warnings)
+    private static (bool Settled, DateOnly? CoveredThrough) RequireContinuation(string kind, DateOnly start, DateOnly firstRun, DateOnly? markDate,
+        IReadOnlyList<Earlier> others, List<string> warnings)
     {
         DateOnly? covered = null, waitsFor = null;
-        foreach (var (otherFirstRun, lastRun, unsettled) in others)
+        var crystallized = false;
+        foreach (var (otherFirstRun, lastRun, unsettled, crystallizes) in others)
         {
             if (lastRun is not { } last)
                 throw new ArgumentException($"This book already has this fee scheduled from {otherFirstRun:yyyy-MM-dd} with no last run. End that schedule first.");
@@ -343,7 +344,8 @@ public sealed class FundFeeScheduleService(
                 throw new ArgumentException(kind == PerformanceFee
                     ? $"An earlier schedule already covers this fee through {last:yyyy-MM-dd}. Choose a later first run."
                     : $"The first run would accrue from {start:yyyy-MM-dd}, but an earlier schedule already covers this fee through {last:yyyy-MM-dd}. Accrue from {last.AddDays(1):yyyy-MM-dd} or later.");
-            covered = covered > last ? covered : last;
+            if (covered is null || last > covered)
+                (covered, crystallized) = (last, crystallizes);
             waitsFor ??= unsettled;
         }
 
@@ -351,9 +353,13 @@ public sealed class FundFeeScheduleService(
             return (true, null);
         if (kind != FundExpense && waitsFor is { } awaited)
             warnings.Add($"The first run waits until the earlier schedule's {awaited:yyyy-MM-dd} run is posted, because it is measured from that balance.");
-        if (kind == PerformanceFee)
-            warnings.Add("Performance fee booked after the high-water mark date is deducted from the first run, paid or not. Fee booked by that date is not. "
-                + "Keep the earlier mark and its date unless you enter the close and net assets of a crystallization.");
+        if (kind == PerformanceFee && !crystallized)
+            warnings.Add((markDate < through
+                ? $"Performance fee booked after the high-water mark date, {markDate:yyyy-MM-dd}, is deducted from the first run, so it is not charged twice."
+                : $"The earlier schedule did not crystallize its fee, so measuring from {markDate:yyyy-MM-dd} can charge the same performance again.")
+                + " Keep the earlier schedule's mark and date unless its fee was crystallized another way; then enter the mark that set and its date.");
+        else if (kind == PerformanceFee && markDate < through)
+            warnings.Add($"The earlier schedule crystallizes, so the first run measures from the mark its last posted fee set. A different mark counts only with a date on or after {through:yyyy-MM-dd}.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
         return (waitsFor is null, through);
@@ -386,15 +392,15 @@ public sealed class FundFeeScheduleService(
             case PerformanceFee:
                 terms["performanceFeeRate"] = Rate(input.RatePercent);
                 terms["highWaterMark"] = input.HighWaterMark is >= 0m and var mark ? mark : throw new ArgumentException("Enter the high-water mark as zero or more.");
-                var markDate = input.HighWaterMarkDate ?? throw new ArgumentException("Enter the date of the high-water mark: the close it was measured at.");
-                if (markDate >= input.FirstRunOn)
-                    throw new ArgumentException("The date of the high-water mark must be before the first run.");
-                terms[HighWaterMarkDateTerm] = DateTerm(markDate);
+                terms["highWaterMarkDate"] = PerformanceFeeBasis.ToDateTerm(input.HighWaterMarkDate
+                    ?? throw new ArgumentException("Enter the date the high-water mark was measured at."));
+                if (input.HighWaterMarkDate >= input.FirstRunOn)
+                    throw new ArgumentException("The high-water mark date must be before the first run.");
                 if (input.OpeningBalanceDate is { } opened)
                 {
-                    if (opened < markDate || opened >= input.FirstRunOn)
-                        throw new ArgumentException("The opening balance date must be on or after the date of the high-water mark and before the first run.");
-                    terms[OpeningBalanceDateTerm] = DateTerm(opened);
+                    if (opened < input.HighWaterMarkDate || opened >= input.FirstRunOn)
+                        throw new ArgumentException("The opening balance date must be on or after the high-water mark date and before the first run.");
+                    terms["openingBalanceDate"] = PerformanceFeeBasis.ToDateTerm(opened);
                 }
 
                 terms["hurdleAmount"] = input.HurdleAmount is >= 0m and var hurdle ? hurdle : throw new ArgumentException("Enter the hurdle amount as zero or more.");
@@ -460,14 +466,6 @@ public sealed class FundFeeScheduleService(
         RecurringJournalCadence.Annually => 12,
         _ => 1
     };
-
-    /// <summary>Schedule terms are numbers, so a date is written as yyyyMMdd.</summary>
-    private static decimal DateTerm(DateOnly date) => date.Year * 10_000 + date.Month * 100 + date.Day;
-
-    /// <summary>The date a term states, or null when it states none; the page must show a schedule whose runs would refuse the term.</summary>
-    private static DateOnly? ReadDateTerm(decimal? term)
-        => term is { } value && DateOnly.TryParseExact(value.ToString("0.############", CultureInfo.InvariantCulture), "yyyyMMdd",
-            CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
     private static decimal Rate(decimal? percent) => percent is > 0m and <= 100m and var value ? value / 100m
         : throw new ArgumentException("Enter the rate as a percentage above 0 and at most 100.");
@@ -562,7 +560,7 @@ public sealed class FundFeeScheduleService(
             var waitsFor = performance
                 ? (await PerformanceFeeScheduleHistory.FindUnsettledRunAsync(session, drafts, item, firstRun, ct).ConfigureAwait(false))?.Date
                 : await IsSettledAsync(session, item, last, ct).ConfigureAwait(false) ? null : last;
-            found.Add(new(item.Schedule.AnchorDate, last, waitsFor));
+            found.Add(new(item.Schedule.AnchorDate, last, waitsFor, item.Schedule.Parameters.GetValueOrDefault("crystallize") == 1m));
         }
 
         return new(found, performance ? PerformanceFeeScheduleHistory.SettledCrystallizations(session, prepared.Scope, firstRun) : []);
@@ -592,11 +590,13 @@ public sealed class FundFeeScheduleService(
         var calculation = session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation!;
         var stop = session.GetStop(item.ScheduleId);
         decimal? Term(string name) => item.Schedule.Parameters.TryGetValue(name, out var value) ? value : null;
+        DateOnly? DateOf(string name) => Term(name) is { } date ? PerformanceFeeBasis.ReadDateTerm(date) : null;
         DateOnly? accrueFrom = DateOnly.TryParseExact(calculation.Inputs.GetValueOrDefault(AccrueFromInput), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ? from : null;
         return new(item.ScheduleId, item.Version, calculation.Kind, item.Scope.EntityId, item.Schedule.Cadence.ToString(), item.Schedule.MonthEnd, item.Schedule.AnchorDate,
             ActualLastRun(session, item), accrueFrom,
             new(Term(calculation.Kind == PerformanceFee ? "performanceFeeRate" : "annualRate") * 100m, Term("yearBasisDays"), Term("highWaterMark"),
-                ReadDateTerm(Term(HighWaterMarkDateTerm)), ReadDateTerm(Term(OpeningBalanceDateTerm)), Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)),
+                Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput),
+                DateOf("highWaterMarkDate"), DateOf("openingBalanceDate")),
             item.Schedule.CreatedBy, item.Schedule.CreatedAtUtc, stop?.Actor, stop?.ActivatedAtUtc, stop?.Reason);
     }
 

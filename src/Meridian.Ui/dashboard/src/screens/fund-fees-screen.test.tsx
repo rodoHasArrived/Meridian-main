@@ -124,7 +124,7 @@ describe("FundFeesScreen", () => {
     change("First run (a month end)", "2026-10-31");
     fillEvidence();
     expect(screen.getByRole("button", { name: "Preview runs" })).toBeDisabled();
-    expect(screen.getByLabelText("High-water mark date")).toHaveAccessibleDescription(/The close the mark was measured at/);
+    expect(screen.getByLabelText("High-water mark date")).toHaveAccessibleDescription(/The day the mark was measured, at its close/);
     change("High-water mark date", "2025-12-31");
     change("Opening balance date (optional)", "2026-01-01");
     click("Preview runs");

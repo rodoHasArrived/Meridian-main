@@ -20,7 +20,7 @@ import { FailureBanner } from "@/screens/ledger-book-picker";
 
 const KIND_HELP: Record<FundFeeKind, string> = {
   "management-fee-accrual": "Charged on net assets at the close of the day before each run's first accrual day.",
-  "performance-fee-accrual": "Accrued to its total on performance above the high-water mark and hurdle. Subscriptions and redemptions are left out. Each run drafts only the change, and takes back fee after a loss.",
+  "performance-fee-accrual": "Accrued to its total above the high-water mark and hurdle. Each run drafts only the change, and takes back fee that is not crystallized after a loss. Money paid in or out never changes it.",
   "fund-expense-accrual": "An annual amount spread evenly by day."
 };
 
@@ -116,7 +116,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {expense ? text("expenseId", "Expense name", "Such as audit or administration. Each name has its own schedule.") : text("ratePercent", performance ? "Performance fee rate (%)" : "Annual rate (%)")}
           {expense ? text("annualAmount", `Annual amount (${book.currency})`) : null}
           {performance ? text("highWaterMark", `High-water mark (${book.currency})`, "The fund's total net assets to beat, not a price per unit.") : null}
-          {performance ? text("highWaterMarkDate", "High-water mark date", "The close the mark was measured at. It must be before the first run.", "date") : null}
+          {performance ? text("highWaterMarkDate", "High-water mark date", "The day the mark was measured, at its close. Net assets already above the mark are charged too.", "date") : null}
           {performance ? text("openingBalanceDate", "Opening balance date (optional)", "Enter the day this book's opening balance is posted, only when the mark was measured before then.", "date") : null}
           {performance ? text("hurdleAmount", `Hurdle amount (${book.currency})`, "Enter 0 when the agreement has none.") : null}
           {performance ? null : (
@@ -138,7 +138,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {text("endsOn", "Last run (optional)", "Leave empty to continue. You can end it later.", "date")}
           {text("fundAccountId", "Fund account id (optional)", "Needed only when an account or sleeve owns the book.")}
         </div>
-        {performance ? <Checkbox checked={form.crystallize} disabled={busy !== null} onCheckedChange={(crystallize) => change({ crystallize })} label="Crystallize on each run: the fee becomes final, and net assets after it become the next high-water mark." /> : null}
+        {performance ? <Checkbox checked={form.crystallize} disabled={busy !== null} onCheckedChange={(crystallize) => change({ crystallize })} label="Crystallize: each posted fee sets the next high-water mark, and later runs measure from it." /> : null}
         <RetainedEvidenceFields value={evidence} onChange={(value) => { withdraw(); setEvidence(value); }} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" type="submit" busy={busy === "preview"} busyLabel="Calculating…" disabled={busy !== null || problem !== null} disabledReason={problem ?? "Another action is running."}>Preview runs</Button>

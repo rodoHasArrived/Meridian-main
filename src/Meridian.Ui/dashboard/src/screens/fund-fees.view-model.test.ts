@@ -19,12 +19,12 @@ describe("fund fee decisions", () => {
     expect(feeFormProblem({ ...management, accrueFrom: "2026-11-01" })).toMatch(/first accrual day/);
     const performance: FeeForm = { ...management, kind: "performance-fee-accrual", yearBasisDays: "" };
     expect(feeFormProblem(performance)).toMatch(/high-water mark/);
-    expect(feeFormProblem({ ...performance, highWaterMark: "10000000" })).toMatch(/hurdle/);
-    const marked = { ...performance, highWaterMark: "10000000", hurdleAmount: "0" };
-    expect(feeFormProblem(marked)).toMatch(/date of the high-water mark: the close it was measured at/);
-    expect(feeFormProblem({ ...marked, highWaterMarkDate: "2026-10-31" })).toMatch(/before the first run/);
-    const dated = { ...marked, highWaterMarkDate: "2026-09-30" };
-    expect(feeFormProblem(dated)).toBeNull();
+    expect(feeFormProblem({ ...performance, highWaterMark: "10000000" })).toMatch(/date the high-water mark was measured/);
+    const marked = { ...performance, highWaterMark: "10000000", highWaterMarkDate: "2026-09-30" };
+    expect(feeFormProblem(marked)).toMatch(/hurdle/);
+    expect(feeFormProblem({ ...marked, hurdleAmount: "0" })).toBeNull();
+    expect(feeFormProblem({ ...marked, hurdleAmount: "0", highWaterMarkDate: "2026-10-31" })).toMatch(/before the first run/);
+    const dated = { ...marked, hurdleAmount: "0" };
     for (const openingBalanceDate of ["2026-09-29", "2026-10-31"]) expect(feeFormProblem({ ...dated, openingBalanceDate })).toMatch(/opening balance date/);
     expect(feeFormProblem({ ...dated, openingBalanceDate: "2026-10-01" })).toBeNull();
     expect(feeFormProblem({ ...management, kind: "fund-expense-accrual" })).toMatch(/Name the expense/);
@@ -32,10 +32,10 @@ describe("fund fee decisions", () => {
   });
 
   it("sends the rate as the percentage entered and drops terms the kind does not use", () => {
-    const input = buildFeeInput({ ...management, highWaterMark: "5", highWaterMarkDate: "2025-12-31", openingBalanceDate: "2026-01-01", crystallize: true, expenseId: "old", annualAmount: "9" }, { fundProfileId: "fund", ledgerBookId: "book" }, { evidenceId: "ima" });
+    const input = buildFeeInput({ ...management, highWaterMark: "5", highWaterMarkDate: "2026-09-30", openingBalanceDate: "2026-10-01", crystallize: true, expenseId: "old", annualAmount: "9" }, { fundProfileId: "fund", ledgerBookId: "book" }, { evidenceId: "ima" });
     expect(input).toMatchObject({ ratePercent: 1.35, yearBasisDays: 365, highWaterMark: null, highWaterMarkDate: null, openingBalanceDate: null, crystallize: false, expenseId: null, annualAmount: null, evidence: [{ evidenceId: "ima" }] });
-    expect(buildFeeInput({ ...management, kind: "performance-fee-accrual", highWaterMark: "5", highWaterMarkDate: "2025-12-31", hurdleAmount: "0", accrueFrom: "2026-10-05" }, { fundProfileId: "f", ledgerBookId: "b" }, {}))
-      .toMatchObject({ accrueFrom: null, yearBasisDays: null, highWaterMark: 5, highWaterMarkDate: "2025-12-31", openingBalanceDate: null, hurdleAmount: 0 });
+    expect(buildFeeInput({ ...management, kind: "performance-fee-accrual", highWaterMark: "5", highWaterMarkDate: "2026-09-30", hurdleAmount: "0", accrueFrom: "2026-10-05" }, { fundProfileId: "f", ledgerBookId: "b" }, {}))
+      .toMatchObject({ accrueFrom: null, yearBasisDays: null, highWaterMark: 5, highWaterMarkDate: "2026-09-30", openingBalanceDate: null, hurdleAmount: 0 });
   });
 
   it("offers an end only from the latest run that has a journal, on month ends", () => {
@@ -77,8 +77,8 @@ describe("fund fee decisions", () => {
     expect(signedAmount({ amount: 100, reduces: true }, "USD")).toMatch(/^[-−(]/);
     expect(termsText(feeSchedule(), "USD")).toBe("2% a year of opening net assets, 365-day year");
     const performance = feeSchedule({ kind: "performance-fee-accrual", terms: { ...performanceTerms, crystallize: true } });
-    expect(termsText(performance, "USD")).toMatch(/^20% above a high-water mark of \$10,000,000\.00 at the close of 2025-12-31 and a hurdle of \$0\.00, books opened 2026-01-01, crystallized on each run$/);
-    expect(termsText({ ...performance, terms: { ...performanceTerms, highWaterMarkDate: null, openingBalanceDate: null } }, "USD")).toMatch(/date not stated, so its runs are blocked/);
+    expect(termsText(performance, "USD")).toMatch(/^20% above a high-water mark of \$10,000,000\.00 at 2025-12-31 and a hurdle of \$0\.00, books opened 2026-01-01, crystallized$/);
+    expect(termsText({ ...performance, terms: { ...performanceTerms, highWaterMarkDate: null, openingBalanceDate: null } }, "USD")).toMatch(/with no date/);
     expect(scheduleText(feeSchedule({ lastRunOn: "2026-10-30" }))).toBe("Ended before any run");
     expect(hasEnded(feeSchedule({ lastRunOn: "2026-12-31" }), "2026-12-24")).toBe(false);
     expect(hasEnded(feeSchedule({ lastRunOn: "2026-12-31", endedBy: "controller" }), "2026-12-24")).toBe(false);

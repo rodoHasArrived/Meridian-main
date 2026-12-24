@@ -14,18 +14,18 @@ public sealed record FundFeeWorkbenchDto(
     IReadOnlyList<FundFeeRunDto> Runs);
 
 /// <summary>The terms a schedule was retained with. Rates are percentages; only the terms its kind uses are present.</summary>
-/// <param name="HighWaterMarkDate">The close the high-water mark was measured at. Null on a performance fee means the schedule never stated it, so its runs are blocked.</param>
+/// <param name="HighWaterMarkDate">The close the high-water mark was measured at; null when the schedule states none, and then it cannot run.</param>
 /// <param name="OpeningBalanceDate">The day the book's opening balance is posted, when the mark was measured before the books start.</param>
 public sealed record FundFeeTermsDto(
     decimal? RatePercent,
     decimal? YearBasisDays,
     decimal? HighWaterMark,
-    DateOnly? HighWaterMarkDate,
-    DateOnly? OpeningBalanceDate,
     decimal? HurdleAmount,
     bool Crystallize,
     decimal? AnnualAmount,
-    string? ExpenseId);
+    string? ExpenseId,
+    DateOnly? HighWaterMarkDate = null,
+    DateOnly? OpeningBalanceDate = null);
 
 /// <param name="Kind">The posting calculation: management-fee-accrual, performance-fee-accrual or fund-expense-accrual.</param>
 /// <param name="MonthEnd">Runs fall on month ends. False only for schedules created through the general recurring-journal API.</param>

@@ -69,12 +69,18 @@ public static class PerformanceFeeBasis
     /// <summary>Parses a <c>yyyyMMdd</c> schedule term such as 20251231.</summary>
     public static DateOnly ParseDateTerm(decimal value, string name)
     {
-        if (value != decimal.Truncate(value) || value is < 19000101m or > 99991231m
-            || !DateOnly.TryParseExact(value.ToString("0", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var date))
-            throw new InvalidOperationException($"The schedule term '{name}' must be a date written as yyyyMMdd, such as 20251231.");
-        return date;
+        return ReadDateTerm(value)
+            ?? throw new InvalidOperationException($"The schedule term '{name}' must be a date written as yyyyMMdd, such as 20251231.");
     }
+
+    /// <summary>Reads a <c>yyyyMMdd</c> schedule term, or null when the value is not a date.</summary>
+    public static DateOnly? ReadDateTerm(decimal value) =>
+        value == decimal.Truncate(value) && value is >= 19000101m and <= 99991231m
+            && DateOnly.TryParseExact(value.ToString("0", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date) ? date : null;
+
+    /// <summary>Writes a date as the <c>yyyyMMdd</c> schedule term <see cref="ParseDateTerm"/> reads.</summary>
+    public static decimal ToDateTerm(DateOnly date) => date.Year * 10_000 + date.Month * 100 + date.Day;
 
     /// <summary>
     /// The mark in force for a measurement on <paramref name="asOf"/>: set by the latest

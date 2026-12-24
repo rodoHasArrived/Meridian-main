@@ -48,9 +48,11 @@ export function feeFormProblem(form: FeeForm): string | null {
   } else if (!RATE.test(form.ratePercent) || Number(form.ratePercent) <= 0 || Number(form.ratePercent) > 100) return "Enter the rate as a percentage above 0, such as 2 for 2%.";
   if (form.kind === "performance-fee-accrual") {
     if (!MONEY.test(form.highWaterMark)) return "Enter the high-water mark with at most two decimals and no separators, or 0.";
+    if (!form.highWaterMarkDate) return "Enter the date the high-water mark was measured at.";
     if (!MONEY.test(form.hurdleAmount)) return "Enter the hurdle amount with at most two decimals and no separators, or 0.";
   } else if (!form.yearBasisDays) return "Choose the year basis stated in the agreement.";
   if (!isMonthEnd(form.firstRunOn)) return "Enter the first run as the last day of a month.";
+  if (form.kind === "performance-fee-accrual" && form.highWaterMarkDate >= form.firstRunOn) return "The high-water mark date must be before the first run.";
   if (form.endsOn && (!isMonthEnd(form.endsOn) || form.endsOn < form.firstRunOn)) return "The last run must be a month end on or after the first.";
   if (form.endsOn && monthsBetween(form.firstRunOn, form.endsOn) % MONTHS[form.cadence] !== 0) return "The last run must be one of the schedule's own run dates.";
   if (form.kind === "performance-fee-accrual") {
@@ -136,9 +138,8 @@ export function termsText(schedule: FundFeeSchedule, currency: string): string {
   if (schedule.kind === "fund-expense-accrual") return `${money(terms.annualAmount)} a year, ${basis}`;
   const rate = terms.ratePercent === null ? "Rate not stated" : `${terms.ratePercent}%`;
   if (schedule.kind === "management-fee-accrual") return `${rate} a year of opening net assets, ${basis}`;
-  const measured = terms.highWaterMarkDate ? ` at the close of ${terms.highWaterMarkDate}` : " (date not stated, so its runs are blocked)";
   const opened = terms.openingBalanceDate ? `, books opened ${terms.openingBalanceDate}` : "";
-  return `${rate} above a high-water mark of ${money(terms.highWaterMark)}${measured} and a hurdle of ${money(terms.hurdleAmount)}${opened}${terms.crystallize ? ", crystallized on each run" : ""}`;
+  return `${rate} above a high-water mark of ${money(terms.highWaterMark)} ${terms.highWaterMarkDate ? `at ${terms.highWaterMarkDate}` : "with no date"} and a hurdle of ${money(terms.hurdleAmount)}${opened}${terms.crystallize ? ", crystallized" : ""}`;
 }
 
 export function scheduleText(schedule: FundFeeSchedule): string {

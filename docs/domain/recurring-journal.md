@@ -101,9 +101,9 @@ Rules that keep an amount from being drafted twice:
 - **Calculated once.** A retained draft is never recalculated. An occurrence that correctly has
   nothing to post is recorded as `NoDraftRequired` with its reason and is not retried.
 - **Performance fee is cumulative.** The fee above the high-water mark and hurdle is compared with
-  the performance fee expense booked since the mark, and only the difference is drafted (a reversal when it
-  has fallen). Whether the fee was paid does not matter. A crystallization moves the mark by itself, so the
-  schedule can continue unchanged.
+  the performance fee booked since the mark date, and only the difference is drafted (a reversal when it
+  has fallen). Whether the fee was paid does not matter. A crystallization moves the mark by itself. To move
+  the mark by hand, end the schedule and continue with the new mark and its date.
 - **FX revaluation covers monetary accounts.** That is accounts with no symbol and
   currency-scoped cash accounts such as `Cash (EUR)`. Accounts with an instrument symbol are
   excluded because they can include book-currency fair-value marks. Carrying value combines the

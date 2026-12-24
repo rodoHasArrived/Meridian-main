@@ -13,8 +13,9 @@ export interface FundFeeTerms {
   ratePercent: number | null;
   yearBasisDays: number | null;
   highWaterMark: number | null;
-  /** The close the mark was measured at. A performance fee that never stated it has its runs blocked. */
+  /** The close the mark was measured at. */
   highWaterMarkDate: string | null;
+  /** The day the opening balance is posted, when the mark was measured before the books start. */
   openingBalanceDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
@@ -79,7 +80,9 @@ export interface FundFeeScheduleInput extends FundFeeBookScope {
   ratePercent: number | null;
   yearBasisDays: number | null;
   highWaterMark: number | null;
+  /** The close the mark was measured at. */
   highWaterMarkDate: string | null;
+  /** The day the opening balance is posted, when the mark was measured before the books start. */
   openingBalanceDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
