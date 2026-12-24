@@ -495,12 +495,8 @@ enum DataClassification
 The host JSONL writer and the guarded `RetentionEnforcement` maintenance task use
 `MarketDataRetentionSweep`. The writer checks configured age and then capacity every 15 seconds,
 waiting for a sweep to finish before starting another. The schedule covers age. The preview
-reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl`,
-`.jsonl.gz` and Parquet day (`.parquet`) partitions beneath the data root are in scope. A Parquet
-day file is identified by checking its `{symbol}_{type}[_vN]_{yyyyMMdd}` name against the JSONL
-partition the layout would write in the same directory, and covers that one day. The Parquet sink
-holds the file's writer lock shared while it rewrites a day file, and the sweep takes it
-exclusively before deleting, as for JSONL. Hourly `.parquet-part` files stay out of scope. Both paths exclude known financial
+reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl` and
+`.jsonl.gz` partitions beneath the data root are in scope. Both paths exclude known financial
 directories, system folders, and links. The discovery scan can omit inaccessible directories.
 A mixed historical layout can require manual review. Treat an unknown extension as outside
 the measured population, including legacy `.jsonl.gzip`.
@@ -550,7 +546,7 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   An unreadable manifest or active seal with a different naming convention or date partition
   blocks disposal. Matching IDs from partial scans remain visible. A missing register with no
   other evidence of its prior existence is indistinguishable from first use.
-- **Capacity.** `MaxTotalBytes` measures JSONL and Parquet day-file lengths plus checksum sidecars. Held files count
+- **Capacity.** `MaxTotalBytes` measures file lengths plus checksum sidecars. Held files count
   toward the limit. The writer considers the oldest eligible, unlocked files first and plans
   one batch. A busy file, changed plan or blocked dependency can leave storage over budget.
   The preview's `capacity` reports observed, protected and excess bytes plus the minimum excess
