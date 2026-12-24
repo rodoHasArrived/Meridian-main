@@ -60,9 +60,8 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         : this(options, clock, logger, async (target, operationId, ct) =>
         {
             using var scope = scopes.CreateScope();
-            var now = clock.GetUtcNow().ToUniversalTime();
             return await RunTargetAsync(scope.ServiceProvider, target, operationId, ct,
-                canRetryToday: now.AddMinutes(options.RetryMinutes).UtcDateTime.Date == now.UtcDateTime.Date, logger: logger);
+                canRetryToday: CanRetryToday(clock.GetUtcNow(), options.RetryMinutes), logger: logger);
         }, async (now, ct) =>
         {
             using var scope = scopes.CreateScope();
@@ -92,6 +91,13 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         _run = run;
         _runPaper = runPaper;
     }
+
+    /// <summary>
+    /// Whether another attempt will still run this UTC day. The timer ticks once a minute and a tick can
+    /// arrive just before the retry is due, so a retry due in the last two minutes may never run.
+    /// </summary>
+    internal static bool CanRetryToday(DateTimeOffset now, int retryMinutes)
+        => now.UtcDateTime.AddMinutes(retryMinutes + 2).Date == now.UtcDateTime.Date;
 
     internal static async Task<OperationTerminalState> RunTargetAsync(IServiceProvider services,
         ProviderLedgerDailyReconciliationTarget target, string operationId, CancellationToken ct,
@@ -123,14 +129,17 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
     /// Reads the linked broker account when its retained report is older than the target allows, so an
     /// unattended comparison does not depend on someone syncing shortly before it. False means the
     /// report is still old: the caller retries while the day allows and otherwise compares what is
-    /// retained, which then shows as stale. An account with no broker link has nothing to refresh.
+    /// retained, which then shows as stale. An account with no saved broker link that never synced has
+    /// nothing to refresh: its status names a guessed broker account. A report without a portfolio is
+    /// read again however new it is, because it holds no balance or positions to compare.
     /// </summary>
     internal static async Task<bool> RefreshBrokerAsync(BrokeragePortfolioSyncService brokerage,
         ProviderLedgerDailyReconciliationTarget target, string tenantId, string companyId, ILogger? logger, CancellationToken ct)
     {
         var retained = await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
         if (!retained.IsLinked
-            || !retained.IsStale && retained.LastSuccessfulSyncAt is { } last
+            || retained.LastSuccessfulSyncAt is null && !brokerage.HasSavedLink(target.AccountId)
+            || !retained.IsStale && retained.PortfolioReceived is not false && retained.LastSuccessfulSyncAt is { } last
                 && brokerage.Now - last <= TimeSpan.FromMinutes(target.ProviderStaleAfterMinutes))
             return true;
 

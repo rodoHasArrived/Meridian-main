@@ -57,6 +57,12 @@ public sealed partial class BrokeragePortfolioSyncService
             ? (_services.GetService<CoreConfigStore>() ?? _services.GetService<ConfigStore>()?.CoreStore)?.LoadRequired()
             : null;
 
+    /// <summary>
+    /// Whether someone saved a link for this fund account. Without one, status and sync infer a broker
+    /// account from the fund account's own details.
+    /// </summary>
+    internal bool HasSavedLink(Guid fundAccountId) => File.Exists(BuildLinkPath(fundAccountId));
+
     // A new link to a connection with its own login takes that connection's environment. The shared
     // adapter's would label a live account as paper, or the reverse, and every sync would refuse it.
     private string? LinkEnvironment(string providerId, string? connectionId, string? tenantId)

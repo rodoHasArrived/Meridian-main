@@ -571,6 +571,23 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task ScheduledThreeWayRefresh_SyncsUnderTheRetainedOwner_NotTheSchedulesSpelling()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, Tenant, log, scheduledTenant: " TENANT-A ", scheduledCompany: "COMPANY");
+
+        log.Entries.Should().BeEmpty();
+        // The household view compares this stamp exactly, so another spelling would hide the account.
+        var stamp = (await Sync(host).GetActivityAsync(account))!.AmountPassportSnapshot!.Scope;
+        stamp.TenantId.Should().Be(Tenant);
+        stamp.CompanyId.Should().Be("company");
+    }
+
+    [Fact]
     public async Task ScheduledThreeWayRefresh_ThatIsRefused_SaysSoWithoutTheBrokerAccountNumber()
     {
         await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
@@ -614,12 +631,47 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), Guid.NewGuid()))).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task DailyComparison_ReadsAgainARecentReportThatHasNoPortfolio()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        _broker.OnPositions = () => throw new HttpRequestException("Synthetic portfolio failure.");
+        var first = await SyncAsync(host, account);
+        first.PortfolioReceived.Should().BeFalse();
+        first.LastSuccessfulSyncAt.Should().NotBeNull("the activity read succeeded");
+        first.IsStale.Should().BeFalse();
+        _broker.OnPositions = null;
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account))).Should().BeTrue();
+
+        (await Sync(host).GetActivityAsync(account))!.Balance!.Equity.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task DailyComparison_DoesNotSyncAnAccountAgainstAGuessedBrokerAccount()
+    {
+        await using var host = await HostAsync(null);
+        // Even a guess the host's own login would answer is not a link anyone made.
+        _broker.Accounts[HostKey] = ("OPS-1", 100m);
+        var account = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(account,
+            AccountTypeDto.Brokerage, "OPS-1", "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        (await Sync(host).GetStatusAsync(account)).IsLinked.Should().BeTrue("status infers a broker account from the account code");
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account))).Should().BeTrue();
+
+        _broker.Requests.Should().BeEmpty();
+        (await Sync(host).GetStatusAsync(account)).LastAttemptedSyncAt.Should().BeNull();
+    }
+
     private static Task<bool> RefreshDailyAsync(IServiceProvider host, ProviderLedgerDailyReconciliationTarget target,
         Microsoft.Extensions.Logging.ILogger? log = null)
         => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(Sync(host), target, target.TenantId, target.CompanyId, log, CancellationToken.None);
 
     private async Task RefreshOnScheduleAsync(IServiceProvider host, Guid account, string tenant,
-        RecordingLogger<ThreeWayReconciliationScheduleRunner> log)
+        RecordingLogger<ThreeWayReconciliationScheduleRunner> log, string? scheduledTenant = null, string scheduledCompany = "company")
     {
         var scope = new ThreeWayReconciliationScopeDto(tenant, "company", "fund", Guid.NewGuid(), account, Guid.NewGuid(), Guid.NewGuid(), "USD");
         var reader = NSubstitute.Substitute.For<IThreeWayReconciliationSourceReader>();
@@ -629,7 +681,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             RootDirectory = Path.Combine(_root, "three-way"),
             BrokerRefreshInterval = TimeSpan.FromMinutes(15),
             DailyRunAfterUtc = new(23, 59),
-            Schedules = [new(tenant, "company", account, scope.LedgerBookId, scope.AccountingPeriodId, true)]
+            Schedules = [new(scheduledTenant ?? tenant, scheduledCompany, account, scope.LedgerBookId, scope.AccountingPeriodId, true)]
         };
         var runs = new ThreeWayReconciliationService(reader, new FileThreeWayReconciliationEvidenceStore(options),
             new FileReconciliationBreakQueueRepository(options.RootDirectory, NullLogger<FileReconciliationBreakQueueRepository>.Instance), options, TimeProvider.System);
