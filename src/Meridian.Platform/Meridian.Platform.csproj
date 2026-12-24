@@ -8,6 +8,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Scheduling\ReferenceData\lean-us-equity-market-hours.json" LogicalName="Meridian.Platform.lean-us-equity-market-hours.json" />
+    <None Include="..\Meridian.Backtesting\THIRD-PARTY-NOTICES.LEAN.txt" Link="THIRD-PARTY-NOTICES.LEAN.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="OpenTelemetry" />
