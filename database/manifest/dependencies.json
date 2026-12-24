@@ -7816,6 +7816,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationGroupDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationRules"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyUnlinkedExposureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.EntityMaster.CreateLegalEntityRequest"
     },
     {
@@ -10660,6 +10684,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.DecideEntityMasterLinkProposalRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.DecideIntercompanyRateFixingRequest"
     },
     {
@@ -10703,6 +10733,54 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.EntityLifecycleStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto"
     },
     {
       "kind": "contract-set-member",
@@ -10769,6 +10847,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.FundStructureContractsJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkViewDto"
     },
     {
       "kind": "contract-set-member",
@@ -10967,6 +11057,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.IEntityLifecycleExternalReviewEvidenceAuthority"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.IEntityMasterLinkStore"
     },
     {
       "kind": "contract-set-member",
@@ -11567,6 +11663,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.LegalEntityTypeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.LinkFundStructureEntityToMasterRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -14032,6 +14134,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanySettlementDraftsRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateLateAdjustmentRequestDto"
     },
     {
@@ -14387,6 +14495,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IIntercompanySettlementStore"
     },
     {
       "kind": "contract-set-member",
@@ -14836,6 +14950,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingClearingAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPairDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingTransferDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationFindingDto"
     },
     {
@@ -15017,6 +15191,66 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyRefreshPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementSideDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -16180,7 +16414,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyNettingPermissionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanySettlementRequest"
     },
     {
       "kind": "contract-set-member",
@@ -16319,6 +16565,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.RunIntercompanyNettingRequest"
     },
     {
       "kind": "contract-set-member",
@@ -34084,6 +34336,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.DecideEntityMasterLinkProposalRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.DecideIntercompanyRateFixingRequest"
     },
     {
@@ -34127,6 +34385,54 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.EntityLifecycleStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto"
     },
     {
       "kind": "contract-set-member",
@@ -34193,6 +34499,18 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.FundStructureContractsJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkViewDto"
     },
     {
       "kind": "contract-set-member",
@@ -34391,6 +34709,12 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.IEntityLifecycleExternalReviewEvidenceAuthority"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.IEntityMasterLinkStore"
     },
     {
       "kind": "contract-set-member",
@@ -34991,6 +35315,12 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.LegalEntityTypeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.LinkFundStructureEntityToMasterRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -37570,6 +37900,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanySettlementDraftsRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateLateAdjustmentRequestDto"
     },
     {
@@ -37925,6 +38261,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IIntercompanySettlementStore"
     },
     {
       "kind": "contract-set-member",
@@ -38374,6 +38716,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingClearingAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPairDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingTransferDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationFindingDto"
     },
     {
@@ -38555,6 +38957,66 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyRefreshPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementSideDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -39718,7 +40180,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyNettingPermissionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanySettlementRequest"
     },
     {
       "kind": "contract-set-member",
@@ -39857,6 +40331,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.RunIntercompanyNettingRequest"
     },
     {
       "kind": "contract-set-member",
@@ -52143,6 +52623,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationGroupDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport",
+      "target": "contract:Meridian.Contracts.EntityMaster.CounterpartyUnlinkedExposureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationReport",
       "target": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationDto"
     },
@@ -54909,6 +55401,42 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceReportDto",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto",
+      "target": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.EntityTimelineDto",
       "target": "contract:Meridian.Contracts.FundStructure.EntityLifecycleRevisionDto"
     },
@@ -55031,6 +55559,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.FundSleeveOperatingViewDto",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkViewDto",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto"
     },
     {
       "kind": "contract-reference",
@@ -59151,6 +59685,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanySettlementDraftsRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CreateLateAdjustmentRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
     },
@@ -59823,6 +60363,48 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPairDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingTransferDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto"
     },
@@ -60017,6 +60599,78 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.IntercompanyRefreshPreviewDto",
       "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryDraftDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementSideDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.IntercompanySettlementSideDto",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAccountRoleDto"
     },
     {
       "kind": "contract-reference",
@@ -62027,6 +62681,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.RulePromotionApprovalDto",
       "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.RunIntercompanyNettingRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyNettingClearingAccountDto"
     },
     {
       "kind": "contract-reference",
@@ -98496,6 +99156,30 @@
       "label": "Meridian.Contracts.EconomicScenarios.TradeIntent"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationGroupDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.CounterpartyConcentrationGroupDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.EntityMaster.CounterpartyConcentrationRules",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.CounterpartyConcentrationRules"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.EntityMaster.CounterpartyUnlinkedExposureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.CounterpartyUnlinkedExposureDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.EntityMaster.CreateLegalEntityRequest",
       "kind": "contract-type",
@@ -101340,6 +102024,12 @@
       "label": "Meridian.Contracts.FundStructure.CustodianStatementBatchDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.DecideEntityMasterLinkProposalRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.DecideEntityMasterLinkProposalRequestDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.FundStructure.DecideIntercompanyRateFixingRequest",
       "kind": "contract-type",
@@ -101386,6 +102076,54 @@
       "id": "contract:Meridian.Contracts.FundStructure.EntityLifecycleStateDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.EntityLifecycleStateDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterDivergenceKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterDivergenceReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterDivergenceRowDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterLinkJsonContext"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterLinkProposalDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterLinkProposalKindDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkProposalStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterLinkProposalStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.EntityMasterLinkStoreDocumentDto"
     },
     {
       "classification": "dto",
@@ -101452,6 +102190,18 @@
       "id": "contract:Meridian.Contracts.FundStructure.FundStructureContractsJsonContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.FundStructureContractsJsonContext"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkViewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.FundStructureEntityMasterLinkViewDto"
     },
     {
       "classification": "dto",
@@ -101650,6 +102400,12 @@
       "id": "contract:Meridian.Contracts.FundStructure.IEntityLifecycleExternalReviewEvidenceAuthority",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.IEntityLifecycleExternalReviewEvidenceAuthority"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FundStructure.IEntityMasterLinkStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.IEntityMasterLinkStore"
     },
     {
       "classification": "service_contract",
@@ -102250,6 +103006,12 @@
       "id": "contract:Meridian.Contracts.FundStructure.LegalEntityTypeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.LegalEntityTypeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.LinkFundStructureEntityToMasterRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.LinkFundStructureEntityToMasterRequestDto"
     },
     {
       "classification": "request",
@@ -104712,6 +105474,12 @@
       "label": "Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.CreateIntercompanySettlementDraftsRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CreateIntercompanySettlementDraftsRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.CreateLateAdjustmentRequestDto",
       "kind": "contract-type",
@@ -105070,6 +105838,12 @@
       "id": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Ledger.IIntercompanySettlementStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IIntercompanySettlementStore"
     },
     {
       "classification": "service_contract",
@@ -105517,6 +106291,66 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingClearingAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingClearingAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPairDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPairDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPermissionActionRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPermissionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPermissionEventDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPermissionStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPermissionStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanyNettingTransferDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanyNettingTransferDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationFindingDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyObligationFindingDto"
@@ -105700,6 +106534,66 @@
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyRefreshPreviewDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyRefreshPreviewDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementActionDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementActionRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementActionResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementDraftReferenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementDraftResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementJsonContext"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementSideDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementSideDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementStatusDto"
     },
     {
       "classification": "dto",
@@ -106861,9 +107755,21 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyNettingPermissionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ProposeIntercompanyNettingPermissionRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.ProposeIntercompanySettlementRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ProposeIntercompanySettlementRequest"
     },
     {
       "classification": "dto",
@@ -107002,6 +107908,12 @@
       "id": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.RunIntercompanyNettingRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.RunIntercompanyNettingRequest"
     },
     {
       "classification": "request",

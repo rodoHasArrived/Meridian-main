@@ -2507,9 +2507,11 @@ W10-CONSOL-001: in_progress; health green; evidence in_progress. Retained consol
 
 ### Status References
 
-- Decisions: none recorded
+- Decisions: DEC-CONSOL-MAJORITY-001
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-CONSOL-001.md)
+- Evidence: [src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs](../../../src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Consolidation/ConsolidationServiceTests.MajorityOwned.cs](../../../tests/Meridian.Tests/FinancialOperations/Consolidation/ConsolidationServiceTests.MajorityOwned.cs)
 - Evidence: [docs/domain/intercompany-consolidation.md](../../domain/intercompany-consolidation.md)
 - Evidence: [src/Meridian.FinancialOperations/Consolidation/ConsolidationService.cs](../../../src/Meridian.FinancialOperations/Consolidation/ConsolidationService.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/ConsolidationWorkbenchService.cs](../../../src/Meridian.Ui.Shared/Services/ConsolidationWorkbenchService.cs)
@@ -3181,6 +3183,58 @@ W12-ENTITY-001: accepted; health green; evidence complete. Accepted by the repos
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
 
+## W12-ENTMASTER-001 - Entity master adoption for OTC counterparties and fund-structure legal entities
+| Field | Value |
+| --- | --- |
+| Wave | W12 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | partial |
+| Last reviewed | 2026-12-24 |
+
+### Current Summary
+
+W12-ENTMASTER-001: in_progress; health green; evidence partial. Stages 1 and 2 of the adoption plan implemented under DEC-ENTITY-MASTER-001: LEI-only counterparty links, concentration by ultimate parent, audited entity links, merger proposals and a divergence report. Stage 3 workstation screens remain. Synthetic evidence only.
+
+### Status References
+
+- Decisions: DEC-ENTITY-MASTER-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [docs/adr/033-entity-master-bounded-context.md](../../adr/033-entity-master-bounded-context.md)
+- Evidence: [docs/engineering/plans/entity-master-adoption-plan.md](../../engineering/plans/entity-master-adoption-plan.md)
+- Evidence: [src/Meridian.Application/EntityMaster/OtcCounterpartyEntityLinker.cs](../../../src/Meridian.Application/EntityMaster/OtcCounterpartyEntityLinker.cs)
+- Evidence: [src/Meridian.Application/EntityMaster/CounterpartyConcentrationService.cs](../../../src/Meridian.Application/EntityMaster/CounterpartyConcentrationService.cs)
+- Evidence: [src/Meridian.Application/FundStructure/EntityMasterLinkService.cs](../../../src/Meridian.Application/FundStructure/EntityMasterLinkService.cs)
+- Evidence: [src/Meridian.Storage/FundStructure/PostgresEntityMasterLinkStore.cs](../../../src/Meridian.Storage/FundStructure/PostgresEntityMasterLinkStore.cs)
+- Evidence: [src/Meridian.Storage/SecurityMaster/Migrations/080_otc_counterparty_entity_link.sql](../../../src/Meridian.Storage/SecurityMaster/Migrations/080_otc_counterparty_entity_link.sql)
+- Evidence: [src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql](../../../src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql)
+- Evidence: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs](../../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs)
+- Evidence: [tests/Meridian.Tests/SecurityMaster/OtcCounterpartyEntityLinkTests.cs](../../../tests/Meridian.Tests/SecurityMaster/OtcCounterpartyEntityLinkTests.cs)
+- Evidence: [tests/Meridian.Tests/SecurityMaster/OtcContractsPostgresTests.CounterpartyEntity.cs](../../../tests/Meridian.Tests/SecurityMaster/OtcContractsPostgresTests.CounterpartyEntity.cs)
+- Evidence: [tests/Meridian.Tests/Storage/FundStructure/EntityMasterLinkStoreTests.cs](../../../tests/Meridian.Tests/Storage/FundStructure/EntityMasterLinkStoreTests.cs)
+- Evidence: [tests/Meridian.FundStructure.Tests/EntityMasterLinkServiceTests.cs](../../../tests/Meridian.FundStructure.Tests/EntityMasterLinkServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Architecture/EntityMasterPostingIsolationTests.cs](../../../tests/Meridian.Tests/Architecture/EntityMasterPostingIsolationTests.cs)
+
+
+### Exit Criteria
+
+- Each OTC master agreement written after the change carries an entity-master link when it has a valid LEI; no name ever selects an entity, and links are recorded lazily on the next write.
+- Counterparty concentration groups credit exposure by the counterparty's ultimate parent on the valuation date, with unlinked and incomplete exposure reported separately.
+- A fund-structure legal entity links to the entity master only through an audited, append-only operator action with reason and evidence, on in-memory, file and PostgreSQL stores.
+- A recorded merger produces an entity-master link proposal that someone other than its proposer confirms (an independent reviewer under the Institutional profile); nothing is applied automatically, and confirmation is refused when the merger or either link changed.
+- A divergence report lists funds whose linked entities resolve to more than one ultimate parent and entities owned by more than one fund.
+- No ledger, posting, consolidation or intercompany path references the entity master, enforced by an architecture test.
+- Browser and WPF entity views under Data show identity, hierarchy and links from a shared read model (stage 3).
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-APP`
+- `SRC-STORAGE`
+- `SRC-UI-SHARED`
+
 ## W12-EXTGL-001 - Governed external GL posting (QuickBooks Online)
 | Field | Value |
 | --- | --- |
@@ -3273,7 +3327,7 @@ W12-FINRPT-001: planned; health green; evidence planned_evidence. Bind existing 
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | ready_for_acceptance |
+| Status | accepted |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
@@ -3282,7 +3336,7 @@ W12-FINRPT-001: planned; health green; evidence planned_evidence. Bind existing 
 
 ### Current Summary
 
-W12-ICACCRUAL-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: development verification on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339) including post-and-deliver over PostgreSQL drafts. Synthetic evidence only; acceptance is the owner's decision.
+W12-ICACCRUAL-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim.
 
 ### Status References
 
@@ -3419,11 +3473,56 @@ W12-ICAMEND-001: in_progress; health green; evidence partial. First increment im
 - `SRC-WPF`
 - `SRC-UI-DASHBOARD`
 
+## W12-ICBOUND-001 - Index floors and caps on floating intercompany loan interest
+| Field | Value |
+| --- | --- |
+| Wave | W12 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | partial |
+| Last reviewed | 2026-12-24 |
+
+### Current Summary
+
+W12-ICBOUND-001: in_progress; health green; evidence partial. Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and a Windows WPF run are not yet recorded.
+
+### Status References
+
+- Decisions: DEC-IC-FLOAT-002
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.Contracts/FundStructure/IntercompanyAccrualDtos.cs](../../../src/Meridian.Contracts/FundStructure/IntercompanyAccrualDtos.cs)
+- Evidence: [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs](../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs)
+- Evidence: [src/Meridian.Application/FundStructure/IntercompanyAgreementRules.StructuredTerms.cs](../../../src/Meridian.Application/FundStructure/IntercompanyAgreementRules.StructuredTerms.cs)
+- Evidence: [src/Meridian.Contracts/Ledger/IntercompanyAccrualEvidenceDtos.cs](../../../src/Meridian.Contracts/Ledger/IntercompanyAccrualEvidenceDtos.cs)
+- Evidence: [tests/Meridian.FundStructure.Tests/IntercompanyFloatingAccrualPreviewTests.cs](../../../tests/Meridian.FundStructure.Tests/IntercompanyFloatingAccrualPreviewTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Bounded.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Bounded.cs)
+- Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Structured.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Structured.cs)
+- Evidence: [src/Meridian.Ui/dashboard/src/components/accounting/intercompany-structured-terms-editor.tsx](../../../src/Meridian.Ui/dashboard/src/components/accounting/intercompany-structured-terms-editor.tsx)
+- Evidence: [src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml)
+
+
+### Exit Criteria
+
+- A floating loan may declare an index floor and an index cap as exact annual fractions between -1 and 1 with the floor no higher than the cap; a fixed-rate loan cannot declare either, and retained revisions without them keep their exact review hashes.
+- Each period's approved fixing is held inside the declared bounds before the declared spread is added; the pin retains the published fixing and the bounds applied, and the evidence guard refuses a slice whose rate differs from that formula.
+- Windows with a bounded floating version compute under intercompany-accrual-v4; unbounded floating windows stay intercompany-accrual-v2 and fixed windows stay intercompany-accrual-v1 with unchanged evidence.
+- Browser and WPF term editors declare and display the bounds, and accrual slices show them as exact decimal strings.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-APP`
+- `SRC-UI-SERVICES`
+- `SRC-WPF`
+- `SRC-UI-DASHBOARD`
+
 ## W12-ICCOMPOUND-001 - Periodic compounding of governed intercompany interest on posted accruals
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | ready_for_acceptance |
+| Status | accepted |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
@@ -3432,7 +3531,7 @@ W12-ICAMEND-001: in_progress; health green; evidence partial. First increment im
 
 ### Current Summary
 
-W12-ICCOMPOUND-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: periodic compounding on posted accrued interest verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; daily compounding stays out of scope.
+W12-ICCOMPOUND-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim.
 
 ### Status References
 
@@ -3532,7 +3631,7 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | ready_for_acceptance |
+| Status | accepted |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
@@ -3541,7 +3640,7 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 
 ### Current Summary
 
-W12-ICFEE-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: fixed management fees verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; percentage and loan commitment or utilisation fees stay out of scope.
+W12-ICFEE-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim.
 
 ### Status References
 
@@ -3584,7 +3683,7 @@ W12-ICFEE-001: ready_for_acceptance; health green; evidence complete. Ready for 
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | ready_for_acceptance |
+| Status | accepted |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
@@ -3593,7 +3692,7 @@ W12-ICFEE-001: ready_for_acceptance; health green; evidence complete. Ready for 
 
 ### Current Summary
 
-W12-ICFLOAT-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: floating-rate accrual over reviewed fixings verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; in-arrears or averaged rates, floors and caps stay out of scope.
+W12-ICFLOAT-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim.
 
 ### Status References
 
@@ -3734,7 +3833,7 @@ W12-ICPAIR-001: accepted; health green; evidence complete. Accepted by the repos
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | ready_for_acceptance |
+| Status | accepted |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
@@ -3743,7 +3842,7 @@ W12-ICPAIR-001: accepted; health green; evidence complete. Accepted by the repos
 
 ### Current Summary
 
-W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: maker-checker accrual schedules, runner and run-now verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; management-fee schedules stay out of scope.
+W12-ICSCHEDULE-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-12-24 on the development verification in the 2026-11-19 acceptance pack (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim.
 
 ### Status References
 
@@ -3772,6 +3871,61 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 
 - `SRC-CONTRACTS`
 - `SRC-APP`
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-STORAGE`
+- `SRC-UI-SHARED`
+- `SRC-UI-SERVICES`
+- `SRC-WPF`
+- `SRC-UI-DASHBOARD`
+
+## W12-ICSETTLE-001 - Governed intercompany settlement and netting from confirmed balances
+| Field | Value |
+| --- | --- |
+| Wave | W12 |
+| Status | in_progress |
+| Health | green |
+| Priority | high |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | partial |
+| Last reviewed | 2026-12-24 |
+
+### Current Summary
+
+W12-ICSETTLE-001: in_progress; health green; evidence partial. Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and a Windows WPF run are not yet recorded.
+
+### Status References
+
+- Decisions: DEC-IC-SETTLE-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [docs/adr/039-intercompany-settlement-and-netting.md](../../adr/039-intercompany-settlement-and-netting.md)
+- Evidence: [src/Meridian.Contracts/Ledger/IntercompanySettlementDtos.cs](../../../src/Meridian.Contracts/Ledger/IntercompanySettlementDtos.cs)
+- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementRules.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementRules.cs)
+- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementService.cs)
+- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementDraftService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanySettlementDraftService.cs)
+- Evidence: [src/Meridian.Storage/Ledger/PostgresIntercompanySettlementStore.cs](../../../src/Meridian.Storage/Ledger/PostgresIntercompanySettlementStore.cs)
+- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_094__intercompany_settlement_instructions.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_094__intercompany_settlement_instructions.sql)
+- Evidence: [src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs](../../../src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs)
+- Evidence: [src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-settlements.tsx](../../../src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-settlements.tsx)
+- Evidence: [src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanySettlementRulesTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanySettlementRulesTests.cs)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanySettlementServiceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanySettlementServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/IntercompanySettlementDraftServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanySettlementDraftServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Storage/IntercompanySettlementStoreTests.cs](../../../tests/Meridian.Tests/Storage/IntercompanySettlementStoreTests.cs)
+- Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.Settlements.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.Settlements.cs)
+
+
+### Exit Criteria
+
+- A settlement instruction pins the latest confirmed balance confirmation of its pair (version, balance digest and each side's confirmed balance), is refused when balances moved or the currency differs from the agreement currency, and active instructions on one confirmation never exceed the confirmed amount.
+- One operator proposes and another approves; reject and cancel need a reason; an identical retry returns the retained step; final approval re-reads the balances.
+- Approval prepares at most one balanced ordinary journal draft per side through journal review; nothing is submitted, approved or posted by this path.
+- A netting run over profiles each carrying a reviewed netting permission refuses the whole run when any pair is unconfirmed, moved, settled or in another currency, and proposes instructions whose net positions sum to zero.
+- A posted settlement raises a settled-awaiting-confirmation finding until balances are confirmed again; a close policy may list it as blocking.
+- Records are append-only on file and PostgreSQL stores; browser and WPF surfaces propose, approve, reject and cancel instructions over shared routes.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
 - `SRC-DESIGN-FINANCIAL-OPERATIONS`
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`

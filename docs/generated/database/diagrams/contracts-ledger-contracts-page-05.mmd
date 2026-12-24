@@ -1,5 +1,11 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CreatePreparedClosePlanRequestDto["CreatePreparedClosePlanRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string? Actor
+        +string IdempotencyKey
+        +Guid PreviewId
+    }
     class Meridian_Contracts_Ledger_CreatePrivateCapitalCommitmentRequest["CreatePrivateCapitalCommitmentRequest"] {
         +string CapitalAccountId
         +DateOnly CommitmentDate
@@ -350,6 +356,8 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanyProfileCoverageSource["IIntercompanyProfileCoverageSource"] {
     }
+    class Meridian_Contracts_Ledger_IIntercompanySettlementStore["IIntercompanySettlementStore"] {
+    }
     class Meridian_Contracts_Ledger_ILedgerBookService["ILedgerBookService"] {
     }
     class Meridian_Contracts_Ledger_ILedgerEventAuditVerifier["ILedgerEventAuditVerifier"] {
@@ -462,10 +470,6 @@ classDiagram
         +DateTimeOffset RecordedAt
         +Guid RequestId
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleJsonContext["IntercompanyAccrualScheduleJsonContext"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto["IntercompanyAccrualScheduleKindDto"] {
-    }
     Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto
@@ -493,5 +497,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
     Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto --> Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
