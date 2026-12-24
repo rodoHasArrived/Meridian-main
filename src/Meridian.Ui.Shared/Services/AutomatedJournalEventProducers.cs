@@ -198,35 +198,39 @@ public sealed class CorporateActionDividendEventProducer
                         && datedSamples.Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value) && sample.PositionAsOfUtc < entitlement.UncertainFromUtc)
                             .MaxBy(static sample => sample.PositionAsOfUtc) is { } lastCertain)
                         candidates = candidates.Append(lastCertain);
+                    string? uncertainty = null;
                     if (candidates.FirstOrDefault(sample => sample.Quantity != position.Quantity) is { } contradicting)
                     {
-                        skipped.Add(new AutomatedJournalEventProductionSkip(
-                            symbol,
-                            FormattableString.Invariant(
-                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.")));
-                        continue;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.");
                     }
-
-                    // A snapshot from before the last close cannot show what was bought later that day. When it
-                    // shows nothing and the next one shows shares, they may have been bought in time.
-                    if (position.PositionAsOfUtc is { } emptyAsOf && emptyAsOf < entitlement.LastCloseUtc && position.Quantity <= 0m
-                        && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc)
-                            is { Quantity: > 0m } next)
+                    // The next snapshot can show that the deciding one missed a trade made before the ex-date.
+                    else if (position.PositionAsOfUtc is { } decidedAsOf
+                        && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc) is { } next
+                        && entitlement.DoubtFrom(decidedAsOf, position.Quantity, next.PositionAsOfUtc!.Value, next.Quantity) is { } doubt)
                     {
-                        skipped.Add(new AutomatedJournalEventProductionSkip(
-                            symbol,
-                            FormattableString.Invariant(
-                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: the snapshot at {emptyAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} but was taken before the last close, and the next one at {next.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}, so the shares may have been bought before the ex-date. Confirm the quantity held before the ex-date.")));
-                        continue;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {decidedAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the next one at {next.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}; {doubt}. Confirm the quantity held before the ex-date.");
                     }
 
                     var basis = position.PositionAsOfUtc is { } snapshotAsOf
                         ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
                         : "as supplied";
-                    // A short holder owes the dividend to the lender, so it is work to do, not a note.
+                    // A short holder owes the dividend to the lender, so it is work to do, not a note. The
+                    // obligation stays named when its size is in doubt, because it is what keeps the month open.
                     if (position.Quantity < 0m)
                     {
-                        skipped.Add(OwePaymentInLieu(symbol, securityId.Value, security, position, dividend, terms, basis));
+                        var owed = OwePaymentInLieu(symbol, securityId.Value, security, position, dividend, terms, basis);
+                        skipped.Add(uncertainty is null ? owed : owed with { Reason = $"{owed.Reason} The position is uncertain: {uncertainty}", IsInformational = false });
+                        continue;
+                    }
+
+                    if (uncertainty is not null)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: {uncertainty}")));
                         continue;
                     }
 

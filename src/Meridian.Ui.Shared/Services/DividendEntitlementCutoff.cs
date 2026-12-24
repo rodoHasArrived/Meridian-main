@@ -15,14 +15,15 @@ namespace Meridian.Ui.Shared.Services;
 /// </para>
 /// <para>
 /// <see cref="LastCloseUtc"/> is the regular close on the last weekday before the ex-date. A snapshot
-/// taken before it cannot show what was bought later that day.
+/// taken before it cannot show what was bought later that day. <see cref="OpenUtc"/> is the regular open on
+/// the ex-date; a holding that first appears before it may have been bought the day before and booked overnight.
 /// </para>
 /// Freshness is counted back from the end of the last weekday before the ex-date in UTC, so a Friday
 /// snapshot is not aged by the weekend in front of a Monday ex-date.
 /// </summary>
 internal readonly record struct DividendEntitlementCutoff(
     DateTimeOffset CutoffUtc, DateTimeOffset EarliestUtc, string? ListingMic, DateTimeOffset UncertainFromUtc, DateTimeOffset UncertainToUtc,
-    DateTimeOffset LastCloseUtc)
+    DateTimeOffset LastCloseUtc, DateTimeOffset OpenUtc)
 {
     /// <summary>How far a market's trading day can begin or end before or after the same UTC day.</summary>
     public static readonly TimeSpan MarketDaySpread = TimeSpan.FromDays(1);
@@ -39,9 +40,25 @@ internal readonly record struct DividendEntitlementCutoff(
         var earliest = StartOfDayUtc(lastWeekday.AddDays(1)).AddDays(-maximumPositionAgeDays).AddTicks(-1);
         var lastClose = ListingMarketDay.TryGetClose(listingMic, lastWeekday, out var close) ? close : ListingMarketDay.LatestClose(lastWeekday);
         return ListingMarketDay.TryGetStart(listingMic, exDate, out var start)
-            ? new DividendEntitlementCutoff(start, earliest, listingMic, start, start, lastClose)
+            ? new DividendEntitlementCutoff(start, earliest, listingMic, start, start, lastClose, ListingMarketDay.TryGetOpen(listingMic, exDate, out var open) ? open : start)
             : new DividendEntitlementCutoff(StartOfDayUtc(exDate), earliest, null,
-                ListingMarketDay.EarliestStartAnywhere(exDate).ToUniversalTime(), ListingMarketDay.LatestStartAnywhere(exDate).ToUniversalTime(), lastClose);
+                ListingMarketDay.EarliestStartAnywhere(exDate).ToUniversalTime(), ListingMarketDay.LatestStartAnywhere(exDate).ToUniversalTime(), lastClose, StartOfDayUtc(exDate));
+    }
+
+    /// <summary>
+    /// Why the deciding snapshot cannot settle what was held when the ex-date began to trade, given the
+    /// first snapshot after that; null when it can. A purchase or short sale that may predate the ex-date
+    /// is never read as if it had not happened.
+    /// </summary>
+    public string? DoubtFrom(DateTimeOffset decidedAsOf, decimal decided, DateTimeOffset nextAsOf, decimal next)
+    {
+        var bought = next > 0m && next > decided;
+        var soldShort = next < 0m && next < decided;
+        if (nextAsOf < OpenUtc && (bought || soldShort))
+            return "that is before the market opened on the ex-date, so the change may have been traded the day before";
+        return bought && decided <= 0m && decidedAsOf < LastCloseUtc
+            ? "the earlier one was taken before the last close, so the shares may have been bought before the ex-date"
+            : null;
     }
 
     /// <summary>

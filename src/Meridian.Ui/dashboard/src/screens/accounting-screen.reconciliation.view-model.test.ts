@@ -281,6 +281,34 @@ describe("accounting-screen reconciliation view model", () => {
     }
   });
 
+  it.each([
+    ["Failed", "Not compared", "danger", "not compared"],
+    ["ReviewRequired", "Review required", "warning", "no open breaks"],
+    ["Completed", "Matched", "success", "no open breaks"]
+  ])("shows a %s run without open breaks as %s", (status, value, tone, meta) => {
+    const state = buildReconciliationComparisonViewState({
+      statementRuns: [
+        {
+          runId: "statement-run-1",
+          importId: "import-1",
+          startedAtUtc: "2026-05-01T00:00:00Z",
+          completedAtUtc: null,
+          positionMatches: 0,
+          cashMatches: 0,
+          transactionMatches: 0,
+          openExceptionCount: 0,
+          status
+        }
+      ],
+      fallbackQueue: [],
+      cashFlow: null,
+      selectedRunId: null
+    });
+
+    expect(state.ledgerLines[0]).toMatchObject({ amountLabel: value, statusTone: tone });
+    expect(state.ledgerLines[0].meta).toContain(meta);
+  });
+
   it("still shows reported match counts when the service supplies a run", () => {
     const state = buildReconciliationStatementRunsViewState({
       statementRuns: [

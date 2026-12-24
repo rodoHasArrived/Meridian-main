@@ -501,6 +501,9 @@ export function buildReconciliationComparisonViewState({
     const openCount = run.openExceptionCount;
     const rawStatus = run.status ?? (openCount > 0 ? "Open" : "Matched");
     const statusLabel = formatReconciliationState(rawStatus);
+    // A run that stopped has no open breaks because it compared nothing.
+    const stopped = rawStatus === "Failed";
+    const needsReview = openCount > 0 || rawStatus === "BreaksOpen" || rawStatus === "ReviewRequired";
     const brokerCustodian = run.brokerCustodian?.trim() || `Statement ${index + 1}`;
     const account = run.account?.trim() || run.importId;
     const period = run.period?.trim() || run.completedAtUtc || run.startedAtUtc;
@@ -508,7 +511,7 @@ export function buildReconciliationComparisonViewState({
     const ledgerTitle = queueMatch?.strategyName ?? "Meridian ledger";
     const ledgerMeta = [
       formatCount(matchCount) + " matched",
-      openCount > 0 ? formatCount(openCount) + " open" : "no open breaks"
+      openCount > 0 ? formatCount(openCount) + " open" : stopped ? "not compared" : "no open breaks"
     ].join(" · ");
 
     return {
@@ -518,11 +521,11 @@ export function buildReconciliationComparisonViewState({
       statementValue: `${formatCount(matchCount)} matched`,
       ledgerTitle,
       ledgerMeta,
-      ledgerValue: openCount > 0 ? `${formatCount(openCount)} open` : "Matched",
+      ledgerValue: openCount > 0 ? `${formatCount(openCount)} open` : stopped ? "Not compared" : needsReview ? "Review required" : "Matched",
       statusLabel,
-      statusTone: rawStatus === "SecurityCoverageOpen"
+      statusTone: stopped || rawStatus === "SecurityCoverageOpen"
         ? "danger"
-        : openCount > 0 || rawStatus === "BreaksOpen"
+        : needsReview
           ? "warning"
           : "success"
     };

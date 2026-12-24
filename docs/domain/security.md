@@ -82,6 +82,9 @@ recorded, or its hours are not known, the last snapshot of the UTC day before is
 snapshot that could precede the opening agrees: those between 21:00Z that day and 15:00Z on the ex-date, and
 the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
 reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
+The first later snapshot is checked too. If it shows a larger holding before the market's regular open, or
+shows shares after a last snapshot that held none and was taken before the previous close, the shares may have been
+bought in time, so the quantity must be confirmed.
 Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
 the ex-date still accrue; shares bought on it do not. A zero position is recorded as a note and does not
 block the schedule. An account that is short owes the dividend to its lender, so the schedule keeps the month

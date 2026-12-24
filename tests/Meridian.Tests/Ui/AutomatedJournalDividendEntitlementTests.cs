@@ -77,8 +77,8 @@ public sealed class AutomatedJournalDividendEntitlementTests
     [Theory]
     [InlineData("XNYS", "2026-01-15", "2026-01-15T00:30Z", "2026-01-15T14:45Z")]
     [InlineData("XLON", "2026-07-09", "2026-07-08T16:00Z", "2026-07-09T07:30Z")]
-    // The morning of a Tokyo ex-date is still the day before in UTC, or just after midnight.
-    [InlineData("XTKS", "2026-07-09", "2026-07-08T09:00Z", "2026-07-08T23:45Z")]
+    // A Tokyo ex-date opens just after midnight UTC, and a Sydney one on the UTC day before.
+    [InlineData("XTKS", "2026-07-09", "2026-07-08T09:00Z", "2026-07-09T00:05Z")]
     [InlineData("XTKS", "2026-07-09", "2026-07-08T09:00Z", "2026-07-09T01:00Z")]
     [InlineData("XASX", "2026-01-15", "2026-01-14T08:00Z", "2026-01-14T23:30Z")]
     public async Task TradedOnTheExDate_DoesNotChangeEntitlement(string mic, string exDate, string before, string onExDate)
@@ -121,6 +121,39 @@ public sealed class AutomatedJournalDividendEntitlementTests
 
         production.Skipped.Should().BeEmpty();
         production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Theory]
+    // A top-up on 8 July, first seen by a sync before the ex-date opens: $250 was accrued instead of $500.
+    [InlineData("XNYS", "2026-07-08T11:00Z", 500, "2026-07-09T11:00Z", 1000)]
+    // Bought after hours on 8 July: the dividend was noted as not receivable.
+    [InlineData("XNYS", "2026-07-08T20:30Z", 0, "2026-07-09T11:00Z", 1000)]
+    [InlineData("XTKS", "2026-07-08T09:00Z", 0, "2026-07-08T23:45Z", 1000)]
+    // Sold short before the ex-date: a payment in lieu may be owed.
+    [InlineData("XNYS", "2026-07-08T20:30Z", 0, "2026-07-09T11:00Z", -1000)]
+    public async Task APositionFirstSeenBeforeTheExDateOpens_AsksForTheQuantity(string mic, string before, int held, string next, int seen)
+    {
+        var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(before), held), Held(Utc(next), seen));
+
+        production.Events.Should().BeEmpty();
+        var skip = production.Skipped.Should().ContainSingle().Subject;
+        skip.IsInformational.Should().BeFalse();
+        skip.Reason.Should().Contain("uncertain").And.Contain("before the market opened").And.Contain($"{seen}");
+    }
+
+    [Theory]
+    // Covered and bought on the ex-date, after a snapshot from before the last close.
+    [InlineData("XNYS", "2026-07-08T14:00Z", "2026-07-09T20:00Z")]
+    // No listing market: the two snapshots may lie on either side of the opening.
+    [InlineData(null, "2026-07-08T20:00Z", "2026-07-09T01:30Z")]
+    public async Task AShortWhosePositionIsUncertain_StillNamesThePaymentInLieu(string? mic, string before, string next)
+    {
+        var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(before), -1_000m), Held(Utc(next), 100m));
+
+        var skip = production.Skipped.Should().ContainSingle().Subject;
+        skip.PaymentInLieu.Should().NotBeNull("it is what keeps the month open until the payment is recorded");
+        skip.IsInformational.Should().BeFalse();
+        skip.Reason.Should().Contain("payment in lieu of USD 500.00").And.Contain("uncertain");
     }
 
     [Fact]
@@ -247,7 +280,9 @@ public sealed class AutomatedJournalDividendEntitlementTests
             {
                 ListingMarketDay.TryGetStart(mic, date, out var start).Should().BeTrue(mic);
                 ListingMarketDay.TryGetClose(mic, date, out var close).Should().BeTrue(mic);
-                start.Should().BeBefore(close, mic);
+                ListingMarketDay.TryGetOpen(mic, date, out var open).Should().BeTrue(mic);
+                start.Should().BeBefore(open, mic);
+                open.Should().BeBefore(close, mic);
                 close.Should().BeOnOrBefore(ListingMarketDay.LatestClose(date), mic);
             }
         }

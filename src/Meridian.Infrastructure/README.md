@@ -165,7 +165,7 @@ Corporate-action adapters read a currency through `ProviderCurrencyCodes`, which
 before folding it: `GBp` is pence and becomes `GBX`. A minor unit without an accepted code (`ZAr`,
 `ILA`) withholds the record with `currency-unsupported`. No adapter converts an amount.
 A declarative connector's `semantics.currency` follows the same rule: `GBp` declares `GBX`, and a
-definition that declares `ZAc` or `ILA` is refused with `unsupported-currency`.
+definition that declares `ZAc` or `ILA` is refused with `unsupported-minor-unit`.
 
 Twelve Data history, symbol search and corporate actions share the `api-requests` budget
 for the same API credential; different credentials and vendor quota groups retain separate budgets.
