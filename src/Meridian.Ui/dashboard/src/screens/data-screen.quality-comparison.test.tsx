@@ -5,10 +5,16 @@ import { ToastProvider } from "@/components/ui/toast";
 import { apiGetJson, getJson, postJson } from "@/lib/api";
 import { renderWithRouter } from "@/test/render";
 import type { SourceAgreementResponse } from "@/types/source-agreement.types";
+import { getRetainedDiscrepancies } from "@/lib/api/retained-discrepancies.api";
 import { DataQualityRegion } from "./data-screen.data-regions";
 import type { DataQualityPanelModel } from "./data-screen.data-quality.view-model";
 
 vi.mock("@/lib/api", async () => ({ ...await vi.importActual("@/lib/api"), apiGetJson: vi.fn(), getJson: vi.fn(), postJson: vi.fn() }));
+// The persisted-agreement ribbon reads its own endpoint; these tests pin the live source-agreement read.
+vi.mock("@/lib/api/retained-discrepancies.api", async () => ({
+  ...await vi.importActual("@/lib/api/retained-discrepancies.api"),
+  getRetainedDiscrepancies: vi.fn()
+}));
 
 const from = "2026-07-02T00:02:00+02:00";
 const gap = { symbol: "ABC", gapId: "g1", eventType: "Quote", from, to: "2026-07-02T00:03:00+02:00", provider: "North",
@@ -49,6 +55,9 @@ describe("Data quality comparison", () => {
     vi.clearAllMocks();
     vi.mocked(apiGetJson).mockReset();
     vi.mocked(getJson).mockResolvedValue([]);
+    vi.mocked(getRetainedDiscrepancies).mockImplementation(async (symbol, utcDate) => ({
+      symbol, utcDate, records: [], truncated: false, limit: 2000, retentionDays: 7, retentionEnabled: true
+    }));
   });
 
   const inputs = {
@@ -254,5 +263,52 @@ describe("Data quality comparison", () => {
     await open("gap");
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is inferred");
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("Persisted provider agreement ribbon", () => {
+  const record = { symbol: "ABC", eventType: "Quote", field: "BidPrice", discrepancyType: "BidPriceDifference", provider1: "North",
+    provider2: "South", value1: "98", value2: "100", relativeDifferencePercent: 2, tolerancePercent: 0.5, assetClass: null,
+    isInformational: false, severity: "High", observedAt: "2026-07-01T22:02:01Z" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiGetJson).mockResolvedValue(answer);
+    vi.mocked(getJson).mockResolvedValue([]);
+  });
+
+  it("marks hours with retained disagreement and never calls the rest agreement", async () => {
+    vi.mocked(getRetainedDiscrepancies).mockResolvedValue({ symbol: "ABC", utcDate: "2026-07-01", truncated: false, limit: 2000,
+      retentionDays: 7, retentionEnabled: true,
+      records: [record, { ...record, observedAt: "2026-07-01T22:40:00Z" }, { ...record, isInformational: true, observedAt: "2026-07-01T03:00:00Z" }] });
+    const { dialog } = await open("gap");
+    const ribbon = await within(dialog).findByRole("region", { name: "Retained provider agreement by UTC hour" });
+    await waitFor(() => expect(ribbon).toHaveAttribute("aria-busy", "false"));
+    expect(getRetainedDiscrepancies).toHaveBeenCalledWith("ABC", "2026-07-01", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    const hours = within(ribbon).getAllByRole("listitem");
+    expect(hours).toHaveLength(24);
+    expect(hours[22]).toHaveAttribute("data-state", "disagreement");
+    expect(hours[22]).toHaveAccessibleName("22:00 UTC: 2 beyond tolerance, 0 informational");
+    expect(hours[3]).toHaveAttribute("data-state", "informational");
+    expect(hours[0]).toHaveAccessibleName("00:00 UTC: no retained disagreement");
+    expect(ribbon).toHaveTextContent("2 retained disagreements beyond tolerance across 1 hour.");
+    expect(ribbon).toHaveTextContent("they do not prove agreement");
+    expect((await axe(dialog)).violations).toEqual([]);
+  });
+
+  it("says when the host keeps no history and when the day was truncated", async () => {
+    vi.mocked(getRetainedDiscrepancies).mockResolvedValueOnce({ symbol: "ABC", utcDate: "2026-07-01", records: [], truncated: false,
+      limit: 2000, retentionDays: 0, retentionEnabled: false });
+    const { dialog } = await open("gap");
+    expect(await within(dialog).findByText(/does not retain provider discrepancies/)).toBeVisible();
+    expect(within(dialog).queryByRole("listitem", { name: /UTC/ })).toBeNull();
+  });
+
+  it("keeps a failed history read inside the ribbon without hiding live comparison evidence", async () => {
+    vi.mocked(getRetainedDiscrepancies).mockRejectedValueOnce(new Error("The host answered for a different symbol or day."));
+    const { dialog } = await open("gap");
+    const ribbon = await within(dialog).findByRole("region", { name: "Retained provider agreement by UTC hour" });
+    expect(await within(ribbon).findByText("The host answered for a different symbol or day.")).toBeVisible();
+    expect(await within(dialog).findByRole("combobox", { name: "Observation inputs" })).toBeVisible();
   });
 });

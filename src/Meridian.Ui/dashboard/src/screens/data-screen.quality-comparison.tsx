@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/select";
 import type { QualityException } from "./data-screen.cell-actions";
 import { SOURCE_AGREEMENT_EVENT_TYPES, utcToday } from "./instrument-dossier.source-agreement.view-model";
 import { SourceAgreementEvidence } from "./source-agreement-evidence";
+import { ProviderAgreementRibbon } from "./provider-agreement-ribbon";
 
 function exceptionDate(value: string) {
   const instant = Date.parse(value);
@@ -51,6 +52,7 @@ export function QualityComparison({ target, close }: { target: QualityException;
             </Select>
           </label>
         </div>
+        {symbol && date && date <= utcToday() ? <ProviderAgreementRibbon symbol={symbol} utcDate={date} /> : null}
         {!symbol ? <p role="alert">No market-data ticker was supplied.</p>
           : !date || date > utcToday() ? <p role="status">Choose a valid UTC date through today.</p>
           : !eventType ? <p role="status">Choose trades or quotes to investigate. This exception has no matching comparison type.</p>

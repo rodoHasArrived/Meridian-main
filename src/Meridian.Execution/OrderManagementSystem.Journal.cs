@@ -1,8 +1,11 @@
 using System.Text.Json;
+using Meridian.Contracts.DataQuality;
 using Meridian.Contracts.Integrity;
+using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Serialization;
 using Meridian.Execution.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Execution;
 
@@ -108,7 +111,8 @@ public sealed partial class OrderManagementSystem
         string kind,
         Guid? attemptId,
         CancellationToken ct,
-        OrderSubmissionAuthorityRecord? authority = null)
+        OrderSubmissionAuthorityRecord? authority = null,
+        ProviderDisagreementEvidence? providerDispute = null)
     {
         if (_journal is null)
             return;
@@ -119,7 +123,35 @@ public sealed partial class OrderManagementSystem
         await _journal.AppendAsync(new ExecutionJournalEntry(1, JournalEventId($"{kind}:{id}:{hash}", attemptId), JournalScope,
             request.FundAccountId, id, kind, DateTimeOffset.UtcNow, Request: request,
             Reference: kind == "Dispatch" ? _marketReferences?.GetReference(request.Symbol, request.Side) : null,
-            ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority), ct).ConfigureAwait(false);
+            ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority,
+            ProviderDispute: kind == "Dispatch" ? providerDispute : null), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks the configured disagreement source whether this symbol's live providers were in price
+    /// disagreement at dispatch. Display-only evidence: any failure yields no annotation and never
+    /// affects the order.
+    /// </summary>
+    private ProviderDisagreementEvidence? CaptureProviderDispute(string? symbol)
+    {
+        if (_providerDisagreements is null || string.IsNullOrWhiteSpace(symbol))
+            return null;
+        try
+        {
+            var evidence = _providerDisagreements.GetDisagreement(symbol, DateTimeOffset.UtcNow);
+            if (evidence is not null)
+                _logger.LogInformation(
+                    "Order for {Symbol} dispatched while providers {Provider1} and {Provider2} disagreed on {Field} by {MagnitudeBps} bps",
+                    LogSanitizer.Sanitize(symbol), LogSanitizer.Sanitize(evidence.Provider1), LogSanitizer.Sanitize(evidence.Provider2),
+                    evidence.Field, evidence.MagnitudeBasisPoints);
+            return evidence;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Provider disagreement lookup failed for {Symbol}; dispatch continues without annotation",
+                LogSanitizer.Sanitize(symbol));
+            return null;
+        }
     }
 
     // A false result identifies an exact replay already retained for an earlier local attempt.

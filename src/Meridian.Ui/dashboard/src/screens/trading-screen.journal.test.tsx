@@ -132,4 +132,27 @@ describe("ExecutionJournalPanel", () => {
     fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button"));
     expect(screen.getByText("Strategy decision: Unattributed")).toBeVisible();
   });
+
+  it("flags an order dispatched during a provider disagreement on its row and in its evidence", async () => {
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      providerDispute: {
+        symbol: "SPY", field: "Price", provider1: "alpaca", provider2: "polygon", magnitudeBasisPoints: 125.5, tolerancePercent: 0.5,
+        assetClass: "Equity", observedAt: "2026-11-10T14:59:57Z", asOf: recordedAt, windowSeconds: 60, disagreementCount: 1,
+      },
+    }, refusal]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+
+    const spy = await screen.findByRole("row", { name: /reused SPY/i });
+    expect(within(spy).getByText("Disputed · 125.5 bps")).toBeVisible();
+    expect(within(screen.getByRole("row", { name: /reused AAPL/i })).getByText("No dispute recorded")).toBeVisible();
+
+    fireEvent.click(within(spy).getByRole("button", { name: "reused" }));
+    const note = screen.getByRole("note", { name: "Provider disagreement at dispatch" });
+    expect(note).toHaveTextContent("alpaca and polygon disagreed on the trade price by 125.5 bps (Equity tolerance 0.5%)");
+    expect(note).toHaveTextContent("the order was not held");
+
+    fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button", { name: "reused" }));
+    expect(screen.queryByRole("note", { name: "Provider disagreement at dispatch" })).not.toBeInTheDocument();
+  });
 });

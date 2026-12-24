@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Contracts.DataQuality;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Serialization;
@@ -17,7 +18,10 @@ public sealed record ExecutionJournalEntry(
     string? ReportingAssetClass = null, DateTimeOffset? ReconciledThrough = null,
     BrokerageActivityEventDto? Activity = null, OrderModification? Modification = null, Guid? AttemptId = null,
     Guid? PaperBookId = null,
-    OrderSubmissionAuthorityRecord? Authority = null);
+    OrderSubmissionAuthorityRecord? Authority = null,
+    // Display-only: set on Dispatch when the order's symbol had live providers in price
+    // disagreement beyond tolerance at dispatch. Never consulted by admission or routing.
+    ProviderDisagreementEvidence? ProviderDispute = null);
 
 public sealed record JournalOpeningEvidence(bool IsComplete, bool IsFlat, DateTimeOffset ObservedAt, string Source);
 public sealed record JournalAttribution(string? StrategyId, string? RunId, string? Tag, decimal GrossRealizedPnl, decimal? NetRealizedPnl);
@@ -36,6 +40,12 @@ public sealed record JournalOrder(
     /// <summary>How the strategy run sized the order; null when the run did not report it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OrderSizingExplanation? SizingExplanation { get; init; }
+
+    /// <summary>
+    /// Live provider price disagreement recorded when this attempt was dispatched; null when none was
+    /// retained or no disagreement source is configured. Display evidence only.
+    /// </summary>
+    public ProviderDisagreementEvidence? ProviderDispute { get; init; }
 }
 
 public sealed record JournalSummary(int Orders, int Fills, decimal? RealizedPnl, decimal? Commissions,
@@ -320,7 +330,8 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
             ExecutionOrderMetadataPolicy.ReadOperatorRationale(request?.Metadata))
         {
             StrategyDecision = request?.StrategyDecision,
-            SizingExplanation = request?.SizingExplanation
+            SizingExplanation = request?.SizingExplanation,
+            ProviderDispute = events.LastOrDefault(entry => entry.Kind == "Dispatch" && entry.ProviderDispute is not null)?.ProviderDispute
         };
     }
 

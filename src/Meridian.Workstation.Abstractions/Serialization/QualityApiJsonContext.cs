@@ -15,4 +15,5 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(QualityGapRemediationRequest))]
 [JsonSerializable(typeof(QualityGapRemediationResponse))]
 [JsonSerializable(typeof(SourceAgreementResponse))]
+[JsonSerializable(typeof(Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse))]
 internal sealed partial class QualityApiJsonContext : JsonSerializerContext;

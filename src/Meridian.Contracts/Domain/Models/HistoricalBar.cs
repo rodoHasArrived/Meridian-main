@@ -144,8 +144,23 @@ public sealed record HistoricalBar : MarketEventPayload
     }
 
     /// <summary>
-    /// Converts the session date to a UTC timestamp.
+    /// Returns midnight UTC (00:00:00, offset zero) at the start of <see cref="SessionDate"/>. This is a
+    /// date label for ordering and keying daily bars, not the time the bar's prices were observed.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The instant precedes the session it labels: for a US equity session it is about 13.5 hours before
+    /// the open and roughly 20 hours before the close the bar reports. It carries no exchange time zone,
+    /// session calendar or close time, and it is the same for every provider.
+    /// </para>
+    /// <para>
+    /// Look-ahead hazard: when daily bars are mixed with intraday events on one timeline, ordering by this
+    /// value places the bar's open, high, low and close before every intraday event of the same session,
+    /// so a consumer at an intraday time would see that day's final values before they existed. Use the
+    /// session close (from the trading calendar) or a retained receipt time when daily bars must be
+    /// compared with intraday timestamps or judged for freshness.
+    /// </para>
+    /// </remarks>
     public DateTimeOffset ToTimestampUtc()
         => new DateTimeOffset(SessionDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
 

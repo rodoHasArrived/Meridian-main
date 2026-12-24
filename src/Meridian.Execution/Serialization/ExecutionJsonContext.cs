@@ -84,6 +84,7 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(OrderRequest))]
 [JsonSerializable(typeof(OrderSizingExplanation))]
 [JsonSerializable(typeof(ExecutionJournalEntry))]
+[JsonSerializable(typeof(Meridian.Contracts.DataQuality.ProviderDisagreementEvidence))]
 [JsonSerializable(typeof(OrderPreviewResult))]
 [JsonSerializable(typeof(ExecutionAlertSettings))]
 [JsonSerializable(typeof(ExecutionNotification))]

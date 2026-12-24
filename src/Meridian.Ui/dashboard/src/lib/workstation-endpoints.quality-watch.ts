@@ -10,3 +10,7 @@ export function qualitySymbolGapAnalysisEndpoint(symbol: string, date: string): 
 export function qualitySourceAgreementEndpoint(symbol: string, date: string, eventType: string, utcHour?: number): string {
   return UI_API_ROUTES.QualitySourceAgreement.replace("{symbol}", encodeURIComponent(symbol)) + queryString({ date, eventType, utcHour });
 }
+
+export function qualityRetainedDiscrepanciesEndpoint(symbol: string, date: string): string {
+  return UI_API_ROUTES.QualityComparisonRetained.replace("{symbol}", encodeURIComponent(symbol)) + queryString({ date });
+}

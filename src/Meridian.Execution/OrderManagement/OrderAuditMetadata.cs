@@ -27,6 +27,33 @@ internal static class OrderAuditMetadata
         return merged;
     }
 
+    /// <summary>Audit key prefix for the display-only provider disagreement annotation.</summary>
+    internal const string ProviderDisputePrefix = "providerDispute.";
+
+    /// <summary>
+    /// Adds the live provider disagreement in force at dispatch to submission audit metadata. The
+    /// annotation records evidence only; it never changes the order's outcome. Returns the input
+    /// unchanged when there is no disagreement.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string>? WithProviderDispute(
+        IReadOnlyDictionary<string, string>? metadata,
+        Meridian.Contracts.DataQuality.ProviderDisagreementEvidence? dispute)
+    {
+        if (dispute is null)
+            return metadata;
+        var merged = metadata is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(metadata, StringComparer.OrdinalIgnoreCase);
+        merged[ProviderDisputePrefix + "providers"] = $"{dispute.Provider1}/{dispute.Provider2}";
+        merged[ProviderDisputePrefix + "field"] = dispute.Field;
+        merged[ProviderDisputePrefix + "magnitudeBps"] = dispute.MagnitudeBasisPoints.ToString(CultureInfo.InvariantCulture);
+        merged[ProviderDisputePrefix + "tolerancePercent"] = dispute.TolerancePercent.ToString(CultureInfo.InvariantCulture);
+        merged[ProviderDisputePrefix + "observedAtUtc"] = dispute.ObservedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        if (dispute.AssetClass is { Length: > 0 } assetClass)
+            merged[ProviderDisputePrefix + "assetClass"] = assetClass;
+        return merged;
+    }
+
     internal static IReadOnlyDictionary<string, string>? BuildOrderLifecycleAuditMetadata(
         OrderState? state,
         ExecutionReport? report)

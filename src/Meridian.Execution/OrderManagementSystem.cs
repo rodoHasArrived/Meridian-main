@@ -38,6 +38,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     private readonly IRiskValidator? _riskValidator;
     private readonly ExecutionJournal? _journal;
     private readonly IOrderMarketReferenceSource? _marketReferences;
+    private readonly Meridian.Contracts.DataQuality.IProviderDisagreementSource? _providerDisagreements;
     private readonly IOrderInstrumentCoverageSource? _instrumentCoverage;
     private readonly ExecutionOperatorControlService? _operatorControls;
     private readonly ExecutionAuditTrailService? _auditTrail;
@@ -99,7 +100,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderAuthorityOptions? authorityOptions = null,
         IOperationalCaseHistoryStore? orderIntentHistory = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
-        IOrderAccountPermissionSource? accountPermissions = null)
+        IOrderAccountPermissionSource? accountPermissions = null,
+        Meridian.Contracts.DataQuality.IProviderDisagreementSource? providerDisagreements = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _intentJournal = orderIntentHistory is null ? null : new OrderIntentJournal(orderIntentHistory);
@@ -107,6 +109,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         _riskValidator = riskValidator;
         _journal = journal;
         _marketReferences = marketReferences;
+        _providerDisagreements = providerDisagreements;
         _instrumentCoverage = instrumentCoverage;
         _operatorControls = operatorControls;
 
@@ -659,6 +662,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
 
         using var retentionLease = TrackBrokerageSubmissionForRetention(orderId);
+        Meridian.Contracts.DataQuality.ProviderDisagreementEvidence? providerDispute = null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -666,7 +670,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // process exit must never make an already accepted client id available again.
             if (_gateway is IBrokerageGateway || _recoveryJournal.HasStore)
                 RetainBrokerageDispatch(orderState);
-            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            // Display-first: provider disagreement is annotated on the dispatch evidence and never
+            // consulted by admission or routing below.
+            providerDispute = CaptureProviderDispute(safeRequest.Symbol);
+            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared),
+                providerDispute).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
                 throw new BrokerageRequestNotSentException(marketRefusal.Reason ?? "Current market conditions do not allow dispatch.");
@@ -794,11 +802,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             ? null
                             : "ManualOverrideApplied",
                         Scope: BuildOrderAuditScope(safeRequest, runId),
-                        Metadata: BuildOrderSubmittedAuditMetadata(
+                        Metadata: WithProviderDispute(BuildOrderSubmittedAuditMetadata(
                             operatorControlDecision,
                             liveOrderReadinessDecision,
                             RetainedAuthority(prepared),
-                            riskDecision)), CancellationToken.None).ConfigureAwait(false);
+                            riskDecision), providerDispute)), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

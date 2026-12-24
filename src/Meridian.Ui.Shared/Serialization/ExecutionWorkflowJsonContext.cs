@@ -11,6 +11,7 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(OrderState))]
 [JsonSerializable(typeof(JournalOrder))]
 [JsonSerializable(typeof(IReadOnlyList<JournalOrder>))]
+[JsonSerializable(typeof(Meridian.Contracts.DataQuality.ProviderDisagreementEvidence))]
 [JsonSerializable(typeof(JournalSummary))]
 [JsonSerializable(typeof(JournalExecutionQuality))]
 [JsonSerializable(typeof(ExecutionAlertSettings))]

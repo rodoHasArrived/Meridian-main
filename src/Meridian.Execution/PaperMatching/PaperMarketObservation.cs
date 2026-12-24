@@ -157,6 +157,12 @@ public readonly record struct PaperMarketObservation
             barLow = Positive(bar.Low);
             barHigh = Positive(bar.High);
             barClose = Positive(bar.Close);
+            // Without captured bar evidence the fallback ObservedAt is ToTimestampUtc(): midnight UTC at
+            // the start of the bar's session date, a date label that precedes the session rather than
+            // the time the bar was received. It is provenance only. Freshness never reads it:
+            // PaperObservationFreshnessPolicy judges quote and trade timestamps, withholds a cached bar
+            // when ticks have stalled, and leaves bar-only symbols untouched, so this value cannot make
+            // a daily-bar observation look fresh or stale. The live host captures receipt-time evidence.
             if (barLow is not null || barHigh is not null || barClose is not null)
                 evidence.AddRange(snapshot.BarEvidence ?? [new(ProviderId: bar.Source,
                     EventReference: $"bar:{bar.SequenceNumber}", ObservedAt: bar.ToTimestampUtc())]);

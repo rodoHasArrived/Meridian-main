@@ -384,7 +384,15 @@ resolved per symbol through `CrossProviderToleranceResolver` and replaceable at 
 `UpdatePolicy`. Historical previews use the same symbol registry lookup, and unresolved symbols
 use base thresholds. Each live discrepancy retains the resolved class and thresholds used to
 classify it. Informational volume discrepancies are recorded with `IsInformational` and excluded
-from alert statistics. Application pipeline, backfill remediation, Prometheus, health,
+from alert statistics. `JsonlProviderDiscrepancyStore`, attached at composition, persists each
+live discrepancy to one JSONL file per UTC day under `_status/provider-discrepancies`; the
+`ProviderDiscrepancyRetention` configuration section bounds retention days, queue depth, records per
+day and repeat spacing per pair, and a full queue drops and counts rather than blocking ingestion.
+`ProviderDisagreementMonitor` implements `Meridian.Contracts.DataQuality.IProviderDisagreementSource`
+from the store's in-memory window: a symbol is in dispute as of an instant when a non-informational
+price, bid or ask discrepancy inside the dispute window also exceeds the tolerance resolved for its
+asset class at query time. Later observations are never considered. The order path records this as
+display evidence only. Application pipeline, backfill remediation, Prometheus, health,
 daily-summary, and UI Shared endpoint adapters consume `Meridian.DataIntegration.Monitoring` and
 `Meridian.DataIntegration.Monitoring.DataQuality` instead of keeping provider trust primitives in
 the application layer.
