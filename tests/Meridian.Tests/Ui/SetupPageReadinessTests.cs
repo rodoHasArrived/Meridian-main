@@ -229,7 +229,7 @@ public sealed class SetupPageReadinessTests
         domains,
         schemas,
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)));
 
     private static string FindRepositoryRoot()
     {
