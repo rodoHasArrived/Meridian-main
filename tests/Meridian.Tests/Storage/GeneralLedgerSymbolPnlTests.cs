@@ -22,6 +22,36 @@ public sealed class GeneralLedgerSymbolPnlTests
         decimal.Parse(row.UnrealizedGainLoss!).Should().Be(37.5m);
     }
 
+    [Theory]
+    [InlineData("USD", true)]
+    [InlineData("EUR", false)]
+    public void AnApprovedMarkStatedInAnotherCurrency_WithholdsUnrealized(string quoteCurrency, bool available)
+    {
+        var (book, snapshot, marks) = CreateGoldenCase();
+        var close = marks.ClosePrices.Snapshot;
+        var line = close.Lines[0];
+        close = close with
+        {
+            Lines = [line with
+            {
+                Selection = line.Selection! with { QuoteCurrency = quoteCurrency },
+                Observations = [line.Observations[0] with { QuoteCurrency = quoteCurrency }]
+            }]
+        };
+        marks = marks with
+        {
+            ClosePrices = new(close, marks.ClosePrices.Approval! with { SnapshotSha256 = SecurityClosePriceEvidence.Digest(close) })
+        };
+
+        var row = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks).Should().ContainSingle().Which;
+
+        row.UnrealizedAvailability.Should().Be(available ? "Available" : "Unavailable");
+        if (available)
+            decimal.Parse(row.UnrealizedGainLoss!).Should().Be(37.5m);
+        else
+            row.UnrealizedGainLoss.Should().BeNull();
+    }
+
     [Fact]
     public void MissingOrUnapprovedMarksAndIncompleteBasisNeverBecomeZeroUnrealized()
     {
