@@ -171,6 +171,11 @@ correlation for submitted symbols, broker order IDs, rejection reasons and sessi
 type. The original requests, journal/audit reasons, session metadata and JSONL bytes remain retained
 unchanged; operational logs do not carry those payloads or storage paths.
 
+The paper-session `orders.jsonl`, `fills.jsonl` and `fills.applied.jsonl` logs are appended in place
+and fsynced. A crash can leave one final line without its newline. A torn one was never
+acknowledged: reads ignore it and the next append truncates it. A whole JSON object there is kept,
+and the next append terminates it. An unreadable terminated line is still corruption.
+
 Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedExecutionOrderGateway`, a read-only view over the OMS's own paper `IExecutionGateway`, and in live mode it is `BrokerageGatewayAdapter`, a read-only view over the configured brokerage gateway. `IOrderGateway` itself declares no submit or cancel member (name, mode, capabilities and pre-flight validation only), so an order can be placed or cancelled only through `IOrderManager`; `OrderGatewayReadOnlyContractTests` pins the contract and its implementations. The paper matcher is `Meridian.Execution.PaperTradingGateway` (`IExecutionGateway`); no second, `IOrderGateway`-shaped paper simulator exists. Order-state transitions are observed from the OMS, not from the view, through `OrderManagementSystem.SubscribeOrderStateChanges()`, which yields the OMS's own `OrderState` (and its `Meridian.Execution.Sdk.OrderStatus`) untranslated: the OMS order table publishes every order-state transition (acceptance, fills, amendment, cancellation, rejection) at write time, in write order. Each subscription keeps only the latest unread state per order incarnation (a token issued when an order id is registered or a terminal id is reused), so a slow subscriber never blocks the OMS, skips only intermediate states, and still receives every order's final state, including orders already evicted from retention. Terminal order-status checks share `Meridian.Execution.Sdk.OrderStatusFacts.IsTerminal`.
 
 The workstation and library registrations compose the same paper gateway with the available

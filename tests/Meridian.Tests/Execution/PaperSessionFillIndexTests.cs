@@ -78,18 +78,20 @@ public sealed class PaperSessionFillIndexTests : IDisposable
     }
 
     [Fact]
-    public async Task AppendAfterTornTail_IsNotReportedAsRetainedLater()
+    public async Task AppendAfterUnterminatedRecord_KeepsBothFills()
     {
         var store = Store();
         await store.TryAppendFillAsync(Session, Fill(1));
         var whole = await File.ReadAllTextAsync(ClaimsPath);
-        // A valid record without its line ending: the next line runs into it.
+        // A valid record without its line ending: the next append must not run into it.
         await File.WriteAllTextAsync(ClaimsPath, whole.TrimEnd('\r', '\n'));
 
         await store.TryAppendFillAsync(Session, Fill(2));
-        var next = () => store.TryAppendFillAsync(Session, Fill(2));
+        (await store.TryAppendFillAsync(Session, Fill(2))).Status.Should().Be(PaperSessionFillAppendStatus.ExistingSame);
 
-        await next.Should().ThrowAsync<InvalidDataException>();
+        (await Store().LoadFillRecordsAsync(Session)).Select(record => record.FillId)
+            .Should().Equal(Fill(1).FillId, Fill(2).FillId);
+        File.ReadAllLines(ClaimsPath).Should().HaveCount(2);
     }
 
     private JsonlFilePaperSessionStore Store() => new(_root, NullLogger<JsonlFilePaperSessionStore>.Instance);

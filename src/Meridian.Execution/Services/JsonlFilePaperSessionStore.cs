@@ -24,7 +24,9 @@ namespace Meridian.Execution.Services;
 ///       journal-batches/     — immutable, crash-atomic journal effect receipts
 /// </code>
 /// Atomic writes for <c>session.json</c> use write-to-temp-then-rename semantics
-/// to guard against partial writes on crash. JSONL appends are serialised per base
+/// to guard against partial writes on crash. The order, fill and acknowledgement logs are
+/// appended in place and fsynced; an unterminated final line left by a crash was never
+/// acknowledged and is not read as a record. JSONL appends are serialised per base
 /// directory inside this process so concurrent callers never interleave partial lines.
 /// Exactly one process may write a base directory; cross-process transactional locking
 /// is intentionally outside this local-file store's contract.
@@ -182,7 +184,16 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
     {
         ArgumentNullException.ThrowIfNull(order);
         var json = JsonSerializer.Serialize(order, ExecutionJsonContext.Default.OrderState);
-        await AppendLineAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
+
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await AppendLogLineUnderLockAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -353,19 +364,51 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<PaperSessionFillRecord>> LoadFillRecordsAsync(
+    public async Task<IReadOnlyList<PaperSessionFillRecord>> LoadFillRecordsAsync(
         string sessionId,
         CancellationToken ct = default)
-        => LoadFillRecordsCoreAsync(sessionId, ct);
+    {
+        byte[]? claims, acknowledgements;
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            (claims, acknowledgements) = await ReadFillLogsUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+
+        return await ParseFillRecordsAsync(sessionId, claims, acknowledgements, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(byte[]? Claims, byte[]? Acknowledgements)> ReadFillLogsUnderLockAsync(
+        string sessionId,
+        CancellationToken ct)
+    {
+        var acknowledgements = await ReadLogRecordsUnderLockAsync(FillApplicationsPath(sessionId), ct).ConfigureAwait(false);
+        var claims = await ReadLogRecordsUnderLockAsync(FillsPath(sessionId), ct).ConfigureAwait(false);
+        return (claims, acknowledgements);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<OrderState>> LoadOrderHistoryAsync(string sessionId, CancellationToken ct = default)
     {
-        var path = OrdersPath(sessionId);
-        if (!File.Exists(path))
+        byte[]? content;
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            content = await ReadLogRecordsUnderLockAsync(OrdersPath(sessionId), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+
+        if (content is null)
             return [];
 
-        return await LoadJsonlAsync(path, ExecutionJsonContext.Default.OrderState, _logger, ct)
+        return await LoadJsonlAsync(new MemoryStream(content), ExecutionJsonContext.Default.OrderState, _logger, ct)
             .ConfigureAwait(false);
     }
 
@@ -400,7 +443,9 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         if (!File.Exists(path))
             return [];
 
-        return await LoadJsonlAsync(path, ExecutionJsonContext.Default.PersistedJournalEntryDto, _logger, ct)
+        _pathGuard.EnsurePath(path);
+        await using var stream = File.OpenRead(path);
+        return await LoadJsonlAsync(stream, ExecutionJsonContext.Default.PersistedJournalEntryDto, _logger, ct)
             .ConfigureAwait(false);
     }
 
@@ -446,23 +491,6 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await AtomicFileWriter.WriteAsync(path, content, ct).ConfigureAwait(false);
     }
 
-    private async Task AppendLineAsync(string path, string line, CancellationToken ct)
-    {
-        var dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
-        _pathGuard.EnsurePath(path);
-
-        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _appendLock.Release();
-        }
-    }
-
     private async Task AppendLineUnderLockAsync(string path, string line, CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(path)!;
@@ -471,13 +499,15 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await AtomicFileWriter.AppendLinesAsync(path, [line], ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<PaperSessionFillRecord>> LoadFillRecordsCoreAsync(
+    private async Task<IReadOnlyList<PaperSessionFillRecord>> ParseFillRecordsAsync(
         string sessionId,
+        byte[]? claims,
+        byte[]? acknowledgements,
         CancellationToken ct)
     {
         var path = FillsPath(sessionId);
-        var applications = await LoadFillApplicationsAsync(sessionId, ct).ConfigureAwait(false);
-        if (!File.Exists(path))
+        var applications = await ParseFillApplicationsAsync(sessionId, acknowledgements, ct).ConfigureAwait(false);
+        if (claims is null)
         {
             if (applications.Count > 0)
             {
@@ -490,9 +520,7 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
 
         var results = new List<PaperSessionFillRecord>();
         var byId = new Dictionary<Guid, PaperSessionFillRecord>();
-        _pathGuard.EnsurePath(path);
-        await using var fs = File.OpenRead(path);
-        using var reader = new StreamReader(fs, Encoding.UTF8);
+        using var reader = new StreamReader(new MemoryStream(claims), Encoding.UTF8);
 
         while (!reader.EndOfStream)
         {
@@ -579,18 +607,17 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         return results;
     }
 
-    private async Task<IReadOnlyDictionary<Guid, string>> LoadFillApplicationsAsync(
+    private async Task<IReadOnlyDictionary<Guid, string>> ParseFillApplicationsAsync(
         string sessionId,
+        byte[]? acknowledgements,
         CancellationToken ct)
     {
         var path = FillApplicationsPath(sessionId);
-        if (!File.Exists(path))
+        if (acknowledgements is null)
             return new Dictionary<Guid, string>();
 
         var applications = new Dictionary<Guid, string>();
-        _pathGuard.EnsurePath(path);
-        await using var fs = File.OpenRead(path);
-        using var reader = new StreamReader(fs, Encoding.UTF8);
+        using var reader = new StreamReader(new MemoryStream(acknowledgements), Encoding.UTF8);
         while (!reader.EndOfStream)
         {
             ct.ThrowIfCancellationRequested();
@@ -689,16 +716,14 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         }
     }
 
-    private async Task<IReadOnlyList<T>> LoadJsonlAsync<T>(
-        string path,
+    private static async Task<IReadOnlyList<T>> LoadJsonlAsync<T>(
+        Stream stream,
         JsonTypeInfo<T> typeInfo,
         ILogger logger,
         CancellationToken ct)
     {
         var results = new List<T>();
-        _pathGuard.EnsurePath(path);
-        await using var fs = File.OpenRead(path);
-        using var reader = new StreamReader(fs, Encoding.UTF8);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
 
         while (!reader.EndOfStream)
         {
