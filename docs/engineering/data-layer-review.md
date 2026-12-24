@@ -310,6 +310,8 @@ DL-39 follows PR 17, and DL-41 starts with measurements.
   PRs 1 and 3.*
 - **D. Point-in-time recovery (DL-32) and row-level security.** *Recommended: decide recovery first; defer
   row-level security until there is more than one real tenant.*
+  **Recovery decided 2026-12-24** (`DEC-PRD021-CONTINUOUS-ARCHIVING-001`): build the automatic restore test
+  now, and require continuous archiving before go-live (`PRD-021`). Row-level security is still open.
 - **E. Payment request key (DL-42).** Add an optional idempotency key to payment initiation? *Recommended: yes.
   Existing callers are unaffected.*
 

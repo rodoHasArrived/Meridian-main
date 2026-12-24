@@ -96,8 +96,10 @@ select json_build_object('mode', current_setting('archive_mode'),
         throw "Continuous archiving may fall behind: archive_timeout is $($row.timeoutSeconds) seconds and must be between 1 and $MaximumArchiveTimeoutSeconds."
     }
     # Past success proves nothing about today: a hung or emptied archive_command records no failure.
-    # Finish the current segment, then wait for that very segment to be archived.
-    $segment = Invoke-Sql $Parts "select pg_catalog.pg_walfile_name(pg_catalog.pg_switch_wal())"
+    # Finish the current segment, then wait for that very segment to be archived. On an idle server
+    # the switch returns the start of the current, unused segment; stepping back one byte names the
+    # finished one on every version (PostgreSQL 17 changed what pg_walfile_name returns there).
+    $segment = Invoke-Sql $Parts "select pg_catalog.pg_walfile_name(pg_catalog.pg_switch_wal() - 1)"
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($MaximumArchiveTimeoutSeconds)
     while ((Invoke-Sql $Parts "select coalesce(left(last_archived_wal, 24) collate ""C"" >= '$segment', false) from pg_catalog.pg_stat_archiver") -ne "t") {
         if ([DateTimeOffset]::UtcNow -ge $deadline) {
@@ -122,6 +124,8 @@ function Write-Status([string]$Outcome, [string]$ErrorMessage) {
         completedAtUtc = $completed
         lastPassedAtUtc = if ($passed) { $completed } else { $previous["lastPassedAtUtc"] }
         consecutiveFailures = if ($passed) { 0 } else { 1 + [int]($previous["consecutiveFailures"] ?? 0) }
+        # The database is compared with its source. Data files are covered only by archive checksums.
+        comparedWithSource = @("database")
         continuousArchiving = $archivingStatus
         receiptPath = if (Test-Path -LiteralPath $receiptPath) { $receiptPath } else { $null }
         error = if ($passed) { $null } else { $ErrorMessage }

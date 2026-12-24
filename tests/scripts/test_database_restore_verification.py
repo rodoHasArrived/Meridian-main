@@ -36,6 +36,7 @@ create trigger immutable before update or delete on public.journal
   for each row execute function public.refuse_change();
 create table public.partitioned(id int, region text not null) partition by list (region);
 create table public.partitioned_eu partition of public.partitioned for values in ('EU');
+alter table public.partitioned_eu add constraint ranges check (id between 1 and 9 and length(region) between 2 and 3);
 create table "Odd Name"."Quote""d"(meridian_row text, note text);
 create view public.posted as select id, amount from public.journal where status in ('Posted');
 alter table public.partitioned enable row level security;
@@ -149,11 +150,16 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         return result, status
 
     def test_restore_matches_its_snapshot_while_the_source_keeps_changing(self):
+        linked = self.root / "elsewhere"
+        linked.mkdir()
+        (linked / "ledger.wal").write_text("linked-state", encoding="utf-8")
+        (self.root / "data/linked").symlink_to(linked, target_is_directory=True)
         dump = self.wrapper("pg_dump", "source", "insert into public.journal(status, amount) values ('Open', 7);", before=True)
         result, receipt = self.recover("Drill", "-PgDumpPath", dump, "-AllowLiveDataRoot")
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("committed-state", next(self.root.glob("restored-*/probe.txt")).read_text(encoding="utf-8"))
+        self.assertEqual("linked-state", next(self.root.glob("restored-*/linked/ledger.wal")).read_text(encoding="utf-8"))
         verification = receipt["databaseVerification"]
         self.assertEqual("verified", verification["status"])
         # The row committed after the snapshot is in neither the dump nor the fingerprint.
@@ -256,6 +262,9 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         os.utime(staging, (0, 0))
         (self.root / "data/writer.lock").touch()
         (self.root / "data/empty").mkdir()
+        old = self.root / "backups/backup-20200101T000000Z"
+        old.mkdir(parents=True)
+        os.utime(old, (0, 0))
         lossy = self.wrapper("pg_restore", "unused", "delete from public.partitioned;", before=False)
 
         result, status = self.nightly("-PgRestorePath", lossy, "-RequireContinuousArchiving", "-MaximumArchiveTimeoutSeconds", "30")
@@ -266,11 +275,13 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertTrue(Path(status["receiptPath"]).is_file())
 
         self.assertFalse(staging.exists(), "an interrupted run's unencrypted staging directory is removed")
+        self.assertTrue(old.exists(), "a failed check must not expire older backups")
 
         result, status = self.nightly("-RequireContinuousArchiving")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(("passed", 0, "verified"), (status["status"], status["consecutiveFailures"], status["continuousArchiving"]))
         self.assertIsNotNone(status["lastPassedAtUtc"])
+        self.assertFalse(old.exists(), "a passed check applies retention")
         self.assertTrue(json.loads(Path(status["receiptPath"]).read_text(encoding="utf-8-sig"))["dataRootCapturedLive"])
 
         # Archiving that stalls records no failure, and its earlier success must not count.

@@ -77,8 +77,8 @@ preflight above) writes no receipt. Every mode also needs a commit identity: wit
 
 Restore and drill target checks (the last four rows below) run first, before any backup, archive
 verification, PostgreSQL call or file-system change; a refused run leaves only its failed receipt.
-The other checks run when their step starts, so a fresh drill can still publish a backup and apply
-retention before a later step fails. Verify the source and both targets before starting a drill.
+The other checks run when their step starts, so a fresh drill can still publish a backup before a
+later step fails. Verify the source and both targets before starting a drill.
 
 | Refusal | Why |
 | --- | --- |
@@ -114,7 +114,9 @@ pwsh ./build/scripts/recovery/invoke-production-recovery.ps1 `
 The script does not quiesce anything itself: it dumps the database and zips the data root as they
 are when it runs. Stopping or draining writers first is the operator's step above.
 
-Retention runs only after the new backup is published. It deletes every `backup-*` directory
+In Backup mode, retention runs once the new backup is published. A fresh drill, including the nightly
+check, runs it only after that backup has been restored and verified, so repeated failures never
+delete the older backups. It deletes every `backup-*` directory
 under `BackupRoot` whose last-write time is older than `-RetentionDays` (default 35), so do not
 keep backups you need for longer in the same `BackupRoot`.
 
@@ -153,7 +155,7 @@ before every restore or drill.
 The target database must already exist; the script does not create it. After `pg_restore`, the
 script recomputes the backup's database fingerprint on the target and compares the two. A missing or
 changed item of any kind listed under [Backup](#backup) fails the restore, and the error names the
-first ten, with row counts where they differ. The receipt's `databaseVerification` records the outcome:
+first 20, with row counts where they differ. The receipt's `databaseVerification` records the outcome:
 
 | `status` | Meaning |
 | --- | --- |
@@ -166,7 +168,8 @@ Objects that exist only in the target fail a drill, because a drill target must 
 restore only warns and counts them in `unexpectedObjects`. When the target runs another PostgreSQL
 major version, schema definitions are checked for presence only (`definitionsCompared: false`).
 Roles, ownership, grants and server settings are not part of the backup, so nothing compares them.
-Materialized view contents and extended statistics are not compared either.
+Materialized view contents and extended statistics are not compared either. PostgreSQL rewrites brackets
+and casts in some definitions when it restores them, so a change to only those is not detected.
 
 Supply `-MeridianPath` (the installed `Meridian` executable or `Meridian.dll`) to also verify the
 [ledger audit chain](../reference/cli-reference.md#reference-data-statements-ledger-and-runbooks) on
@@ -252,6 +255,7 @@ Every run rewrites `<BackupRoot>/restore-check-status.json` and exits non-zero o
 | `status`, `error` | `passed`, or `failed` with every reason. |
 | `lastPassedAtUtc` | The last time a backup was proven restorable. Older than about a day means the check is failing or not running. |
 | `consecutiveFailures` | Failed runs since the last pass. |
+| `comparedWithSource` | Always `database`. Restored data files are covered by the archive's checksums, not compared with the live folder. |
 | `continuousArchiving` | `verified`, `failed`, or `not-required` without `-RequireContinuousArchiving`. |
 | `receiptPath` | The run's full recovery receipt. |
 

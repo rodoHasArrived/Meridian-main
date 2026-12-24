@@ -564,9 +564,10 @@ function Remove-VerifiedRecoveryArchive([System.Collections.IDictionary]$Verifie
 function Compress-LiveDataRoot([string]$Root, [string]$ArchivePath) {
     $zip = [IO.Compression.ZipFile]::Open($ArchivePath, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($item in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
+        # The enumeration ZipFile.CreateFromDirectory uses: it includes hidden files and follows linked folders.
+        foreach ($item in [IO.DirectoryInfo]::new($Root).EnumerateFileSystemInfos("*", [IO.SearchOption]::AllDirectories)) {
             $name = [IO.Path]::GetRelativePath($Root, $item.FullName).Replace('\', '/')
-            if ($item.PSIsContainer) { [void]$zip.CreateEntry("$name/"); continue }
+            if ($item -is [IO.DirectoryInfo]) { [void]$zip.CreateEntry("$name/"); continue }
             # Empty *.lock files only mark a running writer; they hold no state and are often held open.
             if ($item.Extension -eq ".lock" -and $item.Length -eq 0) { continue }
             $source = $null
@@ -594,6 +595,13 @@ function Compress-LiveDataRoot([string]$Root, [string]$ArchivePath) {
         }
     }
     finally { $zip.Dispose() }
+}
+
+function Remove-ExpiredBackups([string]$Newest) {
+    $cutoff = [DateTimeOffset]::UtcNow.AddDays(-$RetentionDays)
+    Get-ChildItem -LiteralPath (Resolve-FullPath $BackupRoot) -Directory -Filter "backup-*" |
+        Where-Object { $_.LastWriteTimeUtc -lt $cutoff.UtcDateTime -and $_.FullName -ne $Newest } |
+        Remove-Item -Recurse -Force
 }
 
 function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte[]]$Key) {
@@ -678,10 +686,8 @@ function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte
         $verifiedArchive = Get-VerifiedRecoveryArchive $stage $Key
         Move-Item -LiteralPath $stage -Destination $final
         Copy-BackupEvidence $verifiedArchive $final
-        $cutoff = [DateTimeOffset]::UtcNow.AddDays(-$RetentionDays)
-        Get-ChildItem -LiteralPath $backupRootFull -Directory -Filter "backup-*" |
-            Where-Object { $_.LastWriteTimeUtc -lt $cutoff.UtcDateTime -and $_.FullName -ne $final } |
-            Remove-Item -Recurse -Force
+        # A drill proves this backup first; until then the older ones may be the only good copies.
+        if ($Mode -eq "Backup") { Remove-ExpiredBackups $final }
     }
     catch {
         if ($null -ne $stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -721,7 +727,7 @@ function Assert-RestoredDatabase([string]$FingerprintPath, [System.Collections.I
         Write-Warning "The target database also holds $($comparison.Unexpected.Count) object(s) that are not in the backup: $(@($comparison.Unexpected | Select-Object -First 5) -join '; ')"
     }
     if ($failures.Count -gt 0) {
-        $shown = @($failures | Select-Object -First 10) -join "; "
+        $shown = @($failures | Select-Object -First 20) -join "; "
         throw "The restored database does not match the backup ($($failures.Count) difference(s)): $shown"
     }
     if (-not $comparison.DefinitionsCompared) {
@@ -945,6 +951,7 @@ try {
             $receipt.simulatedLossAtUtc = [DateTimeOffset]::UtcNow.ToString("o")
             $receipt.lossDeclaredAtUtc = [DateTimeOffset]::UtcNow.ToString("o")
             [void](Invoke-Restore $selectedBackup $RestoreConnectionString $RestoreDataRoot $key)
+            if ([string]::IsNullOrWhiteSpace($BackupPath)) { Remove-ExpiredBackups $selectedBackup }
         }
     }
     $receipt.status = "passed"

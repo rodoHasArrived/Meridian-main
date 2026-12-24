@@ -712,3 +712,15 @@ decisions:
       authority the charter requires. The decision registers no row and changes no rank, status,
       acceptance, deployment envelope or release authority, and it reopens no other deferred lane.
     related_roadmap_items: []
+  - id: DEC-PRD021-CONTINUOUS-ARCHIVING-001
+    title: Require continuous database archiving before go-live
+    status: accepted
+    decided_on: 2026-12-24
+    owner_lane: Core Team
+    summary: >-
+      The repository owner directed on 2026-12-24 that an automatic restore test be built now and that
+      continuous archiving be a requirement before going live. PRD-021 records the requirement as a
+      release blocker. The five-minute archive_timeout ceiling, off-host destination and point-in-time
+      recovery drill are the implementation's proposed acceptance terms. The decision sets up no
+      archive, accepts no recovery drill, changes no recovery objective and certifies no release.
+    related_roadmap_items: []

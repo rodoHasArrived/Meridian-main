@@ -37,9 +37,10 @@ where schemaname not in ('pg_catalog', 'information_schema') and schemaname !~ '
 order by schemaname collate "C", sequencename collate "C";
 '@
 
-# PostgreSQL re-renders some expressions after a dump and restore (extra casts and brackets around
-# the same check), so definitions are compared without casts, brackets and whitespace. Function
-# source is stored verbatim and is compared exactly.
+# PostgreSQL re-renders some expressions after a dump and restore: it moves casts, adds brackets around
+# values, and regroups BETWEEN conditions. Definitions are therefore compared without casts, brackets
+# and whitespace, so a change that only regroups a condition is not detected. Function source is
+# stored verbatim and is compared exactly.
 $script:FingerprintCatalogSql = @'
 with meridian_relation as (
     select c.oid, c.relkind, n.nspname, c.relname, format('%I.%I', n.nspname, c.relname) as name,

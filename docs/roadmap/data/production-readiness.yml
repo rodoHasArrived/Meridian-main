@@ -259,7 +259,8 @@ items:
   status: open
   release_status: open
   remaining_gate: Before go-live, archive WAL off-host with archive_timeout at most 300 seconds, pass the nightly restore check with -RequireContinuousArchiving on the production host, and retain one point-in-time recovery drill into a clean target.
-  decision_ids: []
+  decision_ids:
+  - DEC-PRD021-CONTINUOUS-ARCHIVING-001
   evidence_links:
   - docs/operators/failover-and-recovery.md#continuous-archiving-before-go-live
   pr_references: []
