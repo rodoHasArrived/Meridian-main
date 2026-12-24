@@ -61,7 +61,7 @@ export function ExerciseNoticesPanel({ securityId, subjectLabel, eligibility, en
     await Promise.all([
       listExerciseNotices(securityId, { signal }).then(
         (notices) => { if (!signal.aborted) setList({ status: "ready", notices }); },
-        (failure: unknown) => { 
+        (failure: unknown) => {
           if (signal.aborted) return;
           const detail = describeApiError(failure, "Exercise notices could not be listed.").summary;
           setList((current) => current.status === "ready" ? { ...current, stale: detail } : { status: "failed", detail });
