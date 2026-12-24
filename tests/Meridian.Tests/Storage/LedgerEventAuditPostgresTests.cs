@@ -139,6 +139,33 @@ public sealed partial class LedgerEventAuditPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task ParallelPostingsToUnrelatedBooks_AllSucceedWithoutACallerRetry()
+    {
+        const int Books = 3;
+        const int PostingsPerBook = 6;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var targets = new List<(LedgerBookRecord Book, LedgerAccountingPeriod Period)>();
+        for (var i = 0; i < Books; i++)
+            targets.Add(await CreatePeriodAsync(database, ct));
+
+        // Each process posts to its own book, one entry at a time. They share only the audit chain.
+        using var start = new Barrier(Books);
+        await Task.WhenAll(targets.Select(target => Task.Run(async () =>
+        {
+            var store = GovernedStore(database);
+            start.SignalAndWait(ct);
+            for (var i = 0; i < PostingsPerBook; i++)
+                await store.AppendAsync(Write(target.Book, target.Period, $"poster-{i}"), ct);
+        }, ct)));
+
+        foreach (var (_, period) in targets)
+            (await database.JournalStore.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(PostingsPerBook);
+        (await database.JournalStore.VerifyLedgerEventAuditAsync(ct)).ChainedEvents.Should().Be(Books * (PostingsPerBook + 1));
+    }
+
+    [LedgerDatabaseFact]
     public async Task TamperDeleteAndHeadRollback_FailClosedBeforeNextMutation()
     {
         string[] corruptions =

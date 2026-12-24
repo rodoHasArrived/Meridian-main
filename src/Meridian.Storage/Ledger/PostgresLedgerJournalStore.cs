@@ -97,6 +97,15 @@ public sealed partial class PostgresLedgerJournalStore :
 
         LedgerDurableBalanceRule.Ensure(entry.Entry);
 
+        await LedgerPostingRetry.RunAsync(async token =>
+        {
+            await AppendOnceAsync(entry, token).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task AppendOnceAsync(LedgerJournalEntryWrite entry, CancellationToken ct)
+    {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 

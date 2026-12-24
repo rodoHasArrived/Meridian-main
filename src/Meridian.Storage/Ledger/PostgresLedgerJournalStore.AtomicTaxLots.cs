@@ -53,6 +53,13 @@ public sealed partial class PostgresLedgerJournalStore
         command = NormalizeAndValidateAtomicTaxLotCommand(command);
         ValidateAutomaticLotScope(command);
 
+        return await LedgerPostingRetry.RunAsync(token => AppendAssetPostingOnceAsync(command, token), ct).ConfigureAwait(false);
+    }
+
+    private async Task<AtomicTaxLotJournalResult> AppendAssetPostingOnceAsync(
+        AtomicTaxLotJournalCommand command,
+        CancellationToken ct)
+    {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await EnsureTenantRowAsync(connection, null, "accounting_periods", "period_id", command.Journal.PeriodId, false, ct,
             retainLock: false).ConfigureAwait(false);
