@@ -141,7 +141,10 @@ public sealed partial class BacktestEngine
             // Only a reader that can list owners over a window can see a change; the evidence says which was used.
             if (_securityIdentity is null || !ownership.TryGetValue(symbol, out var owned) || owned.Lookup != ReplayIdentityLookup.WindowChecked)
                 continue;
-            var current = owned.Owner?.SecurityId ?? resolvedIdentities.GetValueOrDefault(symbol)?.SecurityId;
+            // A duplicate that was merged into the current owner is the same security under its earlier id.
+            var windows = await _securityIdentity.FindClaimWindowsAsync(SecurityIdentifierKind.Ticker, symbol, ct).ConfigureAwait(false) ?? [];
+            var current = (owned.Owner?.SecurityId ?? resolvedIdentities.GetValueOrDefault(symbol)?.SecurityId) is { } id
+                ? SecurityIdentityClaims.SurvivorId(windows, id) : (Guid?)null;
             if (await NamesOnlyCurrentAsync(warmupStart).ConfigureAwait(false))
                 continue;
 
@@ -165,7 +168,7 @@ public sealed partial class BacktestEngine
             async Task<bool> NamesOnlyCurrentAsync(DateOnly from) =>
                 (await _securityIdentity.FindTickerOwnersAsync(symbol, AppliedOn.StartOf(from).Instant,
                     AppliedOn.StartOf(request.From).Instant.AddTicks(-1), ct).ConfigureAwait(false) ?? [])
-                .All(owner => owner.SecurityId == current);
+                .All(owner => SecurityIdentityClaims.SurvivorId(windows, owner.SecurityId) == current);
         }
 
         return (start, tickers);

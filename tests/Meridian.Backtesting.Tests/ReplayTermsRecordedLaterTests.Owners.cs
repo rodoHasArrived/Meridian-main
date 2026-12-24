@@ -123,6 +123,20 @@ public sealed partial class ReplayTermsRecordedLaterTests
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*merged*");
     }
 
+    [Fact]
+    public async Task Warmup_IsKept_WhenTheEarlierHolderWasMergedIntoTheCurrentOne()
+    {
+        WriteBars("DUPE", 100m);
+        var (master, _, survivor) = MergedPair("DUPE");
+        master.TickerDated(survivor, new DateOnly(2020, 8, 30));
+        var strategy = new RecordBars();
+
+        var result = await Engine(master).RunAsync(new BacktestRequest(new DateOnly(2020, 8, 30), To, ["DUPE"], DataRoot: _root) { WarmupFrom = From }, strategy);
+
+        strategy.WarmupDates.Should().StartWith(From);
+        result.BiasDisclosure!.Items.Single(item => item.Code == "warm-up").Detail.Should().NotContain("named another security");
+    }
+
     private async Task<List<decimal>> AdjustedClosesAsync(FakeSecurityMaster master, string symbol)
     {
         var adjustment = new CorporateActionAdjustmentService(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);

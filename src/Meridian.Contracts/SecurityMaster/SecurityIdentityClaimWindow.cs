@@ -80,6 +80,16 @@ public static class SecurityIdentityClaims
             : claim.SecurityId;
     }
 
+    /// <summary>
+    /// The id that every merged duplicate of a security shares, whether or not the survivor is still active.
+    /// Two claims name one security when this is equal.
+    /// </summary>
+    public static Guid SurvivorId(IReadOnlyList<SecurityIdentityClaimWindow> windows, Guid securityId)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        return windows.FirstOrDefault(window => window.SecurityId == securityId) is { } recorded ? Survivor(recorded) : securityId;
+    }
+
     private static Guid Survivor(SecurityIdentityClaimWindow window) => window.MergedInto?.SecurityId ?? window.SecurityId;
 
     // Deactivation leaves the identifier open, so a claim ends with the security or with its window, whichever is first.
