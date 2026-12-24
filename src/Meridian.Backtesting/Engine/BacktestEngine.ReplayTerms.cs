@@ -124,6 +124,53 @@ public sealed partial class BacktestEngine
         return (missing, inactive, ownerUnknown, ResolveLotConventions(definitions));
     }
 
+    /// <summary>
+    /// The warm-up may reach back to a day when the ticker named another security, whose bars would then join
+    /// the strategy's series. Returns the first day from which every ticker named only its current security,
+    /// and the tickers that moved the start there; the given start and none when nothing changed hands.
+    /// </summary>
+    private async Task<(DateOnly Start, IReadOnlyList<string> Tickers)> FirstWarmupDayWithCurrentOwnersAsync(
+        IReadOnlySet<string> universe, DateOnly warmupStart, BacktestRequest request,
+        IReadOnlyDictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)> ownership,
+        IReadOnlyDictionary<string, SecurityDetailDto?> resolvedIdentities, CancellationToken ct)
+    {
+        var start = warmupStart;
+        var tickers = new List<string>();
+        foreach (var symbol in universe.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            // Only a reader that can list owners over a window can see a change; the evidence says which was used.
+            if (_securityIdentity is null || !ownership.TryGetValue(symbol, out var owned) || owned.Lookup != ReplayIdentityLookup.WindowChecked)
+                continue;
+            var current = owned.Owner?.SecurityId ?? resolvedIdentities.GetValueOrDefault(symbol)?.SecurityId;
+            if (await NamesOnlyCurrentAsync(warmupStart).ConfigureAwait(false))
+                continue;
+
+            // A shorter period never has more owners, so the first clean day can be searched for.
+            var (first, last) = (warmupStart.DayNumber + 1, request.From.DayNumber);
+            while (first < last)
+            {
+                var middle = first + (last - first) / 2;
+                if (await NamesOnlyCurrentAsync(DateOnly.FromDayNumber(middle)).ConfigureAwait(false))
+                    last = middle;
+                else
+                    first = middle + 1;
+            }
+
+            var clean = DateOnly.FromDayNumber(first);
+            if (clean > start)
+                (start, tickers) = (clean, []);
+            if (clean == start)
+                tickers.Add(symbol);
+
+            async Task<bool> NamesOnlyCurrentAsync(DateOnly from) =>
+                (await _securityIdentity.FindTickerOwnersAsync(symbol, AppliedOn.StartOf(from).Instant,
+                    AppliedOn.StartOf(request.From).Instant.AddTicks(-1), ct).ConfigureAwait(false) ?? [])
+                .All(owner => owner.SecurityId == current);
+        }
+
+        return (start, tickers);
+    }
+
     private static BiasDisclosureItem? BuildRecordedLaterDisclosure(IReadOnlyList<ReplaySecurityInput> inputs)
     {
         var rows = inputs.Where(static row => row.TermsRecordedLater is not null).ToArray();

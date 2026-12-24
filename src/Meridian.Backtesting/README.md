@@ -900,7 +900,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
   warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
   the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
-  item becomes a caution that says so.
+  item becomes a caution that says so. The same happens when a ticker named another security during the
+  warm-up: it starts, for every symbol, on the first day all tickers name their current one.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
   orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical

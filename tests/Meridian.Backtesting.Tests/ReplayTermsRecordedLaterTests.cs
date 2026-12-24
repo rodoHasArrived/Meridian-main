@@ -247,6 +247,28 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
         check.Message.Should().Contain("not assumed to be shares").And.NotContain("()").And.NotContain("effective date");
     }
 
+    [Theory]
+    [InlineData("2020-08-29", "2020-08-29", "08-29")]
+    [InlineData("2020-08-30", null, null)]
+    public async Task Warmup_StartsWithTheTickersCurrentOwner(string takenOver, string? firstSeen, string? disclosedSession)
+    {
+        // $10 as company A, then $70 as company B; the warm-up used to join both into one series.
+        var change = DateOnly.Parse(takenOver, System.Globalization.CultureInfo.InvariantCulture);
+        WriteBars("TWIN", 10m, splitOn: change, after: 70m);
+        var master = new FakeSecurityMaster { ReportsOwners = true };
+        master.Add("TWIN");
+        master.Reassign("TWIN", change);
+        var strategy = new RecordBars();
+
+        var result = await Engine(master).RunAsync(new BacktestRequest(new DateOnly(2020, 8, 30), To, ["TWIN"], DataRoot: _root) { WarmupFrom = From }, strategy);
+
+        strategy.Closes.Should().OnlyContain(close => close == 70m, "no bar of the earlier company may reach the strategy");
+        strategy.WarmupDates.FirstOrDefault().Should().Be(firstSeen is null ? default : DateOnly.Parse(firstSeen, System.Globalization.CultureInfo.InvariantCulture));
+        var warmup = result.BiasDisclosure!.Items.Single(item => item.Code == "warm-up");
+        warmup.Severity.Should().Be(BiasSeverity.Caution);
+        warmup.Detail.Should().Contain($"TWIN named another security before {takenOver}").And.Contain(disclosedSession ?? "started cold");
+    }
+
     [Fact]
     public async Task StrictRun_RefusesTermsRecordedLater_AndPreflightAgrees()
     {
@@ -477,6 +499,26 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
         public Task<ConvertibleEquityTermsDto?> GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<TradingParametersDto?> GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class RecordBars : IBacktestStrategy
+    {
+        public List<decimal> Closes { get; } = [];
+        public List<DateOnly> WarmupDates { get; } = [];
+        public string Name => "RecordBars";
+        public void Initialize(IBacktestContext ctx) { }
+        public void OnTrade(Trade trade, IBacktestContext ctx) { }
+        public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+        public void OnBar(HistoricalBar bar, IBacktestContext ctx)
+        {
+            Closes.Add(bar.Close);
+            if (ctx.IsWarmingUp)
+                WarmupDates.Add(bar.SessionDate);
+        }
+        public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+        public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+        public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+        public void OnFinished(IBacktestContext ctx) { }
     }
 
     private sealed class BuyOnce(string symbol, long quantity) : IBacktestStrategy

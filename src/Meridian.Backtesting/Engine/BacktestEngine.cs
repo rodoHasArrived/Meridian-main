@@ -248,6 +248,18 @@ public sealed partial class BacktestEngine(
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, recordedLater,
                 new KnownOn(startedUtc), ct).ConfigureAwait(false);
 
+        // A warm-up that reaches back to a ticker's earlier security starts where the current one took over.
+        (DateOnly Start, IReadOnlyList<string> Tickers)? ownerStart = null;
+        if (warmupStart is { } requestedStart)
+        {
+            var clean = await FirstWarmupDayWithCurrentOwnersAsync(universe, requestedStart, request, ownership, resolvedIdentities, ct).ConfigureAwait(false);
+            if (clean.Tickers.Count > 0)
+            {
+                ownerStart = clean;
+                warmupStart = clean.Start < request.From ? clean.Start : null;
+            }
+        }
+
         var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
             ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
             : ([], null);
@@ -362,7 +374,7 @@ public sealed partial class BacktestEngine(
             request.To);
 
         // 3. Initialise strategy. With a warm-up, the clock starts where the warm-up replay does.
-        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart };
+        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart, OwnerStart = ownerStart };
         ctx.CurrentTime = warmup.Active
             ? new DateTimeOffset(warmupStart!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : startTimestamp;
