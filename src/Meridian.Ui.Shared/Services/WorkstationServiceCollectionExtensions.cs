@@ -305,7 +305,10 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IngestionOperationsService>();
         services.TryAddSingleton<StorageAssuranceService>();
         services.TryAddSingleton<SensitiveActionPolicyEngine>();
-        services.TryAddSingleton<AccessReviewService>();
+        services.TryAddSingleton(sp => new AccessReviewService(
+            sp.GetRequiredService<IAccessRoleAssignmentStore>(),
+            sp.GetService<TimeProvider>(),
+            Path.Combine(ResolveConfigDataRoot(sp), "compliance", "access-reviews", "access-reviews.jsonl")));
         services.TryAddSingleton<IFundAccountTraversalQueryService, FundAccountTraversalQueryService>();
         services.TryAddSingleton<FundStructureSetupWorkflowService>();
 

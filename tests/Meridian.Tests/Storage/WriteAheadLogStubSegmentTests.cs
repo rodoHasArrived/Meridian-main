@@ -87,6 +87,8 @@ public sealed class WriteAheadLogStubSegmentTests : IDisposable
         (await wal.AppendAsync("next", "Trade")).Sequence.Should().Be(6, "the damaged segment may have used 4 and 5");
     }
 
+    // Dated well ahead so the name sorts after the live segments and is never the name of one: a log
+    // names each segment by the current second, and a one-second lead can pass while a test runs.
     private string StubPath(long baseSequence) =>
-        Path.Combine(_root, $"wal_{DateTime.UtcNow.AddSeconds(1):yyyyMMdd_HHmmss}_{baseSequence:D12}.wal");
+        Path.Combine(_root, $"wal_{DateTime.UtcNow.AddHours(1):yyyyMMdd_HHmmss}_{baseSequence:D12}.wal");
 }

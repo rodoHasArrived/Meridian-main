@@ -194,7 +194,26 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         var detail = SecurityMasterMapping.ToDetail(security);
         var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
             security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
-        var terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        StructuredCashFlowTerms? terms = null;
+        string? invalidSchedule = null;
+        try
+        {
+            terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        }
+        catch (SecurityScheduleValidationException exception)
+        {
+            invalidSchedule = exception.Message;
+        }
+
+        // One unreadable record is a finding on that record, never the end of the whole scan.
+        if (terms is null)
+        {
+            yield return Violation(
+                "SC003", "Economic Schedule Invalid", DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, "assetSpecificTerms", invalidSchedule!, DataQualityRuleSeverity.Error, now);
+            yield break;
+        }
+
         if (!declaresConventions
             && SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms) is { } conventions)
         {

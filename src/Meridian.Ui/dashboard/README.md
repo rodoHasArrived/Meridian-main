@@ -3966,8 +3966,11 @@ Run `npm run smoke:design-system` against a dev server started with
 The script accepts `--url` and `--output`; `CHROMIUM_EXECUTABLE_PATH` selects a
 system Chromium when needed. Its report and screenshots record theme values,
 loaded fonts, workspace navigation, proof-dialog keyboard behavior, density,
-native Accounting borders/selection, and fresh accessibility scans. Fixture API
-gaps remain explicit in the report and are not backend validation.
+native Accounting borders/selection, the populated Cash Ladder and Portfolio tools
+in light and dark, a forced Cash Ladder failure, and fresh accessibility scans.
+Requests the fixture server leaves unanswered are listed in `knownFixtureGaps` with
+the reason for each; any other unanswered request fails the run. The signed-in
+operator is synthetic and has no permissions. None of this is backend validation.
 
 The full PR #3501 adoption review is recorded in
 `Meridian Design System/api/project-compatibility.json`. It covers every browser

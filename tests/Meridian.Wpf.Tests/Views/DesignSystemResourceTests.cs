@@ -58,6 +58,18 @@ public sealed class DesignSystemResourceTests
         });
     }
 
+    [Theory]
+    [InlineData("OFL-IBMPlexMono.txt")]
+    [InlineData("OFL-IBMPlexSans.txt")]
+    public void FontLicences_ShouldShipAsReadableFilesBesideTheApp(string filename)
+    {
+        // The desktop project copies its output, including these content files, into this test's output.
+        var shipped = Path.Combine(AppContext.BaseDirectory, "licenses", filename);
+        File.Exists(shipped).Should().BeTrue($"{filename} must ship as a file with the desktop app");
+        File.ReadAllBytes(shipped).Should().Equal(
+            File.ReadAllBytes(RunMatUiAutomationFacade.GetRepoFilePath($"Meridian Design System/assets/fonts/{filename}")));
+    }
+
     [Fact]
     public void IndependentPage_ShouldSupplyBodyInheritanceAndPreserveDataAndSymbolFamilies()
     {

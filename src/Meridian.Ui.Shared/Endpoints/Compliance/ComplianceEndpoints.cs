@@ -13,6 +13,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static class ComplianceEndpoints
 {
+    private const int MaxAuditExtractPageSize = 1000;
+
     public static WebApplication MapComplianceEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         app.MapPost("/api/compliance/approval-requests", (
@@ -66,8 +68,30 @@ public static class ComplianceEndpoints
         })
         .RequirePermission(UserPermission.ManageCompliance);
 
-        app.MapGet("/api/compliance/audit/extract", ([FromServices] ImmutableAuditLogService auditLog) =>
-            Results.Ok(new { integrityValid = auditLog.VerifyIntegrity(), events = auditLog.GetAll() }))
+        // Without paging parameters the whole chain is returned, as before. integrityValid always
+        // covers the whole chain, not only the returned page.
+        app.MapGet("/api/compliance/audit/extract", (
+            int? after,
+            int? limit,
+            [FromServices] ImmutableAuditLogService auditLog) =>
+        {
+            if (after is < 0 || limit is < 1 or > MaxAuditExtractPageSize)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"'after' must be zero or greater and 'limit' must be between 1 and {MaxAuditExtractPageSize}."
+                });
+            }
+
+            var page = auditLog.GetPage(after ?? 0, limit ?? (after is null ? int.MaxValue : MaxAuditExtractPageSize));
+            return Results.Ok(new
+            {
+                integrityValid = auditLog.VerifyIntegrity(),
+                events = page.Events,
+                totalCount = page.TotalCount,
+                nextAfter = page.NextAfter
+            });
+        })
             .RequirePermission(UserPermission.ManageCompliance);
 
         app.MapGet("/api/compliance/controls/attestation", ([FromServices] ImmutableAuditLogService auditLog) =>

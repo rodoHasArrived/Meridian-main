@@ -389,7 +389,12 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             WriteAgedFile("workstation/reconciliation-break-queue-audit.jsonl", daysOld: 400),
             WriteAgedFile("portfolios/p-1/snapshots.jsonl", daysOld: 400),
             WriteAgedFile("_audit/dropped_events.jsonl", daysOld: 400),
+            WriteAgedFile("compliance/audit/audit-log.jsonl", daysOld: 400),
+            WriteAgedFile("compliance/access-reviews/access-reviews.jsonl", daysOld: 400),
+            WriteFile("operations/case-history.jsonl", string.Empty),
         };
+        // The sweep reads case history before it deletes anything, so this one must be readable.
+        File.SetLastWriteTimeUtc(protectedRecords[^1], DateTime.UtcNow.AddDays(-400));
         var expiredMarketData = WriteAgedFile("SPY/Trade/2025-01-02.jsonl", daysOld: 400);
         var sut = CreateGuardedSut();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -397,7 +402,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement, ct: cts.Token);
 
         protectedRecords.Should().OnlyContain(path => File.Exists(path), "retention is for market data only");
-        File.Exists(expiredMarketData).Should().BeFalse();
+        File.Exists(expiredMarketData).Should().BeFalse(string.Join(" | ", execution.LogMessages));
         execution.Result!.FilesProcessed.Should().Be(1);
     }
 

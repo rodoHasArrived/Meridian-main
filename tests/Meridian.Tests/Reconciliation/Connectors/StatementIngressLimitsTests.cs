@@ -1581,13 +1581,13 @@ public sealed class StatementIngressLimitsTests : IDisposable
     }
 
     [Fact]
-    public async Task Alpaca_ObjectsOverTheEntryBudget_AreRefusedBeforeDeserializing()
+    public async Task Alpaca_ObjectsOverTheEntryBudget_StopTheDeserializer()
     {
         // The row cap is charged after Deserialize has already built the object graph, and the token
         // budget cannot stand in for it: an empty JSON object costs two tokens, so a hundred thousand of
         // them fit inside a 500,000-token budget and inside the byte cap while still materializing a
-        // hundred thousand DTOs. One JSON object is at most one materialized object, so counting them
-        // during the pre-scan bounds exactly what the deserializer will allocate.
+        // hundred thousand DTOs. The budget is charged as each object is built, so it bounds exactly what
+        // the deserializer allocates.
         //
         // The record allowance is left wide open so only the entry budget can fire - proving the two are
         // separate knobs. A snapshot of two rich activities carries four objects: the root, the activity
@@ -1610,6 +1610,55 @@ public sealed class StatementIngressLimitsTests : IDisposable
         result.Records.Should().BeEmpty("a refused document yields no partial canonical rows");
         result.Issues.Should().Contain(issue => issue.Code == StatementIngressLimits.TooManyEntriesCode);
         result.Issues.Should().NotContain(issue => issue.Code == StatementIngressLimits.TooManyRecordsCode);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(3, true)]
+    public async Task Alpaca_EntryBudget_ChargesOnlyObjectsTheDeserializerBuilds(int budget, bool refused)
+    {
+        // The snapshot builds four objects. The unknown extension adds a hundred more to the payload, but
+        // the deserializer skips them, so they must not turn a valid document into a refusal.
+        var json = System.Text.Encoding.UTF8.GetString(BuildAlpacaSnapshotWithRichActivities(activityCount: 2));
+        var extended = "{\"futureExtension\":[" + string.Join(",", Enumerable.Repeat("{\"a\":{}}", 50)) + "],"
+            + json.TrimStart()[1..];
+        var connector = new AlpacaActivityStatementConnector(
+            Catalog(),
+            [],
+            [],
+            TightLimits with
+            {
+                MaxDocumentBytes = 1024 * 1024,
+                MaxRecords = 1000,
+                MaxDocumentEntries = budget
+            });
+
+        // Parsed twice: a refusal must not leave its count behind for the next document.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var result = await connector.ParseAsync(
+                new StatementSourceDocument("extended.json", System.Text.Encoding.UTF8.GetBytes(extended)));
+
+            result.Issues.Any(issue => issue.Code == StatementIngressLimits.TooManyEntriesCode).Should().Be(refused);
+            result.Records.Should().HaveCount(refused ? 0 : 2);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","portfolio":{}}""")]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","activity":{"accountId":"A","activities":[null]}}""")]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","activity":{"accountId":"A","fills":[null]}}""")]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","activity":{"accountId":"A","corporateActions":[null]}}""")]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","activity":{"accountId":"A","cashTransactions":[{"transactionId":"c1","amount":5}]}}""")]
+    [InlineData("""{"providerId":"alpaca","accountId":"A","portfolio":{"account":{"accountId":"A"},"taxLots":[null]}}""")]
+    public async Task Alpaca_MissingRequiredObjects_AreRefusedInsteadOfThrowing(string json)
+    {
+        var connector = new AlpacaActivityStatementConnector(Catalog(), [], []);
+
+        var result = await connector.ParseAsync(new StatementSourceDocument("null.json", System.Text.Encoding.UTF8.GetBytes(json)));
+
+        result.Issues.Should().ContainSingle().Which.Code.Should().Be("INVALID_SNAPSHOT");
+        result.Records.Should().BeEmpty();
     }
 
     [Fact]
