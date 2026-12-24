@@ -255,6 +255,31 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         result.BiasDisclosure!.Items.Should().NotContain(item => item.Code == "short-financing");
     }
 
+    [Theory]
+    [InlineData(LotSelectionMethod.SpecificId, true)]
+    [InlineData(LotSelectionMethod.Fifo, false)]
+    public async Task RunAsync_SpecificIdCloseWithoutTargetLot_RelievesFifoAndDisclosesTheFallback(
+        LotSelectionMethod method, bool disclosed)
+    {
+        var from = new DateOnly(2024, 1, 2);
+        WriteBarJsonl("SPY", from, from.AddDays(3), basePrice: 100m, dailyGain: 1m);
+        var request = new BacktestRequest(from, from.AddDays(3), Symbols: ["SPY"],
+            DataRoot: _dataRoot, InitialCash: 10_000m, CommissionKind: BacktestCommissionKind.Free,
+            FillTiming: FillTiming.SameBar,
+            Accounts: [new FinancialAccount(BacktestDefaults.DefaultBrokerageAccountId, "Test brokerage",
+                FinancialAccountKind.Brokerage, InitialCash: 10_000m,
+                Rules: new FinancialAccountRules(LotSelection: method))]);
+
+        var result = await _engine.RunAsync(request, new BuyTwiceThenSellStrategy("SPY"));
+
+        result.Fills.Should().HaveCount(3);
+        var fallback = result.BiasDisclosure!.Items.Where(item => item.Code == "lot-specific-id-fallback-fifo").ToArray();
+        if (disclosed)
+            fallback.Should().ContainSingle().Which.Title.Should().Be("1 SpecificId close(s) relieved FIFO");
+        else
+            fallback.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task RunAsync_CashInterestAccruesOnWeekendUsingCalendarDayBasis()
     {
@@ -1678,6 +1703,35 @@ file sealed class BuyFirstBarStrategy(string symbol, long quantity) : IBacktestS
             ctx.PlaceMarketOrder(symbol, quantity);
             _bought = true;
         }
+    }
+
+    public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+    public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+    public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+    public void OnFinished(IBacktestContext ctx) { }
+}
+
+/// <summary>Opens two lots on the first two bars and closes one on the third without naming it.</summary>
+file sealed class BuyTwiceThenSellStrategy(string symbol) : IBacktestStrategy
+{
+    private int _bars;
+
+    public string Name => "BuyTwiceThenSell";
+
+    public void Initialize(IBacktestContext ctx) { }
+    public void OnTrade(Trade trade, IBacktestContext ctx) { }
+    public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+
+    public void OnBar(HistoricalBar bar, IBacktestContext ctx)
+    {
+        if (!bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _bars++;
+        if (_bars <= 2)
+            ctx.PlaceMarketOrder(symbol, 5);
+        else if (_bars == 3)
+            ctx.PlaceMarketOrder(symbol, -5);
     }
 
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }

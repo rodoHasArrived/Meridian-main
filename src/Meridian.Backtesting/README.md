@@ -915,6 +915,13 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
   fill when that lot is missing or holds less than the quantity sold, instead of falling back to
   FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+  A SpecificId close that names no lot (the rule only checks a nominated one), or that names a
+  lot that is not open while the rule is off, is still relieved FIFO, but the run logs a warning
+  and adds a `lot-specific-id-fallback-fifo`
+  Caution item to its bias disclosure with the count and symbols. A close that relieves every
+  open lot on that side (a full exit or a delisting liquidation) is not counted, because the lot
+  named cannot change what is relieved. `LotSelectionMethodMapping`
+  maps `LotSelectionMethod` to the canonical `OpenLotReliefMethod` and declares this support.
 - `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
   proceeds (net of commission) enter cash at once but stay in
   `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade
