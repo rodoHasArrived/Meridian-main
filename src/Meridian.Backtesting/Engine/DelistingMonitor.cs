@@ -9,8 +9,13 @@ namespace Meridian.Backtesting.Engine;
 /// delisted (or otherwise data-dead) names from being marked at a stale price to the end of the
 /// run, and records every forced liquidation for the bias-disclosure report.
 /// </summary>
-internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPercent, int graceDays)
+internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPercent, int graceDays,
+    IReadOnlyCollection<string>? delistedSymbols = null)
 {
+    // Symbols recorded as delisted are liquidated when their data ends whatever the policy, so a
+    // run that holds thin names through their gaps still closes a name that really stopped trading.
+    private readonly HashSet<string> _delisted = new(delistedSymbols ?? [], StringComparer.OrdinalIgnoreCase);
+    private readonly SortedSet<string> _heldStale = new(StringComparer.OrdinalIgnoreCase);
     private readonly decimal _haircutPercent = Math.Clamp(haircutPercent, 0m, 1m);
     private readonly int _graceDays = Math.Max(1, graceDays);
     private readonly Dictionary<string, DateOnly> _lastEventDates = new(StringComparer.OrdinalIgnoreCase);
@@ -25,6 +30,12 @@ internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPe
 
     /// <summary>Symbols whose forced liquidation was rejected by account rules and remain open.</summary>
     public IReadOnlyList<string> FailedLiquidationSymbols => _failedLiquidationSymbols;
+
+    /// <summary>
+    /// Symbols with an open position whose data went silent beyond the grace period and that the
+    /// policy kept open at a stale mark, in symbol order.
+    /// </summary>
+    public IReadOnlyCollection<string> HeldStaleSymbols => _heldStale;
 
     /// <summary>Records that <paramref name="symbol"/> produced a market event on <paramref name="date"/>.</summary>
     public void RecordEvent(string symbol, DateOnly date)
@@ -88,9 +99,6 @@ internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPe
         List<FillEvent> allFills,
         ILogger logger)
     {
-        if (policy != DelistingPolicy.LiquidateAtLastPrice)
-            return;
-
         HashSet<string>? liquidatedSymbols = null;
         var dayEndTimestamp = new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
 
@@ -104,6 +112,11 @@ internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPe
                     continue;
                 if (MissedSessions(lastDataDate, date) <= _graceDays)
                     continue;
+                if (policy != DelistingPolicy.LiquidateAtLastPrice && !_delisted.Contains(symbol))
+                {
+                    _heldStale.Add(symbol);
+                    continue;
+                }
                 if (!portfolio.LastPrices.TryGetValue(symbol, out var lastPrice) || lastPrice <= 0m)
                     continue;
 

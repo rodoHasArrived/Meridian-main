@@ -85,13 +85,23 @@ public sealed class ProviderConnectionOutcomeStore
 
     /// <summary>The retained outcomes of exactly this scope. An unreadable file is no evidence, so it returns none.</summary>
     public async Task<IReadOnlyList<ProviderConnectionOutcome>> GetAsync(ProviderCredentialScope scope, CancellationToken ct = default)
+        => (await GetByAccountAsync(scope, ct).ConfigureAwait(false))
+            .Where(entry => entry.ExternalAccountId == scope.ExternalAccountId).Select(static entry => entry.Outcome).ToArray();
+
+    /// <summary>
+    /// The retained outcomes of every account this connection has read, for the same tenant and environment.
+    /// The caller decides which of those accounts the connection still covers.
+    /// </summary>
+    public async Task<IReadOnlyList<(string ExternalAccountId, ProviderConnectionOutcome Outcome)>> GetByAccountAsync(
+        ProviderCredentialScope scope, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             return (await LoadAsync(GetPath(), ct).ConfigureAwait(false))
-                .Where(entry => entry.Matches(scope)).Select(static entry => entry.Outcome).ToArray();
+                .Where(entry => entry.MatchesConnection(scope))
+                .Select(static entry => (entry.ExternalAccountId, entry.Outcome)).ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -133,8 +143,10 @@ internal sealed record ProviderConnectionOutcomeEntry(
     ProviderConnectionOutcome Outcome)
 {
     public bool Matches(ProviderCredentialScope scope)
-        => TenantId == scope.TenantId && ConnectionId == scope.ConnectionId
-            && ExternalAccountId == scope.ExternalAccountId && Environment == scope.Environment;
+        => MatchesConnection(scope) && ExternalAccountId == scope.ExternalAccountId;
+
+    public bool MatchesConnection(ProviderCredentialScope scope)
+        => TenantId == scope.TenantId && ConnectionId == scope.ConnectionId && Environment == scope.Environment;
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

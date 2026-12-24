@@ -69,6 +69,13 @@ public sealed record StrategyBuilderBacktestEvidence(
 {
     /// <summary>Exact supported Security Master fields evaluated by the primary strategy. Null for pre-capture records.</summary>
     public IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    /// <summary>
+    /// The engine's warnings and cautions about the run that could flatter its result; null when
+    /// there were none or the record predates them.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
 }
 
 /// <summary>Direct numeric projections supported for retained expression lineage.</summary>
@@ -121,6 +128,13 @@ public sealed record StrategyBuilderWalkForwardEvidence(
     /// <summary>Absent for earlier studies and unsuccessful requests.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyBuilderWalkForwardDiagnostics? Diagnostics { get; init; }
+
+    /// <summary>
+    /// Days left unused between each training period and its test period. Zero, and omitted from
+    /// the record, for studies whose test periods follow training directly, including earlier ones.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int EmbargoDays { get; init; }
 }
 
 /// <summary>One slippage level of a retained cost study.</summary>
@@ -453,6 +467,7 @@ public sealed record StrategyBuilderResearchFile(
 /// <param name="TestDays">Walk-forward test period.</param>
 /// <param name="StepDays">Days between walk-forward windows; 0 means the test length.</param>
 /// <param name="AnchoredTraining">True to start every walk-forward training period on the first day.</param>
+/// <param name="EmbargoDays">Days left unused between each walk-forward training period and its test period.</param>
 /// <param name="SlippageBasisPoints">Levels for a cost study; the default ladder when omitted.</param>
 /// <param name="Note">The researcher's conclusion, kept with the record.</param>
 /// <param name="PriceToleranceBasisPoints">For a source comparison, how far two closes may differ before the day counts as disputed; the study's default when omitted.</param>
@@ -471,7 +486,8 @@ public sealed record StrategyBuilderRecordEvidenceRequest(
     IReadOnlyList<decimal>? SlippageBasisPoints = null,
     string? Note = null,
     decimal? PriceToleranceBasisPoints = null,
-    IReadOnlyList<string>? Sources = null);
+    IReadOnlyList<string>? Sources = null,
+    int EmbargoDays = 0);
 
 /// <summary>How a request to record evidence, a thesis or a re-run ended.</summary>
 public enum StrategyBuilderEvidenceStatus

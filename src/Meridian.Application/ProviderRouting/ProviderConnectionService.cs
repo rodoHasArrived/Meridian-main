@@ -153,6 +153,9 @@ public sealed class ProviderConnectionService
                 TenantId: tenantId,
                 CredentialEnvironment: environment)
             { SetupTemplate = existing?.SetupTemplate, TemplateSetupId = existing?.TemplateSetupId };
+            // A caller that does not know about the list must not silently drop accounts from it.
+            if ((request.Accounts ?? existing?.Accounts) is { } listed)
+                next = next with { Accounts = ProviderConnectionAccounts.Validate(listed, next.ExternalAccountId) };
 
             if (existingIndex >= 0)
                 connections[existingIndex] = next;

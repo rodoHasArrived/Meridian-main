@@ -55,6 +55,14 @@ public sealed class WalkForwardRequest
     /// </summary>
     public bool AnchoredTraining { get; init; }
 
+    /// <summary>
+    /// Calendar days left unused between each training window's end and its test window's start
+    /// (an embargo). Use at least the strategy's holding period or longest signal lookback so a
+    /// position or rolling series formed in training does not carry into the test window. Zero
+    /// (default) keeps the windows adjacent.
+    /// </summary>
+    public int EmbargoDays { get; init; }
+
     /// <summary>Ranking metric for training-window parameter selection.</summary>
     public WalkForwardObjective Objective { get; init; } = WalkForwardObjective.SharpeRatio;
 
@@ -65,6 +73,21 @@ public sealed class WalkForwardRequest
 
     /// <summary>Maximum concurrent training backtests per window.</summary>
     public int MaxConcurrency { get; init; } = Math.Max(1, Environment.ProcessorCount - 1);
+
+    /// <summary>
+    /// Calendar days of history replayed to the strategy before every training and test window
+    /// (<see cref="BacktestRequest.WarmupFrom"/>), so a strategy with a lookback is formed when the
+    /// window opens instead of starting cold (backtesting-010). Only history before the window is
+    /// replayed and nothing trades during it, so it adds no look-ahead. Null (the default) uses
+    /// <see cref="TrainingDays"/>: each test window warms up over its training window. Zero starts
+    /// every window cold, as before. Canonical corporate-action replay has no warm-up, so null
+    /// means zero there and a positive value is refused.
+    /// </summary>
+    public int? WarmupDays { get; init; }
+
+    /// <summary>The warm-up actually applied: <see cref="WarmupDays"/>, or its default.</summary>
+    public int EffectiveWarmupDays => WarmupDays
+        ?? (BaseRequest.CorporateActionMode == BacktestCorporateActionMode.Legacy ? TrainingDays : 0);
 }
 
 /// <summary>One training/test window pair in a walk-forward sweep (all dates inclusive).</summary>

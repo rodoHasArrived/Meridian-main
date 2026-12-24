@@ -20,6 +20,13 @@ public sealed record FillEvent(
     /// <summary>Paper/live fill evidence. Absent for simulated fills and older retained results.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ObservedFillCostEvidence? ObservedCosts { get; init; }
+
+    /// <summary>
+    /// The price the strategy was acting on when it placed the order (<see cref="Order.DecisionPrice"/>).
+    /// Absent for contingent exits, forced liquidations and older retained results.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? DecisionPrice { get; init; }
 }
 
 /// <summary>Principal in execution quote currency and whether the gateway supplied the signed commission amount.</summary>

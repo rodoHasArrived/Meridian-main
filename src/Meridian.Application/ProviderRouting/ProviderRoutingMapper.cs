@@ -22,7 +22,8 @@ internal static class ProviderRoutingMapper
             Description: config.Description,
             ProductionReady: config.ProductionReady,
             TenantId: config.TenantId,
-            CredentialEnvironment: config.CredentialEnvironment);
+            CredentialEnvironment: config.CredentialEnvironment)
+        { Accounts = config.Accounts };
 
     public static ProviderBindingDto ToDto(ProviderBindingConfig config)
         => new(

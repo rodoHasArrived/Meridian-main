@@ -93,6 +93,26 @@ public sealed class StrategyBuilderWalkForwardEvidenceTests : IDisposable
     }
 
     [Fact]
+    public async Task WalkForward_RecordedWithAnEmbargo_KeepsTheGapAndReadsBackConsistent()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await StoreWeeksAsync([101, 102, 99], ct);
+        var saved = await SaveAsync(ct);
+        var result = await Open().RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            Study(saved) with { EmbargoDays = 2 }, ct);
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+
+        var file = await Open().GetFileAsync("tenant", "company", saved.DefinitionId, ct: ct);
+        var study = file!.Evidence.Should().ContainSingle().Which.Record.WalkForward!;
+        study.EmbargoDays.Should().Be(2);
+        var first = study.Diagnostics.Should().NotBeNull("an embargoed record must pass the read-back consistency check").And.Subject
+            .As<StrategyBuilderWalkForwardDiagnostics>().Windows[0];
+        first.TrainTo.Should().Be(new DateOnly(2021, 3, 7));
+        first.TestFrom.Should().Be(new DateOnly(2021, 3, 10), "two days are left unused after training");
+    }
+
+    [Fact]
     public async Task WalkForward_LastWeekMissing_ReviewDoesNotTreatTheEarlierGainAsACompleteResult()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

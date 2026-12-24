@@ -87,6 +87,19 @@ public sealed record PromotionCriteria(
     bool RequireWalkForwardEvidenceForLive = true,
     decimal MaxOutOfSampleDrawdownPercent = 0.25m)
 {
+    /// <summary>Default floor for <see cref="MinDeflatedSharpeProbability"/>.</summary>
+    public const double DefaultMinDeflatedSharpeProbability = 0.5;
+
+    /// <summary>
+    /// Minimum deflated Sharpe probability (0 to 1) when the run was selected from more than one
+    /// recorded variant: the chance that its true Sharpe ratio beats what the best of that many
+    /// no-skill variants would be expected to show (backtesting-008). The default, 0.5, refuses a
+    /// selected run that is more likely luck than skill. It applies only when the probability
+    /// could be computed; a single variant is judged on its raw Sharpe ratio as before. Null
+    /// leaves selection as a disclosure only.
+    /// </summary>
+    public double? MinDeflatedSharpeProbability { get; init; } = DefaultMinDeflatedSharpeProbability;
+
     /// <summary>Conservative default criteria suitable for first-time promotion to paper trading.</summary>
     public static readonly PromotionCriteria Default = new(
         MinSharpeRatio: 0.5,
