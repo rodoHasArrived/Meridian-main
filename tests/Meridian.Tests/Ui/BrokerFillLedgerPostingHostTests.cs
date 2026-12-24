@@ -93,6 +93,11 @@ public sealed class BrokerFillLedgerPostingHostTests
             // It also refuses a background caller that names no tenant.
             (typeof(LedgerPostingConsumer).GetField("_ownerTenant", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(app.Services.GetRequiredService<LedgerPostingConsumer>()) != null).Should().Be(store == "Postgres");
+            if (store == "Postgres")
+            {
+                typeof(PaperFinancingPostingService).GetField("_ownerTenant", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(app.Services.GetRequiredService<PaperFinancingPostingService>()).Should().NotBeNull();
+            }
 
             // Without the merge records a merged duplicate would hold every fill in the account.
             typeof(BrokerFillLotBook).GetField("_redirects", BindingFlags.Instance | BindingFlags.NonPublic)!

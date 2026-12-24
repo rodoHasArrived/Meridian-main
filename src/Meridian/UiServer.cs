@@ -255,6 +255,10 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                                 ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
+                Task<string?> OwnerTenantAsync(IServiceProvider sp, CancellationToken ct)
+                    => sp.GetRequiredService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger
+                        ? ledger.ResolveOwnerTenantAsync(postingContext.LedgerBookId, ct)
+                        : Task.FromResult<string?>(null);
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,
                     useFileLedger
@@ -276,11 +280,7 @@ public sealed class UiServer : IAsyncDisposable
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
                         options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
                         if (!useFileLedger)
-                        {
-                            options.OwnerTenantSource = (sp, ct) => sp.GetRequiredService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger
-                                ? ledger.ResolveOwnerTenantAsync(postingContext.LedgerBookId, ct)
-                                : Task.FromResult<string?>(null);
-                        }
+                            options.OwnerTenantSource = OwnerTenantAsync;
                     });
                 if (useFileLedger)
                 {
@@ -295,7 +295,8 @@ public sealed class UiServer : IAsyncDisposable
                         tradeFillStoreRoot, postingContext,
                         sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
                         sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
-                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync,
+                        ct => OwnerTenantAsync(sp, ct)));
                 }
             }
             else
