@@ -47,7 +47,7 @@ public static partial class AccountCashForecastEngine
                 var currency = ladder.BaseCurrency;
                 // Decimal can discard low digits on addition without throwing. Bound the
                 // absolute sum (including gross allocations) before relying on minor units.
-                var scale = CurrencyMinorUnits(currency) switch { 0 => 1m, 3 => 1000m, _ => 100m };
+                var scale = 1m / Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(currency);
                 var magnitude = Math.Abs(ladder.OpeningCash) + Math.Abs(ladder.MinimumCashThreshold)
                     + input.Flows.Where(row => row.Currency == currency).Sum(row => Math.Abs(row.Amount))
                     + ladder.Contributions.Sum(row => Math.Abs(row.Amount));

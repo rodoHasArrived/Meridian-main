@@ -84,6 +84,11 @@ instrument classification; absent legacy fields remain omitted.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
+`UiApiRoutes.ReportingGovernedRunReview` reads the current version-bound comparison for a governed
+report run; `ReportingGovernedRetainedRunReview` reads the exact approval-bound comparison by its
+review identity. Workstation clients must not substitute a current comparison for retained approval
+evidence.
+
 Workstation consumers use `WorkstationFinancialValueDto` to distinguish exact monetary amounts,
 units, coverage and observation times from legacy labels. Complete coverage alone does not
 establish valuation freshness. Missing positions or unavailable balances cannot establish zero.
