@@ -61,7 +61,7 @@ public sealed record PositionToleranceRule(
 {
     /// <summary>
     /// Basis points of the expected market value. The larger of this and <see cref="MarketValueTolerance"/>
-    /// applies, and the price may then differ in the same proportion. Null or zero adds nothing.
+    /// applies. A stated price may then differ by the same basis points. Null or zero adds nothing.
     /// Omitted from JSON when null so fingerprints of runs retained before it existed still verify.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -64,6 +64,7 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
         ["settlementDateToleranceDays"] = "Settlement window",
         ["quantityTolerance"] = "Quantity",
         ["marketValueTolerance"] = "Market value",
+        ["basisPointMarketValueTolerance"] = "Market value basis points",
         ["priceTolerance"] = "Price",
         ["candidateDateWindowDays"] = "Candidate date window",
         ["absorbedVarianceCap"] = "Absorbed variance limit",

@@ -157,8 +157,8 @@ The built-in `statement-default` version 1 allows a cash difference of `0.01` wi
 settlement-time window, a position quantity difference of `0.0001` with no market-value or price
 difference, and a transaction cash difference of `0.01` on the same settlement date. A cash rule may
 also carry a basis-point tolerance; the allowed difference is then the larger of the absolute and
-the basis-point amount. A position rule may do the same for market value, and its price may then
-differ in the same proportion.
+the basis-point amount. A position rule may do the same for market value, and a stated price
+may then differ by the same basis points.
 
 Operators create and revise profiles through **Settings → Operations** or
 `/api/reconciliation/tolerance-profiles`; see

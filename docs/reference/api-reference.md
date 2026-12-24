@@ -942,7 +942,7 @@ Behavior:
 - `rules` may carry `candidateDateWindowDays` (0 to 31 business days, default 2) and
   `absorbedVarianceCap` (non-negative base-currency amount, default none).
 - A position rule may carry `basisPointMarketValueTolerance` (0 to 10,000, default none). The larger of it
-  and `marketValueTolerance` applies, and the price may differ in the same proportion.
+  and `marketValueTolerance` applies, and a stated price may differ by the same basis points.
 - Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
   rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
 - `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and

@@ -22,7 +22,7 @@ public sealed record StatementPositionToleranceRuleDto(
 {
     /// <summary>
     /// Basis points of the expected (internal) market value; the larger of this and
-    /// <see cref="MarketValueTolerance"/> applies, and the price may then differ in the same proportion.
+    /// <see cref="MarketValueTolerance"/> applies. A stated price may then differ by the same basis points.
     /// Null or zero adds nothing.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

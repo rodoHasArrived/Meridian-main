@@ -384,15 +384,31 @@ type StatementMatching private () =
         let allowedValue (rule: PositionTolerance) other =
             rule.AllowedMarketValue(internals[other].MarketValue.GetValueOrDefault())
 
-        // The proportional price allowance follows a compared value; without one, only the fixed limit applies.
+        let valuesCompared statement other =
+            statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue
+
+        // Basis points reach the price only alongside a compared value; otherwise only the fixed limit applies.
         let allowedPrice (rule: PositionTolerance) statement other =
-            if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
-                rule.AllowedPrice((positionPrice internals[other]).GetValueOrDefault(), internals[other].MarketValue.Value)
+            if valuesCompared statement other then
+                rule.AllowedPrice((positionPrice internals[other]).GetValueOrDefault())
             else
                 abs rule.Price
 
+        // With basis points set, two prices both worked out from value and quantity repeat checks already
+        // made, and rounding could fail a difference exactly at the limit.
+        let rulePriceGap (rule: PositionTolerance) statement other =
+            if
+                rule.MarketValueBasisPoints.GetValueOrDefault() <> 0m
+                && valuesCompared statement other
+                && not statements[statement].Price.HasValue
+                && not internals[other].Price.HasValue
+            then
+                0m
+            else
+                priceGap statement other
+
         let comparableValueLimit statement other =
-            if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
+            if valuesCompared statement other then
                 if isNull rules then
                     marketValueLimit
                 else
@@ -457,7 +473,7 @@ type StatementMatching private () =
                         let valueGap = gap statements[statement].MarketValue internals[other].MarketValue
 
                         if quantityGap <= abs rule.Quantity && valueGap <= allowedValue rule other then
-                            let priceGap = priceGap statement other
+                            let priceGap = rulePriceGap rule statement other
 
                             if priceGap <= allowedPrice rule statement other then
                                 ValueSome(
