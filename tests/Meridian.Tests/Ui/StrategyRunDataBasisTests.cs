@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -61,6 +62,31 @@ public sealed class StrategyRunDataBasisTests
         diff.BasisIssues.Should().ContainSingle().Which.Should().Be(new StrategyRunBasisIssue("dataset", "Dataset", null, null, false));
         diff.CompatibilityLevel.Should().NotBe(StrategyRunCompatibilityLevels.Compatible);
         diff.CompatibilityWarnings.Should().Contain(warning => warning.Contains("dataset is not established"));
+    }
+
+    [Fact]
+    public void Compare_IdentitiesOfDifferentKinds_ProveNothing()
+    {
+        var sealedSet = StrategyRunDataBasis.Read(Run("a", dataset: Dataset))!;
+        var snapshot = StrategyRunDataBasis.Read(Run("b", dataset: null) with
+        {
+            DataProvenanceToken = "simulated",
+            ParameterSet = new Dictionary<string, string>
+            {
+                [DesignerStrategyVersion.DataProvenanceKey] = "simulated",
+                [DesignerStrategyVersion.DataSnapshotKey] = new string('c', 64)
+            }
+        })!;
+
+        sealedSet.DatasetIdentityKind.Should().Be(StrategyRunDatasetIdentityKinds.SealedWorkingSet);
+        snapshot.DatasetIdentityKind.Should().Be(StrategyRunDatasetIdentityKinds.DesignerSnapshot);
+        var issues = StrategyRunDataBasis.Compare(sealedSet, snapshot);
+
+        issues.Should().ContainSingle().Which.Established.Should().BeFalse("the two hashes differ even over the same bars");
+        StrategyRunDataBasis.Describe(issues).Should().ContainSingle()
+            .Which.Should().Contain("not established").And.Contain("cannot be compared").And.NotContain("did not record");
+        StrategyRunDataBasis.Compare(snapshot, snapshot with { DatasetIdentity = new string('d', 64) })
+            .Should().ContainSingle().Which.Established.Should().BeTrue("two captures of the same kind can be compared");
     }
 
     [Fact]

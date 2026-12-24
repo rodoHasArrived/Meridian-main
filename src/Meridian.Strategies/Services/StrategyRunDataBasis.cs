@@ -27,7 +27,11 @@ public static class StrategyRunDataBasis
             [.. symbols.Where(static symbol => !string.IsNullOrWhiteSpace(symbol)).Select(static symbol => symbol.Trim().ToUpperInvariant())
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             result.Metrics is { InitialCapital: > 0m } metrics ? metrics.InitialCapital : null,
-            run.DatasetIdentity ?? snapshot);
+            run.DatasetIdentity ?? snapshot)
+        {
+            DatasetIdentityKind = run.DatasetIdentity is not null ? StrategyRunDatasetIdentityKinds.SealedWorkingSet
+                : snapshot is not null ? StrategyRunDatasetIdentityKinds.DesignerSnapshot : null
+        };
     }
 
     /// <summary>Every part of the basis that differs or is not recorded for both runs. Empty means all of it matches.</summary>
@@ -37,12 +41,13 @@ public static class StrategyRunDataBasis
         Check("window", "Date window", Window(baseline), Window(target));
         Check("universe", "Instruments", Universe(baseline), Universe(target));
         Check("initialCapital", "Starting capital", Capital(baseline), Capital(target));
-        Check("dataset", "Dataset", baseline?.DatasetIdentity, target?.DatasetIdentity);
+        Check("dataset", "Dataset", baseline?.DatasetIdentity, target?.DatasetIdentity,
+            comparable: string.Equals(baseline?.DatasetIdentityKind, target?.DatasetIdentityKind, StringComparison.Ordinal));
         return issues;
 
-        void Check(string key, string label, string? left, string? right)
+        void Check(string key, string label, string? left, string? right, bool comparable = true)
         {
-            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            if (!comparable || string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
                 issues.Add(new(key, label, Blank(left), Blank(right), Established: false));
             else if (!string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
                 issues.Add(new(key, label, left, right, Established: true));
@@ -53,7 +58,7 @@ public static class StrategyRunDataBasis
     public static IReadOnlyList<string> Describe(IReadOnlyList<StrategyRunBasisIssue> issues)
     {
         ArgumentNullException.ThrowIfNull(issues);
-        var warnings = new List<string>(2);
+        var warnings = new List<string>(3);
         var different = issues.Where(static issue => issue.Established).ToArray();
         if (different.Length > 0)
         {
@@ -62,9 +67,12 @@ public static class StrategyRunDataBasis
                 ". Part of any difference in results comes from that.");
         }
 
-        var unknown = issues.Where(static issue => !issue.Established).Select(static issue => issue.Label.ToLowerInvariant()).ToArray();
+        var unknown = issues.Where(static issue => !issue.Established && (issue.BaseValue is null || issue.TargetValue is null)).Select(static issue => issue.Label.ToLowerInvariant()).ToArray();
         if (unknown.Length > 0)
             warnings.Add($"Whether the runs used the same {string.Join(", ", unknown)} is not established, because at least one run did not record it.");
+        // Both runs recorded a value, but the two values are of different kinds.
+        if (issues.Any(static issue => issue is { Established: false, BaseValue: not null, TargetValue: not null }))
+            warnings.Add("Whether the runs used the same dataset is not established, because they recorded it in two ways that cannot be compared: a sealed working set and the bars a Strategy Designer backtest captured.");
         return warnings;
     }
 
