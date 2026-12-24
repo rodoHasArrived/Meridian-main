@@ -223,7 +223,7 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
               Seeing accounts that are not linked yet needs the {UNLINKED_ACCOUNTS_PERMISSION} permission.
             </Callout>
           ) : null}
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2 md:items-start">
             <FormRow label="1. Broker account" labelFor="brokerage-link-broker" hint="A broker that did not answer is missing from this list.">
               <Select id="brokerage-link-broker" value={broker} disabled={busy} placeholder="Choose a broker account"
                 onChange={event => { setBroker(event.target.value); clearOutcome(); }}>
