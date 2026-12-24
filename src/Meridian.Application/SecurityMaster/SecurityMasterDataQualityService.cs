@@ -22,6 +22,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
     private readonly ILogger<SecurityMasterDataQualityService> _logger;
     private readonly IReadOnlyList<ISecurityCoverageSymbolSource> _coverageSources;
     private readonly Meridian.Contracts.SecurityMaster.ISecurityResolver? _securityResolver;
+    private readonly SecurityPenceDividendRule? _penceDividends;
 
     private static readonly int MaxTermsAgeDays = 180;
 
@@ -49,13 +50,17 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         ISecurityMasterQualityReportStore reportStore,
         ILogger<SecurityMasterDataQualityService> logger,
         IEnumerable<ISecurityCoverageSymbolSource>? coverageSources = null,
-        Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null)
+        Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null,
+        ISecurityMasterEventStore? eventStore = null,
+        ISecurityMasterPricingStore? pricingStore = null,
+        ICorporateActionOperationsStore? corporateActionStore = null)
     {
         _securityStore = securityStore;
         _reportStore = reportStore;
         _logger = logger;
         _coverageSources = coverageSources?.ToArray() ?? [];
         _securityResolver = securityResolver;
+        _penceDividends = eventStore is null ? null : new(eventStore, pricingStore, corporateActionStore);
     }
 
     public async Task<SecurityMasterQualityReportDto> RunQualityChecksAsync(CancellationToken ct = default)
@@ -83,6 +88,8 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
         }
 
         violations.AddRange(SecurityIssuerConventionRule.Evaluate(securities, now));
+        if (_penceDividends is not null)
+            violations.AddRange(await _penceDividends.EvaluateAsync(securities, now, ct).ConfigureAwait(false));
         violations.AddRange(await RunCoverageRulesAsync(now, ct).ConfigureAwait(false));
 
         var untaggedTermsPayloads = await CountUntaggedTermsPayloadsAsync(ct).ConfigureAwait(false);

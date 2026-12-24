@@ -80,6 +80,24 @@ public sealed class DailyValuationPositionServiceTests
     }
 
     [Theory]
+    [InlineData("{\"contractSize\":1}", 1)]
+    [InlineData("{\"contractSize\":1000}", 1000)]
+    [InlineData("{}", null)]
+    public async Task ResolveConfiguredAsync_CommoditySize_ComesFromTheSecurityMaster(string terms, int? expected)
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+            Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15))));
+        var service = CreateService(store, assetClass: "Commodity", terms: JsonDocument.Parse(terms).RootElement.Clone());
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.Positions.Should().ContainSingle().Which.ContractMultiplier.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(-3, "stale")]
     [InlineData(1, "at or before")]
     public async Task ResolveConfiguredAsync_StaleOrFutureSnapshot_FailsClosed(
@@ -513,7 +531,8 @@ public sealed class DailyValuationPositionServiceTests
         IPositionSnapshotStore? store = null,
         SecurityStatusDto securityStatus = SecurityStatusDto.Active,
         string securityCurrency = "USD",
-        string assetClass = "Equity")
+        string assetClass = "Equity",
+        JsonElement? terms = null)
     {
         var registry = Substitute.For<ICanonicalSymbolRegistry>();
         registry.GetDefinition("AAPL").Returns(new CanonicalSymbolDefinition
@@ -527,7 +546,7 @@ public sealed class DailyValuationPositionServiceTests
             Aliases = ["AAPL"]
         });
         var securityMaster = Substitute.For<ISecurityMasterQueryService>();
-        var detail = SecurityDetail(securityStatus, securityCurrency, assetClass);
+        var detail = SecurityDetail(securityStatus, securityCurrency, assetClass) with { AssetSpecificTerms = terms ?? EmptyTerms };
         securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(detail);
         securityMaster.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(detail);

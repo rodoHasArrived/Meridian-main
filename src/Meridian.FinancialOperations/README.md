@@ -791,6 +791,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   revision covers external transaction identity, date-window, ambiguity, execution-price, and
   unconverted-position rules. Runs retained by v3, v4, and v5 keep their original evidence and fingerprint,
   and replay is verified under the rules that produced them. Clearing is not inferred across revisions.
+  Each revision is a named `StatementMatcherRevision`, and its number is its fingerprint token. A new rule
+  set adds a name and moves `Current`, so runs retained by the previous one, with or without resolved
+  securities, are still recognised.
   Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
   When a stated market value has no FX rate to the base currency, evidence says "Market value not
   compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it
@@ -801,7 +804,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Reconciliation/StatementSecurityIdentity.cs` resolves statement and book identifiers through the Security
   Master before matching, so a CUSIP or ISIN matches the ticker the book uses. It retains the answers on the
   match artifact and adds `+security-identity-v1` to the run's comparison policy. Without a Security Master
-  the run and its fingerprint are unchanged.
+  the run and its fingerprint are unchanged. An identifier that is ambiguous, or could not be read, on a
+  record's date is compared as text and never takes the security it named on another date. One that is
+  simply unknown on that date still matches the same text, even when the other side was resolved.
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by

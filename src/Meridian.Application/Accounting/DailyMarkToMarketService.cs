@@ -16,7 +16,15 @@ public sealed record MarkToMarketPosition(
     decimal CostPrice,
     string? FinancialAccountId = null,
     string? InstrumentType = null,
-    Guid? SecurityId = null);
+    Guid? SecurityId = null)
+{
+    /// <summary>
+    /// The contract size or multiplier the Security Master records for the instrument; null when it
+    /// records none. Resolved on the server, never read from a request or a retained schedule.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? ContractMultiplier { get; init; }
+}
 
 /// <summary>
 /// A resolved mark price with its provenance for valuation evidence. <see cref="Level"/> records
@@ -361,7 +369,7 @@ public sealed class DailyMarkToMarketService
             var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
                 position.FinancialAccountId, asOfDate, quote?.PriceAsOf, quote?.Confidence, quote?.Price);
-            if (DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType) is { } instrumentRefusal)
+            if (DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType, position.ContractMultiplier) is { } instrumentRefusal)
                 assessment = assessment with { Status = "ReviewRequired", BlockReason = instrumentRefusal };
             assessments.Add(assessment);
             if (assessment.BlockReason is { } rejectionReason)
@@ -409,7 +417,8 @@ public sealed class DailyMarkToMarketService
                 CarryingValueSource: carryingValue.Source,
                 CarryingValueCapturedAtUtc: carryingValue.CapturedAtUtc,
                 CarryingValueEvidenceReference: carryingValue.EvidenceReference,
-                Provenance: quote.Provenance));
+                Provenance: quote.Provenance)
+            { ContractMultiplier = position.ContractMultiplier });
         }
 
         var unpriced = rejected

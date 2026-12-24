@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.ProviderSdk.Declarative;
 
 namespace Meridian.ProviderSdk;
@@ -100,6 +101,8 @@ public sealed record HistoricalSourcePolicy
             problems.Add("priceBasis must be raw, splitAdjusted, dividendAdjusted or fullyAdjusted.");
         if (!string.IsNullOrWhiteSpace(Currency) && !(Currency.Trim().Length == 3 && Currency.Trim().All(char.IsAsciiLetter)))
             problems.Add("currency must be an ISO 4217 code.");
+        else if (!ProviderCurrencyCodes.TryNormalize(Currency, out _, out var refusal))
+            problems.Add(refusal!);
         if (!string.IsNullOrWhiteSpace(Use) && (char.IsAsciiDigit(Use.Trim()[0]) || HistoricalSourceResolver.ParseUse(Use) is null))
             problems.Add("use must be research, backtest, display, redistribution or valuation.");
         if (PinnedSources is { Count: > 32 })
@@ -127,7 +130,7 @@ public sealed record HistoricalSourcePolicy
             throw new ArgumentException(string.Join(" ", problems));
         return new(symbol, from, to,
             string.IsNullOrWhiteSpace(PriceBasis) ? null : DeclarativeConnectorDocument.ParsePriceBasis(PriceBasis),
-            string.IsNullOrWhiteSpace(Currency) ? null : Currency.Trim().ToUpperInvariant(),
+            ProviderCurrencyCodes.Canonicalize(Currency),
             string.IsNullOrWhiteSpace(Use) ? HistoricalDataUse.Research : HistoricalSourceResolver.ParseUse(Use)!.Value,
             string.IsNullOrWhiteSpace(Market) ? null : Market.Trim(),
             PinnedSources is { Count: > 0 } ? PinnedSources.Select(static p => p.Trim()).ToArray() : null,
@@ -139,7 +142,7 @@ public sealed record HistoricalSourcePolicy
         => string.Join(';', new[]
         {
             $"basis={(string.IsNullOrWhiteSpace(PriceBasis) ? "any" : PriceBasis.Trim())}",
-            $"currency={(string.IsNullOrWhiteSpace(Currency) ? "any" : Currency.Trim().ToUpperInvariant())}",
+            $"currency={ProviderCurrencyCodes.Canonicalize(Currency) ?? "any"}",
             $"use={(string.IsNullOrWhiteSpace(Use) ? "research" : Use.Trim().ToLowerInvariant())}",
             string.IsNullOrWhiteSpace(Market) ? null : $"market={Market.Trim()}",
             PinnedSources is { Count: > 0 } ? $"pinned={string.Join(',', PinnedSources)}" : null,
@@ -338,12 +341,12 @@ public static class HistoricalSourceResolver
                 Block("price-basis-mismatch", $"The source supplies {declared} prices; {basis} was required. Bases are never substituted.");
         }
 
-        if (!string.IsNullOrWhiteSpace(requirement.Currency))
+        if (ProviderCurrencyCodes.Canonicalize(requirement.Currency) is { } required)
         {
             if (candidate.DeclaredCurrency is null)
-                Block("currency-undeclared", $"The request requires {requirement.Currency.ToUpperInvariant()} and the source does not declare its currency.");
-            else if (!string.Equals(candidate.DeclaredCurrency, requirement.Currency.Trim(), StringComparison.OrdinalIgnoreCase))
-                Block("currency-mismatch", $"The source prices in {candidate.DeclaredCurrency}; {requirement.Currency.Trim().ToUpperInvariant()} was required. Prices are never converted here.");
+                Block("currency-undeclared", $"The request requires {required} and the source does not declare its currency.");
+            else if (!string.Equals(ProviderCurrencyCodes.Canonicalize(candidate.DeclaredCurrency), required, StringComparison.Ordinal))
+                Block("currency-mismatch", $"The source prices in {candidate.DeclaredCurrency}; {required} was required. Prices are never converted here.");
         }
 
         if (!string.IsNullOrWhiteSpace(requirement.Market) && candidate.Markets.Count > 0 &&

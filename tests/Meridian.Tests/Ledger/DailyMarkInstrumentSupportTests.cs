@@ -43,6 +43,29 @@ public sealed class DailyMarkInstrumentSupportTests
     }
 
     [Fact]
+    public async Task ASpotCommodity_CountedAndQuotedPerUnit_IsMarked()
+    {
+        var run = await PrepareAsync("Commodity", 1m);
+
+        run.RejectedMarks.Should().BeEmpty();
+        run.Projection!.TotalMarketValue.Should().Be(98_500m);
+    }
+
+    [Theory]
+    [InlineData("Commodity", null, "records no 'contractSize'")]
+    [InlineData("Commodity", 1000, "'contractSize' is 1000")]
+    [InlineData("Option", 100, "'multiplier' is 100")]
+    [InlineData("Future", 1, "variation margin")]
+    public async Task ASizeThatIsMissingOrNotOne_BlocksTheRun(string assetClass, int? size, string reason)
+    {
+        // 5 lots of 1,000 barrels at $70 are $350,000, not $350.
+        var run = await PrepareAsync(assetClass, size);
+
+        run.Projection.Should().BeNull();
+        run.RejectedMarks.Should().ContainSingle().Which.Reason.Should().Contain(reason);
+    }
+
+    [Fact]
     public void AStructuredNote_KeepsItsOwnConversion()
         => DailyMarkInstrumentSupport.RefusalFor("StructuredNote").Should().BeNull();
 
@@ -57,10 +80,10 @@ public sealed class DailyMarkInstrumentSupportTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*UST10*percent of par*");
     }
 
-    private static Task<DailyMarkToMarketRun> PrepareAsync(string? assetClass)
+    private static Task<DailyMarkToMarketRun> PrepareAsync(string? assetClass, decimal? size = null)
         => new DailyMarkToMarketService(new FixedPrice()).PrepareAsync(new DailyMarkToMarketRequest(
             Policy, "2026-07", AsOf, "USD",
-            [new MarkToMarketPosition("HELD", 1_000m, 99m, InstrumentType: assetClass, SecurityId: Guid.Parse("66666666-0000-4000-8000-000000000001"))],
+            [new MarkToMarketPosition("HELD", 1_000m, 99m, InstrumentType: assetClass, SecurityId: Guid.Parse("66666666-0000-4000-8000-000000000001")) { ContractMultiplier = size }],
             "ops", "daily close marks"));
 
     private sealed class FixedPrice : IMarkPriceSource

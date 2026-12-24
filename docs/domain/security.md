@@ -54,18 +54,30 @@ A quoted value of an option or warrant is contracts times the contract multiplie
 missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
 (`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
 is not its market value. The daily mark multiplies quantity by price, so it refuses percent-of-par and
-contract classes with a reason; structured notes keep their own conversion.
+contract classes with a reason; structured notes keep their own conversion. A commodity is refused unless
+its record states a `contractSize` of 1: held and quoted per unit, it is marked. Any other size, or none
+recorded, is refused rather than valued as if one lot were one unit.
 
 Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
 before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
-refused with a reason. Amounts are kept as the provider sent them. A dividend in pence does not match a
+refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
+fixings, a historical source requirement, and the Security Master CSV import, where a `GBp` listing is
+recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
-A dividend belongs to the holder at the end of the day before the ex-date. Automated accrual reads the
-latest position snapshot at or before that time. Snapshot age counts back from the last weekday, so a
-Friday snapshot serves a Monday ex-date. Shares sold on the ex-date still accrue; shares bought on it do
-not. A zero or short position is recorded as a note and does not block the schedule. Dividends of 25% or
-more, due bills and payments in lieu follow other rules and need the reviewed workflow.
+A dividend belongs to the holder when the ex-date begins to trade on the listing market. Automated accrual
+reads the latest position snapshot before that instant: 04:00 New York for US listings, 07:00 local time for
+the other supported markets (`ListingMarketDay`). An evening sync in New York therefore counts although its
+UTC date is the ex-date, and a Tokyo ex-date begins on the UTC day before. The market is
+`primaryListingMic`, the `exchange` label, or the one market the listing identifiers name. If none is
+recorded, or its hours are not known, the last snapshot of the UTC day before is used, provided every
+snapshot that could precede the opening agrees: those between 21:00Z that day and 15:00Z on the ex-date, and
+the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
+reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
+Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
+the ex-date still accrue; shares bought on it do not. A zero or short position is recorded as a note and
+does not block the schedule. Dividends of 25% or more, due bills and payments in lieu follow other rules and
+need the reviewed workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
 keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it
@@ -268,6 +280,15 @@ The quality scan reports a debt security whose day count (`IC001`) or payment fr
 the issuer's other active securities of the same class, currency and coupon type. It needs at least four
 others that state the convention, and at least 80% of them agreeing. The finding is `Info`: the value may be
 correct, so it opens no exception case and blocks nothing. The browser shows these findings after a scan.
+
+### Dividends retained as pounds that may be pence
+
+Before `GBp` was kept as `GBX`, a provider's pence dividend could be retained as `GBP`, 100 times too large.
+The quality scan lists these as `CA001` (`Warning`) for active London (`XLON`) securities: a GBP dividend
+above 20% of the latest retained price that states `GBP` or `GBX`. Without such a price it lists the GBP
+dividends that came from a provider, so they can be checked, and skips those entered by hand. Nothing is
+changed. Compare the amount with the issuer's announcement and correct it with a reviewed amendment. A large
+special dividend can be correct. Recording a price with its currency narrows the list.
 
 ### Contract notices
 
