@@ -11,6 +11,16 @@ public sealed record StatementAccountingScope(
     Guid AccountingPeriodId,
     DateOnly AsOfDate);
 
+/// <summary>A ledger period a statement can be fetched for. Its last day is the scope's as-of date.</summary>
+public sealed record StatementAccountingPeriod(DateOnly PeriodStart, StatementAccountingScope Scope);
+
+/// <summary>What follows a ledger period in the same book, up to its first open period.</summary>
+/// <param name="Open">The first open period, or null when a gap, an ambiguous start or the end of the calendar comes first.</param>
+/// <param name="ClosedPeriodEnds">The last day of each closed period passed on the way, oldest first.</param>
+/// <param name="AmbiguousStart">The day more than one period starts on, where the search stopped; otherwise null.</param>
+public sealed record StatementPeriodSearch(
+    StatementAccountingPeriod? Open, IReadOnlyList<DateOnly> ClosedPeriodEnds, DateOnly? AmbiguousStart = null);
+
 public sealed record CanonicalStatementImport(
     string ImportId,
     string Broker,

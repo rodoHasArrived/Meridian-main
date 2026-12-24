@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { getTreasuryEvidence, type TreasuryCurrencyEvidence } from "@/lib/api/treasury-evidence.api";
+import { countedAccounts, getTreasuryEvidence, type TreasuryCurrencyEvidence, type TreasuryEvidence } from "@/lib/api/treasury-evidence.api";
 import { isApiError } from "@/lib/api-errors";
 import { formatCountOfTotal, formatMoney, formatUtcTimestamp } from "@/lib/format";
 import { parseExactDecimal } from "@/lib/exact-decimal";
@@ -18,7 +18,7 @@ function range(first?: string | null, last?: string | null) {
   return first === last ? first : `${first} to ${last}`;
 }
 
-type Read = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; rows: TreasuryCurrencyEvidence[] };
+type Read = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; evidence: TreasuryEvidence };
 
 function readFailure(error: unknown) {
   if (isApiError(error)) {
@@ -36,7 +36,7 @@ export function ReportingTreasuryEvidence({ profile, close }: { profile: string;
   useEffect(() => {
     const controller = new AbortController();
     getTreasuryEvidence(profile, controller.signal)
-      .then(rows => { if (!controller.signal.aborted) setRead({ kind: "ready", rows }); })
+      .then(evidence => { if (!controller.signal.aborted) setRead({ kind: "ready", evidence }); })
       .catch(error => { if (!controller.signal.aborted) setRead({ kind: "error", message: readFailure(error) }); });
     return () => controller.abort();
   }, [profile, revision]);
@@ -65,13 +65,13 @@ export function ReportingTreasuryEvidence({ profile, close }: { profile: string;
       </div>
       {read.kind === "loading" && <p role="status">Loading account evidence…</p>}
       {read.kind === "error" && <p role="alert">{read.message}</p>}
-      {read.kind === "ready" && (read.rows.length ? <CurrencyInvestigation rows={read.rows} />
+      {read.kind === "ready" && (read.evidence.currencies.length ? <CurrencyInvestigation rows={read.evidence.currencies} notes={read.evidence.notes ?? []} />
         : <p role="status">No active accounts were returned for this fund. Cash and settlement are unknown.</p>)}
     </DialogContent>
   </Dialog>, document.body);
 }
 
-function CurrencyInvestigation({ rows }: { rows: TreasuryCurrencyEvidence[] }) {
+function CurrencyInvestigation({ rows, notes }: { rows: TreasuryCurrencyEvidence[]; notes: string[] }) {
   const [selected, setSelected] = useState<TreasuryCurrencyEvidence>();
   const back = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -85,6 +85,9 @@ function CurrencyInvestigation({ rows }: { rows: TreasuryCurrencyEvidence[] }) {
       Totals include only reporting accounts. Dates show the oldest and newest contributing observations.
       Missing accounts use their base currency for grouping only. No freshness threshold is applied. Brokerage sync uses the sync date and its placeholder settlement zero is excluded.
     </p>
+    {notes.length > 0 && <ul className="space-y-1 text-sm" aria-label="Accounts left out of the totals">
+      {notes.map(note => <li key={note} className="break-words">{note}</li>)}
+    </ul>}
     <ul className="divide-y divide-border border-y border-border" aria-label="Current balances by currency">
       {rows.map(row => <li key={row.currency} className="grid items-center gap-3 py-3 sm:grid-cols-[6rem_1fr_1fr_auto]">
         <span className="break-all font-mono font-semibold">{row.currency}</span>
@@ -111,12 +114,14 @@ function CurrencyInvestigation({ rows }: { rows: TreasuryCurrencyEvidence[] }) {
 function Amount({ row, label, count, value, dates }: {
   row: TreasuryCurrencyEvidence; label: string; count: number; value?: string | null; dates: string;
 }) {
+  const counted = countedAccounts(row).length;
+  const leftOut = row.accounts.length - counted;
   return <div className="min-w-0 text-sm sm:text-right">
     <p>{label}</p>
     <p className="break-all font-mono font-semibold tabular-nums">
       {row.currency === "UNSPECIFIED" ? "Currency unknown · Total withheld" : exactAmount(value)}
     </p>
-    <p className="text-xs">{formatCountOfTotal(count, row.accounts.length, "account")}{count < row.accounts.length ? " · Incomplete" : ""}</p>
+    <p className="text-xs">{formatCountOfTotal(count, counted, "account")}{count < counted ? " · Incomplete" : ""}{leftOut > 0 ? ` · ${leftOut} left out` : ""}</p>
     <p className="text-xs text-muted-foreground">{dates}</p>
   </div>;
 }
@@ -140,6 +145,7 @@ function Accounts({ row }: { row: TreasuryCurrencyEvidence }) {
             <div className="sm:text-right">Cash · {row.currency}<p className="break-all font-mono">{exactAmount(account.cash)}</p></div>
             <div className="sm:text-right">Pending · {row.currency}<p className="break-all font-mono">{exactAmount(account.pendingSettlement)}</p></div>
           </div>
+          {account.leftOutReason && <p>Not in the totals. {account.leftOutReason}</p>}
           {account.asOfDate ? <div className="break-words text-xs text-muted-foreground">
             <p>{account.source || "Source unavailable"} · As of {account.asOfDate} · Recorded {formatUtcTimestamp(new Date(account.recordedAt!), { precision: "second" })}</p>
             <p className="break-all">Snapshot {account.snapshotId}</p>

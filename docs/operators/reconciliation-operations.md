@@ -143,6 +143,31 @@ gate outcome in the selected fund, book and period.
    dividend record counts, sample rows, mapping-profile suggestion, and format-drift warnings. For
    brokerage sources, also review the provider account margin snapshot, activity subtype summary,
    paging-completeness posture, and retained option, tax-lot, and borrow counts.
+   A saved fetch schedule covers one ledger period and fetches that period again at each cadence. Set
+   **Move to the next period automatically** (`rollForward`) to follow the ledger: once the schedule
+   has fetched its period successfully at least three days after the period ended, the next due run
+   moves to the period that starts the following day. If the period is closed before that settled fetch,
+   the schedule also moves on. It passes over any following periods that are already closed, one after
+   another, to the first open one, but never across a gap in the calendar. It also stops when more than
+   one period starts on the next day, open or closed, for example a month and a quarter. Its last result
+   then says **Waiting** and gives that day; correct the ledger periods, or edit the schedule's period.
+   Its last result keeps naming every period that closed without a settled fetch, also after later moves.
+   Review their statement coverage; the schedule does not fetch them again. A period's warning ends when a
+   coverage backfill of it succeeds at least three days after it ended. Saving the schedule ends all of
+   them. At most the latest 12 periods are named and earlier ones are counted.
+   Importing a statement file by hand does not end a warning, even when the period's coverage is then
+   complete. To clear it, first review the coverage of every period the result names, because saving clears
+   them all. Then choose **Edit** on the schedule and **Save fetch schedule**; you do not need to change
+   anything. The save is refused while the schedule's own period is closed. If the result says **Waiting**
+   on a closed period, save after the schedule has moved to an open one.
+   While no open period follows, a schedule on an open period stays there and keeps
+   fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
+   the closed periods, and it looks again at each cadence.
+   A source declared with a rolling schedule stays bound to it for the periods it has left, so their
+   coverage and accepted exceptions do not change when it moves or when you later turn the automatic move
+   off. A coverage backfill fetches the coverage period and does not count as a fetch of the schedule's
+   current period. A refused backfill says why, for example that the period is closed and must be reopened
+   first.
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.
