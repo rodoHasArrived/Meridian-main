@@ -224,10 +224,33 @@ export interface StrategyResultTableState<T> {
   emptyText: string;
 }
 
+export interface StrategyRunMarketData {
+  label: string;
+  explanation: string;
+}
+
+/** Describes whether a backtest's input hash fixes its market data; null when that does not apply. */
+export function strategyRunMarketData(value: StrategyRunRecord["reproducibility"]): StrategyRunMarketData | null {
+  if (value === "sealed") {
+    return {
+      label: "Sealed",
+      explanation: "The run's input hash includes the identity of sealed market data. Security Master and corporate-action inputs are not sealed."
+    };
+  }
+  if (value === "mutable") {
+    return {
+      label: "Mutable",
+      explanation: "Not reproducible by construction: the run read stored market data that can change afterwards."
+    };
+  }
+  return null;
+}
+
 export interface StrategyRunTableRow {
   id: string;
   strategyName: string;
   engineText: string;
+  marketData: StrategyRunMarketData | null;
   mode: StrategyRunRecord["mode"];
   modeBadgeVariant: StrategyRunDetailBadgeVariant;
   modeLabel: string;
@@ -1559,6 +1582,7 @@ export function buildRunTable(
         id: run.id,
         strategyName,
         engineText: formatText(run.engine),
+        marketData: strategyRunMarketData(run.reproducibility),
         mode: run.mode,
         modeBadgeVariant: modeBadgeVariantFor(run.mode),
         modeLabel,
@@ -2385,6 +2409,7 @@ export function buildRunDetail(
     summaryRows: [
       { id: "status", label: "Status", value: statusText },
       ...performanceFields(run),
+      ...marketDataFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) }
     ],
     technicalRows: [
@@ -2410,6 +2435,11 @@ export function buildRunDetail(
   };
 }
 
+function marketDataFields(run: StrategyRunRecord) {
+  const marketData = strategyRunMarketData(run.reproducibility);
+  return marketData ? [{ id: "market-data", label: "Market data", value: `${marketData.label}. ${marketData.explanation}` }] : [];
+}
+
 export function buildInlineRunDetail(run: StrategyRunRecord, panelId = STRATEGY_RUN_DETAIL_PANEL_ID): StrategyRunInlineDetailState {
   const title = formatText(run.strategyName);
   const modeLabel = formatText(run.mode).toUpperCase();
@@ -2430,6 +2460,7 @@ export function buildInlineRunDetail(run: StrategyRunRecord, panelId = STRATEGY_
     fields: [
       { id: "status", label: "Status", value: statusText },
       ...performanceFields(run),
+      ...marketDataFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) },
       { id: "notes", label: "Notes", value: formatOptionalNotes(run.notes) }
     ],

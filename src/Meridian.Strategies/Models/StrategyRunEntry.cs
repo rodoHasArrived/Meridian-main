@@ -60,7 +60,7 @@ public sealed record StrategyRunWalkForwardEvidence(
 /// An immutable record of a single strategy run (backtest, paper, or live).
 /// Stored by <see cref="Storage.StrategyRunStore"/> and used by the promotion workflow.
 /// </summary>
-public sealed record StrategyRunEntry(
+public sealed partial record StrategyRunEntry(
     string RunId,
     string StrategyId,
     string StrategyName,
@@ -112,7 +112,7 @@ public sealed record StrategyRunEntry(
     public StrategyRunEntry WithStrategyArtifact(string artifactId)
     {
         var bound = this with { StrategyArtifactId = artifactId };
-        return bound with { InputHashSha256 = ComputeArtifactBoundInputHash(bound) };
+        return bound with { InputHashSha256 = ComputeBoundInputHash(bound) };
     }
 
     public IReadOnlyList<string> OperatorAcceptanceCriteria { get; init; } =
