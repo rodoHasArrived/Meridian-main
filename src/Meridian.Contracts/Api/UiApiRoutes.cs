@@ -446,6 +446,7 @@ public static class UiApiRoutes
     public const string SecurityMasterAssetProfileApprove = "/api/security-master/asset-profiles/approve";
     public const string SecurityMasterAssetProfileRollback = "/api/security-master/asset-profiles/rollback";
     public const string SecurityMasterHistory = "/api/security-master/{securityId:guid}/history";
+    public const string SecurityMasterRevisionUsage = "/api/security-master/{securityId:guid}/revisions/{version:long}/usage";
     public const string SecurityMasterCreate = "/api/security-master";
     public const string SecurityMasterAmend = "/api/security-master/amend";
     public const string SecurityMasterDeactivate = "/api/security-master/deactivate";
