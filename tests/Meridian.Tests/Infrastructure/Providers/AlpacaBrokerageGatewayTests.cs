@@ -154,6 +154,16 @@ public sealed partial class AlpacaBrokerageGatewayTests
     }
 
     [Fact]
+    public void BrokerageCapabilities_DeclaresOvernightButNotTheEarlyCloseLateSession()
+    {
+        var sut = CreateSut(new ConstantStubHandler(HttpStatusCode.OK, new StringContent("{}")));
+
+        sut.BrokerageCapabilities.SupportsExtendedHours.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsOvernightTrading.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsEarlyCloseLateSession.Should().BeFalse("Alpaca has not confirmed that it runs");
+    }
+
+    [Fact]
     public void BrokerageCapabilities_SupportsNotionalOrders()
     {
         var sut = CreateSut(new ConstantStubHandler(HttpStatusCode.OK, new StringContent("{}")));
