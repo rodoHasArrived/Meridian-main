@@ -16,7 +16,7 @@ public sealed partial class RecurringJournalCalculationTests
 {
     private static FundFeeScheduleInput FeeInput(string kind = FundFeeScheduleService.ManagementFee, DateOnly? firstRun = null) => new(Fund, Book, Entity, kind,
         RecurringJournalCadence.Monthly, firstRun ?? JanuaryEnd, [Source()], RatePercent: kind == FundFeeScheduleService.PerformanceFee ? 20m : 2m, YearBasisDays: 365,
-        HighWaterMark: 10_000_000m, HurdleAmount: 0m);
+        HighWaterMark: 10_000_000m, HurdleAmount: 0m, HighWaterMarkDate: new(2025, 12, 31));
 
     private async Task<(FundFeeScheduleService Service, Fixture Fixture)> CreateFeesAsync(DateTimeOffset now)
     {
@@ -256,7 +256,7 @@ public sealed partial class RecurringJournalCalculationTests
     public async Task FundFees_PerformanceFee_WarnsWhenTheRunWouldTakeBackAnEarlierFee()
     {
         Capitalize(10_000_000m);
-        // A crystallized 200,000 that has not been paid is still payable when the mark is reset.
+        // Fee booked after the mark date with no performance behind it is taken back.
         Post(new(2026, 1, 2), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
         var (service, _) = await CreateFeesAsync(Due(JanuaryEnd));
 
@@ -264,10 +264,19 @@ public sealed partial class RecurringJournalCalculationTests
 
         preview.Runs[0].Should().BeEquivalentTo(new { Amount = 200_000m, Reduces = true });
         preview.Warnings.Should().ContainSingle().Which.Should().Contain("take back 200000.00 USD");
+
+        // The fee was crystallized on 2 January, so the mark it set is dated then and nothing is taken back.
+        var fromTheNewMark = await service.PreviewAsync(FeeInput(FundFeeScheduleService.PerformanceFee) with
+        {
+            HighWaterMark = 9_800_000m,
+            HighWaterMarkDate = new(2026, 1, 2)
+        }, Tenant, Company, CancellationToken.None);
+        fromTheNewMark.Runs[0].Should().BeEquivalentTo(new { Amount = 0m, Reduces = false });
+        fromTheNewMark.Warnings.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task FundFees_PerformanceFeeContinuation_WarnsThatAnUnpaidFeeIsDeducted_EvenWhenTheRunIsPositive()
+    public async Task FundFees_PerformanceFeeContinuation_WarnsThatFeeBookedSinceTheMarkDateIsDeducted_EvenWhenTheRunIsPositive()
     {
         Capitalize(20_000_000m);
         var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
@@ -279,7 +288,51 @@ public sealed partial class RecurringJournalCalculationTests
         var preview = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd, HighWaterMark = 15_000_000m }, Tenant, Company, CancellationToken.None);
 
         preview.Runs[0].Should().BeEquivalentTo(new { Amount = 1_000_000m, Reduces = false });
-        preview.Warnings.Should().Contain(static warning => warning.Contains("post its payment first"));
+        preview.Warnings.Should().Contain(static warning => warning.Contains("booked after the high-water mark date, 2025-12-31, is deducted"));
+
+        var fromTheNewMark = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd, HighWaterMark = 15_000_000m, HighWaterMarkDate = JanuaryEnd }, Tenant, Company, CancellationToken.None);
+        fromTheNewMark.Warnings.Should().Contain(static warning => warning.Contains("can charge the same performance again"))
+            .And.NotContain(static warning => warning.Contains("is deducted"));
+    }
+
+    [Fact]
+    public async Task FundFees_ContinuingACrystallizingSchedule_SaysTheMarkHasMoved_AndDeductsNothing()
+    {
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var input = FeeInput(FundFeeScheduleService.PerformanceFee) with { Crystallize = true };
+        var old = await RetainAsync(service, input);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        _ledger.PostLines(At(JanuaryEnd), "Crystallized performance fee",
+            [(LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m)],
+            new JournalEntryMetadata(EffectiveDate: JanuaryEnd, Tags: new Dictionary<string, string>
+            {
+                [RecurringJournalEvidenceGuard.EvidenceTag] = january.RecurringJournalEvidenceJson!,
+                [RecurringJournalEvidenceGuard.DigestTag] = january.RecurringJournalEvidenceDigest!
+            }));
+        await fixture.Drafts.SaveAsync(january with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+        await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "New terms", "controller", Tenant, Company, CancellationToken.None);
+        Post(new(2026, 2, 10), (LedgerAccounts.Cash, 100_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 100_000m));
+
+        var preview = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd }, Tenant, Company, CancellationToken.None);
+
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 20_000m, Reduces = false }, "only February's gain is above the 10,800,000 mark January set");
+        preview.Warnings.Should().ContainSingle().Which.Should().Contain("measures from the mark its last posted fee set").And.Contain("2026-01-31");
+    }
+
+    [Fact]
+    public async Task FundFees_PerformanceFee_KeepsTheMarkDateItWasRetainedWith()
+    {
+        Capitalize(20_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));
+
+        var retained = await RetainAsync(service, FeeInput(FundFeeScheduleService.PerformanceFee));
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        retained.Terms.HighWaterMarkDate.Should().Be(new DateOnly(2025, 12, 31));
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Which.TotalDebits.Should().Be(2_000_000m, "20% of the 10,000,000 above the mark");
     }
 
     [Fact]
@@ -292,6 +345,8 @@ public sealed partial class RecurringJournalCalculationTests
             (FeeInput() with { RatePercent = 101m }, "at most 100"),
             (FeeInput() with { YearBasisDays = 364 }, "360, 365 or 366"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMark = null }, "high-water mark"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = null }, "date the high-water mark was measured"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = JanuaryEnd }, "before the first run"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, AccrueFrom = new(2026, 1, 5) }, "cumulative"),
             (FeeInput() with { Kind = FundFeeScheduleService.FundExpense, AnnualAmount = 5m }, "Name the expense"),
             (FeeInput() with { Kind = "fx-revaluation" }, "Choose a management fee"),

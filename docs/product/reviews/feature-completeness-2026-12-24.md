@@ -64,7 +64,7 @@ reversed after its schedule had ended.
 
 ## Limits
 
-- Runs are monthly or less often. High-water marks are for the whole fund and do not advance by themselves.
+- Runs are monthly or less often. High-water marks are for the whole fund and advance by themselves only on a schedule set to crystallize.
 - Once any schedule is ended, a build without this change cannot read the recurring journal store.
 - The monthly fee schedules in row 9 can still be created later through the API, without an overlap check.
 - There is no desktop page. See the
