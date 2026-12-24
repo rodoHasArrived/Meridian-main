@@ -9,7 +9,7 @@ a group. It deliberately makes no runtime registration or authorization claim.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import importlib.util
 from pathlib import Path
 import re
@@ -186,7 +186,7 @@ def _format(tokens) -> str:
         if token.kind == "string":
             marker = f"__endpoint_reference_literal_{len(literals)}__"
             literals[marker] = token.text
-            masked.append(replace(token, text=marker))
+            masked.append(token._replace(text=marker))
         else:
             masked.append(token)
     value = _format_tokens(masked)

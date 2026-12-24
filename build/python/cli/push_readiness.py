@@ -9,7 +9,8 @@ the hand-authored file budget, and which focused checks cover the change. With -
 Nothing here edits files, the index, refs or configuration. The only side effect is that
 comparing the working tree with the regeneration stamp may write unreferenced Git objects,
 exactly as `buildctl.py regen` does. `--run-pre-push` executes the tracked `.githooks/pre-push`
-hook, which is itself read-only. Command output is never stored in the report.
+hook, which is itself read-only. `--merge-preview` runs CI's source-only checks on the merge with the
+base, which is what a pull request run tests. Command output is never stored in the report.
 
 Focused checks are recommendations, not complete validation: Meridian CI / quality-gate stays
 the authoritative merge gate.
@@ -50,6 +51,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--output", type=Path, help="Also write the JSON report to this file")
     parser.add_argument("--run-pre-push", action="store_true",
                         help="Also run the tracked .githooks/pre-push hook against HEAD (read-only)")
+    parser.add_argument("--merge-preview", action="store_true",
+                        help="Also check the merge with --base: conflicts, CI's source checks, and types one side "
+                             "removes while the other uses them (about 15 s; fetch the base first)")
     parser.add_argument("--no-recommendations", action="store_true",
                         help="Skip focused validation recommendations (faster)")
     parser.add_argument("--open-prs", action="store_true",
@@ -203,7 +207,7 @@ def overlap_check(root: Path, base: str, pulls: list[dict], source: str, check) 
 
 def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_push: bool = False,
                            recommendations: bool = True, pulls: list[dict] | None = None,
-                           pulls_source: str = "") -> dict:
+                           pulls_source: str = "", merge_preview: bool = False) -> dict:
     if not base or base.startswith("-") or any(char in base for char in "\0\n\r"):
         raise ReadinessError("--base must be a ref name, not an option")
     root = Path(_git(Path(root), "rev-parse", "--show-toplevel")).resolve()
@@ -299,6 +303,19 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
     else:
         check("pr-size", "pass", f"{authored} hand-authored and {len(generated)} generated file(s) changed vs {base}")
 
+    preview = None
+    behind = int(_git(root, "rev-list", "--count", f"HEAD..{base}") or 0)
+    if behind and ahead and not merge_preview:
+        check("base-position", "info", f"{behind} commit(s) behind {base}; a pull request run tests the merge, not this branch alone",
+              "python build/python/cli/buildctl.py push-readiness --merge-preview")
+    if merge_preview:
+        import merge_preview as merging
+        try:
+            preview = merging.preview(root, base, generated=(files, trees))
+            merging.add_checks(preview, base, check)
+        except merging.MergePreviewError as exc:
+            check("merge-preview", "attention", f"Not checked: {exc}")
+
     overlap = overlap_check(root, base, pulls, pulls_source, check) if pulls is not None else None
 
     report: dict = {
@@ -310,6 +327,7 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
         "checks": checks,
         "recommendations": None,
         "overlapsLine": overlap["overlapsLine"] if overlap else None,
+        "mergePreview": preview,
         "policy": ("Advisory and read-only. Focused checks are not complete validation; "
                    "Meridian CI / quality-gate and integration-gate remain the authoritative merge gates."),
     }
@@ -360,7 +378,8 @@ def render(report: dict) -> str:
     lines = [f"Push readiness for {report['branch'] or 'detached HEAD'} "
              f"(base {report['base']} @ {report['mergeBase'][:10]}): {report['status'].upper()}"]
     for item in report["checks"]:
-        lines.append(f"  [{item['status']:<9}] {item['id']:<20} {item['detail']}")
+        detail = item["detail"].replace("\n", f"\n  {'':<11} {'':<20} ")
+        lines.append(f"  [{item['status']:<9}] {item['id']:<20} {detail}")
         if item["remedy"] and item["status"] in ("attention", "blocked", "info"):
             lines.append(f"  {'':<11} {'':<20} -> {item['remedy']}")
     plan = report.get("recommendations")
@@ -392,7 +411,7 @@ def cmd_push_readiness(args: argparse.Namespace, repo_root: Path) -> int:
             pulls, source = client.open_pulls(100), ("gh api" if client.gh else "GitHub REST")
         report = inspect_push_readiness(repo_root, args.base, run_pre_push=args.run_pre_push,
                                         recommendations=not args.no_recommendations,
-                                        pulls=pulls, pulls_source=source)
+                                        pulls=pulls, pulls_source=source, merge_preview=args.merge_preview)
     except (ReadinessError, OverlapError) as exc:
         print(f"push-readiness: {exc}", file=sys.stderr)
         return 2

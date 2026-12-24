@@ -36,6 +36,7 @@ Consumers on this contract:
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
+| `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -65,6 +66,10 @@ Arrangement evidence files hold the calculated schedule. A file
 saved before the correction fails to verify, with `EvidenceReplayMismatch`, if its currency does not
 have 2 decimals and the rounding changed a repayment. The file itself is not altered. Files in
 2-decimal currencies, and loans that divide evenly, still verify.
+
+The break-even fee was also rounded to 2 decimals in every currency until December 2026. Break-even
+results are not saved. A fee added to a loan is stated in its terms as an amount, so an evidence file
+saved with an earlier fee keeps that amount and still verifies.
 
 Saved asset and liability runs are not recalculated and stay readable. Comparing one saved before the
 correction with one saved after it can report such a loan as a liability revision, although its terms

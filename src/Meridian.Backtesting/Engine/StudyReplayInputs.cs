@@ -1,0 +1,125 @@
+using System.Collections.Concurrent;
+using System.Text;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Replay;
+
+namespace Meridian.Backtesting.Engine;
+
+/// <summary>
+/// What one study reads from storage, read once and shared by its runs: which symbols have data,
+/// and their daily bars. A sweep or walk-forward study otherwise lists the whole data root, and
+/// reads, validates and sorts the same files, for every run.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Create one per study and let it go with the study; nothing outlives it, so a later study always
+/// reads the files as they then are. Every run sees the symbols and bars as the study first read
+/// them, even if a file is added or replaced while the study is running.
+/// </para>
+/// <para>
+/// Only daily bars are held, up to a fixed number. Anything else, and any window outside the
+/// study's, is read from the files by each run as before. A read that fails is not remembered.
+/// </para>
+/// </remarks>
+internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars = StudyReplayInputs.DefaultMaxBars)
+{
+    /// <summary>Most bars one study holds: about 100 symbols over 20 years.</summary>
+    public const int DefaultMaxBars = 500_000;
+
+    // A null capture records a scope that must be read from its files.
+    private readonly ConcurrentDictionary<string, DailyBarCapture?> _captures = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _available = new(StringComparer.Ordinal);
+    // One read at a time keeps the total under the limit while runs start together.
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
+    private int _remaining = maxBars;
+    private int _attempts;
+
+    /// <summary>Scopes read from storage by this instance, whether or not they could be held.</summary>
+    internal int CaptureAttempts => Volatile.Read(ref _attempts);
+
+    /// <summary>Inputs for runs of <paramref name="request"/>, covering its warm-up and window.</summary>
+    public static StudyReplayInputs For(BacktestRequest request) =>
+        new(request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From, request.To);
+
+    /// <summary>The symbols with stored data under <paramref name="dataRoot"/>, found once.</summary>
+    public async ValueTask<IReadOnlySet<string>> AvailableSymbolsAsync(
+        string dataRoot, Func<CancellationToken, Task<IReadOnlySet<string>>> discover, CancellationToken ct)
+    {
+        if (_available.TryGetValue(dataRoot, out var symbols))
+            return symbols;
+
+        await _captureGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_available.TryGetValue(dataRoot, out symbols))
+                _available[dataRoot] = symbols = await discover(ct).ConfigureAwait(false);
+            return symbols;
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
+    /// <summary>The shared bars for one source root and symbol order, or null when the run must read the files itself.</summary>
+    public async ValueTask<DailyBarCapture?> FindAsync(
+        string root,
+        IReadOnlyDictionary<string, int> symbols,
+        DateOnly windowFrom,
+        DateOnly windowTo,
+        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
+        CancellationToken ct)
+    {
+        if (windowFrom < from || windowTo > to)
+            return null;
+
+        var key = Key(root, symbols, verifiedPartitions);
+        if (_captures.TryGetValue(key, out var capture))
+            return capture;
+
+        await _captureGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_captures.TryGetValue(key, out capture))
+                return capture;
+            if (_remaining > 0)
+            {
+                Interlocked.Increment(ref _attempts);
+                (capture, var limitReached) = await new JsonlReplayer(root, symbols, from, to)
+                {
+                    OrderByReceipt = true,
+                    VerifiedPartitions = verifiedPartitions
+                }.CaptureDailyBarsAsync(_remaining, ct).ConfigureAwait(false);
+                // Once the limit is met, stop reading further scopes only to give them up.
+                _remaining = limitReached ? 0 : _remaining - (capture?.Count ?? 0);
+            }
+
+            _captures[key] = capture;
+            return capture;
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Everything that decides which bars are read and in what order. A sealed set's partitions are
+    /// named with their digests, so runs share bars only when they verified the same content.
+    /// </summary>
+    private static string Key(
+        string root, IReadOnlyDictionary<string, int> symbols, IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions)
+    {
+        var key = new StringBuilder(root);
+        foreach (var (symbol, _) in symbols.OrderBy(static pair => pair.Value))
+            key.Append('\n').Append(symbol.ToUpperInvariant());
+        if (verifiedPartitions is not null)
+        {
+            key.Append("\nsealed");
+            foreach (var entry in verifiedPartitions.OrderBy(static entry => entry.RelativePath, StringComparer.Ordinal))
+                key.Append('\n').Append(entry.RelativePath).Append('|').Append(entry.SizeBytes).Append('|').Append(entry.Sha256);
+        }
+
+        return key.ToString();
+    }
+}
