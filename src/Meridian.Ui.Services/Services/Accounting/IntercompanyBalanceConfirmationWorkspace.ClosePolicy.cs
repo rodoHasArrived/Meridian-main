@@ -20,7 +20,8 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
     public ObservableCollection<IntercompanyClosePolicyCodeChoice> BlockingCodeChoices { get; } = [.. new (string Code, string Label)[]
     {
         ("not-proposed", "No confirmation proposed"), ("awaiting-confirmation", "Awaiting the other side"), ("disputed", "Disputed"),
-        ("balances-changed", "Balances changed since confirmation"), ("resolved-awaiting-proposal", "Resolved, awaiting a new proposal")
+        ("balances-changed", "Balances changed since confirmation"), ("resolved-awaiting-proposal", "Resolved, awaiting a new proposal"),
+        ("settled-awaiting-confirmation", "Settled, awaiting a fresh confirmation")
     }.Select(item => new IntercompanyClosePolicyCodeChoice(item.Code, item.Label, item.Code == "disputed"))];
     public string ClosePolicyReason { get => _closePolicyReason; set { if (SetProperty(ref _closePolicyReason, value ?? "")) NotifyClosePolicyCommands(); } }
     /// <summary>The loaded book's policy position in words.</summary>

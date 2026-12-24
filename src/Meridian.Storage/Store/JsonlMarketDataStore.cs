@@ -145,12 +145,10 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
     {
         // ReadWrite|Delete sharing: the sink holds a persistent append handle on the active
         // day file, and retention may delete files mid-enumeration; neither should fail reads.
-        await using var fs = await JsonlArchiveFiles.OpenReadAsync(file, ct);
+        await using var capture = await JsonlCapture.OpenSharedAsync(file, ct);
         // Shared codec detection (magic bytes, extension fallback) so this store decodes every
         // compression suffix the storage policy can emit (.gz/.gzip/.zst/.lz4/.br), not only .gz.
-        Stream stream = CompressedJsonlStream.Decompress(fs, fs.Name);
-
-        using var reader = new StreamReader(stream);
+        using var reader = new StreamReader(capture.Content);
         var lineNumber = 0;
         while (true)
         {

@@ -307,6 +307,10 @@ Both clients call the shared `/api/provider-routing/templates` routes, which req
 3. Open the scoped credential vault and enter credentials. Enter the provider account identity when
    the template requires one; it belongs to this connection only. The draft stays out of the
    connection inventory until it is saved.
+   For Alpaca in the browser, you can open **Find the account number from its credentials** instead
+   of typing the number. Meridian uses the credentials for one read-only request, fills in the
+   account, and carries them into the vault step so you enter them once. The lookup saves nothing.
+   For live credentials, confirm that they are live first.
 4. Run **Test**. Alpaca verifies the account; Tiingo, Polygon, and OpenFIGI request a sample with the
    draft's credentials. Credential-free providers and adapters without scoped verification report
    what their setup check covers. Saving requires a passing test of the current credentials.
@@ -502,7 +506,35 @@ linked to yet. Each listed account names its connection; give that connection wh
 #### Several accounts behind one login
 
 An Interactive Brokers login can manage several accounts. Save one connection and list them, instead of
-one connection per account. Send the list with the connection to
+one connection per account.
+
+In the browser, open **Settings**, choose the provider and the owned connection, and open
+**Accounts behind this login**:
+
+1. Choose **Find accounts**. Meridian asks the provider, with that connection's own login, which
+   accounts it reaches. It saves no account.
+2. Turn **Sync** on for each account you want, then choose **Save accounts**.
+3. Link each fund account to the connection and its account number.
+
+If the accounts cannot be read, the panel says why and offers no new account:
+
+- Interactive Brokers and Robinhood have one sign-in per host. Bind the connection as the host runtime
+  credential and restart the host first.
+- Alpaca reads with the connection's own saved credentials, so save them first.
+- A login that does not reach the connection's own account is treated as another login. Its accounts
+  are not shown.
+
+A save is refused if someone else changed the list after you opened it. Find the accounts again and
+choose again. Finding and saving need credential, provider and configuration administration.
+
+In the desktop app, open the credential page, load the owned connections under **Ownership
+administration**, select one and open **Accounts this login reaches**. Add, name or remove accounts, turn
+**Sync** on or off, then save. The desktop app does not ask the provider for accounts, so type each number
+exactly as the provider reports it. If the list changed first, load the connections and edit again.
+
+If a binding names an account you turn off or remove, routes that depend on it can be refused.
+
+To save the list without either screen, send it with the connection to
 `POST /api/provider-routing/connections`:
 
 ```json
@@ -530,12 +562,6 @@ one connection per account. Send the list with the connection to
 - An account that is not on the list is refused, even when the login reaches it.
 - Existing connections have no list and work as before, with one account.
 
-To edit the list on screen, select the owned connection and open **Accounts this login reaches** in provider
-settings (browser), or under **Ownership administration** on the credential page (desktop). Add or remove
-accounts, name them, turn sync on or off, then save. If someone else changed the list first, the save is
-refused: reload and edit again. A binding that names an account you turn off or remove is skipped. The API is `PUT /api/provider-routing/connections/{connectionId}/accounts`,
-with the new `accounts` and the `expectedAccounts` they replace.
-
 A binding can send a capability to one listed account instead of the whole connection. Set
 `externalAccountId` on the binding in the host configuration, spelled exactly as the connection lists it:
 
@@ -547,7 +573,14 @@ A binding can send a capability to one listed account instead of the whole conne
 - Bindings without it work as before.
 - If the connection does not list the account, or has it turned off, routing skips the binding and says
   so in the route preview. It never uses another account instead.
-- Another account's failed sync does not make this binding's route unhealthy.
+- The best-matching binding that names an account decides which account the route is for. The most specific
+  target wins, then the lowest priority number, then the order in the file. If that binding is skipped or
+  blocked, the route is refused, even when a second binding names another account or a broader one names
+  none. The route preview and the reconciliation check give the reason. To move the route on purpose, change
+  or disable that binding.
+- Another account's failed sync does not make this binding's route unhealthy. After a failed discovery or
+  test, a later successful sync of any account shows that the shared login works again.
+- The provider comparison and failover pages show account numbers only to users who can manage credentials.
 - A backup is used only when it also lists the account.
 - Order capabilities accept only the connection's own `externalAccountId`.
 - The binding does not choose what account sync reads: each fund-account link still names its own account.

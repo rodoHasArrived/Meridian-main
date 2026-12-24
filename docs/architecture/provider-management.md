@@ -764,7 +764,9 @@ UI-side health monitoring service:
 | `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
 | `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
-| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Replaces the list of accounts one owned connection reaches, when the caller names the list it replaces; credentials, bindings and order routing do not change |
+| `/api/provider-routing/connections/{connectionId}/accounts/discover` | POST | Asks the institution, with this connection's own login, which accounts it reaches, and returns them beside the listed ones. Records connection health; saves no account. A login that does not reach the connection's own account returns none of its accounts |
+| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Saves which accounts the connection lists and which sync; nothing else changes. `expectedAccounts` is the list the operator was shown, and a save over a changed list is a 409 |
+| `/api/provider-routing/account-lookup` | POST | Uses submitted credentials for one read-only request and returns the account they belong to (Alpaca only). Reads no saved credential and saves nothing |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
@@ -809,9 +811,6 @@ scope for the one account its fund-account link names, so an unlisted or turned-
 before the broker is asked, and changing one account does not discard a read of another. A list that is
 edited by hand into something invalid refuses every account. Failover under `SameInstitutionOnly`
 requires both connections to list the same accounts.
-`ProviderConnectionService.SetAccountsForTenantAsync` is how the browser and desktop screens replace the
-list. The caller sends the list it was shown, and a different retained list refuses the change, so a stale
-screen cannot turn an account back on.
 
 A binding targets the whole connection, or one of its accounts when it sets `ExternalAccountId`. The
 route decision and the preview then carry that account, and a backup must reach it too.
@@ -819,7 +818,10 @@ route decision and the preview then carry that account, and a backup must reach 
 views share: a binding whose account the connection does not list, or has turned off, is skipped with a
 reason and never widened to the connection. Order capabilities accept only the connection's own account.
 Tenant routing ranks such a binding by `GetAccountHealthAsync`: the shared login's tests and discovery,
-and that account's own syncs. Brokerage sync takes its account from the fund-account link, not a binding.
+and that account's own syncs; a later sync of any account also ends a failed test or discovery.
+`ProviderRouteAccount` fixes the route's account from the best-matching binding that names one. If that
+binding is refused or blocked, a candidate for another account, or a no-better match for the whole
+connection, is listed with a policy gate and never selected. Brokerage sync takes its account from the fund-account link, not a binding.
 
 `IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
 a connection from its own last test, discovery and sync. The vault retains the test;

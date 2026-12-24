@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.Ledger;
 
 namespace Meridian.Storage.Ledger;
 
@@ -40,6 +41,12 @@ namespace Meridian.Storage.Ledger;
 /// later rebook or adjustment for the event, or a reversal of the reversal, counts as coverage again.
 /// A reversal of a journal outside the population cannot be tied to an event and is unattributed.
 /// </para>
+/// <para>
+/// The population is what had occurred by the cutoff instant. Each event is dated by
+/// <see cref="JournalAccountingDate"/>, so an automatic fill carries its trade date, which can be the day
+/// before or after the cutoff's day. A check of one period selects its postings by that date first, as
+/// <see cref="LedgerPeriodRequiredEventGate"/> does.
+/// </para>
 /// </remarks>
 public static class LedgerEconomicEventCoverage
 {
@@ -51,9 +58,7 @@ public static class LedgerEconomicEventCoverage
     {
         ArgumentNullException.ThrowIfNull(book);
         return book.AccountingBasis == AccountingBasisKindDto.Primary
-            && (book.AccountingPolicyId?.Trim(), book.AccountingPolicyVersion?.Trim()) is
-                ("consolidation-v1", "w10-v1") or ("consolidation-v2", "w10-v2") or
-                ("consolidation-v3", "w10-v3") or ("consolidation-v4", "w10-v4");
+            && ConsolidationRuleVersions.IsDedicatedPolicy(book.AccountingPolicyId?.Trim(), book.AccountingPolicyVersion?.Trim());
     }
 
     public static LedgerEconomicEventCoverageDto Evaluate(
@@ -175,7 +180,7 @@ public static class LedgerEconomicEventCoverage
                     // date is the earliest such posting in any book.
                     if (LedgerCorrectionLineage.SourceEventType(record) is { } type)
                         eventTypes[key].Add(type);
-                    var date = DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
+                    var date = JournalAccountingDate.For(record.Entry);
                     eventDates[key] = eventDates.TryGetValue(key, out var earlier) && earlier < date ? earlier : date;
                 }
                 if (lineage.IsEffectivePosting(id))

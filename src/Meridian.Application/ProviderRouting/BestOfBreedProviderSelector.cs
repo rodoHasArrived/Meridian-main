@@ -134,7 +134,9 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
         var selected = rankedCandidates.FirstOrDefault(candidate => ProviderRouteEligibility.IsSelectable(candidate) &&
             !ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, rankedCandidates));
         var gate = selected is null
-            ? rankedCandidates.Select(static c => c.PolicyGate).FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
+            // A candidate for another account is never the reason; the router reports why the route's own was refused.
+            ? rankedCandidates.Where(static c => !c.IsForAnotherAccount).Select(static c => c.PolicyGate)
+                .FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
             : null;
 
         return routeResult with

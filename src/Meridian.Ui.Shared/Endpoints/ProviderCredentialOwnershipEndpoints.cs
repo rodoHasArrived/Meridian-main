@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Identity.Auth;
@@ -31,7 +32,7 @@ public static class ProviderCredentialOwnershipEndpoints
                     }
                     catch (ArgumentException exception)
                     {
-                        return Results.BadRequest(new { code = "ConnectionAccountsInvalid", error = exception.Message });
+                        return AccountsInvalid(exception.Message);
                     }
                 }
 
@@ -61,38 +62,56 @@ public static class ProviderCredentialOwnershipEndpoints
                 }
 
                 return updated is null
-                    ? Results.NotFound(new { code = "ConnectionNotFound", error = "No connection with that identity is retained for this tenant." })
+                    ? ConnectionNotFound()
                     : Results.Json(updated, jsonOptions);
             }))
             .WithName("SetProviderConnectionInstitution").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")
             .Produces<ProviderConnectionDto>(StatusCodes.Status200OK);
 
-        // Decides which accounts sync may read with this login, so it takes the same permissions as creating it.
+        // Asks the institution, with this connection's own login, which accounts it reaches. It saves no
+        // account. A POST because each call reaches the institution and is recorded as connection health.
+        group.MapPost("/{connectionId}/accounts/discover", (string connectionId, HttpContext context,
+            [FromServices] BrokeragePortfolioSyncService service) => ExecuteAsync(context, async (tenant, actor) =>
+                await service.DiscoverConnectionAccountsAsync(connectionId, tenant, context.RequestAborted).ConfigureAwait(false) is { } found
+                    ? Results.Json(found, jsonOptions)
+                    : ConnectionNotFound()))
+            .WithName("DiscoverProviderConnectionAccounts").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("Reads which accounts one owned connection's login reaches, beside those the connection lists. It changes no account list, link or route.")
+            .Produces<ProviderConnectionAccountDiscoveryDto>(StatusCodes.Status200OK);
+
         group.MapPut("/{connectionId}/accounts", (string connectionId, SetProviderConnectionAccountsRequest request,
             HttpContext context, [FromServices] ProviderConnectionService service) => ExecuteAsync(context, async (tenant, actor) =>
             {
                 if (request.Accounts is null || request.ExpectedAccounts is null)
-                    return Results.BadRequest(new { code = "ConnectionAccountsInvalid", error = "Send the accounts to retain and the list they replace." });
+                    return AccountsInvalid("Send the accounts to keep and the list they were chosen from.");
                 try
                 {
                     return await service.SetAccountsForTenantAsync(connectionId, tenant, request.Accounts, request.ExpectedAccounts,
-                            context.RequestAborted).ConfigureAwait(false) is { } updated
+                        context.RequestAborted).ConfigureAwait(false) is { } updated
                         ? Results.Json(updated, jsonOptions)
-                        : Results.NotFound(new { code = "ConnectionNotFound", error = "No connection with that identity is retained for this tenant." });
-                }
-                catch (ProviderConnectionAccountsChangedException exception)
-                {
-                    return Results.Conflict(new { code = "ConnectionAccountsChanged", error = exception.Message });
+                        : ConnectionNotFound();
                 }
                 catch (ArgumentException exception)
                 {
-                    return Results.BadRequest(new { code = "ConnectionAccountsInvalid", error = exception.Message });
+                    return AccountsInvalid(exception.Message);
                 }
             }))
             .WithName("SetProviderConnectionAccounts").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-            .WithDescription("Replaces the list of accounts one owned connection's login reaches. Its credentials, bindings and order routing do not change.")
+            .WithDescription("Saves which of the login's accounts one owned connection lists, and whether each one syncs. Order routing does not read this list.")
             .Produces<ProviderConnectionDto>(StatusCodes.Status200OK);
+
+        // Setup needs the account number before a connection exists. The credentials are used for one
+        // read-only request and are neither saved nor logged.
+        app.MapPost(UiApiRoutes.ProviderRoutingAccountLookup, (ProviderAccountLookupRequestDto request, HttpContext context,
+            [FromServices] ProviderConnectionLifecycleService service) => ExecuteAsync(context, async (tenant, actor) =>
+                Results.Json(await service.LookUpAccountAsync(request, context.RequestAborted).ConfigureAwait(false), jsonOptions)))
+            .WithTags("Provider Credential Ownership")
+            .RequireWorkstationTenantScope()
+            .RequirePermission(UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig)
+            .WithName("LookUpProviderAccount").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("Uses the submitted credentials for one read-only request and returns the account they belong to. Nothing is saved.")
+            .Produces<ProviderAccountLookupResultDto>(StatusCodes.Status200OK);
 
         // The link moves a manifest connection into the routed connection's institution in the reports,
         // so it takes the same permissions as stating an institution.
@@ -145,6 +164,12 @@ public static class ProviderCredentialOwnershipEndpoints
                     .ConfigureAwait(false), jsonOptions)))
             .WithName("FinalizeProviderCredentialOwnership").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
+
+    private static IResult ConnectionNotFound()
+        => Results.NotFound(new { code = "ConnectionNotFound", error = "No connection with that identity is retained for this tenant." });
+
+    private static IResult AccountsInvalid(string error)
+        => Results.BadRequest(new { code = "ConnectionAccountsInvalid", error });
 
     private static Task<IResult> TransferAsync(ProviderRuntimeCredentialService service, string connectionId,
         ProviderCredentialMigrationRequest request, HttpContext context, bool rollback, JsonSerializerOptions jsonOptions)

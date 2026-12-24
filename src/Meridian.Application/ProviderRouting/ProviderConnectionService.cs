@@ -190,11 +190,10 @@ public sealed class ProviderConnectionService
     }
 
     /// <summary>
-    /// Replaces the list of accounts a connection the tenant owns reaches, and changes nothing else: not the
-    /// account its credentials are held under, its bindings or its order routing. Refused with
-    /// <see cref="ProviderConnectionAccountsChangedException"/> when <paramref name="expected"/> is not the
-    /// retained list, so a stale editor cannot turn an account back on. Returns null when the tenant owns no
-    /// such connection.
+    /// Saves which of the login's accounts a connection the tenant owns lists, and changes nothing else.
+    /// The account the connection was created for must stay listed. Refused when the retained list is no
+    /// longer the one the operator was shown, so an older screen cannot turn an account back on.
+    /// Returns null when the tenant owns no such connection.
     /// </summary>
     public Task<ProviderConnectionDto?> SetAccountsForTenantAsync(string connectionId, string tenantId,
         IReadOnlyList<ProviderConnectionAccountDto> accounts, IReadOnlyList<ProviderConnectionAccountDto> expected, CancellationToken ct = default)
@@ -203,14 +202,18 @@ public sealed class ProviderConnectionService
         ArgumentNullException.ThrowIfNull(expected);
         return ChangeOwnedAsync(connectionId, tenantId, "account list", existing =>
         {
-            // The raw list is compared, not a cleaned one, so a damaged list can be replaced by who saw it.
-            if (!expected.SequenceEqual(existing.Accounts ?? ProviderConnectionAccounts.Of(existing)))
-                throw new ProviderConnectionAccountsChangedException();
+            var retained = ProviderConnectionAccounts.Of(existing);
             var next = ProviderConnectionAccounts.Validate(accounts, existing.ExternalAccountId);
-            return existing.Accounts is { } retained && next.SequenceEqual(retained) ? existing : existing with { Accounts = next };
+            if (next.SequenceEqual(retained))
+                return existing;
+            return retained.SequenceEqual(expected)
+                ? existing with { Accounts = next }
+                : throw new InvalidOperationException("The account list changed since it was shown. Reload it and choose again.");
         }, ct);
     }
 
+    // Applies one narrow change to a connection the tenant owns. The change returns the same instance
+    // when there is nothing to save.
     private async Task<ProviderConnectionDto?> ChangeOwnedAsync(string connectionId, string tenantId, string what,
         Func<ProviderConnectionConfig, ProviderConnectionConfig> change, CancellationToken ct)
     {
@@ -361,7 +364,3 @@ public sealed class ProviderConnectionService
         }, ct).ConfigureAwait(false);
     }
 }
-
-/// <summary>The retained account list is not the one the operator was editing.</summary>
-public sealed class ProviderConnectionAccountsChangedException()
-    : InvalidOperationException("The account list changed since it was loaded. Reload it before saving.");
