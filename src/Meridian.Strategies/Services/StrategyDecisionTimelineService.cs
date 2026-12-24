@@ -3,9 +3,8 @@ using Meridian.Contracts.RuleEvaluation;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Services;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Strategies.Services;
 
 /// <summary>
 /// Composes one run's decision-to-fill timeline from records other read models already retain:
