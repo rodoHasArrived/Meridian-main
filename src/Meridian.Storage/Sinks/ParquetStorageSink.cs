@@ -586,19 +586,6 @@ public sealed partial class ParquetStorageSink : IStorageSink
         return AtomicFileWriter.WriteStreamAsync(path, writeAsync, ct);
     }
 
-    /// <summary>Longest a day-file write waits for a retention sweep that holds the file.</summary>
-    private static readonly TimeSpan DayFileLockTimeout = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    /// Holds the day file's cross-process writer lock shared while it is rewritten. Retention
-    /// takes the same lock exclusively for its verify-and-delete window, so it can neither delete
-    /// a day file mid-rewrite nor delete one this sink rewrote after retention assessed it. A
-    /// timeout fails the write, which the caller retries: flushed rows are restored to the buffer
-    /// and parts stay queued for compaction.
-    /// </summary>
-    private static Task<FileStream> AcquireDayFileWriterLockAsync(string dayPath, CancellationToken ct) =>
-        JsonlWriterLock.AcquireSharedAsync(dayPath, DayFileLockTimeout, ct);
-
     /// <summary>
     /// Appends one row group to the current hour's part file. Flushes in the same hour share the
     /// part path, so the existing part's bytes are copied into the atomic temp file and the new
@@ -612,10 +599,6 @@ public sealed partial class ParquetStorageSink : IStorageSink
         IReadOnlyList<ParquetDataColumn> columns,
         CancellationToken ct)
     {
-        // Part files are invisible to retention; only a day file needs the writer lock.
-        await using var dayFileLock = path.EndsWith(DayFileExtension, StringComparison.OrdinalIgnoreCase)
-            ? await AcquireDayFileWriterLockAsync(path, ct).ConfigureAwait(false)
-            : null;
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
 
         await _writeAtomicallyAsync(path, async tempStream =>
