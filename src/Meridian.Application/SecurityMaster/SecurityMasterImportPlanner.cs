@@ -304,10 +304,9 @@ public sealed class SecurityMasterImportPlanner
         }
 
         var changed = new List<string>();
-        if (!string.Equals(existing.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(existing.AssetClass, SecurityAssetClassCatalog.Canonicalize(request.AssetClass), StringComparison.OrdinalIgnoreCase))
             changed.Add("assetClass");
-        changed.AddRange(DiffTopLevel("commonTerms", existing.CommonTerms, request.CommonTerms));
-        changed.AddRange(DiffTopLevel("assetSpecificTerms", existing.AssetSpecificTerms, request.AssetSpecificTerms));
+        changed.AddRange(SecurityStatedTerms.Changed(existing.CommonTerms, existing.AssetSpecificTerms, request));
 
         var identities = ImportIdentifierComparison.Compare(request.Identifiers, existing.Identifiers, asOf);
         if (identities.Missing.Length > 0)
@@ -326,10 +325,11 @@ public sealed class SecurityMasterImportPlanner
 
     /// <summary>
     /// Fields the incoming document asserts with a value different from the stored one. A field the
-    /// file omits is not a change (absence is incompleteness, not disagreement), and the stored-only
-    /// reserved keys are ignored.
+    /// file omits is not a change (absence is incompleteness, not disagreement), and the envelope keys that
+    /// describe the payload are ignored. With <paramref name="written"/>, the incoming document as a create
+    /// would store it, a value that differs only in spelling is not a change either.
     /// </summary>
-    internal static IEnumerable<string> DiffTopLevel(string prefix, JsonElement stored, JsonElement incoming)
+    internal static IEnumerable<string> DiffTopLevel(string prefix, JsonElement stored, JsonElement incoming, JsonElement written = default)
     {
         if (incoming.ValueKind != JsonValueKind.Object)
             yield break;
@@ -337,25 +337,28 @@ public sealed class SecurityMasterImportPlanner
         foreach (var property in incoming.EnumerateObject())
         {
             if (property.Value.ValueKind == JsonValueKind.Null
-                || string.Equals(property.Name, "termsFormat", StringComparison.Ordinal)
-                || string.Equals(property.Name, "schemaVersion", StringComparison.Ordinal))
+                || SecurityTermsEnvelope.IsReservedKey(property.Name))
             {
                 continue;
             }
 
-            var storedValue = stored.ValueKind == JsonValueKind.Object
-                ? stored.EnumerateObject().FirstOrDefault(candidate => string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase)).Value
-                : default;
-            if (storedValue.ValueKind == JsonValueKind.Undefined || !JsonElement.DeepEquals(storedValue, property.Value))
-            {
-                if (storedValue.ValueKind == JsonValueKind.Number && property.Value.ValueKind == JsonValueKind.Number
-                    && storedValue.TryGetDecimal(out var left) && property.Value.TryGetDecimal(out var right) && left == right)
-                {
-                    continue;
-                }
-
+            var storedValue = ValueOf(stored, property.Name);
+            if (Same(storedValue, property.Value))
+                continue;
+            var writtenValue = ValueOf(written, property.Name);
+            if (!SecurityAssetTermsSchema.IsPopulatedTermValue(writtenValue) || !Same(storedValue, writtenValue))
                 yield return $"{prefix}.{property.Name}";
-            }
         }
+
+        static JsonElement ValueOf(JsonElement document, string name)
+            => document.ValueKind == JsonValueKind.Object
+                ? document.EnumerateObject().FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)).Value
+                : default;
+
+        static bool Same(JsonElement left, JsonElement right)
+            => left.ValueKind != JsonValueKind.Undefined
+                && (JsonElement.DeepEquals(left, right)
+                    || (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number
+                        && left.TryGetDecimal(out var one) && right.TryGetDecimal(out var other) && one == other));
     }
 }

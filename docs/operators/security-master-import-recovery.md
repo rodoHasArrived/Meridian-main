@@ -22,7 +22,7 @@ again is safe: rows that were loaded are reported as known and count as skipped,
 | --- | --- |
 | File refused before submission | Correct the file or restore access to the conflict service. No rows were submitted. |
 | Created | Retain the returned ID and stream version. Exclude this row from any retry. |
-| AlreadyMastered | Nothing to do: the ID is the owner, and no field the row states differs from it. If the host composes no import planner, the status means only that the requested ID already exists, so compare the terms. |
+| AlreadyMastered | Nothing to do: the ID is the owner, and no field the row states differs from it. A field spelled with an accepted alias (`notionalAmount`, `dayCountConvention`) or an equivalent convention label is not a difference. If the host composes no import planner, the status means only that the requested ID already exists, so compare the terms. |
 | AmendmentRequired | The ID is the owner and `changedFields` lists what differs. Nothing was written. Stage a governed amendment of that security, or correct the file. Counted as skipped. |
 | DraftStaged | A creation draft was staged and `pendingRevisionId` names it. The security does not exist yet, so do not use the ID. Submit the draft; a second person approves it, and publishing creates the security. |
 | DraftPending | `pendingRevisionId` is a draft an earlier run left open. Nothing was written. If `changedFields` is present, the file now states other terms: discard the draft, then import again. Counted as skipped. |
