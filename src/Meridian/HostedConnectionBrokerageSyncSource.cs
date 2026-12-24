@@ -44,16 +44,17 @@ internal sealed class HostedConnectionBrokerageSyncSource(IServiceProvider servi
         // No trade-updates stream: that is the order path's, and an account read does not need one.
         var gateway = new AlpacaBrokerageGateway(services.GetRequiredService<IHttpClientFactory>(), new AlpacaOptions(),
             services.GetRequiredService<ILogger<AlpacaBrokerageGateway>>(), tradeUpdates: null, credentials);
-        return new AlpacaConnectionSync(gateway);
+        return new AlpacaConnectionSync(gateway, stored.CredentialGeneration);
     }
 
-    private sealed class AlpacaConnectionSync(AlpacaBrokerageGateway gateway) : IConnectionBrokerageSync
+    private sealed class AlpacaConnectionSync(AlpacaBrokerageGateway gateway, string credentialGeneration) : IConnectionBrokerageSync
     {
         private readonly HostedBrokerageGatewayServiceCollectionExtensions.AlpacaBrokerageSyncAdapter _adapter = new(gateway);
 
         public IBrokerageAccountCatalog Catalog => _adapter;
         public IBrokeragePortfolioSync Portfolio => _adapter;
         public IBrokerageActivitySync Activity => _adapter;
+        public string CredentialGeneration => credentialGeneration;
         public ValueTask DisposeAsync() => gateway.DisposeAsync();
     }
 }

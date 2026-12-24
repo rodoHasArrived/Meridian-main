@@ -10,8 +10,12 @@ quotes, positions and a reconciliation break, and you want to stop and come back
 
 You start and edit investigations in the browser workstation. When the host keeps investigations,
 they are saved there for you only, so the desktop workstation (**Settings → Investigations**) and the
-read-only assistant tools can read them. On a host that does not, they stay in that browser. Either
-way they are not a record, an approval or shared state, and they cannot change anything.
+read-only assistant tools can read them. On a host that does not, they stay in that browser,
+separately for each sign-in name and company, so the next person to sign in there does not see yours.
+Browser-kept investigations are not encrypted: anyone who can open that browser profile's stored data
+can read them. If you are not signed in, nothing is saved and an investigation lasts only until the
+page reloads or someone signs in. Either way they are not a record, an approval or shared state, and
+they cannot change anything.
 
 ## Start and return
 
@@ -20,10 +24,19 @@ way they are not a record, an approval or shared state, and they cannot change a
    and choose **Start**. The page you are on becomes the first page.
 3. On each page that helps, press **Ctrl+K** and choose **Add *page* to investigation**, or open
    the investigation and choose **Add *page***. A page is kept with its scope and filters.
-4. To return, open the investigation and choose a page. It reopens with the same scope and filters.
+4. To return, open the investigation and choose a page. It reopens with the same scope and filters,
+   including when no scope was selected. As with a shared link, your own saved scope is not changed.
 
 Choosing an investigation in the list makes it active; choosing it again clears the active one.
-Notes are saved when you leave the notes box.
+Notes are saved as you type, so closing the dialog in any way keeps them. On the host they are saved
+shortly after you stop typing and again when the dialog closes; if the host refuses a change because
+the investigation changed elsewhere, the dialog says so and keeps your text. In a browser that cannot
+store a change, because its site data is full or blocked, Meridian says **Not saved**: the change is
+lost when the page reloads.
+
+In a browser that keeps investigations itself, tabs signed in as the same person show the same
+investigations, and a change in one tab appears in the others. The active investigation is shared
+too. If two tabs edit the same notes at once, the last change is kept.
 
 ## What a reopened page shows, and what changed
 

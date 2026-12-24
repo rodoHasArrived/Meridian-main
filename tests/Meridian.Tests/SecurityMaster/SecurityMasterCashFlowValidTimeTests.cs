@@ -142,6 +142,22 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         projection.BlockedReason.Should().Contain("per-100");
     }
 
+    [Fact]
+    public async Task MalformedEarlierPeriod_BlocksTheRepairedSecurityWithThePath()
+    {
+        var id = Guid.NewGuid();
+        var malformed = SwapDefinition(id, 1, true, notional: 0m);
+        var repaired = SwapDefinition(id, 2, true);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, malformed), (IssueInstant.AddYears(2), repaired)));
+
+        var projection = await Project(id, repaired, reader);
+
+        projection!.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        projection.BlockedReason.Should().StartWith("The terms valid from 2026-01-01 (version 1) cannot be projected: ")
+            .And.Contain("legs[0].notional");
+        projection.Schedule.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("omitted-instalment")]
     [InlineData("different-face")]

@@ -16,8 +16,9 @@ namespace Meridian.Backtesting.Interop;
 public static class BarLiquidityConventions
 {
     /// <summary>
-    /// The whole order fills at the price its fill rule picks, whatever the bar's volume. Meridian
-    /// native with <c>MaxParticipationRate = 0</c> (the default) and the reference calculation's default.
+    /// The whole order fills at the price its fill rule picks, whatever the bar's volume, provided
+    /// the bar traded at all. Meridian native with <c>MaxParticipationRate = 0</c> (set explicitly
+    /// since the request default became 0.10) and the reference calculation's default.
     /// </summary>
     public const string Unlimited = "full-quantity-at-rule-price";
 

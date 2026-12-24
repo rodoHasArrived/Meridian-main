@@ -93,6 +93,21 @@ let ``a position whose value cannot be compared is only a candidate`` () =
     candidate 12m rules |> should equal false
 
 [<Fact>]
+let ``a value that cannot be compared does not matter when the book states none`` () =
+    let statement = [| { position "a" 10m (Nullable()) with ValueNotComparable = true } |]
+    let blank = position "b" 10m (Nullable())
+    let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m } |]
+    let pair book rules = StatementMatching.Positions(statement, [| book |], 1m, 0m, rules).Pairs |> Array.exactlyOne
+
+    (pair blank null).Stage |> should equal StatementMatchStage.Exact
+    (pair { blank with Quantity = 11m } null).Stage |> should equal StatementMatchStage.Tolerance
+    (pair { blank with Quantity = 11m } rules).Stage |> should equal StatementMatchStage.Tolerance
+    // Rules that also reviewed blank book values mark the internal side.
+    let reviewed = pair { blank with ValueNotComparable = true } null
+    reviewed.Stage |> should equal StatementMatchStage.Candidate
+    reviewed.OnlyValueUnavailable |> should equal true
+
+[<Fact>]
 let ``earlier rules claim positions first and leftovers become candidates`` () =
     let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m }; { Quantity = 5m; MarketValue = 0m; Price = 0m } |]
     let statements = [| position "a" 100m (Nullable()); position "b" 104m (Nullable()) |]

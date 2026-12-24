@@ -158,18 +158,42 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             return null;
         }
 
-        if (_bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
-            return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [], BlockedReason: policyReason);
+        // A malformed stored schedule blocks the projection with its path, as every other refusal does.
+        StructuredCashFlowProjectionDto InvalidSchedule(SecurityScheduleValidationException exception)
+            => new(securityId, assignment.SourceKind, scenario, asOf, [], staleness, assignment.LastUpdatedUtc,
+                BlockedReason: exception.Message)
+            { Blocker = new SecurityCashFlowBlockerDto("InvalidEconomicSchedule", exception.Message) };
+
+        try
+        {
+            if (_bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
+                return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [], BlockedReason: policyReason);
+        }
+        catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
 
         if (assignment.SourceKind is StructuredCashFlowSourceKind.CalculatedBullet
             or StructuredCashFlowSourceKind.CalculatedSinker)
         {
             // Curves are read as of the projection date, not the wall clock, so a valuation as of
             // another date projects floating legs from the curve in force on that date.
-            var forwardCurves = await LoadForwardCurvesAsync(security, DateOnly.FromDateTime(asOf.UtcDateTime.Date), ct).ConfigureAwait(false);
+            IReadOnlyDictionary<string, SecurityForwardCurve> forwardCurves;
+            try
+            {
+                forwardCurves = await LoadForwardCurvesAsync(security, DateOnly.FromDateTime(asOf.UtcDateTime.Date), ct).ConfigureAwait(false);
+            }
+            catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
+
+            // Also called for earlier term periods, whose schedules can be malformed after the latest is repaired.
             StructuredCashFlowProjectionDto Project(SecurityDetailDto terms)
-                => SecurityCashFlowScheduleRowCodec.Current(BuildCalculatedProjectionCore(
-                    terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves, retainLegIntervals: _validTime is not null));
+            {
+                try
+                {
+                    return SecurityCashFlowScheduleRowCodec.Current(BuildCalculatedProjectionCore(
+                        terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves, retainLegIntervals: _validTime is not null));
+                }
+                catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
+            }
+
             var projection = await ComposeValidTimeProjectionAsync(security, Project(security), asOf, Project, ct)
                 .ConfigureAwait(false);
             if (projection.BlockedReason is not null && projection.TermsUsed is null)

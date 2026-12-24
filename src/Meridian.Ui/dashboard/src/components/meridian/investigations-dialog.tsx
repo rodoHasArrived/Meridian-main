@@ -1,11 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
 import { INVESTIGATION_NOTES_MAX, INVESTIGATION_QUESTION_MAX } from "@/lib/investigations";
-import type { InvestigationOutcome, InvestigationsSource } from "@/lib/investigations-source";
+import { useInvestigationsList, type InvestigationOutcome, type InvestigationsSource } from "@/lib/investigations-source";
 import { formatCompactTimestamp } from "@/lib/format";
 import type { InvestigationPageFreshness } from "@/types/investigations";
 
@@ -50,27 +50,64 @@ function FreshnessNote({ freshness }: { freshness: InvestigationPageFreshness | 
  * whether the record it shows changed after it was added.
  */
 export function InvestigationsDialog({ open, onOpenChange, currentPage, source }: InvestigationsDialogProps) {
-  const { active, checkFreshness, mode } = source;
+  const { checkFreshness, mode, owner, saveNotes } = source;
+  const list = useInvestigationsList(source);
+  const { active } = list;
   const titleId = useId();
   const helpId = useId();
   const [question, setQuestion] = useState("");
-  const [notes, setNotes] = useState(active?.notes ?? "");
+  // Host notes are edited here and saved shortly after typing stops, and again whenever the dialog
+  // closes or unmounts, so Escape or a click outside never drops them. Browser notes save as typed.
+  const [draft, setDraft] = useState<{ id: string; notes: string } | null>(null);
+  const pendingNotes = useRef<{ id: string; notes: string } | null>(null);
+  const saveTimer = useRef<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const flushNotes = useCallback(() => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const pending = pendingNotes.current;
+    pendingNotes.current = null;
+    if (pending) {
+      void saveNotes(pending.id, pending.notes).then((outcome) => {
+        if (!outcome.ok) setMessage(outcome.message);
+      });
+    }
+  }, [saveNotes]);
+
   useEffect(() => {
-    setNotes(active?.notes ?? "");
     setArmedDelete(null);
-  }, [active?.id, active?.notes]);
+    flushNotes();
+    setDraft(null);
+  }, [active?.id, flushNotes]);
 
   useEffect(() => {
     if (!open) {
+      flushNotes();
       setQuestion("");
       setMessage(null);
       setArmedDelete(null);
     }
-  }, [open]);
+  }, [open, flushNotes]);
+
+  useEffect(() => flushNotes, [flushNotes]);
+
+  const notes = draft && active && draft.id === active.id ? draft.notes : active?.notes ?? "";
+  const editNotes = (value: string) => {
+    if (!active) return;
+    if (active.revision === null) {
+      void saveNotes(active.id, value);
+      return;
+    }
+    setDraft({ id: active.id, notes: value });
+    pendingNotes.current = { id: active.id, notes: value };
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(flushNotes, 600);
+  };
 
   // Check the active investigation's pages when it is shown, and again after each change on the host.
   const activeId = active?.id ?? null;
@@ -103,7 +140,11 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
     ? "Saved on this host for you only. The desktop workstation and read-only assistant tools can read them."
     : mode === "loading"
       ? "Checking where investigations are kept…"
-      : "Saved in this browser for you only, because this host does not keep investigations.";
+      : owner === null
+        ? "You are not signed in, so these are not saved and last only until this page reloads."
+        : list.unsaved
+          ? "For you only, in this browser, because this host does not keep investigations."
+          : "Saved in this browser for you only, because this host does not keep investigations.";
 
   const freshnessSummary = source.freshnessError
     ? `Changes could not be checked: ${source.freshnessError}`
@@ -130,10 +171,17 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
             </p>
           ) : null}
 
-          {source.localOnlyCount > 0 ? (
+          {list.unsaved ? (
+            <p role="alert" className="text-sm text-danger">
+              Not saved. This browser could not store your latest change, so it will be lost when this page reloads.
+              Copy anything you need, then free up or allow site data for this browser.
+            </p>
+          ) : null}
+
+          {list.localOnlyCount > 0 ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2 text-sm">
               <span>
-                {source.localOnlyCount} {source.localOnlyCount === 1 ? "investigation is" : "investigations are"} still only in this browser.
+                {list.localOnlyCount} {list.localOnlyCount === 1 ? "investigation is" : "investigations are"} still only in this browser.
               </span>
               <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(source.moveLocalToHost)}>
                 Move to host
@@ -167,13 +215,13 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
 
           {message ? <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{message}</p> : null}
 
-          {source.investigations.length === 0 ? (
+          {list.investigations.length === 0 ? (
             <p className="text-sm text-muted-foreground">No investigations yet. Start one with the question you are working on.</p>
           ) : (
             <section aria-label="Your investigations" className="space-y-1">
               <div className="eyebrow-label">Your investigations</div>
               <ul className="grid gap-1">
-                {source.investigations.map((item) => (
+                {list.investigations.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
                     <button
                       type="button"
@@ -263,10 +311,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
                 value={notes}
                 maxLength={INVESTIGATION_NOTES_MAX}
                 rows={4}
-                onChange={(event) => setNotes(event.target.value)}
-                onBlur={() => {
-                  if (notes !== active.notes) void run(() => source.saveNotes(notes));
-                }}
+                onChange={(event) => editNotes(event.target.value)}
               />
 
               <div className="flex justify-end gap-2">

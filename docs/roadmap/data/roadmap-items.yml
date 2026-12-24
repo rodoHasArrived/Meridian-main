@@ -4375,7 +4375,9 @@ items:
         path: tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs
       - type: test
         path: tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingResilienceTests.cs
+    last_reviewed: 2026-12-24
   - id: W10-CFSCEN-001
     title: Bounded contractual cash-flow scenarios with retained, comparable runs
     wave: W10

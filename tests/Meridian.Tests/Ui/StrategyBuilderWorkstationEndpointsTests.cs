@@ -557,7 +557,8 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.OutOfSampleRuleContribution.Should().Be(result.Windows.Sum(window => window.Test!.RuleContribution!.Value));
         result.OutOfSampleClosedTrades.Should().Be(result.Windows.Sum(window => window.Test!.TradeStatistics!.ClosedTrades));
         result.MeanTestObjective.Should().BeApproximately(result.Windows.Average(window => window.Test!.Objective!.Value), 1e-9);
-        result.Warnings.Should().Contain(warning => warning.Contains("starts cold"));
+        // Each period warms up over the training length by default (backtesting-010).
+        result.Warnings.Should().Contain(warning => warning.Contains("replays 100 calendar days of earlier history"));
     }
 
     [Theory]

@@ -132,7 +132,7 @@ public static class ArrangementAmortizedCostPreview
         }
         // The last period's income is what closes the balance; it may differ from the formula only by rounding.
         var final = rows[^1];
-        if (Math.Abs(final.EffectiveInterest - final.OpeningCarryingAmount * yield * periods[^1].YearFraction) > (periods.Count + 1) * CurrencyUnit(precision) || entries.Any(e => !e.Balances))
+        if (Math.Abs(final.EffectiveInterest - final.OpeningCarryingAmount * yield * periods[^1].YearFraction) > (periods.Count + 1) * Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(d.Currency) || entries.Any(e => !e.Balances))
         {
             Refuse("ScheduleDoesNotReconcile", "definition", "The amortized-cost schedule does not close to zero within rounding, so it is not shown.", ArrangementDiagnosticSeverity.Error);
             return Refused();
@@ -181,6 +181,4 @@ public static class ArrangementAmortizedCostPreview
             return (low + high) / 2m;
         }
     }
-
-    private static decimal CurrencyUnit(int precision) => precision switch { 0 => 1m, 3 => 0.001m, _ => 0.01m };
 }

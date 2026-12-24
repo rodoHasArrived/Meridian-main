@@ -54,6 +54,11 @@ public sealed class StandardChartOfAccounts : IChartOfAccounts
             // Preserve the historical loan-premium liability identity; policy changes require a governed rebook.
             [LedgerAccountRole.LoanPremium] = Loan("2220", "Liabilities:Loan Servicing", LedgerNormalBalance.Credit, "LoanPremium", LedgerAccountType.Liability),
             [LedgerAccountRole.LoanPremiumAmortizationIncome] = Loan("4150", "Revenue:Lending", LedgerNormalBalance.Credit, "PremiumAmortizationIncome", LedgerAccountType.Revenue),
+            // A lender's premium is part of the loan's carrying value, so it is an asset. The expense/liability/income
+            // identities above (5110, 2220, 4150) are borrower-side and remain only so earlier journals stay readable.
+            [LedgerAccountRole.LoanUnamortizedPremium] = Loan("1280", "Assets:Loans", LedgerNormalBalance.Debit, "UnamortizedLoanPremium", LedgerAccountType.Asset),
+            [LedgerAccountRole.LoanDiscountAccretionIncome] = Loan("4160", "Revenue:Lending", LedgerNormalBalance.Credit, "DiscountAccretionIncome", LedgerAccountType.Revenue),
+            [LedgerAccountRole.LoanPremiumAmortizationExpense] = Loan("5130", "Expenses:Lending", LedgerNormalBalance.Debit, "PremiumAmortizationExpense", LedgerAccountType.Expense),
             [LedgerAccountRole.LoanRestructuringLoss] = Loan("5120", "Expenses:Lending", LedgerNormalBalance.Debit, "RestructuringLoss", LedgerAccountType.Expense),
             [LedgerAccountRole.MarginLoanPayable] = new("2110", "Liabilities:Borrowings", LedgerNormalBalance.Credit, LedgerAccounts.MarginLoanPayable),
             [LedgerAccountRole.ShortSaleCollateralReceivable] = new("1130", "Assets:Receivables", LedgerNormalBalance.Debit, LedgerAccounts.ShortSaleCollateralReceivable),
