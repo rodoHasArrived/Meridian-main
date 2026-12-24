@@ -24,6 +24,20 @@ public sealed class StreamTopicTests
         StreamTopic.Quotes("AAPL,aapl,AAPL").Key.Should().Be("quotes:AAPL");
     }
 
+    [Fact]
+    public void Quotes_WithDetail_IsItsOwnTopicOverTheSameSymbols()
+    {
+        var detail = StreamTopic.Quotes("msft,aapl", " aapl ");
+
+        detail.Key.Should().Be("quotes:AAPL,MSFT|detail:AAPL");
+        detail.SymbolFilter.Should().Be("AAPL,MSFT");
+        detail.DetailSymbol.Should().Be("AAPL");
+        detail.Should().NotBe(StreamTopic.Quotes("AAPL,MSFT"));
+        detail.Should().NotBe(StreamTopic.Quotes("AAPL,MSFT", "MSFT"));
+        StreamTopic.Quotes("AAPL", " ").Should().Be(StreamTopic.Quotes("AAPL"));
+        StreamTopic.Quotes("AAPL").DetailSymbol.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

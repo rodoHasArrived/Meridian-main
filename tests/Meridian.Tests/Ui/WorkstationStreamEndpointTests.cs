@@ -3,8 +3,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Collectors;
+using Meridian.Domain.Models;
 using Meridian.Identity.Auth;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
@@ -68,6 +70,93 @@ public sealed class WorkstationStreamEndpointTests
         frame.Should().StartWith("event: quotes");
         frame.Should().Contain("\"symbol\":\"SPY\"");
         frame.Should().NotContain("\"symbol\":\"MSFT\"");
+    }
+
+    [Fact]
+    public async Task GetWorkstationStream_WithDetail_SendsTheSelectedSymbolsQuoteTradesAndBookInOneFrame()
+    {
+        await using var app = await CreateStreamAppAsync(registerStream: true, seedSymbols: ["SPY", "MSFT"], withMarketDetail: true);
+        var client = app.GetTestClient();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var response = await client.GetAsync(
+            "/api/workstation/stream?symbols=SPY,MSFT&detail=spy", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+
+        using var seeded = ParseFrame(await ReadFrameAsync(stream, cts.Token));
+        seeded.RootElement.GetProperty("count").GetInt32().Should().Be(2);
+        var detail = seeded.RootElement.GetProperty("detail");
+        detail.GetProperty("symbol").GetString().Should().Be("SPY");
+        detail.GetProperty("quote").GetProperty("quote").GetProperty("bidPrice").GetDecimal().Should().Be(450.00m);
+        detail.GetProperty("trades").GetProperty("count").GetInt32().Should().Be(0);
+        detail.GetProperty("orderBook").GetProperty("marketState").GetString().Should().Be("NoData");
+
+        // A trade on its own, then a book change on its own, each push a frame.
+        app.Services.GetRequiredService<TradeDataCollector>().OnTrade(new MarketTradeUpdate(
+            DateTimeOffset.UtcNow, "SPY", 450.02m, 25, AggressorSide.Buy, 1, "TEST", "NYSE", Source: "TEST"));
+        using var traded = ParseFrame(await ReadFrameAsync(stream, cts.Token));
+        traded.RootElement.GetProperty("detail").GetProperty("trades").GetProperty("trades")[0]
+            .GetProperty("price").GetDecimal().Should().Be(450.02m);
+
+        app.Services.GetRequiredService<MarketDepthCollector>().OnDepth(new MarketDepthUpdate(
+            DateTimeOffset.UtcNow, "SPY", 0, DepthOperation.Insert, OrderBookSide.Bid, 450.00m, 100m,
+            SequenceNumber: 1, StreamId: "TEST", Venue: "NYSE", Source: "TEST"));
+        using var booked = ParseFrame(await ReadFrameAsync(stream, cts.Token));
+        var bookedDetail = booked.RootElement.GetProperty("detail");
+        bookedDetail.GetProperty("orderBook").GetProperty("bids")[0].GetProperty("price").GetDecimal().Should().Be(450.00m);
+        bookedDetail.GetProperty("trades").GetProperty("count").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetWorkstationStream_WithDetailButNoTradeOrDepthCollector_StillSendsQuotes()
+    {
+        await using var app = await CreateStreamAppAsync(registerStream: true, seedSymbols: ["SPY"]);
+        var client = app.GetTestClient();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var response = await client.GetAsync(
+            "/api/workstation/stream?symbols=SPY&detail=SPY", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+
+        using var frame = ParseFrame(await ReadFrameAsync(stream, cts.Token));
+
+        frame.RootElement.GetProperty("count").GetInt32().Should().Be(1);
+        frame.RootElement.GetProperty("detail").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Theory]
+    [InlineData("SPY,MSFT")]
+    [InlineData("SYMBOL-NAME-LONGER-THAN-ANY-SYMBOL-A-COLLECTOR-ACCEPTS")]
+    public async Task GetWorkstationStream_WithInvalidDetail_Returns400(string detail)
+    {
+        await using var app = await CreateStreamAppAsync(registerStream: true, seedSymbols: ["SPY"]);
+
+        var response = await app.GetTestClient().GetAsync(
+            $"/api/workstation/stream?symbols=SPY&detail={Uri.EscapeDataString(detail)}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private static JsonDocument ParseFrame(string frame)
+    {
+        frame.Should().StartWith("event: quotes\ndata: ");
+        return JsonDocument.Parse(frame["event: quotes\ndata: ".Length..]);
+    }
+
+    // Reads exactly one frame byte by byte, so nothing of the next frame is consumed and lost.
+    private static async Task<string> ReadFrameAsync(Stream stream, CancellationToken ct)
+    {
+        var bytes = new List<byte>();
+        var one = new byte[1];
+        while (await stream.ReadAsync(one, ct) > 0)
+        {
+            bytes.Add(one[0]);
+            if (bytes.Count >= 2 && bytes[^1] == '\n' && bytes[^2] == '\n')
+            {
+                return Encoding.UTF8.GetString([.. bytes]).TrimEnd('\n');
+            }
+        }
+
+        throw new TimeoutException("The stream ended before a complete frame arrived.");
     }
 
     [Fact]
@@ -149,7 +238,8 @@ public sealed class WorkstationStreamEndpointTests
     private static async Task<WebApplication> CreateStreamAppAsync(
         bool registerStream,
         IReadOnlyList<string>? seedSymbols = null,
-        int maxConcurrentStreams = 8)
+        int maxConcurrentStreams = 8,
+        bool withMarketDetail = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -187,6 +277,16 @@ public sealed class WorkstationStreamEndpointTests
                 sp.GetRequiredService<StreamConnectionRegistry>(),
                 sp.GetRequiredService<QuoteStreamOptions>()));
             builder.Services.AddSingleton<IQuoteStreamBroadcaster>(sp => sp.GetRequiredService<QuoteStreamBroadcaster>());
+
+            if (withMarketDetail)
+            {
+                builder.Services.AddSingleton(sp => new TradeDataCollector(
+                    new TestMarketEventPublisher(), collector, updates: sp.GetRequiredService<QuoteStreamBroadcaster>()));
+                builder.Services.AddSingleton(sp => new MarketDepthCollector(
+                    new TestMarketEventPublisher(),
+                    requireExplicitSubscription: false,
+                    updates: sp.GetRequiredService<QuoteStreamBroadcaster>()));
+            }
         }
 
         var app = builder.Build();
