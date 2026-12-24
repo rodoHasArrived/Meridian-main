@@ -203,6 +203,11 @@ public sealed record PlaidBalanceDto(
 {
     /// <summary>Account type reported by Plaid on the balance response.</summary>
     public string? AccountType { get; init; }
+    /// <summary>
+    /// When the institution last updated the balance. Null means it did not say, so the balance's
+    /// age is unknown. <see cref="AsOf"/> is only when Meridian read it, and <see cref="IsFresh"/>
+    /// only says the read asked the institution instead of a cache.
+    /// </summary>
     public DateTimeOffset? ProviderUpdatedAt { get; init; }
 }
 

@@ -112,7 +112,8 @@ public sealed partial class PlaidWorkstationService
             foreach (var balance in prepared)
                 await _fundAccountService.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
                     balance.AccountId, balance.AsOfDate, balance.Currency, balance.CashBalance, balance.Source,
-                    access.Actor, ExternalReference: balance.ExternalReference), ct).ConfigureAwait(false);
+                    access.Actor, ExternalReference: balance.ExternalReference,
+                    ProviderBalanceAt: balance.ProviderBalanceAt, FetchedAt: balance.FetchedAt), ct).ConfigureAwait(false);
         }
 
         if (request.SyncInvestments && _options.EnableInvestments)

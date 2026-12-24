@@ -63,6 +63,7 @@ public sealed class FundAccountEndpointAuthorizationTests
         result.GetProperty("observation").GetProperty("amount").GetString().Should().Be("104.125");
         result.GetProperty("statement").GetProperty("batchId").GetGuid().Should().Be(statement.BatchId);
         result.GetProperty("difference").GetString().Should().Be("4.125");
+        result.GetProperty("comparisonStatus").GetString().Should().Contain("the bank did not say when it was last updated");
         (await accounts.GetReconciliationRunsAsync(accountId, timeout.Token)).Should().BeEmpty();
         (await accounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token)).Should().HaveCount(2);
     }
@@ -111,6 +112,11 @@ public sealed class FundAccountEndpointAuthorizationTests
         using var manual = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
             new RecordAccountBalanceSnapshotRequest(accountId, date, "USD", 0m, " plaidcurrentdepositv1 "), timeout.Token);
         manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var claimed = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date.AddDays(-1), "USD", 1m, "Manual",
+                ProviderBalanceAt: DateTimeOffset.UtcNow, FetchedAt: DateTimeOffset.UtcNow), timeout.Token);
+        var typedIn = await claimed.Content.ReadFromJsonAsync<AccountBalanceSnapshotDto>(timeout.Token);
+        (typedIn!.ProviderBalanceAt, typedIn.FetchedAt).Should().Be((null, null), "only provider ingestion can supply these times");
         var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
 
         review!.Observation!.Amount.Should().Be(75m);

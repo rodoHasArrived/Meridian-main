@@ -7,6 +7,9 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class PlaidWorkstationService
 {
+    /// <summary>How far an institution's clock may run ahead of this host's before its time is not believed.</summary>
+    private static readonly TimeSpan ProviderClockTolerance = TimeSpan.FromMinutes(5);
+
     private async Task<IReadOnlyList<PlaidBalanceOutcomeDto>> RecordBalancesAsync(
         PlaidItemDto item,
         IReadOnlyList<PlaidAccountDto> accounts,
@@ -100,21 +103,31 @@ public sealed partial class PlaidWorkstationService
             (true, PlaidEnvironmentDto.Production) => BankBalanceEvidence.ValidatedPlaidSource,
             _ => BankBalanceEvidence.ValidatedPlaidTestSource
         };
+        // The institution's own time dates the balance. A time later than the read cannot be right, so
+        // it counts as not supplied. Without one, the read date files the snapshot and the retained
+        // null keeps its age unknown.
+        var balanceAt = balance.ProviderUpdatedAt is { } updatedAt && updatedAt <= balance.AsOf + ProviderClockTolerance
+            ? updatedAt
+            : (DateTimeOffset?)null;
+        var asOfDate = DateOnly.FromDateTime((balanceAt ?? balance.AsOf).UtcDateTime);
         if (prepared is not null)
         {
-            prepared.Add(new(Guid.NewGuid(), accountId, account.FundId, DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
-                currency, current, null, null, null, source, DateTimeOffset.UtcNow, balance.PlaidAccountId));
+            prepared.Add(new(Guid.NewGuid(), accountId, account.FundId, asOfDate,
+                currency, current, null, null, null, source, DateTimeOffset.UtcNow, balance.PlaidAccountId,
+                ProviderBalanceAt: balanceAt, FetchedAt: balance.AsOf));
             return PlaidBalanceOutcomeStatusDto.Recorded;
         }
         await fundAccounts.RecordBalanceSnapshotAsync(
             new RecordAccountBalanceSnapshotRequest(
                 accountId,
-                DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
+                asOfDate,
                 currency,
                 current,
                 source,
                 actor,
-                ExternalReference: balance.PlaidAccountId),
+                ExternalReference: balance.PlaidAccountId,
+                ProviderBalanceAt: balanceAt,
+                FetchedAt: balance.AsOf),
             ct).ConfigureAwait(false);
         return PlaidBalanceOutcomeStatusDto.Recorded;
     }
