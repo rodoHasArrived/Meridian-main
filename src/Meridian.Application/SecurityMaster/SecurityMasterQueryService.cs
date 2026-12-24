@@ -77,6 +77,11 @@ public sealed partial class SecurityMasterQueryService :
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
         => _store.FindTickerOwnersAsync(ticker, from, through, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        => _store.FindIdentityClaimWindowsAsync(kind, value, provider: null, ct);
+
     public async Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null)
     {
         var asOf = asOfUtc ?? DateTimeOffset.UtcNow;

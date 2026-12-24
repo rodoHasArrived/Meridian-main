@@ -10,7 +10,8 @@ public interface ISecurityMasterStore
     /// <summary>
     /// Distinct securities claiming a ticker at any instant in the inclusive UTC range,
     /// using current knowledge of half-open identifier and enabled alias windows across feeds.
-    /// Includes inactive owners. Null means this reader supports only point lookups.
+    /// Includes inactive owners until they ended, and counts merged duplicates once
+    /// (<see cref="SecurityIdentityClaims.InWindow"/>). Null means this reader supports only point lookups.
     /// </summary>
     Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
@@ -65,6 +66,8 @@ public interface ISecurityMasterStore
     /// other kind it is provenance and is ignored. Unlike <see cref="GetByIdentifierAsync"/> this never
     /// picks one claimant, so a caller can tell a unique match from an ambiguous one. With
     /// <paramref name="ignoreValidityWindow"/> the identifier and alias validity windows are not applied.
+    /// A retired security claims nothing after it ended while another still does, and merged duplicates
+    /// count once, as the survivor (<see cref="SecurityIdentityClaims"/>).
     /// </summary>
     /// <remarks>
     /// The default wraps <see cref="GetByIdentifierAsync"/> for stores that predate this member and
@@ -90,6 +93,14 @@ public interface ISecurityMasterStore
             ? []
             : [new SecurityIdentityClaim(record.SecurityId, record.Status == SecurityStatusDto.Active)];
     }
+
+    /// <summary>
+    /// Every recorded window behind <see cref="FindIdentityClaimsAsync"/>, for a caller that needs many dates
+    /// or has to say from when an identifier is recorded. Null means this store cannot list them.
+    /// </summary>
+    Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindIdentityClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(null);
 
     /// <summary>
     /// Returns every distinct security that claims <paramref name="value"/> at

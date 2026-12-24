@@ -244,6 +244,29 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
         compared.Series!.Single(row => row.Symbol == "TWIN").Error.Should().Contain("more than one security");
     }
 
+    [Fact]
+    public async Task Discovery_CountsARetiredOwnerOnlyWhileItExisted()
+    {
+        // The first company was delisted years ago and its ticker was never ended; the second uses it now.
+        WriteBars("ABC", 20m, to: new DateOnly(2020, 9, 3));
+        var master = new FakeSecurityMaster();
+        master.Add("ABC", status: SecurityStatusDto.Inactive, endedAt: new DateOnly(2015, 6, 1));
+        master.TickerDated(master.AddClaimant("ABC"), new DateOnly(2018, 1, 1));
+        var discovery = new StrategyBuilderDiscoveryService(_root, new StrategyBuilderReferenceService(master));
+
+        var compared = await discovery.CompareAsync(new(["ABC"], new DateOnly(2020, 9, 3), Window: 6));
+        var screened = await discovery.ScreenAsync(new()
+        {
+            Symbols = ["ABC"],
+            AsOf = new DateOnly(2020, 9, 3),
+            PriceBasis = StrategyBuilderDiscoveryPriceBasis.AsTraded,
+            Ranking = [new(StrategyBuilderDiscoveryMetric.TotalReturn, Window: 6)]
+        });
+
+        screened.Rows!.Single().Metrics.Single().Value.Should().Be(0d, "every bar is the second company's");
+        (compared.Series?.SingleOrDefault()?.Error ?? compared.Error ?? "").Should().NotContain("more than one security");
+    }
+
     private Task<BacktestResult> RunAsync(FakeSecurityMaster master, string symbol, long quantity, bool strict = false) =>
         new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master)
             .RunAsync(new BacktestRequest(From, To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)

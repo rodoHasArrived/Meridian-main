@@ -283,6 +283,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         return securityId is null ? null : await GetProjectionCoreAsync(connection, securityId.Value, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Guid>> FindSecurityIdsByIdentifierAsync(
         SecurityIdentifierKind kind,
         string value,
@@ -290,58 +291,15 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         bool includeInactive,
         CancellationToken ct = default)
     {
-        var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
-        if (normalizedIdentifierValue.Length == 0)
-            return [];
-
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        // Provider-less and ambiguity-preserving: every security that claims the value through an
-        // identifier, an enabled alias, or a primary identifier at the instant is a candidate.
-        command.CommandText = $"""
-            select distinct candidate.security_id
-            from (
-                select i.security_id
-                from {Qualified("security_identifiers")} i
-                where i.identifier_kind = @identifier_kind
-                  and i.normalized_identifier_value = @normalized_identifier_value
-                  and i.valid_from <= @as_of
-                  and (i.valid_to is null or i.valid_to > @as_of)
-                union
-                select a.security_id
-                from {Qualified("security_aliases")} a
-                where a.alias_kind = @identifier_kind
-                  and a.normalized_alias_value = @normalized_identifier_value
-                  and a.valid_from <= @as_of
-                  and (a.valid_to is null or a.valid_to > @as_of)
-                  and a.is_enabled = true
-                union
-                select s.security_id
-                from {Qualified("securities")} s
-                where s.primary_identifier_kind = @identifier_kind
-                  and s.normalized_primary_identifier_value = @normalized_identifier_value
-                  and not exists (
-                      select 1
-                      from {Qualified("security_identifiers")} i
-                      where i.security_id = s.security_id
-                        and i.identifier_kind = @identifier_kind
-                        and i.normalized_identifier_value = @normalized_identifier_value)
-            ) candidate
-            join {Qualified("securities")} s on s.security_id = candidate.security_id
-            where (@include_inactive = true or s.status = 'Active')
-            order by candidate.security_id
-            limit 16;
-            """;
-        command.Parameters.AddWithValue("identifier_kind", kind.ToString());
-        command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
-        command.Parameters.AddWithValue("as_of", asOfUtc.UtcDateTime);
-        command.Parameters.AddWithValue("include_inactive", includeInactive);
-
-        var results = new List<Guid>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            results.Add(reader.GetGuid(0));
-        return results;
+        // Provider-less and ambiguity-preserving, for provider-scoped kinds too.
+        var windows = await LoadClaimWindowsAsync(kind, value, scoped: false, provider: null, ct).ConfigureAwait(false);
+        return
+        [
+            .. SecurityIdentityClaims.InWindow(windows, asOfUtc, asOfUtc)
+                .Where(claim => includeInactive || claim.IsActive)
+                .Select(static claim => claim.SecurityId)
+                .Take(16)
+        ];
     }
 
     public async Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default)
@@ -921,6 +879,12 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             return null;
         }
 
+        // A retired security keeps its identifiers open. Once it ended, or was merged into another, a
+        // security that still carries the identifier comes first (SecurityIdentityClaims.InWindow).
+        var retiredLast = $"""
+            (s.status <> 'Active' and s.effective_to <= @as_of) is true,
+                exists (select 1 from {Qualified("security_master_redirects")} r where r.retired_security_id = s.security_id)
+            """;
         foreach (var sql in new[]
         {
             $"""
@@ -933,7 +897,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
               and i.valid_from <= @as_of
               and (i.valid_to is null or i.valid_to > @as_of)
               and (@include_inactive = true or s.status = 'Active')
-            order by i.is_primary desc, i.valid_from desc, i.security_id
+            order by {retiredLast}, i.is_primary desc, i.valid_from desc, i.security_id
             limit 1;
             """,
             $"""
@@ -947,7 +911,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
               and (a.valid_to is null or a.valid_to > @as_of)
               and a.is_enabled = true
               and (@include_inactive = true or s.status = 'Active')
-            order by a.valid_from desc, a.security_id
+            order by {retiredLast}, a.valid_from desc, a.security_id
             limit 1;
             """,
             $"""
@@ -987,27 +951,43 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
+    public async Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
         SecurityIdentifierKind kind,
         string value,
         string? provider,
         DateTimeOffset asOfUtc,
         bool ignoreValidityWindow = false,
         CancellationToken ct = default)
-        => LoadIdentityClaimsAsync(kind, value, provider, asOfUtc, asOfUtc, ignoreValidityWindow, ct);
+    {
+        var windows = await LoadClaimWindowsAsync(kind, value, SecurityIdentifierNormalizer.IsProviderScoped(kind), provider, ct).ConfigureAwait(false);
+        return ignoreValidityWindow ? SecurityIdentityClaims.AtAnyTime(windows) : SecurityIdentityClaims.InWindow(windows, asOfUtc, asOfUtc);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(through, from);
-        return await LoadIdentityClaimsAsync(SecurityIdentifierKind.Ticker, ticker, null, from, through, false, ct)
-            .ConfigureAwait(false);
+        return SecurityIdentityClaims.InWindow(
+            await LoadClaimWindowsAsync(SecurityIdentifierKind.Ticker, ticker, scoped: false, provider: null, ct).ConfigureAwait(false), from, through);
     }
 
-    private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
-        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
-        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct)
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindIdentityClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default)
+        => await LoadClaimWindowsAsync(kind, value, SecurityIdentifierNormalizer.IsProviderScoped(kind), provider, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Every recorded window of one identifier, with what is needed to judge it: whether and when the security
+    /// ended, what it was merged into, and whether it carried another value before.
+    /// </summary>
+    /// <param name="scoped">
+    /// Provider is identity only for provider-scoped kinds. A Polygon- or EDGAR-ingested ticker stores its feed
+    /// as provider, and a provider-less consumer (order admission, backtest corporate-action adjustment) must
+    /// still find it.
+    /// </param>
+    private async Task<IReadOnlyList<SecurityIdentityClaimWindow>> LoadClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, bool scoped, string? provider, CancellationToken ct)
     {
         var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
         if (normalizedIdentifierValue.Length == 0)
@@ -1015,10 +995,6 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             return [];
         }
 
-        // Provider is identity only for provider-scoped kinds. A Polygon- or EDGAR-ingested ticker
-        // stores its feed as provider, and a provider-less consumer (order admission, backtest
-        // corporate-action adjustment) must still find it.
-        var scoped = SecurityIdentifierNormalizer.IsProviderScoped(kind);
         var normalizedProvider = scoped
             ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
             : null;
@@ -1026,24 +1002,21 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            select s.security_id, s.status = 'Active' as is_active
-            from (
-                select i.security_id
+            with recursive claims as (
+                select i.security_id, i.valid_from, i.valid_to
                 from {Qualified("security_identifiers")} i
                 where i.identifier_kind = @identifier_kind
                   and i.normalized_identifier_value = @normalized_identifier_value
                   and (@scoped = false or i.normalized_provider is not distinct from @normalized_provider)
-                  and (@ignore_window or (i.valid_from <= @through and (i.valid_to is null or i.valid_to > @window_start)))
-                union
-                select a.security_id
+                union all
+                select a.security_id, a.valid_from, a.valid_to
                 from {Qualified("security_aliases")} a
                 where a.alias_kind = @identifier_kind
                   and a.normalized_alias_value = @normalized_identifier_value
                   and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
                   and a.is_enabled = true
-                  and (@ignore_window or (a.valid_from <= @through and (a.valid_to is null or a.valid_to > @window_start)))
-                union
-                select p.security_id
+                union all
+                select p.security_id, null, null
                 from {Qualified("securities")} p
                 where p.primary_identifier_kind = @identifier_kind
                   and p.normalized_primary_identifier_value = @normalized_identifier_value
@@ -1054,26 +1027,59 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                       where x.security_id = p.security_id
                         and x.identifier_kind = @identifier_kind
                         and x.normalized_identifier_value = @normalized_identifier_value)
-            ) c
+            ),
+            merged as (
+                select r.retired_security_id as origin, r.survivor_security_id as survivor, 1 as depth
+                from {Qualified("security_master_redirects")} r
+                where r.retired_security_id in (select security_id from claims)
+                union all
+                select m.origin, r.survivor_security_id, m.depth + 1
+                from merged m
+                join {Qualified("security_master_redirects")} r on r.retired_security_id = m.survivor
+                where m.depth < {ISecurityMasterRedirectStore.MaxRedirectDepth}
+            )
+            select c.security_id, s.status = 'Active', c.valid_from, c.valid_to,
+                   case when s.status <> 'Active' then s.effective_to end,
+                   v.survivor, v.is_active,
+                   exists (
+                       select 1
+                       from {Qualified("security_identifiers")} o
+                       where o.security_id = c.security_id
+                         and o.identifier_kind = @identifier_kind
+                         and o.normalized_identifier_value <> @normalized_identifier_value
+                         and o.valid_from < c.valid_from)
+            from claims c
             join {Qualified("securities")} s on s.security_id = c.security_id
-            order by s.security_id;
+            left join lateral (
+                select m.survivor, t.status = 'Active' as is_active
+                from merged m
+                join {Qualified("securities")} t on t.security_id = m.survivor
+                where m.origin = c.security_id
+                order by m.depth desc
+                limit 1
+            ) v on true
+            order by c.security_id, c.valid_from nulls first;
             """;
         command.Parameters.AddWithValue("identifier_kind", kind.ToString());
         command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
         command.Parameters.AddWithValue("scoped", scoped);
         command.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)normalizedProvider ?? DBNull.Value });
-        command.Parameters.AddWithValue("window_start", from.UtcDateTime);
-        command.Parameters.AddWithValue("through", through.UtcDateTime);
-        command.Parameters.AddWithValue("ignore_window", ignoreValidityWindow);
 
-        var claims = new List<SecurityIdentityClaim>();
+        var windows = new List<SecurityIdentityClaimWindow>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            claims.Add(new SecurityIdentityClaim(reader.GetGuid(0), reader.GetBoolean(1)));
+            windows.Add(new SecurityIdentityClaimWindow(reader.GetGuid(0), reader.GetBoolean(1), Instant(2), Instant(3))
+            {
+                SecurityEndedAt = Instant(4),
+                MergedInto = reader.IsDBNull(5) ? null : new SecurityIdentityClaim(reader.GetGuid(5), reader.GetBoolean(6)),
+                FollowsAnotherValue = reader.GetBoolean(7)
+            });
         }
 
-        return claims;
+        return windows;
+
+        DateTimeOffset? Instant(int ordinal) => reader.IsDBNull(ordinal) ? null : new DateTimeOffset(reader.GetDateTime(ordinal), TimeSpan.Zero);
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
