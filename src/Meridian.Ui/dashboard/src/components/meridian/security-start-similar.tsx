@@ -6,7 +6,7 @@ import { getSecurityInstrumentTerms } from "@/lib/api/security-instrument-terms.
 import { getSecurityAssetClassDefinition, type SecurityAssetClassDefinition } from "@/lib/api/security-master-schema.api";
 import type { SecurityInstrumentTerms } from "@/types/security-instrument-terms";
 import { SecurityCreateDraftPanel } from "./security-create-draft";
-import { creatableAssetClasses, createDraftFormFromSimilar, unenterableRequiredTerms, type CreateDraftForm } from "./security-create-draft.view-model";
+import { creatableAssetClasses, createDraftFormFromSimilar, similarSourceRefusal, unenterableRequiredTerms, type CreateDraftForm } from "./security-create-draft.view-model";
 
 export interface SecurityStartSimilarProps {
   securityId: string;
@@ -25,7 +25,7 @@ type State =
 
 /**
  * Starts a creation draft from the selected security: its terms are copied and marked, while the name,
- * identifiers, dates and prices are left for the operator. Nothing is written until the draft is staged.
+ * identifiers, dates, prices and deal amounts are left for the operator. Nothing is written until the draft is staged.
  */
 export function SecurityStartSimilar({
   securityId, name,
@@ -38,6 +38,11 @@ export function SecurityStartSimilar({
     setState({ status: "loading" });
     try {
       const terms = await loadTerms(securityId);
+      const refusal = similarSourceRefusal(terms, name);
+      if (refusal) {
+        setState({ status: "refused", message: refusal });
+        return;
+      }
       const schema = await loadSchema(terms.assetClass);
       if (creatableAssetClasses([schema]).length === 0) {
         const lists = unenterableRequiredTerms(schema);

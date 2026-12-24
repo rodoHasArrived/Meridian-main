@@ -243,11 +243,16 @@ instead of calling a full page the total. "Load more securities" reads the next 
 
 `SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
 which dates are covered, which are not, and which call or put schedules could not be read. The list can be
-limited to the account in the operating scope.
+limited to the account in the operating scope; with **Held** selected and no account, it reads nothing and asks for
+one. A missed notice deadline stays listed, marked "Notice deadline passed", until its contract date. A schedule
+date links to the asset, because the passport editor cannot select a schedule.
 
 `SecurityRevisionUsagePanel`, under the change history, reads
 `GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
-kinds are always shown beside the result.
+kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
+not every version, the panel says so and accepts any other version number. Records are
+named, not linked: no screen opens one by the id it is listed under. A certified report's id is its workflow
+record's, which the evidence workbench and the run detail do not look up.
 
 ## Structured credit factor drift
 
@@ -306,8 +311,15 @@ does not declare instead of guessing. The Data screen's Security Master coverage
 security", and a "Master this" proposal can be staged prefilled. The picker comes from the served
 asset-class registry: only classes that support schema-driven creation and whose required terms all have a
 control (a swap's legs do not). A refusal's structured issues are shown on the fields they name.
-"Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`); the name,
-identifiers, every date and any price stay blank, and a copied value is marked until it is edited. Staging creates nothing canonical: the
+"Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`). The name,
+identifiers, every date, any price and the terms of one contract, holding or deal (contract month, cost basis,
+valuations, commitments, notional, address, ownership share, round, tranche) stay blank, and a copied value is marked
+until it is edited. Every other recorded term is named under "Not copied", including common terms such as the lot size,
+which this form has no field for. A bond's coupon rate brings its unit, shown in its own **Coupon rate unit** control
+and staged as `scheduleConventions.couponRateUnit`; the server accepts that only with an issue date and a payment
+frequency, so the form asks for both. A number with more digits than JavaScript keeps is sent as its exact text
+(`lib/exact-json.ts`). A record defined by an approved profile, or whose terms cannot be interpreted, is refused.
+Staging creates nothing canonical: the
 draft is submitted, approved (independently under the Institutional profile) and published from the
 review inbox.
 

@@ -812,6 +812,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   only from a later load names the single security ever recorded with it, retained as
   `AssumedFromCurrentRecord`.
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
+- `Reconciliation/StatementStatedIdentifiers.cs` puts the identifier each record stated back into the match evidence
+  after matching, and keeps the shared label beside it (`comparedAs`). A run whose Security Master could not be read
+  stops with `StatementSecurityMasterUnavailableException` before its match artifact is saved; creating it again resumes it
+  under its first description, and `ResumeAsync` finishes it by run id. An incomplete run is never returned as a duplicate.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by
   every statement connector and by `StatementImportService`, with the named diagnostic codes each

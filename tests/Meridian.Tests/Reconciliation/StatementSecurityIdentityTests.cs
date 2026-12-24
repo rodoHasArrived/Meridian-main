@@ -91,17 +91,100 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
     }
 
     [Fact]
-    public async Task UnreadableSecurityMaster_FallsBackToTextAndSaysSo()
+    public async Task UnreadableSecurityMaster_StopsTheRunBeforeItsComparisonIsRetained_SoARetryCompares()
     {
         var master = Master();
         master.Fail = true;
+        var request = Request(await WriteAsync("outage.csv", Position("037833100")));
 
-        (await RunAsync(Position("AAPL"), Book("AAPL"), master)).Breaks.Should().BeEmpty();
-        var result = await RunAsync(Position("037833100"), Book("AAPL"), master, "other.csv");
+        var refused = await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(request))
+            .Should().ThrowAsync<InvalidOperationException>();
 
-        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.Classification == null);
-        result.Cases.Should().OnlyContain(item => item.Rationale.Contains("could not be read"));
-        (await ArtifactAsync(result)).SecurityResolutions.Should().OnlyContain(item => item.Status == "Unavailable");
+        refused.Which.Message.Should().Contain("Security Master could not be read").And.Contain("import it again");
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
+        (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId))
+            .Should().BeNull("an outage says nothing about the statement, so it is not evidence");
+        (await Workflow(Book("AAPL"), master).GetAsync(runId)).Should().Match<StatementRunWorkflowResult>(run => run.IsIncomplete && run.Breaks.Count == 0);
+
+        master.Fail = false;
+        var retried = await Workflow(Book("AAPL"), master).CreateAsync(request);
+
+        retried.Import.ImportId.Should().Be(runId);
+        (await Workflow(Book("AAPL"), master).GetAsync(runId))!.IsIncomplete.Should().BeFalse();
+        retried.Breaks.Should().BeEmpty();
+        (await ArtifactAsync(retried)).SecurityResolutions.Should().OnlyContain(item => item.Status == "Resolved");
+    }
+
+    [Fact]
+    public async Task StoppedRun_IsFinishedUnderItsFirstDescription_ButNotForAnotherSource()
+    {
+        var master = Master();
+        master.Fail = true;
+        var request = Request(await WriteAsync("second-operator.csv", Position("037833100")));
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(request)).Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+        var retry = request with { ImportedBy = "second-operator", SourceInstitution = "Sample  Custodian Ltd", OriginalFileName = "renamed.csv" };
+
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry))
+            .Should().ThrowAsync<StatementSecurityMasterUnavailableException>("the outage continues");
+        master.Fail = false;
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry with { ExternalAccountId = "EXT-2" }))
+            .Should().ThrowAsync<StatementRunRecoveryConflictException>("another account is not the same statement");
+        var retried = await Workflow(Book("AAPL"), master).CreateAsync(retry);
+
+        retried.Breaks.Should().BeEmpty();
+        retried.Import.ImportedBy.Should().Be("ops-user");
+        retried.Import.SourceInstitution.Should().Be("Sample Custodian");
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry))
+            .Should().ThrowAsync<StatementRunRecoveryConflictException>("a finished run is still bound to its request");
+    }
+
+    [Fact]
+    public async Task RunRetainedWithUnreadableAnswers_StillReplaysWithThem()
+    {
+        var request = Request(await WriteAsync("retained-outage.csv", Position("AAPL")));
+        var interrupted = async () => await Workflow(Book("AAPL"), Master(), new FailOnce()).CreateAsync(request);
+        await interrupted.Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
+        var current = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId))!;
+        await RewriteArtifactAsync(current with
+        {
+            SecurityResolutions = [new("AAPL", MonthEnd, "Unavailable", null, null, [])]
+        });
+
+        var recovered = await Workflow(Book("AAPL"), Master()).CreateAsync(request);
+
+        recovered.Breaks.Should().BeEmpty();
+        (await ArtifactAsync(recovered)).SecurityResolutions.Should().OnlyContain(item => item.Status == "Unavailable");
+    }
+
+    [Fact]
+    public async Task Preview_ReportsNoComparison_WhileTheSecurityMasterCannotBeRead()
+    {
+        var master = Master();
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), master);
+        master.Fail = true;
+
+        (await Workflow(Book("AAPL"), master).PreviewMatchingAsync(result)).Should().BeNull("a text comparison would report breaks the run does not have");
+    }
+
+    [Fact]
+    public async Task RetainedMatch_ShowsTheIdentifierEachSideStated()
+    {
+        var matched = await RunAsync(Position("037833100"), Book("AAPL"), Master());
+        var group = (await ArtifactAsync(matched)).MatchGroupAllocations!.Values.Should().ContainSingle().Subject;
+        group.SourceAllocations.Single().Instrument.Should().Be("037833100", "that is what the statement stated");
+        group.LedgerAllocations.Single().Instrument.Should().Be("AAPL");
+        group.SourceAllocations.Single().ComparedAs.Should().Be("AAPL");
+        group.LedgerAllocations.Single().ComparedAs.Should().BeNull("the book's own identifier is the shared label");
+
+        // A quantity variance is a candidate pair: one break whose evidence names both records.
+        var varied = await RunAsync(Position("037833100").Replace(",100,195,19500,", ",90,195,17550,", StringComparison.Ordinal),
+            Book("AAPL"), Master(), "varied.csv");
+        var evidence = (await ArtifactAsync(varied)).CaseMatchEvidence!.Values.Should().ContainSingle(item => item.LedgerAllocations.Count == 1
+            && item.SourceAllocations.Count == 1).Subject;
+        evidence.SourceAllocations.Single().Instrument.Should().Be("037833100");
+        evidence.LedgerAllocations.Single().Instrument.Should().Be("AAPL");
+        evidence.Residuals.Should().Contain(item => item.Measure == "Quantity" && item.Residual == "-10", "the two records are still one security");
     }
 
     private static readonly DateOnly DayBefore = MonthEnd.AddDays(-1);
@@ -186,9 +269,7 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
             SourceComparisonPolicyFingerprint = fingerprint,
             ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
         };
-        await File.WriteAllTextAsync(
-            Path.Combine(_root, "reconciliation", "statement-runs", ReconciliationRecordFileName.For(runId), "workflow-match-artifact.json"),
-            System.Text.Json.JsonSerializer.Serialize(retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+        await RewriteArtifactAsync(retained);
 
         var recovered = await Workflow(Book("AAPL"), Master()).CreateAsync(request);
 
@@ -236,6 +317,10 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
 
     private async Task<StatementRunMatchArtifact> ArtifactAsync(StatementRunWorkflowResult result)
         => (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(result.Import.ImportId))!;
+
+    private Task RewriteArtifactAsync(StatementRunMatchArtifact artifact) => File.WriteAllTextAsync(
+        Path.Combine(_root, "reconciliation", "statement-runs", ReconciliationRecordFileName.For(artifact.RunId), "workflow-match-artifact.json"),
+        System.Text.Json.JsonSerializer.Serialize(artifact, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
 
     private StatementRunWorkflowService Workflow(InternalReconciliationPopulations book, ISecurityResolver? securities,
         IStatementRunWorkflowFaultInjector? fault = null)

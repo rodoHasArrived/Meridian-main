@@ -231,6 +231,26 @@ public sealed class ReconciliationApiServiceTests
     }
 
     [Fact]
+    public async Task RunThatStoppedBeforeItsComparison_IsFailed_NotCompletedOrMatched()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [StatementImport("run", accountId)]) { Incomplete = true },
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var run = (await service.GetStatementRunAsync("run", AlphaScope))!;
+        run.Status.Should().Be(StatementRunStatus.Failed);
+        run.CompletedAtUtc.Should().BeNull();
+        run.MatchSummary!.MatchedItemCount.Should().Be(0);
+        var summary = (await service.ListStatementRunsAsync(AlphaScope)).Should().ContainSingle().Subject;
+        summary.Status.Should().Be(StatementRunStatus.Failed);
+        summary.PositionMatches.Should().Be(0);
+    }
+
+    [Fact]
     public async Task ListOpenStatementBreaksAsync_WithBreachedRetainedCase_ProjectsEscalationPosture()
     {
         var detectedAt = new DateTimeOffset(2026, 5, 20, 12, 0, 0, TimeSpan.Zero);
@@ -528,7 +548,10 @@ public sealed class ReconciliationApiServiceTests
         IReadOnlyList<ReconciliationBreakRecord>? Breaks = null,
         IReadOnlyList<ReconciliationCase>? Cases = null) : IStatementRunWorkflowService
     {
+        public bool Incomplete { get; init; }
         public int GetCallCount { get; private set; }
+
+        public Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default) => Task.FromResult(Incomplete);
         public int CreateCallCount { get; private set; }
         public int ListOpenBreaksCallCount { get; private set; }
         public int ListCasesCallCount { get; private set; }
@@ -563,7 +586,8 @@ public sealed class ReconciliationApiServiceTests
                             .ToArray(),
                         (Cases ?? [])
                             .Where(item => string.Equals(item.ImportId, runId, StringComparison.OrdinalIgnoreCase))
-                            .ToArray()));
+                            .ToArray())
+                    { IsIncomplete = Incomplete });
         }
 
         public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)

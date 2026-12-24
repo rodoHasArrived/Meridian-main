@@ -806,9 +806,18 @@ public static partial class WorkstationEndpoints
                 accountingScope.AsOfDate)
         };
 
-        var detail = await service
-            .CreateStatementRunAsync(trustedRequest, accessScope, context.RequestAborted)
-            .ConfigureAwait(false);
+        StatementRunDto? detail;
+        try
+        {
+            detail = await service
+                .CreateStatementRunAsync(trustedRequest, accessScope, context.RequestAborted)
+                .ConfigureAwait(false);
+        }
+        catch (Meridian.FinancialOperations.Reconciliation.StatementSecurityMasterUnavailableException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         return detail is null
             ? Results.NotFound()
             : Results.Json(detail, jsonOptions, statusCode: StatusCodes.Status201Created);

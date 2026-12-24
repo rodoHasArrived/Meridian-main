@@ -4,13 +4,14 @@ namespace Meridian.Backtesting.StrategyBuilder;
 public sealed record StrategyRevisionUse(string DefinitionId, string EvidenceId, DateTimeOffset RecordedAt);
 
 /// <param name="Complete">False when the scan stopped at its limit or met a record it could not verify.</param>
-public sealed record StrategyRevisionUseSearch(IReadOnlyList<StrategyRevisionUse> Matches, bool Complete);
+/// <param name="Unrecorded">Verified research that recorded no security versions, so its use of this one is unknown.</param>
+public sealed record StrategyRevisionUseSearch(IReadOnlyList<StrategyRevisionUse> Matches, bool Complete, int Unrecorded = 0);
 
 public sealed partial class StrategyBuilderEvidenceStore
 {
     /// <summary>
     /// Finds the caller's retained backtests that read terms from one security version. Read-only, and
-    /// bounded like the term-lineage scan. Research that recorded no term inputs is not a match.
+    /// bounded like the term-lineage scan. Research that recorded no term inputs is counted, not matched.
     /// </summary>
     public async Task<StrategyRevisionUseSearch> FindRevisionUsesAsync(string tenantId, string companyId,
         Guid securityId, long streamVersion, int maxScanned, CancellationToken ct = default)
@@ -29,6 +30,7 @@ public sealed partial class StrategyBuilderEvidenceStore
             .Take(maxScanned + 1).ToArray();
         var matches = new List<StrategyRevisionUse>();
         var complete = files.Length <= maxScanned;
+        var unrecorded = 0;
         foreach (var file in files.Take(maxScanned))
         {
             ct.ThrowIfCancellationRequested();
@@ -36,10 +38,12 @@ public sealed partial class StrategyBuilderEvidenceStore
             var record = await ReadFileAsync(file, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord, ct).ConfigureAwait(false);
             if (record is null || !IsIntact(record, definitionId))
                 complete = false;
-            else if (record.Backtest?.SecurityTermInputs?.Any(input => input.SecurityId == securityId && input.StreamVersion == streamVersion) == true)
+            else if (record.Kind != StrategyBuilderEvidenceKind.Backtest || record.Backtest?.SecurityTermInputs is not { } inputs)
+                unrecorded++;
+            else if (inputs.Any(input => input.SecurityId == securityId && input.StreamVersion == streamVersion))
                 matches.Add(new(definitionId, record.EvidenceId, record.RecordedAt));
         }
 
-        return new(matches, complete);
+        return new(matches, complete, unrecorded);
     }
 }

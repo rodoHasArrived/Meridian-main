@@ -15,7 +15,8 @@ public static class ThreeWayCorporateActionClassification
 /// broker activity id, then by symbol, amount and date. Share legs are judged by outcome: an action
 /// is unbooked only while the ledger and broker still hold different share counts and no lot
 /// restatement is posted for the symbol, so a split booked by any route is never reported. An action
-/// is never called unbooked when the sources, or their share counts, could not be compared.
+/// is never called unbooked when the broker was read too long after the ledger, or when the share
+/// counts could not be compared.
 /// </summary>
 public static class ThreeWayCorporateActionMatcher
 {
@@ -26,14 +27,14 @@ public static class ThreeWayCorporateActionMatcher
     /// <param name="shareChecks">The ledger/broker quantity checks from the same comparison.</param>
     /// <param name="cashTolerance">Largest cash difference treated as the same action.</param>
     /// <param name="dateToleranceDays">Days allowed between the broker's effective date and the posting date.</param>
-    /// <param name="driftedApart">The two sources were read further apart than the allowed drift.</param>
+    /// <param name="brokerReadLater">The broker was read after the ledger by more than the allowed drift.</param>
     public static IReadOnlyList<ThreeWayReconciliationCheckDto> Match(
         ThreeWaySourceSnapshotDto ledger,
         ThreeWaySourceSnapshotDto broker,
         IReadOnlyList<ThreeWayReconciliationCheckDto> shareChecks,
         decimal cashTolerance,
         int dateToleranceDays,
-        bool driftedApart = false)
+        bool brokerReadLater = false)
     {
         // Receipts and sources from before corporate-action capture keep their earlier comparison.
         if (ledger.CorporateActions is null && broker.CorporateActions is null)
@@ -44,10 +45,10 @@ public static class ThreeWayCorporateActionMatcher
             return [NotCompared("coverage", null,
                 "Corporate-action evidence is incomplete for the ledger or broker, so corporate actions were not compared.", [])];
         }
-        if (driftedApart)
+        if (brokerReadLater)
         {
             return [NotCompared("coverage", null,
-                "The ledger and broker were read too far apart in time, so corporate actions were not compared.", [])];
+                "The broker was read too long after the ledger, so corporate actions were not compared.", [])];
         }
 
         var checks = new List<ThreeWayReconciliationCheckDto>();

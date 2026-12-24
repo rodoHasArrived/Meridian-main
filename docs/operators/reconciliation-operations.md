@@ -797,6 +797,8 @@ basis points. Only a currency difference has `blocksPosting: true`. Coupon and f
 because the two records do not state one unit for them.
 
 - `loansCompared` counts loans that were checked; loans that agree are counted but not listed.
+- `PartlyCompared` loans showed no difference, but the security does not state every compared field. `reason` names
+  what is missing. They count under `loansNotCompared`, not as agreeing. A `Differs` loan can carry a `reason` too.
 - `NotCompared` loans have no security link, a missing security, or a record that could not be read. They are
   not counted as agreeing.
 - One report covers 1,000 open loans; `truncated` says when there are more. It changes neither record.
@@ -1163,9 +1165,11 @@ A reversed journal never counts as booked, unless its reversal was itself revers
 counts again. A journal without a symbol is not matched on amount alone,
 so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
 or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
-the check is `NotCompared` and is not queued. The same applies when the ledger and broker were read further
-apart than `MaximumSourceDrift` (default five minutes), or their share counts could not be compared: a late
-source is not a missing entry. Sync the broker and run the comparison again. Existing accounts gain this evidence at their next
+the check is `NotCompared` and is not queued. The same applies when the broker was read later than the ledger by
+more than `MaximumSourceDrift` (default five minutes): the ledger had no chance to book what the broker shows. When
+the broker sync is the older one, cash legs are still compared, because the later ledger read should already hold the
+journal. Share legs are not, because share counts read that far apart are not compared. Sync the broker and run the
+comparison again. Existing accounts gain this evidence at their next
 successful broker sync.
 
 An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.

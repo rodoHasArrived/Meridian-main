@@ -63,10 +63,10 @@ internal static class StatementSecurityIdentity
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    // The run stays usable, but it must say that identities were not checked.
+                    // The caller stops the run on an Unavailable answer, so nothing is compared or retained.
                     available = false;
                     logger?.LogWarning(exception,
-                        "Security Master could not be read during statement matching; {RemainingCount} identifiers are compared as text",
+                        "Security Master could not be read during statement matching; {RemainingCount} identifiers were not resolved",
                         wanted.Length - resolved.Count);
                 }
             }

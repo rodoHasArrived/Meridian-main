@@ -2,9 +2,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import type { SecurityAssetClassDefinition, SecurityAssetTermFieldDefinition } from "@/lib/api/security-master-schema.api";
+import { proposeSecurityCreation } from "@/lib/api/security-master-workbench.api";
+import parityFixture from "@/test/fixtures/security-asset-term-form-parity.json";
 import { instrumentTermField, instrumentTermsFixture } from "@/test/security-instrument-terms-fixtures";
 import { SecurityCreateDraftPanel } from "./security-create-draft";
-import { creatableAssetClasses, createDraftFormFromSimilar, placeRefusal } from "./security-create-draft.view-model";
+import { buildAssetTerms, buildCreateDraftRequest, creatableAssetClasses, createDraftFormFromSimilar, placeRefusal } from "./security-create-draft.view-model";
+import { buildEconomicSummary } from "./security-economic-summary";
 import { SecurityStartSimilar } from "./security-start-similar";
 
 function term(key: string, label: string, overrides: Partial<SecurityAssetTermFieldDefinition> = {}): SecurityAssetTermFieldDefinition {
@@ -30,7 +33,7 @@ const swap: SecurityAssetClassDefinition = {
 const custom: SecurityAssetClassDefinition = { ...bond, assetClass: "CustomAsset", supportsSchemaDrivenCreate: false, fields: [] };
 
 const field = (key: string, valueText: string, children: ReturnType<typeof instrumentTermField>[] = []) =>
-  instrumentTermField({ path: `/assetSpecificTerms/${key}`, key, valueText, children });
+  instrumentTermField({ path: `/assetSpecificTerms/${key}`, key, valueText, children, unit: null, unitStatus: "Unspecified", unitPath: null });
 const source = instrumentTermsFixture({
   fields: [
     field("maturity", "2031-06-15"), field("issueDate", "2021-06-15"), field("couponRate", "4.12500000000000000001"),
@@ -70,6 +73,54 @@ describe("start from a similar security", () => {
     expect(form.justification).toBe("Started from Acme 2031, version 7.");
   });
 
+  it("names every recorded term it left out, whatever its state", () => {
+    const form = createDraftFormFromSimilar(instrumentTermsFixture({
+      fields: [
+        field("issuer", "Acme Corp"),
+        { ...field("couponRate", "many"), state: "Invalid" },
+        { ...field("seniority", "Senior"), state: "Ambiguous" },
+        { ...field("vendorFlag", "false"), label: "Vendor flag", isDeclared: false },
+        { ...field("schemaVersion", "2"), group: "Envelope" },
+        { ...field("maturity", ""), valueText: null, state: "Missing" },
+        instrumentTermField({ path: "/commonTerms/displayName", key: "displayName", valueText: "Acme 2031" }),
+        instrumentTermField({ path: "/commonTerms/currency", key: "currency", valueText: "USD" }),
+        instrumentTermField({ path: "/commonTerms/lotSize", key: "lotSize", label: "lotSize", valueText: "1000", isDeclared: false }),
+        instrumentTermField({ path: "/commonTerms/exchange", key: "exchange", label: "exchange", valueText: null, state: "Null", isDeclared: false })
+      ]
+    }), "Acme 2031", { ...bond, fields: [...bond.fields.map((item) => (item.key === "issuerName" ? { ...item, aliases: ["issuer"] } : item)), term("seniority", "Seniority", { order: 6 })] }, "2026-12-24");
+
+    expect(form.terms).toEqual({ issuerName: "Acme Corp" });
+    expect(form.notCopied).toEqual(["Coupon rate (recorded value not recognized)", "Seniority (recorded value not recognized)", "Vendor flag", "Lot size"]);
+  });
+
+  it.each([
+    ["a profile", instrumentTermsFixture({ schema: { ...source.schema, profileId: "house-fund" } })],
+    ["terms this version cannot read", instrumentTermsFixture({ status: "Unsupported" })]
+  ])("refuses to start from %s", async (_, terms) => {
+    render(<SecurityStartSimilar securityId="sec-1" name="House fund" loadTerms={() => Promise.resolve(terms)} loadSchema={() => Promise.resolve(bond)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start a similar security" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/House fund/);
+    expect(screen.queryByLabelText("New security creation draft")).not.toBeInTheDocument();
+  });
+
+  it("leaves terms of one contract, holding or deal blank in every served class", () => {
+    const blank = new Set(["contractMonth", "optChainId", "poolId", "costBasis", "latestValuation", "appraisalValue", "commitment", "fundedAmount", "unfundedAmount", "committedAmount",
+      "addressOrMarket", "ownershipPercent", "debtStack", "round", "tranche", "attachmentPoint", "detachmentPoint", "weightedAverageCoupon", "factorSchedule",
+      "isRollTarget", "collateral"]);
+    const seen = new Set<string>();
+    for (const definition of parityFixture.assetClasses as unknown as SecurityAssetClassDefinition[]) {
+      const form = createDraftFormFromSimilar(instrumentTermsFixture({
+        assetClass: definition.assetClass, fields: definition.fields.filter((item) => item.scalarEditable).map((item) => field(item.key, "1"))
+      }), "Source", definition, "2026-12-24");
+      for (const item of definition.fields.filter((candidate) => candidate.editor === "Date" || blank.has(candidate.key))) {
+        seen.add(item.key);
+        expect(form.terms, `${definition.assetClass}.${item.key}`).not.toHaveProperty(item.key);
+        expect(form.notCopied, `${definition.assetClass}.${item.key}`).toContain(item.label);
+      }
+    }
+    expect([...blank].filter((key) => !seen.has(key))).toEqual([]);
+  });
+
   it("marks a copied field until it is edited", async () => {
     const loadSchema = vi.fn().mockResolvedValue(bond);
     render(<SecurityStartSimilar securityId="sec-bond" name="Acme 2031" loadTerms={() => Promise.resolve(source)} loadSchema={loadSchema} />);
@@ -88,6 +139,75 @@ describe("start from a similar security", () => {
     render(<SecurityStartSimilar securityId="sec-swap" name="Pay fixed" loadTerms={() => Promise.resolve(source)} loadSchema={() => Promise.resolve(swap)} />);
     fireEvent.click(screen.getByRole("button", { name: "Start a similar security" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Swap needs legs, which this form cannot enter.");
+  });
+});
+
+describe("a copied rate keeps its unit and its digits", () => {
+  const withConventions: SecurityAssetClassDefinition = {
+    ...bond,
+    fields: [
+      ...bond.fields,
+      term("paymentFrequency", "Payment frequency", { editor: "Convention", choices: ["Semiannual"], order: 6 }),
+      term("scheduleConventions", "Schedule conventions", { type: "Object", editor: "Json", scalarEditable: false, order: 7 })
+    ]
+  };
+  const fraction = instrumentTermsFixture({
+    fields: [
+      { ...field("couponRate", "0.045"), unit: "Fraction", unitStatus: "Explicit", unitPath: "/assetSpecificTerms/scheduleConventions/couponRateUnit" },
+      field("paymentFrequency", "Semiannual"),
+      field("scheduleConventions", "", [field("couponRateUnit", "Fraction"), field("rollConvention", "Eom")])
+    ]
+  });
+
+  it("copies the unit, shows it beside the rate and stages it", async () => {
+    const propose = vi.fn().mockResolvedValue({ revisionId: "rev-1", securityId: "sec-2" });
+    render(
+      <SecurityCreateDraftPanel
+        initial={{ ...createDraftFormFromSimilar(fraction, "Acme 2031", withConventions, "2026-12-24"), displayName: "Acme 2036", identifiers: [{ kind: "Isin", value: "US0000000001" }] }}
+        loadClasses={() => Promise.resolve([withConventions])} loadSchema={() => Promise.resolve(withConventions)} propose={propose}
+      />
+    );
+    expect(screen.getByRole("note", { name: "Copied terms" })).toHaveTextContent("Schedule conventions (only the coupon rate unit was copied)");
+    const unit = await screen.findByLabelText("Coupon rate unit");
+    expect(unit).toHaveValue("Fraction");
+    expect(unit.closest("label")).toHaveTextContent("Copied");
+
+    fireEvent.change(screen.getByLabelText("Maturity"), { target: { value: "2036-06-15" } });
+    // The server reads a declared unit only with the dates that anchor the schedule.
+    expect(screen.getByRole("list", { name: "Before review" })).toHaveTextContent("Issue date is required with a coupon rate unit.");
+    fireEvent.change(screen.getByLabelText("Issue date"), { target: { value: "2026-06-15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByTestId("economic-summary")).toHaveTextContent("4.5%");
+    fireEvent.click(screen.getByRole("button", { name: "Stage creation draft" }));
+
+    await waitFor(() => expect(propose).toHaveBeenCalled());
+    expect(propose.mock.calls[0][0].security.assetSpecificTerms).toEqual({
+      couponRate: 0.045, paymentFrequency: "Semiannual", maturity: "2036-06-15", issueDate: "2026-06-15", scheduleConventions: { couponRateUnit: "Fraction" }
+    });
+  });
+
+  it("uses the class's own rate unit term when it has one, and names a unit it cannot carry", () => {
+    const flat = createDraftFormFromSimilar(fraction, "CD", { ...withConventions, fields: [...withConventions.fields, term("rateUnit", "Rate unit", { editor: "Choice", choices: ["Fraction", "Percent"] })] }, "2026-12-24");
+    expect(flat.terms).toMatchObject({ couponRate: "0.045", rateUnit: "Fraction" });
+    expect(flat.copied).toContain("term:rateUnit");
+
+    const none = createDraftFormFromSimilar(fraction, "Acme", bond, "2026-12-24");
+    expect(none.notCopied).toContain("Coupon rate unit (recorded as Fraction)");
+  });
+
+  it("sends a number with more digits than JavaScript keeps exactly as it is shown", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ revisionId: "rev-1", securityId: "sec-2" }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const form = createDraftFormFromSimilar(source, "Acme 2031", bond, "2026-12-24");
+      const summary = buildEconomicSummary("Bond", {}, buildAssetTerms(form, bond));
+      expect(summary.sentence).toContain("4.12500000000000000001");
+      await proposeSecurityCreation(buildCreateDraftRequest(form, bond));
+      expect(fetchMock.mock.calls[0][1].body).toContain('"couponRate":4.12500000000000000001');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).security.assetSpecificTerms.issuerName).toBe("Acme Corp");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

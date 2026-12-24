@@ -43,6 +43,20 @@ public sealed class ThreeWayCorporateActionTests : IDisposable
         proposal.EvidenceIds.Should().Equal("broker-activity:div-1");
     }
 
+    [Fact]
+    public void BrokerReadBeforeTheLedger_StillReportsUnbookedCash_ButNotShareLegs()
+    {
+        // The ledger was read ten minutes after the broker and still has no posting.
+        var checks = Compare([Snapshot("ledger", actions: []), Snapshot("oms"),
+            Snapshot("broker", quantity: 20m, actions: [Dividend("div-1", 12m), Split("split-1")]) with { AsOfUtc = Cutoff.AddMinutes(-10) }]);
+
+        checks.Should().Contain(check => check.CheckId == "timing:ledger:broker" && check.Status == "Blocked");
+        checks.Single(check => check.CheckId == "corporate-action:cash:div-1").Should().Match<ThreeWayReconciliationCheckDto>(check =>
+            check.Status == "Break" && check.Classification == "UnbookedCorporateAction" && check.RightAmount == 12m);
+        checks.Single(check => check.CheckId.StartsWith("corporate-action:shares:", StringComparison.Ordinal)).Status
+            .Should().Be("NotCompared", "share counts read apart in time were not compared");
+    }
+
     [Theory]
     [InlineData("TEST", 12.01, 5, "Matched")]
     [InlineData("TEST", 12.02, 0, "Break")]

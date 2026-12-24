@@ -32,15 +32,13 @@ public sealed record SecurityRevisionUsageDto(
 /// <param name="Id">The record's own identifier.</param>
 /// <param name="AsOf">The record's own effective or recording time.</param>
 /// <param name="JournalEntryId">The posted journal, when the record led to one.</param>
-/// <param name="Route">A read-only API route for the record, when one exists.</param>
 public sealed record SecurityRevisionUsageItemDto(
     string Kind,
     string Id,
     string Label,
     DateTimeOffset? AsOf,
     string? Status,
-    Guid? JournalEntryId,
-    string? Route);
+    Guid? JournalEntryId);
 
 /// <summary>A kind of record that may have used the revision but could not be fully checked, and why.</summary>
 public sealed record SecurityRevisionUsageGapDto(string Kind, string Reason);

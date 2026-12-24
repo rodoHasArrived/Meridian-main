@@ -81,6 +81,15 @@ public class ReconciliationApiService : IReconciliationApiService
                     CompletedAtUtc = bank.Current ? summary.CompletedAtUtc : null
                 };
             }
+            if (await _statementRunWorkflowService.IsIncompleteAsync(import.ImportId, ct).ConfigureAwait(false))
+                summary = summary with
+                {
+                    Status = StatementRunStatus.Failed,
+                    CompletedAtUtc = null,
+                    PositionMatches = 0,
+                    CashMatches = 0,
+                    TransactionMatches = 0
+                };
             summaries.Add(summary);
         }
         return summaries;
@@ -730,9 +739,11 @@ public class ReconciliationApiService : IReconciliationApiService
     {
         var import = result.Import;
         var reviewCount = breaks.Count(item => ReconciliationBreakQueueProjection.IsOpenStatementBreak(item.Status));
-        var status = reviewCount == 0 && result.BankActivityCurrent != false
+        // A run that stopped has compared nothing it can report, so it is neither complete nor clean.
+        var status = result.IsIncomplete ? StatementRunStatus.Failed
+            : reviewCount == 0 && result.BankActivityCurrent != false
             ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
-        var automatic = result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
+        var automatic = result.IsIncomplete ? 0 : result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
         var casesByBreakId = result.Cases
             .SelectMany(static reconciliationCase => ResolveCaseBreakIds(reconciliationCase)
                 .Select(breakId => new KeyValuePair<string, ReconciliationCase>(breakId, reconciliationCase)))

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { AsOfText } from "@/components/ui/as-of-text";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { describeApiError } from "@/lib/api-errors";
 import { getSecurityRevisionUsage, type SecurityRevisionUsage, type SecurityRevisionUsageItem } from "@/lib/api/security-revision-usage.api";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 
-/** "AccountingProjection" → "Accounting projection". */
+/** "certified-report" → "Certified report". */
 function kindLabel(kind: string): string {
   const words = kind.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -15,7 +16,9 @@ function kindLabel(kind: string): string {
 
 const columns: DenseDataTableColumn<SecurityRevisionUsageItem>[] = [
   { id: "kind", label: "Record", render: (item) => kindLabel(item.kind) },
-  { id: "label", label: "Name", rowHeader: true, render: (item) => (item.route ? <Link className="text-primary underline" to={item.route}>{item.label}</Link> : item.label) },
+  // Plain text: no screen opens any of these records by its id. A report's id is its workflow record's,
+  // which neither the evidence workbench nor the run detail can look up.
+  { id: "label", label: "Name", rowHeader: true, render: (item) => item.label },
   { id: "asOf", label: "As of", render: (item) => (item.asOf ? <AsOfText value={item.asOf} /> : VALUE_STATE_LABELS.unavailable) },
   { id: "status", label: "Status", render: (item) => item.status ?? VALUE_STATE_LABELS.unavailable },
   { id: "journal", label: "Journal entry", render: (item) => (item.journalEntryId ? <span className="font-mono text-xs">{item.journalEntryId}</span> : "None") }
@@ -23,7 +26,7 @@ const columns: DenseDataTableColumn<SecurityRevisionUsageItem>[] = [
 
 export interface SecurityRevisionUsagePanelProps {
   securityId: string;
-  /** The recorded versions to choose from. */
+  /** Recently recorded versions to choose from. The highest is the current one; older ones may be missing. */
   versions: readonly number[];
   load?: typeof getSecurityRevisionUsage;
 }
@@ -42,6 +45,10 @@ export function SecurityRevisionUsagePanel({ securityId, versions, load = getSec
   const ordered = useMemo(() => [...new Set(versions)].filter((version) => version > 0).sort((a, b) => b - a), [versions]);
   const [chosen, setChosen] = useState<{ securityId: string; version: number } | null>(null);
   const version = chosen?.securityId === securityId ? chosen.version : null;
+  const [entered, setEntered] = useState("");
+  const latest = ordered[0] ?? 0;
+  const enteredVersion = /^\d+$/.test(entered) && Number(entered) >= 1 && Number(entered) <= latest ? Number(entered) : null;
+  const listed = version === null || ordered.includes(version) ? ordered : [...ordered, version].sort((a, b) => b - a);
   const [state, setState] = useState<State>({ status: "idle" });
 
   useEffect(() => {
@@ -73,9 +80,23 @@ export function SecurityRevisionUsagePanel({ securityId, versions, load = getSec
           onChange={(event) => setChosen(event.target.value ? { securityId, version: Number(event.target.value) } : null)}
         >
           <option value="">{ordered.length === 0 ? "No recorded versions" : "Choose a version"}</option>
-          {ordered.map((item) => <option key={item} value={item}>Version {item}</option>)}
+          {listed.map((item) => <option key={item} value={item}>Version {item}</option>)}
         </Select>
       </div>
+      {ordered.length < latest ? (
+        <form
+          className="flex flex-wrap items-center gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (enteredVersion !== null) setChosen({ securityId, version: enteredVersion });
+          }}
+        >
+          <p className="text-muted-foreground">The list shows {ordered.length} of {latest} versions.</p>
+          <Input className="h-9 w-40 text-sm" type="number" min={1} max={latest} step={1} aria-label="Other version" placeholder={`1 to ${latest}`}
+            value={entered} onChange={(event) => setEntered(event.target.value)} />
+          <Button type="submit" variant="outline" size="sm" disabled={enteredVersion === null}>Show version</Button>
+        </form>
+      ) : null}
       {state.status === "idle" ? <p className="text-muted-foreground">Choose a version to list the results that were calculated from it.</p> : null}
       {state.status === "loading" ? <p role="status">Finding records that used version {version}…</p> : null}
       {state.status === "error" ? <p role="alert" className="text-danger">{state.message}</p> : null}
@@ -105,7 +126,7 @@ function Usage({ usage }: { usage: SecurityRevisionUsage }) {
           <p className="text-muted-foreground">The server reported no gaps for this version.</p>
         ) : (
           <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
-            {usage.untraced.map((gap) => <li key={gap.kind}><span className="text-foreground">{kindLabel(gap.kind)}:</span> {gap.reason}</li>)}
+            {usage.untraced.map((gap) => <li key={`${gap.kind}:${gap.reason}`}><span className="text-foreground">{kindLabel(gap.kind)}:</span> {gap.reason}</li>)}
           </ul>
         )}
       </section>

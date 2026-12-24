@@ -45,6 +45,29 @@ describe("SecurityContractNoticesPanel", () => {
     expect(summary).toHaveTextContent("2 held positions could not be matched");
   });
 
+  it("reads nothing when the account is cleared while Held is selected", async () => {
+    const load = vi.fn().mockResolvedValue({ ...list, accountId: "acct" });
+    const { rerender } = render(<MemoryRouter><SecurityContractNoticesPanel load={load} accountId="acct" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Open contract notices" }));
+    fireEvent.change(screen.getByLabelText("Securities"), { target: { value: "held" } });
+    await screen.findByText(/across held securities/);
+    const reads = load.mock.calls.length;
+
+    rerender(<MemoryRouter><SecurityContractNoticesPanel load={load} accountId={null} /></MemoryRouter>);
+
+    expect(await screen.findByText("Choose an account to list the securities it holds.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(reads);
+  });
+
+  it("links a schedule notice to the asset, because the passport editor cannot select a schedule", async () => {
+    render(<MemoryRouter><SecurityContractNoticesPanel load={() => Promise.resolve(list)} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Open contract notices" }));
+    expect(await screen.findByRole("link", { name: "Acme 5% 2031" })).toHaveAttribute("href", "/portfolio/asset-detail?securityId=sec-call");
+    expect(screen.getByRole("link", { name: "ZN Mar 2027" }).getAttribute("href")).toContain("tab=passport");
+    expect(screen.getByTestId("contract-notice-summary")).toHaveTextContent("Missed notice deadlines stay listed until their contract date.");
+  });
+
   it("never presents a failed read as an empty list", async () => {
     render(<MemoryRouter><SecurityContractNoticesPanel load={() => Promise.reject(new Error("The store is offline."))} /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Open contract notices" }));

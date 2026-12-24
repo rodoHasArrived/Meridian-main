@@ -306,7 +306,8 @@ The contract-notice list covers futures first notice, last trade and expiry; opt
 warrant, swaption and guarantee expiry; declared call and put notice deadlines; recorded call and mandatory
 put dates; and NDF fixings. It does not cover maturities, coupons, resets, preferred-share calls or dates held
 only in documents. Call and put deadlines come from the same reader bond analytics uses. A schedule that
-reader refuses is listed as unresolved. The list records no notice and exercises nothing.
+reader refuses is listed as unresolved. A call or put whose last notice day has passed stays listed, marked
+`deadlineElapsed`, until the exercise date, even when that date is beyond the requested window. The list records no notice and exercises nothing.
 
 ## Structured-credit conventions and strips
 
@@ -466,7 +467,9 @@ nothing.
 
 `untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
 receipts cannot be searched by one, and certified reports keep it only inside a digest. Backtests over too many
-securities keep only a digest of their inputs. An empty `items` list therefore never proves that nothing used
+securities keep only a digest of their inputs, and walk-forward studies, sweeps and older research record no
+versions, so their number is given. When the accounting records cannot be read, reports cannot be traced either,
+and both are named. An empty `items` list therefore never proves that nothing used
 the version.
 
 The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
