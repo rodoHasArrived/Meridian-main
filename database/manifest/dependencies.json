@@ -17482,6 +17482,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
     },
     {
@@ -63189,6 +63195,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
@@ -108526,6 +108538,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankReconciliationReview"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankTransferCounterpart"
     },
     {
       "classification": "dto",
