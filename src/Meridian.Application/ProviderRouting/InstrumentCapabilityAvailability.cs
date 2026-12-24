@@ -1,5 +1,8 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Configuration;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
@@ -22,6 +25,7 @@ public static class InstrumentCapabilityAvailability
         "Availability comes from provider readiness: enablement, credentials and the latest connection evidence. It does not prove a symbol is entitled or that a request will return data.",
         "Streaming and Interactive Brokers backfill require reported connection evidence. The report does not probe individual adapters or verify anonymous vendor access.",
         "A workflow served only by simulation is flagged syntheticOnly. Simulated data is never market evidence.",
+        "Backtesting support is by instrument type: it says which backtests can price the type, not that history is stored or that a particular security's terms are accepted.",
         "Order routing is not covered here: read the execution order terms and gateway health. Accounting, pricing and valuation support per asset class is reported by multi-asset coverage."
     ];
 
@@ -70,7 +74,20 @@ public static class InstrumentCapabilityAvailability
         var workflows = InstrumentWorkflowNames.All
             .Select(workflow => BuildWorkflow(instrumentType, workflow, matrix, readinessById, config))
             .ToArray();
-        return new InstrumentCapabilityAvailabilityDto(instrumentType, Summarize(instrumentType, workflows), workflows);
+        return new InstrumentCapabilityAvailabilityDto(instrumentType, Summarize(instrumentType, workflows), workflows, DescribeBacktesting(instrumentType));
+    }
+
+    private static IReadOnlyList<BacktestPathSupportDto>? DescribeBacktesting(string instrumentType)
+    {
+        if (!Enum.TryParse<InstrumentType>(instrumentType, ignoreCase: true, out var type)
+            || InstrumentTypeDescriptorCatalog.Find(type) is not { } descriptor)
+            return null;
+        return descriptor.IsReferenceOnly
+            ? BacktestPaths.All
+                .Select(path => new BacktestPathSupportDto(path, BacktestSupportState.Unsupported,
+                    $"{descriptor.DisplayName} is reference data; it cannot be bought or sold."))
+                .ToArray()
+            : BacktestInstrumentSupport.ForAssetClass(descriptor.SecurityMasterAssetClass);
     }
 
     private static InstrumentWorkflowAvailabilityDto BuildWorkflow(

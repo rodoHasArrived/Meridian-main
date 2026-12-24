@@ -365,7 +365,7 @@ public sealed partial class BacktestEngine(
         var splitDetector = new UnexplainedSplitDetector(
             (resolvedAssetEvents ?? []).Concat(canonicalActions?.PriceEffects() ?? []),
             symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
-                || StrategyBuilder.StrategyBuilderReferenceService.ShareLikeAssetClasses.Contains(assetClass));
+                || BacktestInstrumentSupport.IsShareSized(assetClass));
 
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
         await foreach (var received in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
@@ -1768,8 +1768,7 @@ public sealed partial class BacktestEngine(
         foreach (var (symbol, security) in definitions)
         {
             var convention = LotQuantity.UnitFor(security.AssetClass, security.AssetSpecificTerms);
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units or SecurityLotUnitKind.FaceValue)
-                || convention.Multiplier != 1m)
+            if (!BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
             {
                 throw new NotSupportedException($"Native backtesting cannot price '{symbol}' ({security.AssetClass}) with lot unit {convention.UnitKind} and multiplier {convention.Multiplier}. A compatible asset pricing model is required.");
             }
