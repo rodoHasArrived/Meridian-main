@@ -687,7 +687,7 @@ const tradingExecutionDetailId = "trading-execution-detail";
 const tradingOrderDetailId = tradingExecutionDetailId;
 const tradingFillDetailId = tradingExecutionDetailId;
 
-export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null): TradingBlotterViewModel {
+export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null, requestedOrderId: string | null = null): TradingBlotterViewModel {
   const [positionSelection, setPositionSelection] = useState<{ id: string; requested: string | null } | null>(null);
   const setSelectedPositionId = useCallback((id: string) => setPositionSelection({ id, requested: requestedPositionRef }), [requestedPositionRef]);
   const selectedPositionId = positionSelection?.requested === requestedPositionRef ? positionSelection.id : null;
@@ -719,6 +719,7 @@ export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null
       data,
       selectedPositionId,
       requestedPositionRef,
+      requestedOrderId,
       selectedOrderId,
       selectedFillId,
       lastExecutionKind,
@@ -726,7 +727,7 @@ export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null
       selectOrder,
       selectFill
     }),
-    [data, lastExecutionKind, requestedPositionRef, selectFill, selectOrder, selectedFillId, selectedOrderId, selectedPositionId, setSelectedPositionId]
+    [data, lastExecutionKind, requestedOrderId, requestedPositionRef, selectFill, selectOrder, selectedFillId, selectedOrderId, selectedPositionId, setSelectedPositionId]
   );
 }
 
@@ -734,6 +735,7 @@ export function buildTradingBlotterViewModel({
   data,
   selectedPositionId = null,
   requestedPositionRef = null,
+  requestedOrderId = null,
   selectedOrderId = null,
   selectedFillId = null,
   lastExecutionKind = null,
@@ -744,6 +746,8 @@ export function buildTradingBlotterViewModel({
   data: TradingWorkspaceResponse | null;
   selectedPositionId?: string | null;
   requestedPositionRef?: string | null;
+  /** The order an `orderId` link names. It selects nothing when the page does not list that order. */
+  requestedOrderId?: string | null;
   selectedOrderId?: string | null;
   selectedFillId?: string | null;
   /** The execution table selected last; defaults to orders when there are any, else fills. */
@@ -762,13 +766,22 @@ export function buildTradingBlotterViewModel({
     ? findUniqueRecord(positionKeys, (entry) => entry.ref === requestedPositionRef)
     : positionKeys[0]);
   const effectivePositionId = selectedPositionKey?.id ?? null;
-  const effectiveOrderId = resolveSelectedId(orders, selectedOrderId, orderRowId);
-  const effectiveFillId = resolveSelectedId(fills, selectedFillId, fillRowId);
+  // Never fall back to another order under a link that names one: this pane offers Cancel.
+  const linkedOrderId = selectedOrderId || selectedFillId ? null : requestedOrderId;
+  const linkedOrderIndex = linkedOrderId ? orders.findIndex((order) => order.orderId === linkedOrderId) : -1;
+  const linkedFillIndex = linkedOrderId ? fills.findIndex((fill) => fill.orderId === linkedOrderId) : -1;
+  const effectiveOrderId = linkedOrderId
+    ? linkedOrderIndex < 0 ? null : orderRowId(orders[linkedOrderIndex], linkedOrderIndex)
+    : resolveSelectedId(orders, selectedOrderId, orderRowId);
+  const effectiveFillId = linkedOrderId
+    ? linkedFillIndex < 0 ? null : fillRowId(fills[linkedFillIndex], linkedFillIndex)
+    : resolveSelectedId(fills, selectedFillId, fillRowId);
 
   // The shared pane shows the table selected last; with no selection yet it shows an open order
   // when there is one (orders are what an operator acts on), otherwise the latest fill.
-  const selectedExecutionKind: TradingExecutionDetailKind =
-    lastExecutionKind === "fill" && fills.length > 0
+  const selectedExecutionKind: TradingExecutionDetailKind = linkedOrderIndex < 0 && linkedFillIndex >= 0
+    ? "fill"
+    : lastExecutionKind === "fill" && fills.length > 0
       ? "fill"
       : lastExecutionKind === "order" && orders.length > 0
         ? "order"

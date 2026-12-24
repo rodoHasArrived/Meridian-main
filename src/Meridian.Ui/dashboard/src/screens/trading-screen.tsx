@@ -441,7 +441,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const crossCounts = selectCrossScreenCounts({ shared: sharedCounts, openOrders: hasTradingOrders(data) ? data.openOrders : null });
   const headlineMetrics = applyCrossScreenCounts(data?.metrics ?? [], crossCounts);
   const shellVm = useTradingScreenShellViewModel({ pathname, data, hash, navigationKey });
-  const blotterVm = useTradingBlotterViewModel(data, new URLSearchParams(search).get("positionRef"));
+  const blotterVm = useTradingBlotterViewModel(data, new URLSearchParams(search).get("positionRef"), new URLSearchParams(search).get("orderId"));
   const positionSource = describeBrokerageSessionSource(data?.brokerage);
   const fundAccountId = normalizeFundAccountGuid(operatingFundAccountId);
   const positionRecord = blotterVm.selectedPositionRecord;
