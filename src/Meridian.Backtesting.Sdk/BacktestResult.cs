@@ -164,7 +164,7 @@ public sealed record BacktestResult(
     public ResearchWorkingSetEvidence? ResearchWorkingSet { get; init; }
 
     /// <summary>
-    /// Stored splits and other share-count changes after the first warm-up day and before the window.
+    /// Stored splits and other share-count changes after the symbol's first warm-up day and before the window.
     /// The warm-up's unadjusted prices were not restated for them. Run-local.
     /// </summary>
     [JsonIgnore]

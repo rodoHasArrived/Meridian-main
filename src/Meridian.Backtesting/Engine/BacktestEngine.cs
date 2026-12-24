@@ -391,7 +391,9 @@ public sealed partial class BacktestEngine(
 
         // An unmastered symbol is screened too: it is where a split is most likely to be missing.
         var splitDetector = new UnexplainedSplitDetector(
-            (resolvedAssetEvents ?? []).Concat(warmupActions).Concat(canonicalActions?.PriceEffects() ?? []),
+            // The warm-up's actions already include any supplied ones dated then.
+            (resolvedAssetEvents ?? []).Where(action => warmupActions.Count == 0 || DateOnly.FromDateTime(action.EffectiveAt.UtcDateTime) >= request.From)
+                .Concat(warmupActions).Concat(canonicalActions?.PriceEffects() ?? []),
             symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
                 || BacktestInstrumentSupport.IsShareSized(assetClass));
 
@@ -456,7 +458,7 @@ public sealed partial class BacktestEngine(
                 if (evt.Payload is AggregateBarPayload)
                     continue;
 
-                warmup.CountEvent();
+                warmup.CountEvent(evtDate, evt.Symbol, evt.EffectiveSymbol);
                 DispatchEvent(strategy, ctx, evt);
                 warmup.DiscardOrders(strategy, ctx);
                 continue;
@@ -585,6 +587,10 @@ public sealed partial class BacktestEngine(
             biasDisclosure = WithUnexplainedSplitDisclosure(biasDisclosure, splitMoves);
         }
 
+        var warmupChanges = warmup.ShareCountChanges(warmupActions);
+        var unreadWarmupActions = warmup.FirstDay is null ? null : warmupActionsError;
+        biasDisclosure = WarmupReplay.WithShareCountDisclosure(biasDisclosure, warmupChanges, unreadWarmupActions);
+
         // A run whose books could not be stored must not complete as if they were.
         if (journalStream is not null)
             await journalStream.CompleteAsync(ct).ConfigureAwait(false);
@@ -595,10 +601,8 @@ public sealed partial class BacktestEngine(
             CorporateActionPlans = evidence.OrderBy(plan => plan.Ticker, StringComparer.Ordinal).ToArray(),
             CanonicalCorporateActions = canonicalActions?.Snapshot,
             ResearchWorkingSet = workingSetEvidence,
-            WarmupShareCountChanges = warmupActions
-                .Where(action => action.PositionFactor != 1m && DateOnly.FromDateTime(action.EffectiveAt.UtcDateTime) > warmup.FirstDay)
-                .ToArray(),
-            WarmupActionsError = warmup.FirstDay is null ? null : warmupActionsError,
+            WarmupShareCountChanges = warmupChanges,
+            WarmupActionsError = unreadWarmupActions,
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
                 preflightEnabled: backtestPreflightService is not null,
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||

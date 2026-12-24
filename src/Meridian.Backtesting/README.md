@@ -441,7 +441,7 @@ definition model) to the workstation:
   rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
   closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
   symbol and date; run that window on adjusted prices or choose one that does not span the
-  change. A share-count change after the first replayed warm-up day is refused the same way, and so
+  change. A share-count change after the symbol's first replayed warm-up day is refused the same way, and so
   is a warm-up whose stored actions cannot be read. A definition made only of base allocations (no rules, series, rebalances or halts)
   reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
@@ -887,7 +887,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   The warm-up start is part of the realism fingerprint. Canonical corporate-action replay refuses
   it (`Engine/WarmupReplay.cs`). The composed strategy only advances its rolling series on
   warm-up days. Warm-up bars are screened for missing splits like the window's, but they cover no
-  session of the run. A run bound to a sealed working set verifies and reads its partitions from
+  session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
+  warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
   the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
   item becomes a caution that says so.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and

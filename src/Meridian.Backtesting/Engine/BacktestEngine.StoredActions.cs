@@ -68,7 +68,11 @@ public sealed partial class BacktestEngine
 
         try
         {
-            return (await source.GetAssetEventsAsync(universe.ToArray(), warmupStart, request.From.AddDays(-1), ct).ConfigureAwait(false), null);
+            var stored = await source.GetAssetEventsAsync(universe.ToArray(), warmupStart, request.From.AddDays(-1), ct).ConfigureAwait(false);
+            var supplied = (request.AssetEvents ?? [])
+                .Where(action => DateOnly.FromDateTime(action.EffectiveAt.UtcDateTime) is var date && date >= warmupStart && date < request.From)
+                .ToArray();
+            return (SecurityMasterBacktestAssetEventSource.Merge(stored, supplied), null);
         }
         catch (InvalidOperationException ex)
         {

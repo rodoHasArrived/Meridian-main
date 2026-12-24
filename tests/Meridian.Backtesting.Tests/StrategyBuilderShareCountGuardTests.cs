@@ -112,6 +112,64 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task StoredSplitDuringTheWarmup_IsDisclosedByARunOutsideTheBuilder()
+    {
+        await ImportAsync(split: true);
+
+        var result = await RunEngineAsync(StoredSplit());
+
+        var item = result.BiasDisclosure!.Items.Should().ContainSingle(entry => entry.Code == "warm-up-split").Which;
+        item.Severity.Should().Be(BiasSeverity.Warning);
+        item.Detail.Should().Contain($"XYZ {_sessions[SplitDay]:yyyy-MM-dd} (2 new share(s) per old share)");
+    }
+
+    [Fact]
+    public async Task UnreadableWarmupActions_AreDisclosedByARunOutsideTheBuilder()
+    {
+        await ImportAsync(split: false);
+
+        var result = await RunEngineAsync(new StubAssetEventSource { FailBefore = _sessions[WindowDay] });
+
+        var item = result.BiasDisclosure!.Items.Should().ContainSingle(entry => entry.Code == "warm-up-split").Which;
+        item.Severity.Should().Be(BiasSeverity.Caution);
+        item.Detail.Should().Contain("unsupported action");
+    }
+
+    [Fact]
+    public async Task WarmupWithoutASplit_AddsNoSplitDisclosure()
+    {
+        await ImportAsync(split: false);
+
+        var result = await RunEngineAsync(new StubAssetEventSource());
+
+        result.BiasDisclosure!.Items.Should().NotContain(entry => entry.Code == "warm-up-split");
+    }
+
+    [Fact]
+    public async Task SplitBothStoredAndSupplied_ExplainsTheMoveOnce()
+    {
+        await ImportAsync(split: true);
+
+        var result = await RunEngineAsync(StoredSplit(), request => request with { AssetEvents = [Split(_sessions[SplitDay])] });
+
+        result.BiasDisclosure!.Items.Should().NotContain(entry => entry.Code == "possible-missing-split");
+        result.WarmupShareCountChanges.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SplitBeforeASymbolsOwnFirstBar_IsNotReported_WhenAnotherSymbolStartsEarlier()
+    {
+        await ImportAsync(split: false);
+        await ImportAsync(split: true, symbol: "LATE", firstSession: SplitDay + 2);
+
+        var result = await RunEngineAsync(
+            new StubAssetEventSource(Split(_sessions[SplitDay], "LATE")), request => request with { Symbols = ["XYZ", "LATE"] });
+
+        result.WarmupShareCountChanges.Should().BeEmpty("every LATE price the strategy saw is from after its split");
+        result.BiasDisclosure!.Items.Should().NotContain(entry => entry.Code == "warm-up-split");
+    }
+
+    [Fact]
     public async Task WarmupBars_AreNotReportedAsRepeatedSessions()
     {
         await ImportAsync(split: false);
@@ -208,11 +266,21 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
             AssetEventSource = source
         }, _dataRoot);
 
+    private Task<BacktestResult> RunEngineAsync(IBacktestAssetEventSource source, Func<BacktestRequest, BacktestRequest>? adjust = null)
+    {
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()))
+        {
+            AssetEventSource = source
+        };
+        var request = new BacktestRequest(_sessions[WindowDay], _sessions[^1], Symbols: ["XYZ"], DataRoot: _dataRoot) { WarmupFrom = _sessions[0] };
+        return engine.RunAsync(adjust?.Invoke(request) ?? request, new IdleStrategy());
+    }
+
     private StubAssetEventSource StoredSplit() => new(Split(_sessions[SplitDay]));
 
-    private static AssetEvent Split(DateOnly date) => new(
+    private static AssetEvent Split(DateOnly date, string symbol = "XYZ") => new(
         new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
-        "XYZ",
+        symbol,
         AssetEventType.Split,
         PositionFactor: 2m);
 
@@ -220,10 +288,10 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
     /// Around 100 until a dip to 90 opens a trade, then a recovery to about 95. With
     /// <paramref name="split"/> the stored closes halve from the split day on, as raw prices do.
     /// </summary>
-    private async Task ImportAsync(bool split)
+    private async Task ImportAsync(bool split, string symbol = "XYZ", int firstSession = 0)
     {
         var csv = new StringBuilder("Date,Open,High,Low,Close,Volume\n");
-        for (var i = 0; i < _sessions.Count; i++)
+        for (var i = firstSession; i < _sessions.Count; i++)
         {
             var economic = i switch
             {
@@ -238,9 +306,9 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
                 $"{_sessions[i]:yyyy-MM-dd},{price},{price + 0.05m},{price - 0.05m},{price},1000000\n");
         }
 
-        var path = Path.Combine(_dataRoot, "XYZ.csv");
+        var path = Path.Combine(_dataRoot, $"{symbol}.csv");
         await File.WriteAllTextAsync(path, csv.ToString());
-        await CsvHistoricalBarImporter.ImportAsync(path, _dataRoot, "XYZ", priceBasis: HistoricalPriceBasis.Raw);
+        await CsvHistoricalBarImporter.ImportAsync(path, _dataRoot, symbol, priceBasis: HistoricalPriceBasis.Raw);
         File.Delete(path);
     }
 
@@ -254,6 +322,19 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
         }
 
         return days;
+    }
+
+    private sealed class IdleStrategy : IBacktestStrategy
+    {
+        public string Name => "Idle";
+        public void Initialize(IBacktestContext ctx) { }
+        public void OnTrade(Trade trade, IBacktestContext ctx) { }
+        public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+        public void OnBar(HistoricalBar bar, IBacktestContext ctx) { }
+        public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+        public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+        public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+        public void OnFinished(IBacktestContext ctx) { }
     }
 
     private sealed class StubAssetEventSource(params AssetEvent[] events) : IBacktestAssetEventSource
