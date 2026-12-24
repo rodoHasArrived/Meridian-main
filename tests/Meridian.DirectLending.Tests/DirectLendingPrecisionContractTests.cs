@@ -759,7 +759,8 @@ public sealed partial class DirectLendingPrecisionContractTests
             0.08m, null, null, null, null, DayCountBasis.Act360, PaymentFrequency.Quarterly,
             AmortizationType.Bullet, null, null, true, null,
             SecurityMasterReference: new DirectLendingSecurityMasterReferenceDto(
-                DirectLendingPostgresTestDatabase.TestSecurityId, DirectLendingPostgresTestDatabase.TestSecuritySymbol,
+                currency == CurrencyCode.JPY ? DirectLendingPostgresTestDatabase.YenSecurityId : DirectLendingPostgresTestDatabase.TestSecurityId,
+                DirectLendingPostgresTestDatabase.TestSecuritySymbol,
                 "integration-test-security-master", "integration-test-approval", "integration-test-ledger-map"));
 
     private static async Task AssertValidationAsync(Func<Task> command, string field)
