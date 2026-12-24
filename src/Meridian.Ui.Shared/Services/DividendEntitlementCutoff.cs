@@ -47,17 +47,21 @@ internal readonly record struct DividendEntitlementCutoff(
 
     /// <summary>
     /// Why the deciding snapshot cannot settle what was held when the ex-date began to trade, given the
-    /// first snapshot after that; null when it can. A purchase or short sale that may predate the ex-date
-    /// is never read as if it had not happened.
+    /// first snapshot after that; null when it can. A purchase, a sale or a short sale that may predate
+    /// the ex-date is never read as if it had not happened.
     /// </summary>
     public string? DoubtFrom(DateTimeOffset decidedAsOf, decimal decided, DateTimeOffset nextAsOf, decimal next)
     {
-        var bought = next > 0m && next > decided;
-        var soldShort = next < 0m && next < decided;
-        if (nextAsOf < OpenUtc && (bought || soldShort))
+        if (next == decided)
+            return null;
+        var beforeLastClose = decidedAsOf < LastCloseUtc;
+        var larger = decided >= 0m ? next > decided || next < 0m : next < decided || next > 0m;
+        // A holding that only shrinks after the last close was sold on the ex-date, before the regular open.
+        if (nextAsOf < OpenUtc && (larger || beforeLastClose))
             return "that is before the market opened on the ex-date, so the change may have been traded the day before";
-        return bought && decided <= 0m && decidedAsOf < LastCloseUtc
-            ? "the earlier one was taken before the last close, so the shares may have been bought before the ex-date"
+        var opened = (decided <= 0m && next > 0m) || (decided >= 0m && next < 0m);
+        return beforeLastClose && opened
+            ? "the earlier one was taken before the last close, so the change may have been traded before the ex-date"
             : null;
     }
 

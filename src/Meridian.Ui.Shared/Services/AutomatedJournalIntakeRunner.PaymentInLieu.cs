@@ -19,6 +19,13 @@ public sealed record ShortDividendObligation(
     decimal? Amount,
     string? Currency)
 {
+    /// <summary>
+    /// The snapshots do not settle whether the account was short, or by how much, when the ex-date began to
+    /// trade. A journal can then not be compared with the amount, so only an acknowledgement clears it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsUncertain { get; init; }
+
     internal static string Money(string? currency, decimal amount)
         => FormattableString.Invariant($"{currency} {amount:0.00##}");
 }
@@ -55,6 +62,15 @@ public sealed partial class AutomatedJournalIntakeRunner
                 {
                     IsInformational = true,
                     Reason = $"{skips[index].Reason} Acknowledged by {acknowledged.AcknowledgedBy} at {acknowledged.AcknowledgedAtUtc?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}Z: {acknowledged.Reason} ({acknowledged.EvidenceReference})."
+                };
+                continue;
+            }
+
+            if (owed.IsUncertain)
+            {
+                resolved[index] = skips[index] with
+                {
+                    Reason = $"{skips[index].Reason} Record what was owed, if anything, through the short-carry intake. Then acknowledge corporate action {owed.CorporateActionId:D} on this schedule with the quantity you confirmed, and re-arm the schedule."
                 };
                 continue;
             }

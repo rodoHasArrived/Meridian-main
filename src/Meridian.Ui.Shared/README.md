@@ -2977,10 +2977,9 @@ effective (non-cancelled, amendment-collapsed) Security Master dividend actions 
 ex-date into dividend-declared events priced by the quantity held when the ex-date begins to trade on
 the listing market (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
 freshness counts back from the last weekday; without a known listing market, snapshots around the
-opening that disagree block the dividend). When the last snapshot before the ex-date shows nothing held
-but was taken before the previous close, and the next one shows a holding, the shares may have been
-bought in time, so the dividend is reported for investigation, not as nothing owed. The same applies to a
-larger holding first seen before the ex-date's regular open. The second producer,
+opening that disagree block the dividend). When the first
+snapshot after the cutoff shows that the last one before it may have missed a trade made before the
+ex-date, the dividend is reported for confirmation (`DividendEntitlementCutoff.DoubtFrom`). The second producer,
 `FeeScheduleAccrualEventProducer`, accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —

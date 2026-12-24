@@ -199,8 +199,10 @@ public sealed class CorporateActionDividendEventProducer
                             .MaxBy(static sample => sample.PositionAsOfUtc) is { } lastCertain)
                         candidates = candidates.Append(lastCertain);
                     string? uncertainty = null;
+                    DividendAccrualPosition? other = null;
                     if (candidates.FirstOrDefault(sample => sample.Quantity != position.Quantity) is { } contradicting)
                     {
+                        other = contradicting;
                         uncertainty = FormattableString.Invariant(
                             $"the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.");
                     }
@@ -209,6 +211,7 @@ public sealed class CorporateActionDividendEventProducer
                         && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc) is { } next
                         && entitlement.DoubtFrom(decidedAsOf, position.Quantity, next.PositionAsOfUtc!.Value, next.Quantity) is { } doubt)
                     {
+                        other = next;
                         uncertainty = FormattableString.Invariant(
                             $"the snapshot at {decidedAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the next one at {next.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}; {doubt}. Confirm the quantity held before the ex-date.");
                     }
@@ -216,12 +219,14 @@ public sealed class CorporateActionDividendEventProducer
                     var basis = position.PositionAsOfUtc is { } snapshotAsOf
                         ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
                         : "as supplied";
-                    // A short holder owes the dividend to the lender, so it is work to do, not a note. The
-                    // obligation stays named when its size is in doubt, because it is what keeps the month open.
-                    if (position.Quantity < 0m)
+                    // A short holder owes the dividend to the lender, so it is work to do, not a note. A short
+                    // that may have existed is named too, because the obligation is what keeps the month open.
+                    var shortPosition = position.Quantity < 0m ? position : other is { Quantity: < 0m } ? other : null;
+                    if (shortPosition is not null)
                     {
-                        var owed = OwePaymentInLieu(symbol, securityId.Value, security, position, dividend, terms, basis);
-                        skipped.Add(uncertainty is null ? owed : owed with { Reason = $"{owed.Reason} The position is uncertain: {uncertainty}", IsInformational = false });
+                        if (!ReferenceEquals(shortPosition, position))
+                            basis = FormattableString.Invariant($"in the snapshot at {shortPosition.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z");
+                        skipped.Add(OwePaymentInLieu(symbol, securityId.Value, security, shortPosition, dividend, terms, basis, uncertainty));
                         continue;
                     }
 
@@ -381,7 +386,7 @@ public sealed class CorporateActionDividendEventProducer
 
     private static AutomatedJournalEventProductionSkip OwePaymentInLieu(
         string symbol, Guid securityId, SecurityDetailDto security, DividendAccrualPosition position,
-        CorporateActionDto dividend, CashDistributionCorporateActionTerms terms, string basis)
+        CorporateActionDto dividend, CashDistributionCorporateActionTerms terms, string basis, string? uncertainty)
     {
         var currency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
         decimal? amount = currency is not null
@@ -389,14 +394,17 @@ public sealed class CorporateActionDividendEventProducer
             && terms.GrossAmountFor(borrowed) is { } gross
                 ? RoundCurrency(gross, currency) : null;
         var owed = new ShortDividendObligation(
-            securityId, dividend.CorpActId, symbol, position.FinancialAccountId, dividend.ExDate, dividend.PayDate, amount, currency);
+            securityId, dividend.CorpActId, symbol, position.FinancialAccountId, dividend.ExDate, dividend.PayDate, amount, currency)
+        { IsUncertain = uncertainty is not null };
         var payment = amount is { } value ? $"a payment in lieu of {ShortDividendObligation.Money(currency, value)}" : "a payment in lieu whose amount could not be resolved";
+        var nothingOwed = amount == 0m && uncertainty is null;
+        var note = uncertainty is null ? "" : $" The position is uncertain: {uncertainty}";
         return new AutomatedJournalEventProductionSkip(
             symbol,
             FormattableString.Invariant(
-                $"Account {position.FinancialAccountId ?? "-"} is short {-position.Quantity:0.########} {basis}, so {payment} is owed for ex-date {dividend.ExDate:yyyy-MM-dd} (pay date {(dividend.PayDate is { } payDate ? payDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "not declared")})."),
-            IsInformational: amount == 0m)
-        { PaymentInLieu = amount == 0m ? null : owed };
+                $"Account {position.FinancialAccountId ?? "-"} is short {-position.Quantity:0.########} {basis}, so {payment} {(uncertainty is null ? "is" : "may be")} owed for ex-date {dividend.ExDate:yyyy-MM-dd} (pay date {(dividend.PayDate is { } payDate ? payDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "not declared")}).{note}"),
+            IsInformational: nothingOwed)
+        { PaymentInLieu = nothingOwed ? null : owed };
     }
 
     private static AutomatedJournalEvidenceAssessmentDto AssessEvidence(

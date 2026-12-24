@@ -214,8 +214,42 @@ public sealed class AutomatedJournalShortDividendTests
             .Contain("Acknowledged by controller").And.Contain("Lot covered before the charge").And.Contain("evidence://journals/41");
     }
 
+    [Theory]
+    [InlineData(-500)]
+    // Not short at all in the evening snapshot, but sold short before the ex-date opened.
+    [InlineData(0)]
+    public async Task AShortOfUncertainSize_HoldsTheMonthUntilItIsAcknowledged(int evening)
+    {
+        var fixture = await CreateAsync(("long-account", 400m), ("short-account", evening));
+        fixture.Snapshots.BeforeTheOpen = [("short-account", -1_000m)];
+        // Matches the smaller amount, so it must not settle a payment that may be twice as large.
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(500m));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.NeedsInvestigation);
+        run.JournalEntryIds.Should().ContainSingle("the long holding's dividend is still drafted");
+        run.NextPeriodId.Should().BeNull("a month that has moved on could not be corrected");
+        run.Blockers.Should().ContainSingle().Which.Should().Contain("may be owed").And.Contain("uncertain").And.Contain($"acknowledge corporate action {ActionId:D}");
+    }
+
     [Fact]
-    public async Task AnAcknowledgementForAnotherAccount_ClearsNothing()
+    public async Task AnUncertainShort_IsClearedByAnAcknowledgement()
+    {
+        var fixture = await CreateAsync(("short-account", -500m));
+        fixture.Snapshots.BeforeTheOpen = [("short-account", -1_000m)];
+        await fixture.Worker.RunDueAsync(DueAt);
+        await RearmAsync(fixture, new ShortDividendAcknowledgement(ActionId, "short-account",
+            "The custodian confirmed 1,000 short on 8 July; booked in journal 41", "evidence://journals/41", "controller", DueAt));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+        run.NextPeriodId.Should().Be("2026-08");
+    }
+
+    [Fact]
+    public async Task AnAcknowledgedPayment_ClearsTheMonthAndStaysInItsHistory_ClearsNothing()
     {
         var fixture = await CreateAsync(("short-account", -1_000m));
         await RearmAsync(fixture, new ShortDividendAcknowledgement(ActionId, "other-account", "Booked", "evidence://journals/41", "controller", DueAt));
@@ -332,9 +366,10 @@ public sealed class AutomatedJournalShortDividendTests
             new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31), new DateOnly(2026, 8, 1), new TimeOnly(9, 0), "UTC",
             "automated-journal-scheduler", TenantId: "tenant-alpha", CompanyId: "company-alpha",
             PositionSnapshotScopes: [new AutomatedJournalPositionSnapshotScope("run-alpha", "short-account")]));
+        var snapshots = new Holdings(holdings);
         var worker = new AutomatedJournalScheduledWorker(
-            store, runner, NullLogger<AutomatedJournalScheduledWorker>.Instance, new Holdings(holdings));
-        return new Fixture(worker, runner, store, workbench);
+            store, runner, NullLogger<AutomatedJournalScheduledWorker>.Instance, snapshots);
+        return new Fixture(worker, runner, store, workbench, snapshots);
     }
 
     private static ChartOfAccountsNodeDto Node(string path, string name, string type) => new(path, path, name, type);
@@ -356,11 +391,14 @@ public sealed class AutomatedJournalShortDividendTests
 
     private sealed record Fixture(
         AutomatedJournalScheduledWorker Worker, AutomatedJournalIntakeRunner Runner, InMemoryAutomatedJournalScheduleStore Store,
-        ManualJournalEntryWorkbenchService Workbench);
+        ManualJournalEntryWorkbenchService Workbench, Holdings Snapshots);
 
     /// <summary>Each account's holding in the snapshot of the evening of the month's 8th, before its ex-date.</summary>
     private sealed class Holdings((string Account, decimal Quantity)[] holdings) : IAutomatedJournalDividendPositionResolver
     {
+        /// <summary>What the same accounts hold at 07:00 New York on the ex-date, when a test says so.</summary>
+        public (string Account, decimal Quantity)[] BeforeTheOpen { get; set; } = [];
+
         public Task<AutomatedJournalDividendPositionResolution> ResolveAsync(
             AutomatedJournalScheduleWorkItem workItem, DateTimeOffset evaluatedAtUtc, CancellationToken ct = default)
         {
@@ -368,7 +406,8 @@ public sealed class AutomatedJournalShortDividendTests
             var evidence = new JournalEvidenceReference("snapshot-2026-07-08", "evidence://position-snapshots/2026-07-08",
                 "position-snapshot", "position-snapshot-store", asOf, "automated-journal", "short-account");
             return Task.FromResult(new AutomatedJournalDividendPositionResolution(
-                holdings.Select(held => new DividendAccrualPosition("XYZ", held.Quantity, SecurityId, held.Account, asOf, [evidence])).ToArray(),
+                holdings.Select(held => new DividendAccrualPosition("XYZ", held.Quantity, SecurityId, held.Account, asOf, [evidence]))
+                    .Concat(BeforeTheOpen.Select(held => new DividendAccrualPosition("XYZ", held.Quantity, SecurityId, held.Account, asOf.AddHours(15), [evidence]))).ToArray(),
                 [new OperationsEvidenceLinkDto(evidence.EvidenceId, "Position snapshot", evidence.Uri, evidence.SourceSystem, asOf)],
                 []));
         }

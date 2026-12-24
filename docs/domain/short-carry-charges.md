@@ -62,6 +62,10 @@ does not move to the next month, because a month that has moved on cannot be re-
   re-arming: the corporate action, the account, a reason and an evidence reference. The server records who
   acknowledged it and when, and the run history keeps the text. An acknowledgement covers that month only.
 
+If the snapshots do not settle whether the account was short, or by how much, when the ex-date began to trade, the
+run says the payment **may be** owed and why. A charge alone does not clear it, because there is no certain amount
+to compare it with. Confirm the quantity, record what was owed, then acknowledge the dividend.
+
 One charge pays for one dividend. When a regular and a special dividend share a pay date, the run compares the
 total owed for both with the total of their charges, and neither clears until the totals agree; a dividend that
 you acknowledge is taken out of the total. Record each dividend as its own charge with its own

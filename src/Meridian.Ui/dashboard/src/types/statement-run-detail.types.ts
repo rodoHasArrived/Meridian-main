@@ -121,7 +121,8 @@ export interface StatementRunReconcileAcknowledgement {
   matchingPreview?: { matchCount: number; breakCount: number; agreesWithRetainedRun: boolean } | null;
   runId?: string | null;
   /** `StatementRunStatus` ordinal. */
-  status?: number | null;
+  /** The host writes the name; older payloads held the number. */
+  status?: number | string | null;
   completedAtUtc?: string | null;
 }
 

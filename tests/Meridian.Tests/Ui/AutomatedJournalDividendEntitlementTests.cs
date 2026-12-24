@@ -129,8 +129,8 @@ public sealed class AutomatedJournalDividendEntitlementTests
     // Bought after hours on 8 July: the dividend was noted as not receivable.
     [InlineData("XNYS", "2026-07-08T20:30Z", 0, "2026-07-09T11:00Z", 1000)]
     [InlineData("XTKS", "2026-07-08T09:00Z", 0, "2026-07-08T23:45Z", 1000)]
-    // Sold short before the ex-date: a payment in lieu may be owed.
-    [InlineData("XNYS", "2026-07-08T20:30Z", 0, "2026-07-09T11:00Z", -1000)]
+    // Sold on 8 July after the morning sync: $500 was accrued although nothing was held.
+    [InlineData("XNYS", "2026-07-08T11:00Z", 1000, "2026-07-09T11:00Z", 0)]
     public async Task APositionFirstSeenBeforeTheExDateOpens_AsksForTheQuantity(string mic, string before, int held, string next, int seen)
     {
         var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(before), held), Held(Utc(next), seen));
@@ -143,17 +143,39 @@ public sealed class AutomatedJournalDividendEntitlementTests
 
     [Theory]
     // Covered and bought on the ex-date, after a snapshot from before the last close.
-    [InlineData("XNYS", "2026-07-08T14:00Z", "2026-07-09T20:00Z")]
+    [InlineData("XNYS", "2026-07-08T14:00Z", -1000, "2026-07-09T20:00Z", 100)]
+    [InlineData("XNYS", "2026-07-08T11:00Z", -1000, "2026-07-09T11:00Z", 0)]
+    // Sold short after the last snapshot, perhaps before the ex-date.
+    [InlineData("XNYS", "2026-07-08T14:00Z", 0, "2026-07-09T20:00Z", -1000)]
+    [InlineData("XNYS", "2026-07-08T20:30Z", 0, "2026-07-09T11:00Z", -1000)]
+    [InlineData("XNYS", "2026-07-08T14:00Z", 400, "2026-07-09T20:00Z", -1000)]
     // No listing market: the two snapshots may lie on either side of the opening.
-    [InlineData(null, "2026-07-08T20:00Z", "2026-07-09T01:30Z")]
-    public async Task AShortWhosePositionIsUncertain_StillNamesThePaymentInLieu(string? mic, string before, string next)
+    [InlineData(null, "2026-07-08T20:00Z", -1000, "2026-07-09T01:30Z", 100)]
+    [InlineData(null, "2026-07-08T20:00Z", 0, "2026-07-09T01:30Z", -1000)]
+    public async Task AShortWhosePositionIsUncertain_StillNamesThePaymentInLieu(string? mic, string before, int held, string next, int seen)
     {
-        var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(before), -1_000m), Held(Utc(next), 100m));
+        var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(before), held), Held(Utc(next), seen));
+
+        production.Events.Should().BeEmpty();
 
         var skip = production.Skipped.Should().ContainSingle().Subject;
-        skip.PaymentInLieu.Should().NotBeNull("it is what keeps the month open until the payment is recorded");
+        skip.PaymentInLieu.Should().NotBeNull("it is what keeps the month open until someone settles it");
+        skip.PaymentInLieu!.IsUncertain.Should().BeTrue("a journal cannot be compared with an uncertain amount");
         skip.IsInformational.Should().BeFalse();
         skip.Reason.Should().Contain("payment in lieu of USD 500.00").And.Contain("uncertain");
+    }
+
+    [Theory]
+    // Daily syncs without a trade, or with one that is clearly on the ex-date.
+    [InlineData("2026-07-08T11:00Z", 1000, "2026-07-09T11:00Z", 1000)]
+    [InlineData("2026-07-08T20:30Z", 1000, "2026-07-09T11:00Z", 400)]
+    [InlineData("2026-07-08T20:30Z", 1000, "2026-07-09T20:30Z", 0)]
+    public async Task AnOrdinarySync_IsNotQuestioned(string before, int held, string next, int seen)
+    {
+        var production = await ProduceAsync(ExDate, 7, "XNYS", Held(Utc(before), held), Held(Utc(next), seen));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
     }
 
     [Fact]
