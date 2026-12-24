@@ -72,6 +72,9 @@ public sealed record PlaidTransferObservation(
     string? FailureCode = null,
     string? FailureReason = null);
 
+/// <summary>The signed-in caller's tenant and company, as the server resolved them; never read from a request body.</summary>
+public sealed record PlaidTransferCaller(string? TenantId, string? CompanyId);
+
 /// <summary>An operator's retained finding about an uncertain transfer.</summary>
 public sealed record PlaidTransferResolutionDto(
     PlaidTransferResolutionOutcomeDto Outcome,

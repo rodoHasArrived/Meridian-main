@@ -252,6 +252,11 @@ These routes need `ManageDirectLending`, the same permission as requesting a tra
 `entityId` query parameter. They keep working when transfers are turned off, and none of them
 submits, repeats, or cancels a transfer.
 
+A payment that belongs to a ledger book also belongs to that book's tenant and company. When you are
+signed in to another tenant or company, these routes and the transfer request itself answer HTTP 404,
+exactly as they do for a payment that does not exist. A payment with no ledger book is not limited
+this way. This check does not cover the older payment approve and reject routes.
+
 | Route | What it does |
 | --- | --- |
 | `GET /api/plaid/transfers/{pendingPaymentId}` | Shows the retained state and every record behind it. Contacts nobody. |

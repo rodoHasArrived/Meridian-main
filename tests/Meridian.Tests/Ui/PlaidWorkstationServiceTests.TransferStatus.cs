@@ -149,6 +149,48 @@ public sealed partial class PlaidWorkstationServiceTests
         await otherAmount.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different amount*");
     }
 
+    [Theory]
+    [InlineData(" PLAID-TEST-TENANT ", "plaid-test-company", true)]
+    [InlineData("another-tenant", "plaid-test-company", false)]
+    [InlineData("plaid-test-tenant", "another-company", false)]
+    public async Task TransferEndpoints_AnswerForAnotherTenantsPaymentAsIfItWereMissing(string tenantId, string companyId, bool visible)
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        var bound = (await fixture.Banking.GetPaymentAsync(paymentId))! with { TenantId = tenantId, CompanyId = companyId, LedgerBookId = Guid.NewGuid() };
+        await using var app = await CreateEndpointAppAsync(fixture, includeActor: true, transferService: ServiceWithPayment(fixture, bound));
+        var client = app.GetTestClient();
+        string Url(string route) => route.Replace("{pendingPaymentId:guid}", paymentId.ToString("D")) + $"?entityId={fixture.EntityId:D}";
+        static StringContent Json(object body) => new(JsonSerializer.Serialize(body, JsonSerializerOptions.Web), Encoding.UTF8, "application/json");
+        Task<HttpResponseMessage> Create(Guid id) => client.PostAsync(UiApiRoutes.PlaidSandboxTransfer, Json(TransferRequest(fixture, id)));
+        var before = await fixture.Repository.GetTransfersForPaymentAsync(paymentId);
+
+        var read = await client.GetAsync(Url(UiApiRoutes.PlaidTransfer));
+        var status = await client.PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead), null);
+        var resolution = await client.PostAsync(Url(UiApiRoutes.PlaidTransferResolution), Json(new PlaidTransferResolutionRequest(
+            PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, "not mine")));
+        var create = await Create(paymentId);
+
+        // For the caller's own payment, Plaid's report cannot be overruled and a repeat stays blocked.
+        var expected = visible
+            ? new[] { HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.Conflict }
+            : new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound };
+        new[] { read.StatusCode, status.StatusCode, resolution.StatusCode, create.StatusCode }.Should().Equal(expected);
+        (await Create(Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        if (!visible)
+            (await fixture.Repository.GetTransfersForPaymentAsync(paymentId)).Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task BoundPayment_IsNotFoundWhenTheCallerIsNotStated()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        var service = ServiceWithPayment(fixture, (await fixture.Banking.GetPaymentAsync(paymentId))! with { TenantId = "tenant-a", CompanyId = "company-a" });
+
+        var read = () => service.GetTransferAsync(paymentId, fixture.EntityId);
+
+        await read.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
     [Fact]
     public async Task ResolveTransfer_ConfirmedCreated_StaysBlockedAndIsCheckedAgainstPlaid()
     {

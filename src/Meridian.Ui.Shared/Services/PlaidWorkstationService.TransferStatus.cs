@@ -1,3 +1,4 @@
+using Meridian.Contracts.Banking;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Plaid;
@@ -16,18 +17,26 @@ public sealed partial class PlaidWorkstationService
     /// <summary>How long a submission may be in flight before an operator may resolve it.</summary>
     private static readonly TimeSpan SubmissionGracePeriod = TimeSpan.FromMinutes(15);
 
-    public async Task<PlaidTransferLifecycleDto?> GetTransferAsync(Guid pendingPaymentId, Guid entityId, CancellationToken ct = default)
+    public async Task<PlaidTransferLifecycleDto?> GetTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default)
     {
-        await EnsurePaymentBelongsToEntityAsync(pendingPaymentId, entityId, ct).ConfigureAwait(false);
+        await EnsurePaymentIsAccessibleAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
         var records = await _repository.GetTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
         return records.Count == 0
             ? null
             : BuildLifecycle(pendingPaymentId, records, await _repository.GetLastTransferWebhookAtAsync(ct).ConfigureAwait(false));
     }
 
-    public async Task<PlaidTransferLifecycleDto?> RefreshTransferAsync(Guid pendingPaymentId, Guid entityId, CancellationToken ct = default)
+    public async Task<PlaidTransferLifecycleDto?> RefreshTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default)
     {
-        await EnsurePaymentBelongsToEntityAsync(pendingPaymentId, entityId, ct).ConfigureAwait(false);
+        await EnsurePaymentIsAccessibleAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
         var records = await _repository.GetTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
         if (records.Count == 0)
             return null;
@@ -87,13 +96,14 @@ public sealed partial class PlaidWorkstationService
         if (appended is null)
             throw new InvalidOperationException("The transfer record changed while Plaid was being read. Reload it and try again.");
 
-        return await GetTransferAsync(pendingPaymentId, entityId, ct).ConfigureAwait(false);
+        return await GetTransferAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
     }
 
     public async Task<PlaidTransferLifecycleDto?> ResolveTransferAsync(
         Guid pendingPaymentId,
         Guid entityId,
         PlaidTransferResolutionRequest request,
+        PlaidTransferCaller? caller = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -115,7 +125,7 @@ public sealed partial class PlaidWorkstationService
         if (!created && transferId is not null)
             throw new ArgumentException("A transfer that was not created has no Plaid transfer id.");
 
-        await EnsurePaymentBelongsToEntityAsync(pendingPaymentId, entityId, ct).ConfigureAwait(false);
+        await EnsurePaymentIsAccessibleAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
         var found = false;
         await _repository.AppendTransferAsync(
             pendingPaymentId,
@@ -152,7 +162,7 @@ public sealed partial class PlaidWorkstationService
             pendingPaymentId,
             request.Outcome,
             actor);
-        return await GetTransferAsync(pendingPaymentId, entityId, ct).ConfigureAwait(false);
+        return await GetTransferAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -175,13 +185,22 @@ public sealed partial class PlaidWorkstationService
             _ => "Plaid has confirmed this transfer, so there is nothing to resolve."
         };
 
-    private async Task EnsurePaymentBelongsToEntityAsync(Guid pendingPaymentId, Guid entityId, CancellationToken ct)
+    private async Task EnsurePaymentIsAccessibleAsync(Guid pendingPaymentId, Guid entityId, PlaidTransferCaller? caller, CancellationToken ct)
     {
         if (_bankingService is null)
             throw new InvalidOperationException("Banking service is not registered; the payment cannot be verified.");
         var payment = await _bankingService.GetPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
-        if (payment is null || payment.EntityId != entityId)
+        if (payment is null || payment.EntityId != entityId || IsBoundElsewhere(payment, caller))
             throw new KeyNotFoundException("The payment was not found for this entity.");
+    }
+
+    /// <summary>True when the payment is bound to a tenant or company that is not the caller's. An unbound payment is not.</summary>
+    private static bool IsBoundElsewhere(PendingPaymentDto payment, PlaidTransferCaller? caller)
+    {
+        static bool Differs(string? owner, string? actual)
+            => !string.IsNullOrWhiteSpace(owner) && !string.Equals(owner.Trim(), actual?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        return Differs(payment.TenantId, caller?.TenantId) || Differs(payment.CompanyId, caller?.CompanyId);
     }
 
     /// <summary>Names the first approved term the observed transfer contradicts; a term either side lacks is not compared.</summary>

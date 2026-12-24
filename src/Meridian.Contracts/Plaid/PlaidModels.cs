@@ -560,20 +560,37 @@ public interface IPlaidIngestionService
 /// <summary>
 /// Creates sandbox Plaid transfers from explicit transfer requests and follows what became of them.
 /// </summary>
+/// <remarks>
+/// A payment bound to a tenant or company other than the caller's is reported exactly like a missing
+/// payment. Leaving <c>caller</c> out therefore refuses every bound payment.
+/// </remarks>
 public interface IPlaidTransferService
 {
-    Task<PlaidTransferResult> CreateSandboxTransferAsync(PlaidTransferRequest request, CancellationToken ct = default);
+    /// <summary>Throws <see cref="KeyNotFoundException"/> when the caller has no such payment.</summary>
+    Task<PlaidTransferResult> CreateSandboxTransferAsync(
+        PlaidTransferRequest request,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
 
     /// <summary>The retained transfer state for a payment, or null when no transfer was attempted.</summary>
-    Task<PlaidTransferLifecycleDto?> GetTransferAsync(Guid pendingPaymentId, Guid entityId, CancellationToken ct = default);
+    Task<PlaidTransferLifecycleDto?> GetTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
 
     /// <summary>Reads the transfer from Plaid and retains the status it reports. Never submits anything.</summary>
-    Task<PlaidTransferLifecycleDto?> RefreshTransferAsync(Guid pendingPaymentId, Guid entityId, CancellationToken ct = default);
+    Task<PlaidTransferLifecycleDto?> RefreshTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
 
     /// <summary>Retains an operator's finding about a transfer whose outcome Meridian could not confirm.</summary>
     Task<PlaidTransferLifecycleDto?> ResolveTransferAsync(
         Guid pendingPaymentId,
         Guid entityId,
         PlaidTransferResolutionRequest request,
+        PlaidTransferCaller? caller = null,
         CancellationToken ct = default);
 }

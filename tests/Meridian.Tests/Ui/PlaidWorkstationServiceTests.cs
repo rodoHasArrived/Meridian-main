@@ -1044,12 +1044,12 @@ public sealed partial class PlaidWorkstationServiceTests
     }
 
     private static async Task<WebApplication> CreateEndpointAppAsync(
-        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null)
+        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null, IPlaidTransferService? transferService = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IPlaidIngestionService>(ingestionService ?? fixture.Service);
-        builder.Services.AddSingleton<IPlaidTransferService>(fixture.Service);
+        builder.Services.AddSingleton<IPlaidTransferService>(transferService ?? fixture.Service);
         builder.Services.AddSingleton(PlaidOptions.Default);
         builder.Services.AddMutationRateLimiter(forceEnable: true);
         var app = builder.Build();

@@ -374,7 +374,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         return webhook with { Duplicate = !added };
     }
 
-    public async Task<PlaidTransferResult> CreateSandboxTransferAsync(PlaidTransferRequest request, CancellationToken ct = default)
+    public async Task<PlaidTransferResult> CreateSandboxTransferAsync(
+        PlaidTransferRequest request,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!_options.EnableTransfers)
@@ -409,9 +412,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         }
 
         var payment = await _bankingService.GetPaymentAsync(request.PendingPaymentId, ct).ConfigureAwait(false);
-        if (payment is null)
+        if (payment is null || IsBoundElsewhere(payment, caller))
         {
-            return Blocked("Approved Meridian payment evidence was not found for the requested payment id.", request, environment);
+            // One answer for both, so the caller cannot learn that another tenant's payment exists.
+            throw new KeyNotFoundException("The payment was not found.");
         }
 
         if (payment.EntityId != request.EntityId)
