@@ -129,7 +129,9 @@ public static partial class PrometheusMetrics
 
     private static readonly Gauge DropRatePercent = Prometheus.Metrics.CreateGauge(
         "mdc_drop_rate_percent",
-        "Percentage of events dropped (0-100)");
+        "Percentage of events dropped over the last five minutes (0-100)");
+
+    private static readonly SlidingDropRate RecentDropRate = new(TimeSpan.FromMinutes(5));
 
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
@@ -480,6 +482,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_consumer_failures_total", "Pipeline consumer loop iterations that failed and were retried",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing, stored or rejected",
+        new CounterConfiguration { LabelNames = PipelineLabel });
+
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
     public const string LivePipelineLabel = "live";
 
@@ -647,8 +653,11 @@ public static partial class PrometheusMetrics
         // pre-reset total forward instead, so the counter keeps increasing across a reset.
         lock (ResettableTotalLock)
         {
-            PublishedEvents.IncTo(MirrorResettableTotal(PublishedKey, snapshot.Published));
-            DroppedEvents.IncTo(MirrorResettableTotal(DroppedKey, snapshot.Dropped));
+            var published = MirrorResettableTotal(PublishedKey, snapshot.Published);
+            var dropped = MirrorResettableTotal(DroppedKey, snapshot.Dropped);
+            PublishedEvents.IncTo(published);
+            DroppedEvents.IncTo(dropped);
+            DropRatePercent.Set(RecentDropRate.Observe(published, dropped));
             IntegrityEvents.IncTo(MirrorResettableTotal(IntegrityKey, snapshot.Integrity));
             TradeEvents.IncTo(MirrorResettableTotal(TradesKey, snapshot.Trades));
             DepthUpdateEvents.IncTo(MirrorResettableTotal(DepthUpdatesKey, snapshot.DepthUpdates));
@@ -661,7 +670,6 @@ public static partial class PrometheusMetrics
         TradesPerSecond.Set(snapshot.TradesPerSecond);
         DepthUpdatesPerSecond.Set(snapshot.DepthUpdatesPerSecond);
         HistoricalBarsPerSecond.Set(snapshot.HistoricalBarsPerSecond);
-        DropRatePercent.Set(snapshot.DropRate);
 
         // Update latency gauges
         AverageLatencyUs.Set(snapshot.AverageLatencyUs);
@@ -740,6 +748,8 @@ public static partial class PrometheusMetrics
         {
             PipelineConsumerFailures.WithLabels(pipeline).IncTo(
                 MirrorResettableTotal("consumer_failures:" + pipeline, statistics.ConsumerIterationFailures));
+            PipelineEventsConsumed.WithLabels(pipeline).IncTo(
+                MirrorResettableTotal("events_consumed:" + pipeline, statistics.ConsumedCount));
         }
     }
 

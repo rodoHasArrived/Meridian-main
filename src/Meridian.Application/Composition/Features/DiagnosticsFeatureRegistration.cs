@@ -69,7 +69,7 @@ internal sealed class DiagnosticsFeatureRegistration : IServiceFeatureRegistrati
                         lifecycle.ActiveShutdownOperation,
                         lifecycle.LatestShutdownReceipt),
                 providerRegistry is null ? null : () => GetProviderConnectionDiagnostics(providerRegistry),
-                eventPipeline is null ? null : () => eventPipeline.GetStatistics());
+                eventPipeline is null ? null : () => LivePipelineRegistry.Process.Current?.Statistics() ?? eventPipeline.GetStatistics());
         });
 
         // Sample data generation is a development and test capability. Keep it out of the

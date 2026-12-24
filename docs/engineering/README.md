@@ -29,6 +29,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Release-evidence working ledger:** [Production-Certification Evidence Chain](production-certification-evidence-chain.md)
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
+- [Pipeline save points](pipeline-save-points.md) *(when live events become durable, and what a crash replays)*
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
 - [Partners’ capital binding and retained verification measurements (2026-12-13)](capital-binding-performance-2026-12-13.md)
 - [Intercompany close: elimination draft, balance schedule and consolidation measurements (2026-12-23)](intercompany-close-performance-2026-12-23.md)

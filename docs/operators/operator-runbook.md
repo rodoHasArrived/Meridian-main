@@ -217,6 +217,48 @@ write; a validator or dedup-ledger failure.
 **Resolved when:** after restart `mdc_pipeline_consumers_faulted` is 0 and
 `mdc_pipeline_queue_depth` drains.
 
+## Pipeline Consumer Failing
+
+Alert: `MeridianPipelineConsumerFailing` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+A persistence step is failing and the pipeline is retrying the same events every 250 ms. The
+consumer has not faulted, so [Pipeline consumer faulted](#pipeline-consumer-faulted) stays silent, but
+nothing newer is stored and the channel fills.
+
+**Probable causes:** the data root is full or read-only; the storage sink fails; the write-ahead log
+or dedup ledger is unavailable.
+
+**Immediate actions**
+
+1. Read the `Pipeline consumer iteration failed` and `Pipeline save point failed` lines in
+   `<data-root>/_logs`.
+2. Check free space (`mdc_disk_free_bytes`) and permissions on the data root.
+3. Check `mdc_sink_write_failures_total`.
+
+**Resolved when:** `mdc_pipeline_consumer_failures_total` stops increasing. The pipeline resumes by
+itself; no restart is needed.
+
+## Pipeline Stalled
+
+Alert: `MeridianPipelineStalled` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+Events have been queued for five minutes and none has finished. The pipeline is waiting on something
+that neither fails nor returns.
+
+**Probable causes:** a disk operation that never returns; a hung storage sink; persistence failing on
+every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
+
+**Immediate actions**
+
+1. Compare the `wal_sync`, `sink_sync`, `dedup_commit` and `wal_commit` phases of
+   `mdc_pipeline_phase_duration_seconds`. The step whose count stopped first is the one that hangs.
+2. Check disk latency on the data root.
+3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
+
+**Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
+
 ## No Events
 
 Alert: `MeridianNoEventsPublished` — severity warning, priority P2, objective

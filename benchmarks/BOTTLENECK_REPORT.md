@@ -911,7 +911,12 @@ dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- \
 
 ## Threading & I/O Bottlenecks
 
-### CRITICAL: Synchronous fsync inside async WAL path
+### ~~CRITICAL: Synchronous fsync inside async WAL path~~ Rejected 2026-12-24
+
+**Status:** The fix suggested below is wrong. `FlushAsync` only reaches the operating system's cache, so
+it would lose acknowledged events on power loss. .NET has no asynchronous flush-to-disk call. The cost was
+too many syncs, not that a sync blocks: see [Live ingest save points](#live-ingest-save-points-2026-12-24).
+The original text is kept as history.
 
 **File:** `src/Meridian.Storage/Archival/WriteAheadLog.cs:229`
 
@@ -988,20 +993,20 @@ flush shown in the historical snippet above.
 
 | Priority | Fix | Est. Effort | Impact | Status |
 |----------|-----|-------------|--------|--------|
-| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | 🔴 Open |
+| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | ✅ Applied (0 B on a hit, 128 B on a miss) |
 | P0 | WAL: `IncrementalHash` + cache file creation time | Medium | -5 allocs/event + remove syscall | ✅ Applied |
-| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | 🔴 Open |
+| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | ⛔ Rejected: not durable |
 | P0 | Fix `GetOrAdd` file handle leak in JsonlStorageSink | Low | Prevents resource leak | ✅ Applied |
-| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | 🔴 Open |
-| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | 🔴 Open |
+| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | ✅ Applied |
+| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | ✅ Applied (levels are copied to pooled buffers under the lock) |
 | P1 | Cache `Enum.ToString()` for MarketEventType | Trivial | -1 alloc/event | ✅ Applied (partial) |
 | P1 | Parallelize CompositeSink fan-out | Low | -50% append latency | ✅ Applied |
 | P2 | Use `TryGetValue` before `GetOrAdd` in hot paths | Low | -2-3 closure allocs/event | 🔴 Open |
-| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🔴 Open |
+| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🟡 Partial (day files stream UTF-8; the WAL still builds a string) |
 | P2 | Sample Reader.Count instead of per-publish | Trivial | Reduces per-publish overhead | ✅ Applied |
 | P2 | Remove redundant stream flush in WriteBatchAsync | Trivial | -1 syscall/batch | ✅ Applied |
 | P2 | Offset dual flush timer intervals | Trivial | Eliminates periodic stalls | ✅ Applied |
-| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | 🔴 Open |
+| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | ✅ Applied |
 | P3 | Batch CanonicalizingPublisher Interlocked counters | Low | Reduces cache-line bouncing | 🔴 Open |
 
 ---

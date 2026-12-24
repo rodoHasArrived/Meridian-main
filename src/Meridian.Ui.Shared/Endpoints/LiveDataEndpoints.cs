@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Contracts.Api;
 using Meridian.Domain.Collectors;
@@ -370,7 +371,7 @@ public static class LiveDataEndpoints
             var symbolsWithDepth = depthSymbols.Count;
 
             // Pipeline stats
-            var pipelineStats = pipeline?.GetStatistics();
+            var pipelineStats = LivePipelineRegistry.Process.Current?.Statistics() ?? pipeline?.GetStatistics();
 
             // Per-symbol health
             var allSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

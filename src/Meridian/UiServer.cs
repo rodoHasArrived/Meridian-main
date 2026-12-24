@@ -9,6 +9,7 @@ using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Core.Config;
 using Meridian.Application.Monitoring;
+using Meridian.Contracts.Pipeline;
 using Meridian.Application.Pipeline;
 using Meridian.Application.UI;
 using Meridian.Platform.Tracing;
@@ -343,7 +344,7 @@ public sealed class UiServer : IAsyncDisposable
             {
                 var detailed = new DetailedHealthCheck();
                 detailed.RegisterProviders(
-                    pipelineStats: sp.GetRequiredService<EventPipeline>().GetStatistics,
+                    pipelineStats: LivePipelineStatistics(sp),
                     systemHealth: sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>().GetSnapshot);
                 return detailed;
             });
@@ -355,13 +356,12 @@ public sealed class UiServer : IAsyncDisposable
             {
                 var backpressure = new Meridian.Platform.Monitoring.BackpressureAlertService(
                     logger: sp.GetService<ILogger<Meridian.Platform.Monitoring.BackpressureAlertService>>());
-                backpressure.RegisterPipelineProvider(sp.GetRequiredService<EventPipeline>().GetStatistics);
+                backpressure.RegisterPipelineProvider(LivePipelineStatistics(sp));
                 return backpressure;
             });
 
             builder.Services.AddSingleton<StatusEndpointHandlers>(sp =>
             {
-                var pipeline = sp.GetRequiredService<EventPipeline>();
                 var depthCollector = sp.GetRequiredService<MarketDepthCollector>();
                 var errors = sp.GetRequiredService<ErrorLogRecorder>();
                 var detailed = sp.GetRequiredService<DetailedHealthCheck>();
@@ -374,7 +374,7 @@ public sealed class UiServer : IAsyncDisposable
                 var tradingCalendar = new Meridian.Platform.Scheduling.TradingCalendar();
                 var handlers = new StatusEndpointHandlers(
                     Metrics.GetSnapshot,
-                    pipeline.GetStatistics,
+                    LivePipelineStatistics(sp),
                     () => depthCollector.GetRecentIntegrityEvents(),
                     () => errors.Buffer,
                     degradedModeProvider: () => EvaluateDegradedMode(sp),
@@ -382,7 +382,7 @@ public sealed class UiServer : IAsyncDisposable
                 handlers.RegisterExtendedProviders(
                     detailedHealth: () => detailed.GetDetailedHealthAsync(),
                     backpressure: backpressure.GetStatus,
-                    providerLatency: latency.GetSummary,
+                    providerLatency: () => (LivePipelineRegistry.Process.Current?.ProviderLatency ?? latency.GetSummary)(),
                     // Served while a collector streams in this process (--mode desktop); otherwise
                     // the registry is empty and the endpoint reports "not configured".
                     connectionHealth: () => Meridian.DataIntegration.Monitoring.ConnectionHealthRegistry.Process.Monitor?.GetSnapshot(),
@@ -1241,7 +1241,7 @@ public sealed class UiServer : IAsyncDisposable
             LifecycleCheckRequirement.Required,
             _ =>
             {
-                var utilization = sp.GetRequiredService<EventPipeline>().GetStatistics().QueueUtilization;
+                var utilization = LivePipelineStatistics(sp)().QueueUtilization;
                 var result = utilization switch
                 {
                     >= 95 => new RuntimeReadinessCheckResult(
@@ -1257,6 +1257,10 @@ public sealed class UiServer : IAsyncDisposable
                 return ValueTask.FromResult(result);
             }));
     }
+
+    // In desktop mode the collector ingests through its own pipeline and this host's stays idle.
+    private static Func<PipelineStatistics> LivePipelineStatistics(IServiceProvider sp) =>
+        LivePipelineRegistry.Process.StatisticsOr(sp.GetRequiredService<EventPipeline>().GetStatistics);
 
     /// <summary>
     /// Evaluates the degraded-mode posture surfaced by /api/status: whether the configured
