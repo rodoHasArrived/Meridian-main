@@ -104,7 +104,7 @@ during warmup sets it before the run was ever active.
 |---|---|
 | Never active, deferred any number of times | Starts normally with its own book |
 | Active at least once | Recovers with the shared-portfolio view and records `Recovered` |
-| Cannot tell (for example, the history starts at a deferral or start request) | Treated as if it may hold positions: shared-portfolio view, recorded as `Activated` |
+| Cannot tell (for example, the history starts at a deferral or start request) | Treated as if it may hold positions: shared-portfolio view, recorded as `Recovered`; a journal that opens empty is marked as starting at a recovery |
 
 The in-process paper portfolio starts empty with each host unless canonical trade-fill accounting
 restores it. So before a paper run that may have been active continues there, deferred or not, the

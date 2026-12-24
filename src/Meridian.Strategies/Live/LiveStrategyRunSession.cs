@@ -100,12 +100,13 @@ internal sealed partial class LiveStrategyRunSession
         int fillReportQueueCapacity,
         PaperRunOrderContext? paperOrders = null,
         ILedgerJournalLogFactory? ledgerJournals = null,
-        bool wasActiveBefore = false)
+        bool mayHaveBeenActive = false)
     {
         _run = run;
         // The latest event alone forgets an earlier activation once a restart is deferred or
-        // interrupted, so the engine also passes what the retained history says.
-        _recovering = wasActiveBefore || run.LastLifecycleEvent is
+        // interrupted, so the engine also passes whether the retained history
+        // rules one out. A run it cannot rule out is recorded as recovered, never as newly activated.
+        _recovering = mayHaveBeenActive || run.LastLifecycleEvent is
             StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
             StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
         _strategy = strategy;

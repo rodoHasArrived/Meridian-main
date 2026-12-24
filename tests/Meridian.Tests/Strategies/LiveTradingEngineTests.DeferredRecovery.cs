@@ -164,6 +164,23 @@ public sealed partial class LiveTradingEngineTests
     }
 
     [Fact]
+    public async Task LiveRun_WhoseHistoryCannotTell_IsRecordedAsRecovered_AndItsJournalSaysWhatItLacks()
+    {
+        using var host = new DeferredRecoveryHost();
+        var run = StrategyRunEntry.StartForFundAccount("enter-when-flat", "Enter when flat", RunType.Live, Guid.NewGuid(),
+            Guid.NewGuid().ToString("N"), parameterSet: new Dictionary<string, string> { ["symbols"] = "AAPL" });
+        await host.AppendAsync(run.ActivationDeferred("Disabled.")); // nothing earlier is retained
+        (await host.OpenStore().GetActivationHistoryAsync(run)).Should().Be(StrategyRunActivationHistory.Unknown);
+        host.BrokerView = new UnobservedBrokerPortfolio();
+
+        await host.ActivateAsync(run.RunId, stop: true);
+
+        (await host.EventTypesAsync(run.RunId)).Should().Contain("Recovered").And.NotContain("Activated");
+        (await host.OpenStore().GetRunByIdAsync(run.RunId))!.Metrics!.EngineMetadata!.CoverageWarnings
+            .Should().Contain(warning => warning.Contains("starts at a recovery"));
+    }
+
+    [Fact]
     public async Task LegacyExternalStartWithoutFacts_IsNotKnownToBeNeverActive()
     {
         using var host = new DeferredRecoveryHost();
@@ -283,8 +300,8 @@ public sealed partial class LiveTradingEngineTests
             (await engine.TryLaunchAsync((await store.GetRunByIdAsync(runId))!)).Launched.Should().BeFalse();
         }
 
-        /// <summary>Starts a host, lets the run see three trades, and shuts the host down.</summary>
-        public async Task<(int Orders, long HeldAtFirstTrade, StrategyRunLifecycleEventType LastEvent)> ActivateAsync(string runId)
+        /// <summary>Starts a host, lets the run see three trades, optionally stops the run, and shuts the host down.</summary>
+        public async Task<(int Orders, long HeldAtFirstTrade, StrategyRunLifecycleEventType LastEvent)> ActivateAsync(string runId, bool stop = false)
         {
             var store = OpenStore();
             var strategy = new EnterWhenFlatStrategy();
@@ -296,6 +313,8 @@ public sealed partial class LiveTradingEngineTests
                 var launch = await engine.TryLaunchAsync((await store.GetRunByIdAsync(runId))!);
                 launch.Launched.Should().BeTrue(launch.Reason);
                 await PublishTradesUntilAsync(hub, cache, "AAPL", 100m, () => strategy.TradesSeen >= 3);
+                if (stop)
+                    (await engine.StopRunAsync(runId)).Should().BeTrue();
             }
 
             ApplyFills(Portfolio, orders, 100m);

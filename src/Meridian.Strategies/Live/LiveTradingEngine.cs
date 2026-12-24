@@ -348,7 +348,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
                 ledgerJournals: _ledgerJournals,
-                wasActiveBefore: activationHistory == StrategyRunActivationHistory.WasActive);
+                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive);
 
             session.SetObservationStore(_observations);
 
