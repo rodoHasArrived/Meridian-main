@@ -87,6 +87,11 @@ The strategy run diff compares retained position quantities, average cost bases 
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.
 
+The diff also compares what the two backtests were run on: date window, instruments, starting capital and
+dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
+`compatibilityLevel` `DifferentBasis`. A value either run did not record is `NotEstablished`, never
+`Compatible`; most runs read unsealed data, so their dataset is not established.
+
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.
 Retained Plaid account IDs must also be unique under the balance lookup's case-insensitive matching.

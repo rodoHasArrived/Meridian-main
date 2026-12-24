@@ -285,6 +285,7 @@ public sealed partial class StrategyRunReadService
             EvidenceLoop = BuildEvidenceLoop(run),
             ProviderProvenance = run.RunType == RunType.Backtest ? run.ProviderProvenance : null,
             ExecutionAssumptions = BuildExecutionAssumptions(run),
+            DataBasis = StrategyRunDataBasis.Read(run),
             AcceptanceChecklist = BuildAcceptanceChecklist(run, promotionLookup, promotionTargetRun, scope)
         };
 
@@ -833,6 +834,7 @@ public sealed partial class StrategyRunReadService
                 CompatibilityWarnings: compatibilityWarnings,
                 ArtifactCompleteness: artifactCompleteness)
             {
+                DataBasis = StrategyRunDataBasis.Read(run),
                 SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
                 SecurityInputsHash = run.Metrics?.EngineMetadata?.InputCoverage?.SecurityInputsHash,

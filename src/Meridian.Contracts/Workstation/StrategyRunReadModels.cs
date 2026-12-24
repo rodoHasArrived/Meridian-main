@@ -532,6 +532,10 @@ public sealed record StrategyRunDetail(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyRunExecutionAssumptionsDto? ExecutionAssumptions { get; init; }
 
+    /// <summary>What a backtest was run on. Null when the run is not a native backtest or did not retain it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunDataBasisDto? DataBasis { get; init; }
+
     /// <summary>
     /// Read-only canonical promotion requirements and their durable decision posture. Kept outside
     /// the primary constructor so established CLR constructor and deconstruction signatures remain
@@ -865,6 +869,10 @@ public sealed record StrategyRunComparison(
     IReadOnlyList<string>? CompatibilityWarnings = null,
     StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
 {
+    /// <summary>What a backtest was run on; null when unknown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunDataBasisDto? DataBasis { get; init; }
+
     public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
     public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
 
@@ -1062,8 +1070,11 @@ public sealed record StrategyRunDiff(
     string? BaseStrategyVersion = null,
     string? TargetStrategyVersion = null,
     string LineageRelation = "Unrelated",
-    string CompatibilityLevel = "Compatible")
+    string CompatibilityLevel = StrategyRunCompatibilityLevels.NotEstablished)
 {
+    /// <summary>Parts of the dates, instruments, starting capital and data that differ or are not recorded for both runs.</summary>
+    public IReadOnlyList<StrategyRunBasisIssue> BasisIssues { get; init; } = [];
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BaseStrategyArtifactId { get; init; }
 
