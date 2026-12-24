@@ -160,6 +160,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             new ProviderIntegrationHttpClientTransport(
                 ProviderIntegrationHttpClientTransport.CreateHttpClient(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ProviderIntegrationHttpClientTransport>>()));
+        services.TryAddSingleton<IProviderIntegrationSecretSource, EnvironmentProviderIntegrationSecretSource>();
         services.TryAddSingleton<ProviderIntegrationRestDryRunService>();
         services.TryAddSingleton<ProviderIntegrationOpenApiImportService>();
         services.TryAddSingleton<ProviderIntegrationSetupService>();

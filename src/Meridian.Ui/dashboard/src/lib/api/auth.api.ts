@@ -23,6 +23,8 @@ export interface SignedInOperator {
   canManageCredentials?: boolean;
   canManageProviders?: boolean;
   canManageDirectLending?: boolean;
+  /** Null when the host did not report permissions; unknown is not the same as refused. */
+  permissionNames?: readonly string[] | null;
 }
 
 export async function getSignedInOperator(options: ApiRequestOptions = {}): Promise<SignedInOperator | null> {
@@ -37,6 +39,7 @@ export async function getSignedInOperator(options: ApiRequestOptions = {}): Prom
       canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"),
       canManageProviders: Array.isArray(permissions) && permissions.includes("ManageProviders"),
       canManageDirectLending: Array.isArray(permissions) && permissions.includes("ManageDirectLending"),
+      permissionNames: Array.isArray(permissions) ? permissions : null,
       identity: JSON.stringify([username, caller.companyId, caller.role, permissions])
     };
   } catch (error: unknown) {
