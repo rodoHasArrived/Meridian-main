@@ -181,14 +181,26 @@ public sealed partial class BrokeragePortfolioSyncService
     // Validate the source again before the durable importer can advance its checkpoint.
     private sealed class ScopedActivityReader(IBrokerageActivitySync adapter, TimeProvider clock, Func<bool> current) : IBrokerageActivitySync
     {
+        private bool _asked;
+        private bool _answered;
+
         public string ProviderId => adapter.ProviderId;
+
+        /// <summary>
+        /// Whether an import failure came from this host's own retained files: anything before the broker
+        /// was asked, or a file error after it answered. A response the import rejects is the broker's.
+        /// </summary>
+        public bool IsLocalFault(Exception exception)
+            => !_asked || (_answered && exception is IOException or UnauthorizedAccessException);
 
         public async Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(string externalAccountId,
             DateTimeOffset? since = null, CancellationToken ct = default)
         {
             if (!current())
                 throw new InvalidOperationException("Brokerage runtime changed before the activity read.");
+            _asked = true;
             var response = await adapter.GetActivitySnapshotAsync(externalAccountId, since, ct).ConfigureAwait(false);
+            _answered = true;
             ct.ThrowIfCancellationRequested();
             if (!current())
                 throw new InvalidOperationException("Brokerage runtime changed during the activity read.");
