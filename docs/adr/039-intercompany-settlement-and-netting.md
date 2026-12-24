@@ -96,7 +96,9 @@ balances still need confirming. Netting several pairs inside a group is also don
 | Confirmation finding | `IntercompanyBalanceConfirmationService.SummaryAsync`, `IntercompanyConfirmationClosePolicyRules` |
 | Stores and migration | `src/Meridian.Storage/Ledger/*IntercompanySettlementStore*.cs`, `V_ledger_094__intercompany_settlement_instructions.sql` |
 | Routes | `src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs`, constants in `UiApiRoutes` |
-| Tests | `IntercompanySettlementRulesTests`, `IntercompanySettlementServiceTests`, `IntercompanySettlementDraftServiceTests`, `IntercompanySettlementStoreTests` (file and PostgreSQL) |
+| Browser | `accounting-screen.entity-settlements.tsx`, shown under reciprocal balance confirmation |
+| Desktop | `WorkstationIntercompanyAgreementApiClient.Settlements.cs`, `IntercompanyBalanceConfirmationWorkspace.Settlements.cs`, `IntercompanyBalanceConfirmationControl.xaml` |
+| Tests | `IntercompanySettlementRulesTests`, `IntercompanySettlementServiceTests`, `IntercompanySettlementDraftServiceTests`, `IntercompanySettlementStoreTests` (file and PostgreSQL), `accounting-screen.entity-settlements.test.tsx`, `IntercompanyBalanceConfirmationWorkspaceTests.Settlements`, `WorkstationIntercompanyAgreementApiClientTests.Settlements` |
 
 Routes:
 
@@ -107,6 +109,8 @@ Routes:
 
 ## Not in this slice
 
+- Netting screens. Netting permissions and runs are served over the routes above, and both workstations show the
+  instructions a run proposes; neither workstation proposes a permission or starts a run yet.
 - Cross-currency settlement and FX realisation.
 - Bank, treasury or payment-file integration, and matching the net transfers to cash movements.
 - Netting terms declared on the legal agreement. The reviewed netting permission is the opt-in.

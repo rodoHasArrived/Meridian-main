@@ -313,7 +313,12 @@ ADR-039 settles confirmed due-to/due-from balances and nets them across a group.
 Instructions, permissions and runs are retained append-only in ledger migration 094
 (`intercompany_settlement_records`), with a file store for local hosts.
 
-Not in this slice: cross-currency settlement, bank or treasury integration, and netting terms on the legal agreement.
+Both workstations propose, approve, reject and draft settlements beside reciprocal confirmation
+(`accounting-screen.entity-settlements.tsx`; desktop `IntercompanyBalanceConfirmationControl`). Netting permissions and
+runs are API-only in this slice.
+
+Not in this slice: cross-currency settlement, bank or treasury integration, netting screens, and netting terms on the
+legal agreement.
 
 ## Verification record (2026-11-14)
 
