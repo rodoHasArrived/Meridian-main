@@ -533,6 +533,15 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return rejected;
         }
 
+        if (string.IsNullOrWhiteSpace(authorization.AuthorizationId))
+        {
+            // The id is the only way to ask Plaid later whether the transfer exists, so never submit without it.
+            return Blocked(
+                "Plaid approved the transfer but returned no authorization id, so Meridian did not submit it. Nothing was sent.",
+                request,
+                environment);
+        }
+
         var submitting = Record(
             PlaidTransferStatusDto.Authorized,
             "Plaid transfer authorized; submitting /transfer/create.",

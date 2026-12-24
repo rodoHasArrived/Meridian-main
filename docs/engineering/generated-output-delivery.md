@@ -41,6 +41,15 @@ committed freshness. Run generation with exclusive access to the checkout: its w
 distinguish concurrent user edits from unauthorized generator writes. Review the resulting diff;
 CI outputs stay ignored. A second unchanged run should converge in one pass.
 
+`regen` repeats its steps until a pass changes nothing, so any changed output means a second pass. A
+step that declares its `inputs` in `build/scripts/run-maintained-generation.py` is skipped in that
+pass when nothing under them changed; declare them only when the set is known to be complete. The
+documentation profile runs neighbouring read-only checks at the same time, and the dashboard build
+keeps TypeScript's incremental state in `node_modules/.cache/meridian/`, which `npm ci` clears. The
+command prints the slowest steps, and `artifacts/maintained-generation/report.json` has the seconds
+for each. On a 4-core Linux container (2026-12-24) a two-pass run took about 2 min 15 s warm, down
+from about 8 minutes; the first run after `npm ci` adds about 80 s of type checking.
+
 Install local hooks with `bash scripts/dev/install-git-hooks.sh` to run the same fix after merges.
 The hook neither stages nor commits. Built-in binary merge attributes force conflicts on retained
 reviewed snapshots instead of silently combining generated text. Resolve authored conflicts, use

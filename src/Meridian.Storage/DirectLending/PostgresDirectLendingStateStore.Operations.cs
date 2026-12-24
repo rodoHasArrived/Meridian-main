@@ -345,6 +345,10 @@ public sealed partial class PostgresDirectLendingStateStore
                 new DateTimeOffset(reader.GetDateTime(13), TimeSpan.Zero)), ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Saves a journal draft, replacing an earlier draft with the same id. A journal that has left
+    /// draft is never rewritten: a slow or repeated delivery gets the retained journal back.
+    /// </summary>
     public async Task<JournalEntryDto> SaveJournalEntryAsync(JournalEntryDto entry, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -388,8 +392,10 @@ public sealed partial class PostgresDirectLendingStateStore
                     description = excluded.description,
                     recorded_at = excluded.recorded_at,
                     posted_at = excluded.posted_at,
-                    status = excluded.status;
+                    status = excluded.status
+                where journal_entry.status = @draft_status;
                 """;
+            insert.Parameters.AddWithValue("draft_status", JournalEntryStatus.Draft.ToString());
             insert.Parameters.AddWithValue("journal_entry_id", entry.JournalEntryId);
             insert.Parameters.AddWithValue("loan_id", (object?)entry.LoanId ?? DBNull.Value);
             insert.Parameters.AddWithValue("accounting_date", entry.AccountingDate);
@@ -401,7 +407,12 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("recorded_at", entry.RecordedAt.UtcDateTime);
             insert.Parameters.AddWithValue("posted_at", (object?)entry.PostedAt?.UtcDateTime ?? DBNull.Value);
             insert.Parameters.AddWithValue("status", entry.Status.ToString());
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            {
+                await transaction.RollbackAsync(ct).ConfigureAwait(false);
+                return await GetJournalEntryAsync(entry.JournalEntryId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Journal '{entry.JournalEntryId}' was removed while it was being saved.");
+            }
         }
 
         await using (var delete = connection.CreateCommand())

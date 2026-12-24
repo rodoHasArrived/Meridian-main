@@ -223,29 +223,54 @@ public sealed partial class PlaidWorkstationServiceTests
     }
 
     [Fact]
-    public async Task ResolveTransfer_RecordWithoutAClientDigest_StillAcceptsPlaidsNotFoundAnswer()
+    public async Task ResolveTransfer_RecordWithoutAClientDigest_IsNotReleasedByPlaidsNotFoundAnswer()
     {
         var (fixture, paymentId) = await AgedUncertainTransferAsync();
         var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
         await fixture.Repository.RecordTransferAsync(latest with { ClientIdDigest = null });
-        await SaveCredentialsAsync(fixture, "other-client-id", "other-secret");
 
-        (await Release(fixture, paymentId)())!.BlocksFurtherTransfers.Should().BeFalse();
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*which Plaid credentials sent it*stays blocked*dashboard of the account whose credentials sent it*Only if you are sure*approve a new payment*");
+
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.BlocksFurtherTransfers.Should().BeTrue();
+        // Finding the transfer needs no such proof, because it keeps the payment blocked.
+        fixture.Client.TransferForAuthorization = "transfer-7";
+        (await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId))!.TransferId.Should().Be("transfer-7");
     }
 
-    [Fact]
-    public async Task ResolveTransfer_WithoutAnAuthorizationId_RecordsThatPlaidWasNotAsked()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task ResolveTransfer_WithoutAnAuthorizationId_IsNeverReleased(string? authorizationId)
     {
         var (fixture, paymentId) = await AgedUncertainTransferAsync();
         var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
-        await fixture.Repository.RecordTransferAsync(latest with { AuthorizationId = null });
+        await fixture.Repository.RecordTransferAsync(latest with { AuthorizationId = authorizationId });
 
-        var resolved = await Release(fixture, paymentId)();
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*authorization id*stays blocked*approve a new payment*");
 
-        resolved!.BlocksFurtherTransfers.Should().BeFalse();
-        resolved.Resolution!.PlaidConfirmed.Should().BeFalse();
-        resolved.History[^1].Message.Should().Contain("Plaid was not asked");
         fixture.Client.TransferReads.Should().Be(0);
+        var view = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        (view!.State, view.BlocksFurtherTransfers).Should().Be((PlaidTransferStateDto.Uncertain, true));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(null)]
+    public async Task CreateTransfer_ApprovedWithoutAnAuthorizationId_IsNotSubmitted(string? authorizationId)
+    {
+        var fixture = await LinkedTransferFixtureAsync();
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        fixture.Client.AuthorizationId = authorizationId!;
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("no authorization id").And.Contain("Nothing was sent");
+        (fixture.Client.AuthorizeCalls, fixture.Client.CreateCalls).Should().Be((1, 0));
+        (await fixture.Repository.GetTransfersForPaymentAsync(paymentId)).Should().BeEmpty("no transfer was submitted");
     }
 
     [Fact]
@@ -313,7 +338,10 @@ public sealed partial class PlaidWorkstationServiceTests
     [InlineData(" PLAID-TEST-TENANT ", "plaid-test-company", true)]
     [InlineData("another-tenant", "plaid-test-company", false)]
     [InlineData("plaid-test-tenant", "another-company", false)]
-    public async Task TransferEndpoints_AnswerForAnotherTenantsPaymentAsIfItWereMissing(string tenantId, string companyId, bool visible)
+    [InlineData(null, null, false)]
+    [InlineData(null, "plaid-test-company", false)]
+    [InlineData("plaid-test-tenant", " ", false)]
+    public async Task TransferEndpoints_AnswerForAnotherTenantsPaymentAsIfItWereMissing(string? tenantId, string? companyId, bool visible)
     {
         var (fixture, paymentId) = await CreatedTransferAsync();
         var bound = (await fixture.Banking.GetPaymentAsync(paymentId))! with { TenantId = tenantId, CompanyId = companyId, LedgerBookId = Guid.NewGuid() };
@@ -349,6 +377,21 @@ public sealed partial class PlaidWorkstationServiceTests
         var read = () => service.GetTransferAsync(paymentId, fixture.EntityId);
 
         await read.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task UnboundPayment_IsAvailableOnlyToACallerWithoutATenantOrCompany()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        Task<PlaidTransferLifecycleDto?> Read(string? tenantId, string? companyId)
+            => fixture.Service.GetTransferAsync(paymentId, fixture.EntityId, new PlaidTransferCaller(tenantId, companyId));
+
+        (await Read(null, null)).Should().NotBeNull("a deployment without tenants works as before");
+        (await Read(" ", "")).Should().NotBeNull();
+        var withTenant = () => Read("tenant-a", null);
+        var withCompany = () => Read(null, "company-a");
+        await withTenant.Should().ThrowAsync<KeyNotFoundException>();
+        await withCompany.Should().ThrowAsync<KeyNotFoundException>();
     }
 
     [Fact]
@@ -402,7 +445,7 @@ public sealed partial class PlaidWorkstationServiceTests
         // A write-ahead record with no outcome may still be in flight, then becomes resolvable.
         var inFlight = await ApprovedPaymentAsync(fixture);
         var submitting = new PlaidTransferResult(PlaidTransferStatusDto.Authorized, "submitting", "auth-2",
-            PendingPaymentId: inFlight, CreatedAt: DateTimeOffset.UtcNow);
+            PendingPaymentId: inFlight, CreatedAt: DateTimeOffset.UtcNow, ClientIdDigest: Sha256Digest.ComputeUtf8("client-id"));
         await fixture.Repository.RecordTransferAsync(submitting);
         var early = () => fixture.Service.ResolveTransferAsync(inFlight, fixture.EntityId, valid);
         await early.Should().ThrowAsync<InvalidOperationException>().WithMessage("*in flight*");
@@ -433,13 +476,16 @@ public sealed partial class PlaidWorkstationServiceTests
         using var forged = new StringContent(
             """{"outcome":"ConfirmedCreated","reason":"found it","transferId":"transfer-1","resolvedBy":"forged"}""", Encoding.UTF8, "application/json");
 
-        await using (var anonymous = await CreateEndpointAppAsync(fixture, includeActor: false))
+        var bound = (await fixture.Banking.GetPaymentAsync(paymentId))! with
+        { TenantId = "plaid-test-tenant", CompanyId = "plaid-test-company", LedgerBookId = Guid.NewGuid() };
+        var service = ServiceWithPayment(fixture, bound);
+        await using (var anonymous = await CreateEndpointAppAsync(fixture, includeActor: false, transferService: service))
         {
             (await anonymous.GetTestClient().GetAsync(Url(UiApiRoutes.PlaidTransfer, fixture.EntityId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await anonymous.GetTestClient().PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        await using var app = await CreateEndpointAppAsync(fixture, includeActor: true);
+        await using var app = await CreateEndpointAppAsync(fixture, includeActor: true, transferService: service);
         var client = app.GetTestClient();
         (await client.GetAsync(Url(UiApiRoutes.PlaidTransfer, Guid.NewGuid()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.BadGateway, "Plaid was asked and did not find the transfer");

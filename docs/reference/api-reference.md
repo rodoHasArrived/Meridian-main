@@ -1083,7 +1083,8 @@ recording require `ManageDirectLending`. Malformed request bodies return `400`.
 ### Bank transfers (`/api/plaid/transfers/*`)
 
 Every route requires `ManageDirectLending`. The three payment routes take a required `entityId`
-query parameter and return `404` for a payment of another entity. None of them submits a transfer.
+query parameter and return `404` for a payment of another entity. All four return `404` for a payment
+that does not record the caller's tenant and company. The payment routes never submit a transfer.
 See [Plaid Provider Operations](../operators/plaid-provider-operations.md#following-a-transfer).
 
 | Method | Route | Description |
@@ -2441,10 +2442,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L803](../../src/Meridian/UiServer.cs#L803) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L816](../../src/Meridian/UiServer.cs#L816) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L850](../../src/Meridian/UiServer.cs#L850) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L904](../../src/Meridian/UiServer.cs#L904) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L925](../../src/Meridian/UiServer.cs#L925) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L805](../../src/Meridian/UiServer.cs#L805) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L818](../../src/Meridian/UiServer.cs#L818) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L852](../../src/Meridian/UiServer.cs#L852) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L906](../../src/Meridian/UiServer.cs#L906) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L927](../../src/Meridian/UiServer.cs#L927) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

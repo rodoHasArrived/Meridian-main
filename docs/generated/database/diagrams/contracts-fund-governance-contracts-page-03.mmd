@@ -1,5 +1,93 @@
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementCommandResultDto["IntercompanyAgreementCommandResultDto"] {
+        +IntercompanyAgreementDetailDto Detail
+        +IntercompanyAgreementCommandReceiptDto Receipt
+        +bool Replayed
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementConflictException["IntercompanyAgreementConflictException"] {
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto["IntercompanyAgreementDetailDto"] {
+        +long AggregateVersion
+        +Guid AgreementId
+        +IntercompanyAgreementTypeDto AgreementType
+        +IntercompanyAgreementRevisionDto? ApplicableRevision
+        +DateOnly AsOf
+        +IntercompanyAgreementCapabilitiesDto Capabilities
+        +string Code
+        +string Currency
+        +IntercompanyAgreementStatusDto EffectiveStatus
+        +IReadOnlyList~IntercompanyAgreementAuditDto~ History
+        +int? LatestApprovedVersion
+        +IReadOnlyList~string~? MigrationWarnings
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto["IntercompanyAgreementDraftDto"] {
+        +IntercompanyAgreementActionDto Action
+        +IntercompanyAgreementTypeDto AgreementType
+        +string Code
+        +string Currency
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~IntercompanyAgreementEvidenceDto~? Evidence
+        +string Name
+        +Guid PartyOneId
+        +string PartyOneRole
+        +Guid PartyTwoId
+        +string PartyTwoRole
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementEvidenceDto["IntercompanyAgreementEvidenceDto"] {
+        +string? ArtifactId
+        +string? ContentHash
+        +string Reference
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementForbiddenException["IntercompanyAgreementForbiddenException"] {
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementJournalLineDto["IntercompanyAgreementJournalLineDto"] {
+        +DateOnly AccountingDate
+        +string AccountName
+        +Guid? CounterpartyId
+        +string CoverageState
+        +string Credit
+        +string Debit
+        +string Description
+        +string FunctionalCurrency
+        +Guid? IntercompanyAgreementId
+        +int? IntercompanyAgreementVersion
+        +Guid JournalEntryId
+        +Guid LineId
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementJournalLinesDto["IntercompanyAgreementJournalLinesDto"] {
+        +Guid AgreementId
+        +DateOnly AsOf
+        +string CoverageState
+        +Guid LedgerBookId
+        +IReadOnlyList~IntercompanyAgreementJournalLineDto~ Lines
+        +string? NextCursor
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementListDto["IntercompanyAgreementListDto"] {
+        +bool CanCreate
+        +IReadOnlyList~IntercompanyAgreementDetailDto~ Items
+        +string? NextCursor
+        +bool ReferencePostingSupported
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementNotFoundException["IntercompanyAgreementNotFoundException"] {
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementProposalDto["IntercompanyAgreementProposalDto"] {
+        +IntercompanyAgreementActionDto Action
+        +IReadOnlyList~string~ Authors
+        +int? BaseAgreementVersion
+        +DateTimeOffset CreatedAtUtc
+        +IntercompanyAgreementDraftDto Draft
+        +IntercompanyExternalReviewAttestationDto? ExternalReview
+        +Guid ProposalId
+        +string? Rationale
+        +IntercompanyAgreementProposalStateDto State
+        +DateTimeOffset? SubmittedAtUtc
+        +string? SubmittedHash
+        +string? Submitter
+    }
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementProposalStateDto["IntercompanyAgreementProposalStateDto"] {
+    }
     class Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto["IntercompanyAgreementQueryDto"] {
         +IntercompanyAgreementTypeDto? AgreementType
         +DateOnly? AsOf
@@ -356,6 +444,12 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_LegalEntityTypeDto["LegalEntityTypeDto"] {
     }
+    class Meridian_Contracts_FundStructure_LinkFundStructureEntityToMasterRequestDto["LinkFundStructureEntityToMasterRequestDto"] {
+        +string EvidenceReference
+        +long ExpectedVersion
+        +Guid? MasterEntityId
+        +string Reason
+    }
     class Meridian_Contracts_FundStructure_LinkFundStructureNodesRequest["LinkFundStructureNodesRequest"] {
         +Guid ChildNodeId
         +string CreatedBy
@@ -454,130 +548,30 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto["OwnershipRelationshipTypeDto"] {
     }
-    class Meridian_Contracts_FundStructure_PositionReconciliationBreakDto["PositionReconciliationBreakDto"] {
-        +Guid AccountId
-        +decimal ActualQuantity
-        +DateOnly AsOfDate
-        +Guid BreakId
-        +decimal ExpectedQuantity
-        +decimal QuantityVariance
-        +string Reason
-        +string Symbol
-    }
-    class Meridian_Contracts_FundStructure_ProposeIntercompanyRateFixingRequest["ProposeIntercompanyRateFixingRequest"] {
-        +long ExpectedVersion
-        +DateOnly FixingDate
-        +string IndexReference
-        +string Justification
-        +decimal RateFraction
-        +Guid RequestId
-        +string SourceReference
-    }
-    class Meridian_Contracts_FundStructure_ReconcileAccountRequest["ReconcileAccountRequest"] {
-        +Guid AccountId
-        +DateOnly AsOfDate
-        +string RequestedBy
-    }
-    class Meridian_Contracts_FundStructure_RecordAccountBalanceSnapshotRequest["RecordAccountBalanceSnapshotRequest"] {
-        +Guid AccountId
-        +decimal? AccruedInterest
-        +DateOnly AsOfDate
-        +decimal CashBalance
-        +string Currency
-        +string? ExternalReference
-        +DateTimeOffset? FetchedAt
-        +bool IsBackfill
-        +decimal? PendingSettlement
-        +DateTimeOffset? ProviderBalanceAt
-        +decimal? RealizedPnl
-        +string? RecordedBy
-    }
-    class Meridian_Contracts_FundStructure_RecordAccountSyncHistoryRequest["RecordAccountSyncHistoryRequest"] {
-        +Guid AccountId
-        +DateTimeOffset? AttemptedAt
-        +string Capability
-        +DateTimeOffset? CompletedAt
-        +string? CorrelationId
-        +string? ExternalAccountId
-        +AccountSyncFailureKindDto FailureKind
-        +string? FailureMessage
-        +DateTimeOffset? FreshUntil
-        +string? ProjectionEvidencePath
-        +string? ProviderId
-        +AccountProviderLinkStatusDto ProviderLinkStatus
-    }
-    class Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest["RecordMarginSnapshotRequest"] {
-        +Guid AccountId
-        +string? AgreementEvidencePath
-        +bool ApprovedForLiveMargin
-        +decimal? BuyingPower
-        +decimal? CollateralValue
-        +int ConcentrationLimitBreachCount
-        +string? CorrelationId
-        +decimal? CreditBalance
-        +string Currency
-        +decimal? DebitBalance
-        +DateTimeOffset EffectiveAt
-        +decimal? ExcessLiquidity
-    }
-    class Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest["ReplaceOwnershipLinkRequest"] {
-        +Guid ChildNodeId
-        +DateTimeOffset EffectiveFrom
-        +bool IsPrimary
-        +string? Notes
-        +Guid OwnershipLinkId
-        +decimal? OwnershipPercent
-        +Guid ParentNodeId
-        +OwnershipRelationshipTypeDto RelationshipType
-        +string ReplacedBy
-        +DateTimeOffset? ReplacedEffectiveTo
-        +Guid ReplacementOwnershipLinkId
-    }
-    class Meridian_Contracts_FundStructure_ResolvedIntercompanyAccountingArrangementDto["ResolvedIntercompanyAccountingArrangementDto"] {
-        +IntercompanyAccountingArrangementDto Arrangement
-        +IntercompanyAgreementRevisionDto LegalRevision
-    }
-    class Meridian_Contracts_FundStructure_ReviseIntercompanyAccountingArrangementRequest["ReviseIntercompanyAccountingArrangementRequest"] {
-        +string ArrangementReference
-        +int CanonicalAgreementVersion
-        +string CanonicalPayloadHash
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +long ExpectedVersion
-        +IReadOnlyList~IntercompanyPartyMappingDto~ PartyMappings
-        +string Reason
-        +Guid RequestId
-        +IntercompanyAccountingTemplateKindDto TemplateKind
-    }
-    class Meridian_Contracts_FundStructure_SecurityMasterAccessSummaryDto["SecurityMasterAccessSummaryDto"] {
-        +string AvailabilityDescription
-        +bool EconomicDefinitionsAccessible
-        +bool InstrumentDefinitionsAccessible
-        +bool IsAvailable
-        +bool TradingParametersAccessible
-    }
-    class Meridian_Contracts_FundStructure_SleeveCapitalBudget["SleeveCapitalBudget"] {
-        +decimal BudgetAmount
-        +string SleeveId
-    }
-    class Meridian_Contracts_FundStructure_SleeveCapitalPlanDiagnostic["SleeveCapitalPlanDiagnostic"] {
-        +string Code
-        +string Message
-    }
-    class Meridian_Contracts_FundStructure_SleeveCapitalPosition["SleeveCapitalPosition"] {
-        +decimal Budget
-        +decimal OpeningBudget
-        +decimal Reserved
-        +string SleeveId
-        +decimal TransfersIn
-        +decimal TransfersOut
-        +decimal Unreserved
-        +decimal? Utilization
-    }
+    Meridian_Contracts_FundStructure_IntercompanyAgreementCommandResultDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementConflictException --> Meridian_Contracts_FundStructure_IntercompanyAgreementValidationException
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementProposalDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementStatusDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTypeDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementEvidenceDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTermsDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTypeDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementForbiddenException --> Meridian_Contracts_FundStructure_IntercompanyAgreementValidationException
+    Meridian_Contracts_FundStructure_IntercompanyAgreementJournalLinesDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementJournalLineDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementListDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementDetailDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementNotFoundException --> Meridian_Contracts_FundStructure_IntercompanyAgreementValidationException
+    Meridian_Contracts_FundStructure_IntercompanyAgreementProposalDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementProposalDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementProposalStateDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementProposalDto --> Meridian_Contracts_FundStructure_IntercompanyExternalReviewAttestationDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementStatusDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTypeDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementReviewPayloadDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementDraftDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto --> Meridian_Contracts_FundStructure_IntercompanyExternalReviewAttestationDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementTermsDto --> Meridian_Contracts_FundStructure_IntercompanyStructuredTermsDto
+    Meridian_Contracts_FundStructure_IntercompanyExternalReviewAttestationDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementEvidenceDto
+    Meridian_Contracts_FundStructure_IntercompanyExternalReviewDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementEvidenceDto
     Meridian_Contracts_FundStructure_IntercompanyFeeAccrualPreviewDto --> Meridian_Contracts_FundStructure_IntercompanyFeeAccrualSliceDto
     Meridian_Contracts_FundStructure_IntercompanyFeeAccrualSliceDto --> Meridian_Contracts_FundStructure_IntercompanyFixedFeeBasisDto
     Meridian_Contracts_FundStructure_IntercompanyRateFixingDto --> Meridian_Contracts_FundStructure_IntercompanyRateFixingEventDto
@@ -618,9 +612,3 @@ classDiagram
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_OwnershipLinkDto
     Meridian_Contracts_FundStructure_OwnershipGraphValidationResultDto --> Meridian_Contracts_FundStructure_OwnershipGraphValidationIssueDto
     Meridian_Contracts_FundStructure_OwnershipLinkDto --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
-    Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest --> Meridian_Contracts_FundStructure_MarginCallStatusDto
-    Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest --> Meridian_Contracts_FundStructure_MarginModelTypeDto
-    Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest --> Meridian_Contracts_FundStructure_MarginRequirementDto
-    Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
-    Meridian_Contracts_FundStructure_ResolvedIntercompanyAccountingArrangementDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto
-    Meridian_Contracts_FundStructure_ReviseIntercompanyAccountingArrangementRequest --> Meridian_Contracts_FundStructure_IntercompanyPartyMappingDto

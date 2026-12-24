@@ -1225,6 +1225,7 @@ public sealed partial class PlaidWorkstationServiceTests
 
         public PlaidTransferAuthorizationContext? LastAuthorizationContext { get; private set; }
         public Exception? CreateTransferException { get; set; }
+        public string AuthorizationId { get; set; } = "auth-1";
 
         public int TransferReads { get; private set; }
         public string TransferStatus { get; set; } = "pending";
@@ -1261,7 +1262,7 @@ public sealed partial class PlaidWorkstationServiceTests
         {
             AuthorizeCalls++;
             LastAuthorizationContext = context;
-            return Task.FromResult(("auth-1", true, (string?)null));
+            return Task.FromResult((AuthorizationId, true, (string?)null));
         }
 
         public Task<(string TransferId, string Status)> CreateTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, string authorizationId, CancellationToken ct = default)

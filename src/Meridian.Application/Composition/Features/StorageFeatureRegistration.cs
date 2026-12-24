@@ -673,6 +673,12 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<ISecurityMasterHeldAmendmentStore, InMemorySecurityMasterHeldAmendmentStore>();
         services.TryAddSingleton<ISecurityMasterRedirectStore, InMemorySecurityMasterRedirectStore>();
         services.TryAddSingleton<Meridian.Contracts.EntityMaster.IEntityMasterStore, Meridian.Storage.EntityMaster.InMemoryEntityMasterStore>();
+        // ADR-033 stage 1: OTC counterparties link to the entity master by LEI, and exposure groups by ultimate parent.
+        services.TryAddSingleton<Meridian.Application.EntityMaster.OtcCounterpartyEntityLinker>();
+        services.TryAddSingleton(sp => new Meridian.Application.EntityMaster.CounterpartyConcentrationService(
+            sp.GetService<IOtcContractStore>(),
+            sp.GetService<IOtcCollateralStore>(),
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>()));
         services.TryAddSingleton<ISecurityMasterExceptionCaseStore, InMemorySecurityMasterExceptionCaseStore>();
         services.TryAddSingleton<SecurityMasterExceptionCaseSync>();
         services.TryAddSingleton<ISecurityFactorObservationStore, InMemorySecurityFactorObservationStore>();

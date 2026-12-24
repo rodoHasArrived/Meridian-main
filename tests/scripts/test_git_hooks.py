@@ -42,7 +42,9 @@ class GitHooksTests(unittest.TestCase):
             "bash", "git", "dirname", "mkdir", "mktemp", "rm", "chmod",
             "cp", "cat", "sed", "sort", "find", "awk", "tr", "uname", "make",
         ):
-            executable = shutil.which(command)
+            # `rm` on PATH can be a wrapper that searches PATH for the real one (agent containers install
+            # such a guard). Linked alone into this directory it finds none, so link the system tool.
+            executable = (command == "rm" and shutil.which(command, path=os.defpath)) or shutil.which(command)
             if executable:
                 (self.bin / command).symlink_to(executable)
         self.snapshots = self.base / "temporary snapshots"

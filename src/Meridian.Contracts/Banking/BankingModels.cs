@@ -60,6 +60,7 @@ public sealed record InitiatePaymentRequest(
     /// Caller-chosen key for this one request, unique within the entity. Repeating the request with
     /// the same key returns the payment it created, whatever has been decided since; the same key
     /// with other details is refused. Without a key every request creates a payment.
+    /// Use a random value such as a UUID: every caller for the entity shares the same keys.
     /// </summary>
     string? RequestKey = null)
 {
