@@ -141,6 +141,29 @@ public sealed partial class BankJournalDraftTests
             .Should().Contain(issue => issue.Code == "manual-je.bank-payable-entity");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PaymentDraft_ThatCanNoLongerSettleItsAccrual_CanBeRejectedWhereItStands(bool approved, bool entityChanged)
+    {
+        var s = await StartPaymentAsync();
+        var entity = Guid.NewGuid();
+        s.H.Entities[s.H.Bank.AccountId] = entity;
+        Accrue(s, 100m, entity: entity);
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope,
+            await PaymentRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
+        if (approved)
+            draft = await s.ApproveAsync(await s.SubmitAsync(draft, "preparer"));
+        if (entityChanged)
+            s.H.Entities[s.H.Bank.AccountId] = Guid.NewGuid();
+        else
+            Accrue(s, -61m);
+
+        (await s.RejectAsStandsAsync(draft)).Status.Should().Be(ManualJournalEntryStatusDto.Rejected);
+    }
+
     [Fact]
     public async Task Payment_LinkedToTheWrongAccrual_IsLinkedAgainOnlyAfterThatJournalIsRejected()
     {

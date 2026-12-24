@@ -14,6 +14,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
 {
     private const string BankMovementDuplicate = "manual-je.bank-movement-duplicate";
     private const string CapitalAuthorityRequired = "manual-je.capital-authority-required";
+    private const string PayableChanged = "manual-je.bank-payable-changed";
+    private const string PayableEntity = "manual-je.bank-payable-entity";
     private const string StatementLineTag = "bankMovement.statementLineId";
     private readonly Lazy<IAccountQueryService?> _accountQueries;
 
@@ -64,13 +66,13 @@ public sealed partial class ManualJournalEntryWorkbenchService
         var open = PayableSettlements.FindOpen(posted).SingleOrDefault(row => row.JournalEntryId == payable.AccrualJournalEntryId && row.Account.Name == accountName &&
                 row.Account.FinancialAccountId == payable.FinancialAccountId);
         if (open is null || open.OpenAmount < -signed)
-            issues.Add(Issue("manual-je.bank-payable-changed", AccountingConfigurationValidationSeverityDto.Critical,
+            issues.Add(Issue(PayableChanged, AccountingConfigurationValidationSeverityDto.Critical,
                 $"Accrual {payable.AccrualJournalEntryId:D} has {open?.OpenAmount ?? 0m:0.##########} left to pay, which does not cover this payment.",
                 "bankMovement", "Review the accrual and its other payments, or reject this draft and review the case."));
         else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.SharesEntity(open,
                      BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
                      (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
-            issues.Add(Issue("manual-je.bank-payable-entity", AccountingConfigurationValidationSeverityDto.Critical,
+            issues.Add(Issue(PayableEntity, AccountingConfigurationValidationSeverityDto.Critical,
                 $"Accrual {payable.AccrualJournalEntryId:D} and the bank account that paid it could not be confirmed as the same legal entity.",
                 "bankMovement", "Check the legal entity of the bank account and the accrual, or reject this draft and record the payment by hand."));
     }
@@ -190,7 +192,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private static ManualJournalEntryDraftDto RequireRejectable(ManualJournalEntryDraftDto draft) =>
         draft.Status is ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix
             or ManualJournalEntryStatusDto.Approved &&
-        draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired)
+        draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired
+            or PayableChanged or PayableEntity)
             ? draft
             : RequireStatus(draft, ManualJournalEntryStatusDto.Submitted, JournalEntryLifecycleActionDto.Reject);
 

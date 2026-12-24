@@ -479,7 +479,8 @@ hand, reduces the oldest accrual on that account first. A hand entry often leave
 the fund off the payable account. It then counts against any accrual with the
 same account name. Posting checks the unpaid
 amount again and refuses to pay more than is owed. If a draft can no longer be
-posted for that reason, reject it and review the case.
+posted for that reason, another person can reject it as it stands, and you can
+choose again.
 
 If a posted cash payment of the same amount names no accrual and is dated within
 25 days of the bank booking date, the case is blocked because it may be the same
