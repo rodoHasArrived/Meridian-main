@@ -217,6 +217,9 @@ export type ProviderCapabilityEntitlement =
   | "ReportedMixed"
   | "Reported"
   | "ReportedForSome"
+  | "VendorAnswered"
+  | "VendorRefused"
+  | "VendorRefusedSome"
   | "NotOffered";
 
 export interface ProviderConnectionCapabilityEntitlement {

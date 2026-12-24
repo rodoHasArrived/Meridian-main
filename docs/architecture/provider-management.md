@@ -1102,6 +1102,10 @@ export TIINGO__TOKEN=your-token
   entitlement report is their only consumer.
   Each reported figure belongs to one kind: `MarginAndFinancing` is the loan amount alone. No adapter
   declares `FinancingTerms` until one reads a limit, rate or maturity.
+- `ProviderHistoricalAccessLog` keeps the vendor's last answer and last refusal (401, 402, 403, or a refusal
+  in the response body) per connection and kind of historical request, in memory. `BaseHistoricalDataProvider` writes it; the
+  entitlement report reads it. It changes no retry, failover or health status. A provider that can refuse
+  inside a success response overrides `RefusesInResponseBody` and calls `RecordHistoricalAccess` itself.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside
