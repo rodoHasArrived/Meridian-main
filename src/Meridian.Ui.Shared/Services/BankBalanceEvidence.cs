@@ -23,17 +23,18 @@ public static class BankBalanceEvidence
         DateOnly reviewDate)
     {
         var observation = snapshot is not null && snapshot.AccountId == account.AccountId && snapshot.AsOfDate <= reviewDate
-            // The balance's age and the statement it is compared with follow the bank's own date.
-            ? new BankBalanceObservationDto(snapshot.CashBalance, snapshot.Currency, AccountBalanceDating.BalanceDate(snapshot),
+            ? new BankBalanceObservationDto(snapshot.CashBalance, snapshot.Currency, snapshot.AsOfDate,
                 snapshot.Source, snapshot.SnapshotId, snapshot.RecordedAt, snapshot.ProviderBalanceAt, snapshot.FetchedAt)
             : null;
         // Without the institution's own time, the snapshot date is only the day Meridian read it.
         var ageUnknown = observation is { Source: ValidatedPlaidSource or ValidatedPlaidTestSource, ProviderBalanceAt: null };
+        // The bank's own date says how old the balance is. It does not move the balance to another day.
+        var bankDate = observation?.ProviderBalanceAt is { } balanceAt ? DateOnly.FromDateTime(balanceAt.UtcDateTime) : (DateOnly?)null;
         var observationStatus = observation switch
         {
             null => "Missing",
             { Source: "PlaidCachedBalance" } => "Stale",
-            _ when observation.Date < reviewDate => "Stale",
+            _ when observation.Date < reviewDate || bankDate < reviewDate => "Stale",
             _ => ageUnknown ? "Age unknown" : "Current"
         };
 
@@ -56,6 +57,8 @@ public static class BankBalanceEvidence
             (var observed, var close) when observed.Date != close.Date => "Evidence dates differ",
             ({ Source: not ValidatedPlaidSource }, _) => "A validated current provider balance is required",
             _ when ageUnknown => "Compared on the date Meridian read the balance · the bank did not say when it was last updated",
+            (var observed, _) when bankDate < observed.Date =>
+                $"Compared on the date Meridian read the balance · the bank last updated it on {bankDate:yyyy-MM-dd}",
             _ => "Same-date comparison · the observation may be intraday"
         };
         // Only a known independent, uncached source can be compared with a complete statement.

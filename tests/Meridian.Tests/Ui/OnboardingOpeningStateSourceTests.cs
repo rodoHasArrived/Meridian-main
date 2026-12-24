@@ -120,7 +120,7 @@ public sealed class OnboardingOpeningStateSourceTests
     }
 
     [Fact]
-    public async Task Capture_BalanceTheBankDatedEarlier_IsNotTheOpeningBalance()
+    public async Task Capture_BalanceReadOnTheOpeningDateButDatedEarlierByTheBank_IsTheOpeningBalance()
     {
         using var fixture = new Fixture();
         var workspace = await fixture.CreateWorkspaceAsync();
@@ -129,8 +129,8 @@ public sealed class OnboardingOpeningStateSourceTests
 
         var capture = await fixture.Source.CaptureOpeningAsync(workspace);
 
-        capture.MissingSources.Should().ContainSingle().Which.SourceKind.Should().Be("MeridianOpeningState");
-        capture.Observations.Should().BeEmpty();
+        capture.MissingSources.Should().BeEmpty();
+        capture.Observations.Should().ContainSingle(row => row.Kind == "Balance");
     }
 
     [Fact]

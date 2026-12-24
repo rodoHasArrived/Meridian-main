@@ -576,7 +576,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             var stored = RequireAccountLocked(request.AccountId);
 
             snapshots = stored.Snapshots
-                .Where(s => s.AsOfDate == request.AsOfDate && AccountBalanceDating.IsBalanceOfFiledDate(s))
+                .Where(s => s.AsOfDate == request.AsOfDate)
                 .ToList();
             snapshot = snapshots
                 .OrderByDescending(s => s.RecordedAt)

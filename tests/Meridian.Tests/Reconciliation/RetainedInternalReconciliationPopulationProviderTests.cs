@@ -374,28 +374,31 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
             "the balance at or before the statement period end is used, never one recorded after the period closes");
     }
 
-    [Fact]
-    public async Task GetPopulationsAsync_BalanceTheBankDatedEarlier_DoesNotReplaceThePeriodEndBalance()
+    [Theory]
+    [InlineData(30, 31)]
+    [InlineData(24, 25)]
+    [InlineData(31, 31)]
+    public async Task GetPopulationsAsync_NewerReadTheBankDatedEarlier_IsThePeriodEndBalance(int firstRead, int secondRead)
     {
-        var periodEnd = new DateOnly(2026, 5, 31);
         var accounts = Substitute.For<IAccountQueryService>();
         accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Account("FUND-1", "run-1"));
-        var filedLater = Balance(periodEnd, 80m);
+        var newer = Balance(new DateOnly(2026, 5, secondRead), 80m);
         accounts.GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .Returns(new List<AccountBalanceSnapshotDto>
             {
-                filedLater with
+                Balance(new DateOnly(2026, 5, firstRead), 100m),
+                newer with
                 {
-                    RecordedAt = filedLater.RecordedAt.AddDays(1),
-                    ProviderBalanceAt = new DateTimeOffset(2026, 5, 30, 21, 0, 0, TimeSpan.Zero)
-                },
-                Balance(periodEnd, 100m)
+                    RecordedAt = newer.RecordedAt.AddDays(1),
+                    ProviderBalanceAt = new DateTimeOffset(2026, 5, firstRead - 1, 21, 0, 0, TimeSpan.Zero)
+                }
             });
 
         var result = await new RetainedInternalReconciliationPopulationProvider(accounts)
             .GetPopulationsAsync(Context(AccountId.ToString("D")));
 
-        result.CashBalances.Should().ContainSingle().Which.Balance.Should().Be(100m);
+        var cash = result.CashBalances.Should().ContainSingle().Subject;
+        (cash.Balance, cash.AsOfDate).Should().Be((80m, new DateOnly(2026, 5, secondRead)));
     }
 
     [Fact]

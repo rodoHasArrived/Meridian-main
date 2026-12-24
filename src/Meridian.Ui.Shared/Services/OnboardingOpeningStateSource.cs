@@ -4,7 +4,6 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Onboarding;
 using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.PortfolioRecords.Accounts;
-using Meridian.PortfolioRecords.FundAccounts;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -35,7 +34,7 @@ public sealed class OnboardingOpeningStateSource(
             ct.ThrowIfCancellationRequested();
             var accountId = Guid.Parse(selected);
             var balance = (await accounts.GetBalanceTimelineAsync(accountId, asOf, asOf, ct).ConfigureAwait(false))
-                .Where(item => item.AccountId == accountId && item.AsOfDate == asOf && AccountBalanceDating.IsBalanceOfFiledDate(item))
+                .Where(item => item.AccountId == accountId && item.AsOfDate == asOf)
                 .OrderBy(item => item.RecordedAt).ThenBy(item => item.SnapshotId).LastOrDefault();
             var positions = (await accounts.GetCustodianPositionsAsync(accountId, asOf, ct).ConfigureAwait(false))
                 .Where(item => item.AccountId == accountId && item.AsOfDate == asOf)

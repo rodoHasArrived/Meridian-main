@@ -106,13 +106,15 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   matches the active Meridian bank account. The amount must fit the fund-account store without
   rounding. A reported zero or negative amount is retained. Available funds, credit and loan
   balances, and investment account value carry different meanings and do not enter bank cash history
-  through this flow. When the bank supplies the time it last updated the balance, the snapshot uses
-  the UTC date of that time. Many banks do not supply it. The snapshot then uses the UTC date of the
-  read, and its age stays unknown. The read time is kept separately in both cases. A new read is never
-  filed before a balance already stored for the account up to the day of the read: when the bank dates
-  it earlier, the snapshot is filed on the date of the latest stored one, so the newer read is the one
-  shown as latest. The bank's own time is still kept and shown as the bank gave it. Neither date
-  establishes a statement closing date or spendable liquidity.
+  through this flow. The snapshot uses the UTC date of the provider read, so a newer read
+  always counts as later than an older one. For example, 100 is read on 24 December, and 80 is read on 25 December but the
+  bank dates it 23 December: the latest balance is 80, for 25 December. Meridian keeps the read time
+  and, when the bank supplies it, the time the bank last updated the balance. Many banks do not supply
+  it, and the balance's age is then unknown. The snapshot does not establish a statement closing date
+  or spendable liquidity.
+- Reading the same balance again on the same UTC day adds no second snapshot. It is the same when the
+  amount, the bank's own update time, and the kind of read match the last snapshot of that day. The
+  first snapshot and its read time stay, and the sync still reports the balance as recorded.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
   modified booked transactions replace the matching feed observation. Removed transactions retract
@@ -158,15 +160,17 @@ entitlements remain unverified by these tests. [Plaid account balance schema](ht
 
 The review shows the retained amount, source, observation date, snapshot reference, and recording
 time. It also shows the selected statement's closing amount, currency, header date, batch, and
-revision when retained. A prior UTC date or a cached Plaid balance is stale. A Plaid balance dated
-today is `Current` only when the bank supplied its own update time; otherwise it is `Age unknown`,
+revision when retained. A prior UTC date or a cached Plaid balance is stale. A balance read today is
+also stale when the bank last updated it on an earlier UTC date. A Plaid balance read today is
+`Current` only when the bank supplied an update time of today; otherwise it is `Age unknown`,
 because the read time says nothing about when the bank last updated the figure. Balances retained
-before this time was kept also have an unknown age. The review dates a balance by the bank's own time
-when there is one, even if the snapshot is filed on a later date. Account and statement reconciliation
-and onboarding opening balances likewise do not use such a balance for the later date. When the same date
+before this time was kept also have an unknown age. The bank's own time affects only this status and
+the wording. The review, account and statement reconciliation, and onboarding opening balances all use
+a balance for the date it was read. When the same date
 and currency can be established, Meridian subtracts the final statement closing balance from a
 validated, uncached production Plaid deposit balance. The provider observation can be intraday.
-When the bank did not supply its update time, the comparison uses the read date and says so.
+When the bank did not supply its update time, or last updated the balance on an earlier date, the
+comparison still uses the read date and says so.
 Earlier running balances, legacy observations, manually entered snapshots, test-environment Plaid
 balances, and competing statements can leave the difference unavailable. The review is read-only
 and leaves reconciliation runs intact.
