@@ -38,7 +38,9 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         var dryRun = await _service.DryRunCreateAsync(request, ct).ConfigureAwait(false);
         if (dryRun.Refusal is not null)
         {
-            return RefusalIssues(dryRun.Refusal, request.AssetClass);
+            return dryRun.RefusalCode is { } code
+                ? [Issue(code, dryRun.Refusal, request.AssetClass, dryRun.RefusedFields)]
+                : RefusalIssues(dryRun.Refusal, request.AssetClass);
         }
 
         if (_validation is null || dryRun.Projection is null)
@@ -63,9 +65,11 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         return matches.Select(match => Issue(match.Groups["code"].Value, match.Groups["message"].Value.Trim().TrimEnd(';').Trim(), assetClass)).ToArray();
     }
 
-    private static SecurityValidationIssueDto Issue(string code, string message, string? assetClass)
+    /// <summary>Uses the fields a refusal names itself; otherwise finds declared term names in its text.</summary>
+    private static SecurityValidationIssueDto Issue(string code, string message, string? assetClass, IReadOnlyList<string>? refusedFields = null)
         => new(SecurityValidationSeverityDto.Error, code, "Create refused", message,
-            SecurityCreationRefusedException.FieldsNamedIn(message, assetClass), "Correct the named value and try again.", []);
+            refusedFields is { Count: > 0 } ? refusedFields : SecurityCreationRefusedException.FieldsNamedIn(message, assetClass),
+            "Correct the named value and try again.", []);
 
     [GeneratedRegex(@"\[(?<code>[^\]\s]+)\]\s*(?<message>[^\[]*)", RegexOptions.CultureInvariant)]
     private static partial Regex CodedPart();

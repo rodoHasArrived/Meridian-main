@@ -122,6 +122,8 @@ public sealed partial class SecurityMasterViewModel
         }
 
         var summary = $"Imported {result.Imported} securities, skipped {result.Skipped}, failed {result.Failed}.";
+        if (result.AmendmentsRequired > 0)
+            summary += $" {result.AmendmentsRequired} skipped rows differ from the mastered security and need an amendment.";
         summary += $" Conflicts attributed to import: {result.ConflictsDetected?.ToString() ?? "unknown"}.";
         if (result.UnconfirmedWrites > 0)
             summary += $" Verify {result.UnconfirmedWrites} unconfirmed writes before retrying.";
@@ -146,7 +148,11 @@ public sealed partial class SecurityMasterViewModel
     private static string RowSummary(SecurityMasterImportRowReceipt row)
         => $"Row {row.SourceRowNumber} • {row.Outcome}"
             + (row.SecurityId is { } id ? $" {id:D}" : string.Empty)
-            + (row.StreamVersion is { } version ? $" v{version}" : row.SecurityId.HasValue ? " (requested ID)" : string.Empty);
+            + (row.StreamVersion is { } version ? $" v{version}"
+                : !row.SecurityId.HasValue ? string.Empty
+                : row.Outcome is SecurityMasterImportOutcome.AlreadyMastered or SecurityMasterImportOutcome.AmendmentRequired
+                    ? " (existing security)" : " (requested ID)")
+            + (row.ChangedFields is { Count: > 0 } changed ? $": {string.Join(", ", changed)}" : string.Empty);
 
     private void OnCloseImportResult()
     {

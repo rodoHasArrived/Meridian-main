@@ -125,17 +125,25 @@ public static partial class SecurityMasterEndpoints
                     ["securityId"] = ["Request SecurityId must match the route parameter."]
                 });
 
-            if (!EndpointAuthorization.TryResolveActor(context, out _))
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            await cashFlowService.UpsertCashFlowSourceAsync(request, ct).ConfigureAwait(false);
-            return Results.NoContent();
+            // The stored recorder is the session's identity; the confirmer stays the one the caller names.
+            var stored = await cashFlowService.UpsertCashFlowSourceAsync(request with { Actor = actor }, ct).ConfigureAwait(false);
+            return stored
+                ? Results.NoContent()
+                : Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "ClientCashFlowSourceInForce",
+                    detail: "A client-provided cash flow source is in force for this security, so nothing was changed. "
+                        + "Confirm the client source is no longer valid, then repeat the request with force set to true.");
         })
         .WithName("UpsertSecurityMasterCashFlowSource")
         .Accepts<UpsertCashFlowSourceRequest>("application/json")
         .Produces(StatusCodes.Status204NoContent)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status429TooManyRequests)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .AddEndpointFilter(RequireModifySecurityMasterPermission);

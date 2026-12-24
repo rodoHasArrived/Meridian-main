@@ -32,6 +32,9 @@ public sealed record SecurityMasterImportResult(
     public IReadOnlyList<SecurityMasterImportRowReceipt> Rows { get; init; } = [];
     public int UnconfirmedWrites => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.Unconfirmed);
 
+    /// <summary>Rows an existing security owns with different terms. They are part of <see cref="Skipped"/>.</summary>
+    public int AmendmentsRequired => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.AmendmentRequired);
+
     public bool HasFailures => FileError is not null || Failed > 0;
 
     internal static SecurityMasterImportResult RefusedFile(string error, IReadOnlyList<string>? diagnostics = null)
@@ -86,13 +89,16 @@ public interface ISecurityMasterImportService
 }
 
 /// <summary>
-/// Implementation of bulk security import service.
+/// Implementation of bulk security import service. With a planner composed, each row is classified by
+/// the rules the import plan reports, immediately before it could be written: only a Create row is
+/// created. A mastered row is reported against its owner and never amended or duplicated.
 /// </summary>
 public sealed class SecurityMasterImportService : ISecurityMasterImportService, ISecurityMasterIngestStatusService
 {
     private readonly ISecurityMasterService _securityMasterService;
     private readonly SecurityMasterCsvParser _csvParser;
     private readonly ISecurityMasterConflictService? _conflictService;
+    private readonly SecurityMasterImportPlanner? _planner;
     private readonly ILogger<SecurityMasterImportService> _logger;
     private readonly object _statusGate = new();
     private readonly Dictionary<Guid, SecurityMasterActiveImportStatus> _activeImports = [];
@@ -108,8 +114,10 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         ISecurityMasterService securityMasterService,
         SecurityMasterCsvParser csvParser,
         ILogger<SecurityMasterImportService> logger,
-        ISecurityMasterConflictService? conflictService = null)
+        ISecurityMasterConflictService? conflictService = null,
+        SecurityMasterImportPlanner? planner = null)
     {
+        _planner = planner;
         _securityMasterService = securityMasterService;
         _csvParser = csvParser;
         _conflictService = conflictService;
@@ -179,6 +187,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         var sourceUnit = normalizedFileExtension.Equals(".csv", StringComparison.OrdinalIgnoreCase) ? "CSV line" : "JSON item";
         var receipts = new List<SecurityMasterImportRowReceipt>(total);
         SecurityMasterImportRowReceipt? inFlight = null;
+        var planning = _planner?.BeginFile(sourceUnit == "CSV line", startedAtUtc);
         var importId = BeginImport(normalizedFileExtension, total, startedAtUtc);
 
         try
@@ -188,8 +197,25 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 ct.ThrowIfCancellationRequested();
                 var row = rows[index];
 
-                if (row.Request is { } request)
+                var submitted = false;
+                if (row.Request is { } planned && planning is not null
+                    && await DecideWithoutWritingAsync(planning, index, row.SourceRowNumber, planned, ct).ConfigureAwait(false) is { } decided)
                 {
+                    receipts.Add(decided);
+                    if (decided.Outcome is SecurityMasterImportOutcome.AlreadyMastered
+                        or SecurityMasterImportOutcome.AmendmentRequired or SecurityMasterImportOutcome.DuplicateRow)
+                    {
+                        skipped++;
+                    }
+                    else
+                    {
+                        failed++;
+                        errors.Add($"{sourceUnit} {row.SourceRowNumber}, security {planned.Identifiers.FirstOrDefault()?.Value ?? "?"}: {decided.Message}");
+                    }
+                }
+                else if (row.Request is { } request)
+                {
+                    submitted = true;
                     try
                     {
                         inFlight = new(row.SourceRowNumber, SecurityMasterImportOutcome.Unconfirmed, request.SecurityId);
@@ -255,7 +281,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     DateTimeOffset.UtcNow);
 
                 // Delay between requests to avoid overwhelming the service
-                if (row.Request is not null && index < total - 1)
+                if (submitted && index < total - 1)
                     await Task.Delay(DelayBetweenRequestsMs, ct).ConfigureAwait(false);
 
                 // Report progress every N rows
@@ -322,6 +348,43 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         }
     }
 
+    /// <summary>
+    /// The receipt of a row the plan would not create, or null when the row is to be created. A failed
+    /// lookup is reported on the row as unwritten; it does not end the file.
+    /// </summary>
+    private async Task<SecurityMasterImportRowReceipt?> DecideWithoutWritingAsync(
+        SecurityMasterImportPlanner.Session planning, int index, int sourceRowNumber, CreateSecurityRequest request, CancellationToken ct)
+    {
+        SecurityMasterImportPlanRow plan;
+        try
+        {
+            plan = await planning.ClassifyAsync(index, sourceRowNumber, request, stageDraft: null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Failed to check source row {SourceRowNumber} against the mastered securities", sourceRowNumber);
+            return new(sourceRowNumber, SecurityMasterImportOutcome.Refused, request.SecurityId)
+            { Message = "The row could not be checked against the mastered securities, so it was not submitted. Retry the import." };
+        }
+
+        return plan.Disposition switch
+        {
+            SecurityMasterImportRowDisposition.Create => null,
+            SecurityMasterImportRowDisposition.Unchanged =>
+                new(sourceRowNumber, SecurityMasterImportOutcome.AlreadyMastered, plan.MatchedSecurityId),
+            SecurityMasterImportRowDisposition.AmendProposal =>
+                new(sourceRowNumber, SecurityMasterImportOutcome.AmendmentRequired, plan.MatchedSecurityId)
+                { Message = plan.Message, ChangedFields = plan.ChangedFields },
+            SecurityMasterImportRowDisposition.Duplicate =>
+                new(sourceRowNumber, SecurityMasterImportOutcome.DuplicateRow) { Message = plan.Message },
+            SecurityMasterImportRowDisposition.Ambiguous =>
+                new(sourceRowNumber, SecurityMasterImportOutcome.Ambiguous) { Message = plan.Message, CandidateSecurityIds = plan.CandidateSecurityIds },
+            SecurityMasterImportRowDisposition.Invalid =>
+                new(sourceRowNumber, SecurityMasterImportOutcome.InvalidRow) { Message = plan.Message },
+            _ => new(sourceRowNumber, SecurityMasterImportOutcome.Refused, request.SecurityId) { Message = plan.Message }
+        };
+    }
+
     internal static string NormalizeFileExtension(string fileExtension)
     {
         var extension = fileExtension?.Trim().TrimStart('.').ToLowerInvariant();
@@ -334,6 +397,8 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         DateTimeOffset ingestedAtUtc)
         => request with
         {
+            // A JSON row may omit the id; the create, its receipt and a retry must all name one security.
+            SecurityId = request.SecurityId == Guid.Empty ? Guid.NewGuid() : request.SecurityId,
             Identifiers = request.Identifiers
                 .Select(identifier => identifier with
                 {

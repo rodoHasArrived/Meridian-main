@@ -629,13 +629,13 @@ internal static partial class SecurityMasterMapping
             // The scalar couponRate slot carries the inflation-linked REAL rate; couponType
             // discriminates, so a fixed-coupon read can never pick up an indexed rate.
             "InflationLinked" => BondCouponStructure.NewInflationLinked(
-                terms.OptionalDecimal("couponRate") ?? 0m,
+                StatedCouponRate(terms, mode, "an inflation-linked"),
                 terms.RequiredString("inflationIndex"),
                 ToOption(terms.OptionalDecimal("inflationBaseIndexValue")),
                 ToOption(terms.OptionalDecimal("inflationIndexRatio")),
                 ToDayCountOption(terms.OptionalConventionString("dayCount"), mode)),
             "Fixed" => BondCouponStructure.NewFixed(
-                terms.OptionalDecimal("couponRate") ?? 0m,
+                StatedCouponRate(terms, mode, "a fixed-coupon"),
                 ToDayCountOption(terms.OptionalConventionString("dayCount"), mode)),
             // A WRITE fails closed on an unrecognized coupon type: silently persisting a typo
             // ("Floter") as a fixed coupon would change the bond's economics and drop the fields
@@ -648,6 +648,24 @@ internal static partial class SecurityMasterMapping
                 ToDayCountOption(terms.OptionalConventionString("dayCount"), mode))
         };
     }
+
+    /// <summary>
+    /// The coupon rate of a structure that has one. A write must state it, an explicit 0 included: a
+    /// missing rate persisted as 0 would accrue nothing and look like a real 0% bond. A read of a row
+    /// stored without one still decodes as 0, and the stored document keeps the absence visible.
+    /// </summary>
+    private static decimal StatedCouponRate(SchemaBoundTerms terms, SecurityKindMappingMode mode, string structure)
+        => terms.OptionalDecimal("couponRate") ?? (mode == SecurityKindMappingMode.Read
+            ? 0m
+            : throw new SecurityMasterWriteRefusedException(
+                $"A bond written as {structure} bond must state 'couponRate'; state 0 explicitly for a 0% coupon, or name the couponType the bond has (Floating, ZeroCoupon, Step).")
+            {
+                Code = BondCouponRateRequiredCode,
+                AffectedFields = [$"{SecurityUndeclaredTerms.AssetPrefix}.couponRate"]
+            });
+
+    /// <summary>The issue code of a fixed or inflation-linked bond written without its coupon rate.</summary>
+    public const string BondCouponRateRequiredCode = "SM_BOND_COUPON_REQUIRED";
 
     /// <summary>The validated principal schedule, in source order (split same-date payments kept).</summary>
     private static FSharpList<PrincipalPaymentEntry> PrincipalPayments(SecurityEconomicScheduleValidation economicSchedules)

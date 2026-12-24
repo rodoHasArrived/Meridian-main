@@ -243,23 +243,18 @@ public sealed class EdgarSecurityMasterIngestProvider : IDisposable
                 Provider: "edgar"));
         }
 
-        var commonTerms = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        // Only keys the Security Master stores: a create refuses any other. The CIK is an identifier
+        // above, and the filer's SIC, category, state and fiscal year end describe the issuer, so they
+        // are recorded in the reason instead of being sent as terms that would be dropped.
+        var commonTerms = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["displayName"] = entry.Title,
-            ["currency"] = "USD",
-            ["exchangeCode"] = submission?.Exchanges?.FirstOrDefault(),
-            ["country"] = "US",
-            ["stateOfIncorporation"] = submission?.StateOfIncorporation,
-            ["fiscalYearEnd"] = submission?.FiscalYearEnd
+            ["currency"] = "USD"
         };
+        if (submission?.Exchanges?.FirstOrDefault(static name => !string.IsNullOrWhiteSpace(name)) is { } exchange)
+            commonTerms["exchange"] = exchange;
 
-        var assetSpecificTerms = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["cik"] = entry.Cik,
-            ["sic"] = submission?.Sic,
-            ["sicDescription"] = submission?.SicDescription,
-            ["category"] = submission?.Category
-        };
+        var assetSpecificTerms = new Dictionary<string, object?>(StringComparer.Ordinal);
 
         var commonJson = JsonSerializer.SerializeToElement(commonTerms);
         var assetJson = JsonSerializer.SerializeToElement(assetSpecificTerms);
@@ -274,7 +269,24 @@ public sealed class EdgarSecurityMasterIngestProvider : IDisposable
             SourceSystem: "edgar",
             UpdatedBy: "EdgarSecurityMasterIngestProvider",
             SourceRecordId: entry.Ticker,
-            Reason: "Bulk ingest from SEC EDGAR company_tickers.json");
+            Reason: BuildReason(submission));
+    }
+
+    private static string BuildReason(EdgarSubmission? submission)
+    {
+        var parts = new List<string> { "Bulk ingest from SEC EDGAR company_tickers.json" };
+        Add("sic", submission?.Sic);
+        Add("sicDescription", submission?.SicDescription);
+        Add("category", submission?.Category);
+        Add("stateOfIncorporation", submission?.StateOfIncorporation);
+        Add("fiscalYearEnd", submission?.FiscalYearEnd);
+        return string.Join("; ", parts);
+
+        void Add(string name, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                parts.Add($"{name}={value}");
+        }
     }
 
     /// <summary>

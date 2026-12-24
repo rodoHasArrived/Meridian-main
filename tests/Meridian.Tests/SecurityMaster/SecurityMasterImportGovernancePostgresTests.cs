@@ -103,4 +103,39 @@ public sealed class SecurityMasterImportGovernancePostgresTests(SecurityMasterDa
         (await query.GetRecordedByIdAsOfAsync(securityId, DateTimeOffset.UnixEpoch, ct)).Should().BeNull();
         (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SMNOCUR", null, ct)).Should().BeNull();
     }
+
+    /// <summary>
+    /// A steward reruns a load after a restart, then a corrected file under a new ticker. The master must
+    /// hold one security per ISIN and every known row must name it.
+    /// </summary>
+    [SecurityMasterDatabaseFact]
+    public async Task ImportFollowsThePlan_OverPostgres()
+    {
+        var options = fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(options);
+        var store = new PostgresSecurityMasterStore(options);
+        using var canonical = new SecurityMasterService(events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots), options,
+            NullLogger<SecurityMasterService>.Instance, canonicalWriteScope: new PostgresSecurityMasterCanonicalWriteScope(options));
+        var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store, new SecurityMasterCreateValidator(canonical));
+        var importer = new SecurityMasterImportService(canonical, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance, planner: planner);
+        const string file = "Ticker,Name,AssetClass,Currency,Exchange,ISIN\nSMPLN,Plan listing,Equity,USD,XNYS,US5949181045\n";
+        const string renamed = "Ticker,Name,AssetClass,Currency,Exchange,ISIN\nSMPLX,Plan listing,Equity,USD,XNYS,US5949181045\n";
+
+        var first = await importer.ImportAsync(file, "csv", "synthetic.steward");
+        var owner = first.Rows.Single().SecurityId;
+        var again = await importer.ImportAsync(file, "csv", "synthetic.steward");
+        var moved = await importer.ImportAsync(renamed, "csv", "synthetic.steward");
+
+        first.Imported.Should().Be(1);
+        again.HasFailures.Should().BeFalse();
+        again.Rows.Single().Should().Match<Meridian.Contracts.Api.SecurityMasterImportRowReceipt>(row =>
+            row.Outcome == Meridian.Contracts.Api.SecurityMasterImportOutcome.AlreadyMastered && row.SecurityId == owner);
+        moved.Rows.Single().Should().Match<Meridian.Contracts.Api.SecurityMasterImportRowReceipt>(row =>
+            row.Outcome == Meridian.Contracts.Api.SecurityMasterImportOutcome.AmendmentRequired && row.SecurityId == owner);
+        (await store.FindIdentityClaimsAsync(SecurityIdentifierKind.Isin, "US5949181045", null, DateTimeOffset.UtcNow, true))
+            .Should().ContainSingle().Which.SecurityId.Should().Be(owner!.Value);
+        (await events.LoadAsync(owner.Value, default)).Should().ContainSingle("a known row is never amended");
+    }
 }

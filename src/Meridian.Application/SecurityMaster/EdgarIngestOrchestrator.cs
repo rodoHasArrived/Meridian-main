@@ -14,7 +14,7 @@ namespace Meridian.Application.SecurityMaster;
 /// <summary>
 /// Coordinates EDGAR reference-data persistence and ticker-backed Security Master writes.
 /// </summary>
-public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
+public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 {
     private const string SourceSystem = "edgar";
     private const string CikProvider = "edgar";
@@ -43,8 +43,12 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         ISecurityMasterAmender? systemAmender = null,
         IEntityMasterStore? entityMaster = null,
         Meridian.Contracts.SecurityMaster.ISecurityResolver? resolver = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ISecurityMasterGovernanceRequirements? governanceRequirements = null,
+        ISecurityMasterRevisionStore? revisions = null)
     {
+        _governanceRequirements = governanceRequirements;
+        _revisions = revisions;
         // ADR-033: the issuer is linked through the entity master by CIK. A CIK identifies the issuer,
         // not a share class, so it is never used on its own to choose which security a ticker belongs to.
         _entityMaster = entityMaster;
@@ -62,9 +66,16 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         _conflictService = conflictService;
     }
 
-    public async Task<EdgarIngestResult> IngestAsync(EdgarIngestRequest request, CancellationToken ct = default)
+    public Task<EdgarIngestResult> IngestAsync(EdgarIngestRequest request, CancellationToken ct = default)
+        => IngestAsync(request, stageDraft: null, ct);
+
+    public async Task<EdgarIngestResult> IngestAsync(
+        EdgarIngestRequest request,
+        Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+        CancellationToken ct)
     {
         var normalizedRequest = NormalizeRequest(request);
+        var governedCreation = RequiresGovernedCreation;
         var errors = new List<string>();
         var securitiesCreated = 0;
         var securitiesAmended = 0;
@@ -72,6 +83,9 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         var factsStored = 0;
         var securityDataStored = 0;
         var issuersLinked = 0;
+        var draftsStaged = 0;
+        var draftsPending = 0;
+        var creationsRefused = 0;
         IReadOnlyDictionary<string, IssuerFactSnapshot> factSnapshots = new Dictionary<string, IssuerFactSnapshot>(StringComparer.Ordinal);
 
         var conflictsBefore = await CountOpenConflictsAsync(ct).ConfigureAwait(false);
@@ -135,13 +149,15 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                         association,
                         filersByCik,
                         factSnapshots,
-                        normalizedRequest.DryRun,
+                        normalizedRequest,
+                        governedCreation,
+                        stageDraft,
                         ct)
                     .ConfigureAwait(false);
 
                 if (!normalizedRequest.DryRun
                     && securityId is { } writtenSecurityId
-                    && await LinkIssuerAsync(writtenSecurityId, association, filersByCik.GetValueOrDefault(association.Cik), errors, ct).ConfigureAwait(false))
+                    && await LinkIssuerAsync(writtenSecurityId, association, filersByCik.GetValueOrDefault(association.Cik), normalizedRequest.InitiatedBy!, errors, ct).ConfigureAwait(false))
                 {
                     issuersLinked++;
                 }
@@ -155,6 +171,17 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                         securitiesAmended++;
                         break;
                     case SecurityWriteResult.Skipped:
+                        securitiesSkipped++;
+                        break;
+                    case SecurityWriteResult.DraftStaged:
+                        draftsStaged++;
+                        break;
+                    case SecurityWriteResult.DraftPending:
+                        draftsPending++;
+                        securitiesSkipped++;
+                        break;
+                    case SecurityWriteResult.CreationRefused:
+                        creationsRefused++;
                         securitiesSkipped++;
                         break;
                 }
@@ -182,6 +209,9 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             }
         }
 
+        if (creationsRefused > 0)
+            errors.Add(GovernedCreationRefusal(creationsRefused));
+
         var conflictsAfter = await CountOpenConflictsAsync(ct).ConfigureAwait(false);
         var conflictsDetected = Math.Max(0, conflictsAfter - conflictsBefore);
 
@@ -197,7 +227,10 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             DryRun: normalizedRequest.DryRun,
             Errors: errors)
         {
-            IssuersLinked = issuersLinked
+            IssuersLinked = issuersLinked,
+            CreationDraftsStaged = draftsStaged,
+            CreationDraftsPending = draftsPending,
+            CreationsRefused = creationsRefused
         };
     }
 
@@ -359,9 +392,12 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         EdgarTickerAssociation association,
         IReadOnlyDictionary<string, EdgarFilerRecord> filersByCik,
         IReadOnlyDictionary<string, IssuerFactSnapshot> factSnapshots,
-        bool dryRun,
+        EdgarIngestRequest run,
+        bool governedCreation,
+        Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
         CancellationToken ct)
     {
+        var dryRun = run.DryRun;
         var now = _clock.GetUtcNow();
         var cik = EdgarIdentity.NormalizeCik(association.Cik);
         if (cik.Length == 0)
@@ -374,10 +410,13 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
         if (existing is null)
         {
-            if (dryRun)
+            if (dryRun && !governedCreation)
                 return (SecurityWriteResult.Created, null);
 
-            var request = BuildCreateRequest(association, filer, snapshot, identifiers, now);
+            var request = BuildCreateRequest(association, filer, snapshot, identifiers, now, run.InitiatedBy ?? string.Empty);
+            if (governedCreation)
+                return (await StageCreationAsync(request, stageDraft, dryRun, ct).ConfigureAwait(false), null);
+
             await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
             return (SecurityWriteResult.Created, request.SecurityId);
         }
@@ -406,7 +445,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             IdentifiersToExpire: Array.Empty<SecurityIdentifierDto>(),
             EffectiveFrom: now,
             SourceSystem: SourceSystem,
-            UpdatedBy: nameof(EdgarIngestOrchestrator),
+            UpdatedBy: run.InitiatedBy!,
             SourceRecordId: association.Cik,
             Reason: BuildReason(association, filer, snapshot));
         await (_systemAmender is { } systemAmender
@@ -558,6 +597,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         Guid securityId,
         EdgarTickerAssociation association,
         EdgarFilerRecord? filer,
+        string initiatedBy,
         List<string> errors,
         CancellationToken ct)
     {
@@ -574,7 +614,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                 try
                 {
                     issuer = await _entityMaster
-                        .CreateEntityAsync(new CreateLegalEntityRequest(legalName, Lei: null, Cik: cik, Jurisdiction: null), nameof(EdgarIngestOrchestrator), ct)
+                        .CreateEntityAsync(new CreateLegalEntityRequest(legalName, Lei: null, Cik: cik, Jurisdiction: null), initiatedBy, ct)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -598,7 +638,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                 return false;
             }
 
-            await _entityMaster.LinkIssuerAsync(securityId, issuer.EntityId, today, nameof(EdgarIngestOrchestrator), ct).ConfigureAwait(false);
+            await _entityMaster.LinkIssuerAsync(securityId, issuer.EntityId, today, initiatedBy, ct).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -614,7 +654,8 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         EdgarFilerRecord? filer,
         IssuerFactSnapshot? snapshot,
         IReadOnlyList<SecurityIdentifierDto> identifiers,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string initiatedBy)
     {
         var isMutualFund = IsMutualFundAssociation(association);
         var assetClass = isMutualFund ? "OtherSecurity" : "Equity";
@@ -649,7 +690,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             Identifiers: identifiers,
             EffectiveFrom: now,
             SourceSystem: SourceSystem,
-            UpdatedBy: nameof(EdgarIngestOrchestrator),
+            UpdatedBy: initiatedBy,
             SourceRecordId: association.Cik,
             Reason: BuildReason(association, filer, snapshot));
     }
@@ -823,11 +864,14 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             throw new ArgumentException("Invalid SEC CIK; refusing to widen the acquisition scope.", nameof(request));
         if (request.MaxFilers is <= 0)
             throw new ArgumentOutOfRangeException(nameof(request), "MaxFilers must be positive.");
+        if (!request.DryRun && string.IsNullOrWhiteSpace(request.InitiatedBy))
+            throw new ArgumentException("An EDGAR ingest that writes must name the person or workload that started it.", nameof(request));
 
         return request with
         {
             Scope = string.IsNullOrWhiteSpace(request.Scope) ? "all-filers" : request.Scope,
             Cik = normalizedCik.Length == 0 ? null : normalizedCik,
+            InitiatedBy = string.IsNullOrWhiteSpace(request.InitiatedBy) ? null : request.InitiatedBy.Trim(),
             MaxFilers = request.MaxFilers is > 0 ? request.MaxFilers : null
         };
     }
@@ -928,7 +972,10 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     {
         Created,
         Amended,
-        Skipped
+        Skipped,
+        DraftStaged,
+        DraftPending,
+        CreationRefused
     }
 
     private sealed record FactStoreResult(

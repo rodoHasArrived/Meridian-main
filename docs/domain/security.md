@@ -294,10 +294,36 @@ a principal-only strip that states one (`SC002` in the quality scan).
 
 Strip projections are analytical. Accruals, accounting events (`SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED`)
 and ledger posting stay refused until the accounting owner decides how a strip's income is recognized.
-
-A flat StructuredCredit create naming a term the class does not store is refused instead of dropping it.
 Retained calculation receipts replay as they were computed. The arithmetic for a record with complete
 conventions is unchanged, so the model version is too.
+
+## Terms a write may state
+
+A create or term amendment that names a populated term the class does not store is refused with
+`SM_TERM_UNDECLARED`, and the refusal lists the fields. Before this, 26 of 32 classes accepted the write
+and dropped the value. The rule covers asset terms, their nested members (`legs.0.spred`) and common
+terms, for people and feeds alike. Names are case-sensitive, except swap legs and dated schedules, which
+their readers match in any case.
+
+- Accepted: every key and alias the class schema declares, the envelope keys, and the legacy schedule
+  spellings the class reads (`couponSteps`, `factorSchedules`).
+- A bond's legacy nested `coupon` object is accepted only when it repeats the flat keys.
+- A profile envelope is stored verbatim and is governed by its approved profile, so it is not checked here.
+- An amendment built from the stored document may resubmit an undeclared key that document already carries,
+  unchanged. It is dropped, as before, and named in the log.
+
+A Fixed or InflationLinked bond must state `couponRate`, `0` included, or the write is refused with
+`SM_BOND_COUPON_REQUIRED`. ZeroCoupon, Floating and Step bonds need no fixed rate. Bonds stored without a
+rate stay readable and calculate as 0; the stored document keeps the rate null through later writes that
+do not replace the terms, so `MA002` still reports it. `VC004` lists stored 0% coupons for review.
+
+## Who recorded a cash-flow source
+
+`PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
+`clientConfirmedBy`, the confirmer the request names. The two can differ, and neither is inferred from the
+other. Every accepted assignment is also a row in the append-only `security_cashflow_source_history` table
+(migration 080); assignments older than it have no recorder. A provider or calculated source does not
+replace a client-provided one: the request answers `409` and changes nothing unless it sets `force`.
 
 ## Ledger accounts are read by SecurityId
 

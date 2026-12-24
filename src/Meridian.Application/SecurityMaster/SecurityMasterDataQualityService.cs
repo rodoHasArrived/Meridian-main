@@ -155,6 +155,15 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                         $"Fixed-coupon {assetClass} securities require a coupon rate.",
                         DataQualityRuleSeverity.Error, now);
                 }
+                else if (coupon == 0m)
+                {
+                    yield return ZeroCouponViolation(security, assetClass, "fixed-coupon", now);
+                }
+            }
+            else if (string.Equals(couponType, "InflationLinked", StringComparison.OrdinalIgnoreCase)
+                && TryReadDecimalField(security.AssetSpecificTerms, "couponRate") == 0m)
+            {
+                yield return ZeroCouponViolation(security, assetClass, "inflation-linked", now);
             }
         }
 
@@ -183,6 +192,18 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                 DataQualityRuleSeverity.Error, now);
         }
     }
+
+    // Creates and amendments once stored a missing rate as 0, so the row alone cannot say which it is.
+    // MA002 owns the visibly missing rate; this rule lists only stored zeros, for a check against the
+    // source documents.
+    private static DataQualityRuleViolationDto ZeroCouponViolation(
+        SecurityProjectionRecord security, string assetClass, string structure, DateTimeOffset now)
+        => Violation(
+            "VC004", "Zero Coupon Needs Review", DataQualityRuleCategory.ValueConsistency,
+            security.SecurityId, "assetSpecificTerms.couponRate",
+            $"This {structure} {assetClass} is stored with a 0% coupon. A stored 0 cannot be told apart from a coupon that was missing when the record was written. "
+            + "Check the source document; amend the rate, or the coupon type, if 0% is wrong.",
+            DataQualityRuleSeverity.Warning, now);
 
     // The work list for ADR-024 v7: records whose cash flows are refused until the reference-data owner
     // supplies the missing conventions with evidence. The scan names them and never fills one in.

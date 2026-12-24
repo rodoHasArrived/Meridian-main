@@ -91,7 +91,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     public Task<SecurityCashFlowSourceDto?> GetCashFlowSourceAsync(Guid securityId, CancellationToken ct = default)
         => _store.GetSourceAsync(securityId, ct);
 
-    public async Task UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default)
+    public async Task<bool> UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default)
     {
         var existing = await _store.GetSourceAsync(request.SecurityId, ct).ConfigureAwait(false);
 
@@ -103,7 +103,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             _logger.LogWarning(
                 "Skipped cash flow source update for {SecurityId}: existing client-provided source is authoritative (use Force to override).",
                 request.SecurityId);
-            return;
+            return false;
         }
 
         var record = new SecurityCashFlowSourceDto(
@@ -112,9 +112,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             _clock.GetUtcNow(),
             request.IsClientOverride,
             request.ClientConfirmedBy,
-            request.IsClientOverride ? _clock.GetUtcNow() : null);
+            request.IsClientOverride ? _clock.GetUtcNow() : null)
+        {
+            RecordedBy = string.IsNullOrWhiteSpace(request.Actor) ? null : request.Actor.Trim()
+        };
 
         await _store.UpsertSourceAsync(record, ct).ConfigureAwait(false);
+        return true;
     }
 
     public Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(
