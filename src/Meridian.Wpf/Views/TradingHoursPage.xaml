@@ -468,6 +468,13 @@
                                        AutomationProperties.AutomationId="TradingHoursHolidayEmptyStateDetail" />
                         </StackPanel>
                     </Border>
+
+                    <TextBlock Text="{Binding HolidayReferenceText}"
+                               Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Margin="0,12,0,0"
+                               AutomationProperties.AutomationId="TradingHoursHolidayReference" />
                 </StackPanel>
             </Border>
         </StackPanel>
