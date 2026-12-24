@@ -36,6 +36,8 @@ public static class StrategyRunReviewWorkItems
             Queue.StateReviewSuperseded => $"Run changed since its review: {item.StrategyName}",
             Queue.StateAwaitingReview => $"Run ended without a review: {item.StrategyName}",
             Queue.StateReviewStale => $"Run review is old: {item.StrategyName}",
+            Queue.StateRunningAttention => $"Running strategy needs attention: {item.StrategyName}",
+            Queue.StateRunningReviewDue => $"Running strategy has no review: {item.StrategyName}",
             _ => $"Run under observation: {item.StrategyName}"
         };
 
@@ -46,7 +48,7 @@ public static class StrategyRunReviewWorkItems
             Detail: $"{item.RunMode} run {item.RunId}. {item.Reason} {item.NextStep} Recording a review promotes, starts and stops nothing.",
             Tone: informs ? OperatorWorkItemToneDto.Info : OperatorWorkItemToneDto.Warning,
             // The moment the condition arose, so the item ages from then and not from each read.
-            CreatedAt: item.LatestReviewedAt ?? item.EndedAt ?? item.StartedAt,
+            CreatedAt: item.ConditionSince ?? item.LatestReviewedAt ?? item.EndedAt ?? item.StartedAt,
             RunId: item.RunId,
             FundAccountId: item.FundAccountId,
             AuditReference: item.LatestReviewId,

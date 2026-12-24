@@ -125,6 +125,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -158,6 +159,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         }, endsOn: JanuaryEnd);
@@ -345,6 +347,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -556,6 +559,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -583,6 +587,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         }, endsOn: JanuaryEnd);
@@ -608,6 +613,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
