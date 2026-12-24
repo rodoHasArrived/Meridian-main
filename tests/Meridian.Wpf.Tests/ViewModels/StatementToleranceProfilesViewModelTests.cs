@@ -53,6 +53,33 @@ public sealed class StatementToleranceProfilesViewModelTests
     }
 
     [Fact]
+    public void DescribePending_StatesTheDefaultDateAndEveryVersionAnEarlierDateWouldReplace()
+    {
+        StatementToleranceChangeDto Change(decimal before) => new("Cash", "cash-1", "absoluteCashTolerance", "base currency", before, 60m, "Looser");
+        var pending = Catalog().Profiles[1].Pending! with
+        {
+            BaseVersion = 3,
+            Changes = [Change(50m)],
+            InForceVersion = 2,
+            ChangesFromInForce = [Change(5m)],
+            DefaultEffectiveFrom = new DateOnly(2027, 3, 1),
+            InForcePeriods =
+            [
+                new(1, null, [Change(1m)]),
+                new(2, new DateOnly(2026, 12, 1), [Change(5m)]),
+                new(3, new DateOnly(2027, 3, 1), [Change(50m)])
+            ]
+        };
+
+        var text = StatementToleranceProfilesViewModel.DescribePending(pending, currentVersion: 3);
+
+        text.Should().Contain("Runs keep using the version already in force for their period");
+        text.Should().Contain("it applies to statement periods ending on or after 2027-03-01; an earlier date must be confirmed");
+        text.Should().Contain("Version 2 is in force today").And.Contain("Cash cash-1 Amount: 5 → 60");
+        text.Should().Contain("Version 1 is in force for periods ending before 2026-12-01").And.Contain("Cash cash-1 Amount: 1 → 60");
+    }
+
+    [Fact]
     public async Task Refresh_RendersNullSettingsAsTheirDefaultsAndFormatsEachCategory()
     {
         var vm = new StatementToleranceProfilesViewModel(new FakeClient(ApiResponse<StatementToleranceProfileCatalogDto>.Ok(Catalog())));
@@ -63,9 +90,9 @@ public sealed class StatementToleranceProfilesViewModelTests
         vm.CandidateWindowText.Should().Be("2 business days (default)");
         vm.AbsorbedLimitText.Should().Be("No limit");
         vm.CurrentRules.Select(static r => r.Category).Should().Equal("Cash", "Position", "Transaction");
-        vm.CurrentRules[0].Thresholds.Should().Be("Amount ±0.01 base currency or 5 bps of the expected amount (the larger applies); settlement window 1d");
-        vm.CurrentRules[1].Thresholds.Should().Be("Quantity ±0 units; market value ±1 base currency; price ±0.0001 per unit");
-        vm.CurrentRules[2].Thresholds.Should().Be("Amount ±0.01 base currency; settlement window 2h; price ±0.0001 per unit");
+        vm.CurrentRules[0].Thresholds.Should().Be("Amount ±0.01 run currency or 5 bps of the expected amount (the larger applies); settlement window 1d");
+        vm.CurrentRules[1].Thresholds.Should().Be("Quantity ±0 units; market value ±1 run currency; price ±0.0001 per unit");
+        vm.CurrentRules[2].Thresholds.Should().Be("Amount ±0.01 run currency; settlement window 2h; price ±0.0001 per unit");
         vm.HasCompatibilityNotes.Should().BeTrue();
         vm.CompatibilityNotes.Should().ContainSingle().Which.Should().Contain("legacy");
 

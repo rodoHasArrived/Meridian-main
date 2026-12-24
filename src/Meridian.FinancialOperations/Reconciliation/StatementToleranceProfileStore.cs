@@ -174,8 +174,9 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     /// <summary>
     /// Saves a pending loosening as the next version. The approver must be someone other than its maker,
     /// the profile must not have changed since it was proposed, and it applies only to statement periods
-    /// ending on or after its effective date. An effective date before today reaches periods that have
-    /// already ended and must be confirmed explicitly.
+    /// ending on or after its effective date. That defaults to the later of today and the date the current
+    /// version starts. An earlier date reaches periods that have already ended, or brings a change approved
+    /// for later forward, so it must be confirmed explicitly.
     /// </summary>
     public Task<StatementToleranceProfileDto> ApproveAsync(
         string profileId, ApproveStatementToleranceRevisionRequest request, string actor, CancellationToken ct = default)
@@ -197,10 +198,10 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
                     $"The profile changed to version {current.Version} after this loosening was proposed. Withdraw it and propose it again.");
             var now = _clock();
             var today = DateOnly.FromDateTime(now.UtcDateTime);
-            var effectiveFrom = request.EffectiveFrom ?? today;
-            if (effectiveFrom < today && !request.AcknowledgeEarlierPeriods)
-                throw new StatementToleranceProfileException("effective_date_in_past",
-                    "This date reaches statement periods that have already ended. Confirm that the loosening should apply to them, or choose today or a later date.");
+            var defaultFrom = DefaultEffectiveFrom(current, today);
+            var effectiveFrom = request.EffectiveFrom ?? defaultFrom;
+            if (effectiveFrom < defaultFrom && !request.AcknowledgeEarlierPeriods)
+                throw RequiresEarlierPeriodConfirmation(profile, pending, effectiveFrom, defaultFrom, today);
             var version = new StatementToleranceProfileVersionDto(current.Version + 1, pending.Rules, pending.ProposedBy,
                 pending.ProposedAtUtc, pending.Reason, StatementToleranceProfileOrigins.Edited)
             {
@@ -214,9 +215,56 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
                 Profiles = state.Profiles.Select(item => ReferenceEquals(item, profile) ? updated : item).ToArray(),
                 Audit = [.. state.Audit, new StoredAudit(now, actor, "ApprovedLoosening", profile.ProfileId, version.Version,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"{reason} Effective for statement periods ending on or after {effectiveFrom:yyyy-MM-dd}{(effectiveFrom < today ? ", confirmed to reach periods that had already ended" : string.Empty)}."))]
+                        $"{reason} Effective for statement periods ending on or after {effectiveFrom:yyyy-MM-dd}{(effectiveFrom < today ? ", confirmed to reach periods that had already ended" : string.Empty)}{(current.EffectiveFrom > effectiveFrom ? string.Create(CultureInfo.InvariantCulture, $", confirmed to start before version {current.Version}, which applies from {current.EffectiveFrom:yyyy-MM-dd}") : string.Empty)}."))]
             }, profile.ProfileId);
         }, ct);
+    }
+
+    /// <summary>The effective date an approval gets when it names none: never before the version it builds on.</summary>
+    private static DateOnly DefaultEffectiveFrom(StatementToleranceProfileVersionDto current, DateOnly today) =>
+        current.EffectiveFrom is { } from && from > today ? from : today;
+
+    /// <summary>Refuses an unconfirmed earlier date, stating every change it would make to the versions it replaces.</summary>
+    private static StatementToleranceProfileException RequiresEarlierPeriodConfirmation(
+        StoredProfile profile, StatementTolerancePendingRevisionDto pending, DateOnly effectiveFrom, DateOnly defaultFrom, DateOnly today)
+    {
+        var periods = InForcePeriods(profile, pending.Rules);
+        var replaced = periods
+            .Where((_, index) => index == periods.Count - 1 || periods[index + 1].From > effectiveFrom)
+            .Select(static period => $"from version {period.Version}: {(period.Changes.Count == 0 ? "nothing" : string.Join("; ", period.Changes.Select(DescribeChange)))}");
+        var reach = effectiveFrom < today
+            ? "This date reaches statement periods that have already ended."
+            : $"This date is before version {profile.Versions[^1].Version} starts, so it brings limits approved for later forward.";
+        return new StatementToleranceProfileException(
+            effectiveFrom < today ? "effective_date_in_past" : "effective_date_before_current_version",
+            string.Create(CultureInfo.InvariantCulture,
+                $"{reach} From {effectiveFrom:yyyy-MM-dd} the limits would change {string.Join(". They would also change ", replaced)}. Confirm that the loosening should apply from then, or choose {defaultFrom:yyyy-MM-dd} or a later date."));
+    }
+
+    private static string DescribeChange(StatementToleranceChangeDto change)
+    {
+        var subject = $"{change.Category} {change.RuleId} {change.Setting}";
+        return change.Direction is "Added" or "Removed"
+            ? $"{subject} {change.Direction.ToLowerInvariant()}"
+            : $"{subject} {Value(change.Before)} to {Value(change.After)}";
+
+        static string Value(decimal? value) => value?.ToString("0.##########", CultureInfo.InvariantCulture) ?? "unset";
+    }
+
+    /// <summary>Which version governs each span of statement period ends, and what <paramref name="proposed"/> would change there.</summary>
+    private static List<StatementToleranceInForcePeriodDto> InForcePeriods(StoredProfile profile, StatementToleranceRulesDto proposed)
+    {
+        var starts = profile.Versions.Select(static version => version.EffectiveFrom)
+            .Where(static from => from is not null).Distinct().Order();
+        var periods = new List<StatementToleranceInForcePeriodDto>();
+        foreach (var start in starts.Prepend(null))
+        {
+            var version = VersionInForce(profile, start ?? DateOnly.MinValue);
+            if (periods.Count == 0 || periods[^1].Version != version.Version)
+                periods.Add(new StatementToleranceInForcePeriodDto(version.Version, start, Compare(version.Rules, proposed)));
+        }
+
+        return periods;
     }
 
     /// <summary>Discards a pending loosening. Its maker or anyone else permitted to change profiles may withdraw it.</summary>
@@ -257,7 +305,14 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
 
     private static string ProposalIdFor(string profileId, StatementTolerancePendingRevisionDto pending) =>
         Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
-            new ProposalContent(profileId, pending with { ProposalId = null, InForceVersion = null, ChangesFromInForce = null }), JsonOptions));
+            new ProposalContent(profileId, pending with
+            {
+                ProposalId = null,
+                InForceVersion = null,
+                ChangesFromInForce = null,
+                DefaultEffectiveFrom = null,
+                InForcePeriods = null
+            }), JsonOptions));
 
     private sealed record ProposalContent(string ProfileId, StatementTolerancePendingRevisionDto Revision);
 
@@ -632,14 +687,20 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
 
     /// <summary>
     /// The pending loosening as a reader sees it: its proposal id and, when the version in force today is not
-    /// the one it was proposed against, the change from that version. The approver then sees what today's
-    /// limits would become, not only the change from the newest version.
+    /// the one it was proposed against, the change from that version. It also states the effective date an
+    /// approval gets by default and the change from each version an earlier date would replace. The approver
+    /// then sees what those limits would become, not only the change from the newest version.
     /// </summary>
     private static StatementTolerancePendingRevisionDto? ProjectPending(StoredProfile profile, DateOnly today)
     {
         if (profile.Pending is not { } pending)
             return null;
-        var projected = pending with { ProposalId = ProposalIdFor(profile.ProfileId, pending) };
+        var projected = pending with
+        {
+            ProposalId = ProposalIdFor(profile.ProfileId, pending),
+            DefaultEffectiveFrom = DefaultEffectiveFrom(profile.Versions[^1], today),
+            InForcePeriods = InForcePeriods(profile, pending.Rules)
+        };
         var inForce = VersionInForce(profile, today);
         return inForce.Version == pending.BaseVersion
             ? projected

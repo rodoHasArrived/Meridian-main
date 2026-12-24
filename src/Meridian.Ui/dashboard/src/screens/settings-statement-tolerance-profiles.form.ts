@@ -1,4 +1,8 @@
-import type { StatementToleranceRules } from "@/types/statement-tolerance-profiles";
+import type {
+  StatementToleranceInForcePeriod,
+  StatementTolerancePendingRevision,
+  StatementToleranceRules
+} from "@/types/statement-tolerance-profiles";
 
 /**
  * Editor fields as typed text. Settlement windows accept a number of days or a value with a unit
@@ -228,6 +232,24 @@ const PROFILE_SETTINGS: Record<string, { label: string; show: (value?: number | 
     show: describeVarianceCap
   }
 };
+
+/** The date an approval without one gets (yyyy-mm-dd): never before the version it builds on starts. */
+export function defaultEffectiveFrom(pending: StatementTolerancePendingRevision, today: string): string {
+  const fromHost = pending.defaultEffectiveFrom;
+  return fromHost && fromHost > today ? fromHost : today;
+}
+
+/**
+ * The versions an effective date replaces: the one in force on that date and every later one. Each
+ * carries what the pending loosening changes in it.
+ */
+export function periodsReplacedFrom(pending: StatementTolerancePendingRevision, effectiveFrom: string): StatementToleranceInForcePeriod[] {
+  const periods = pending.inForcePeriods ?? [];
+  return periods.filter((_, index) => {
+    const next = periods[index + 1]?.from;
+    return next == null || next > effectiveFrom;
+  });
+}
 
 /** One line describing a change from the host's preview. */
 export function describeChange(change: {

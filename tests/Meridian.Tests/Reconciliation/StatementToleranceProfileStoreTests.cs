@@ -456,6 +456,69 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
             .Current.Version.Should().Be(3, "the in-force comparison does not change the proposal id");
     }
 
+    /// <summary>v1 = 1 from the start, v2 = 50 approved from March, 51 proposed. Today is 2026-12-07.</summary>
+    private async Task<(StatementToleranceProfileStore Store, StatementTolerancePendingRevisionDto Pending)> WaitingBehindAMarchLoosening()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "maker");
+        await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Wider", AcknowledgeLoosening: true), "maker");
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "From March", new DateOnly(2027, 3, 1)), "checker");
+        var proposed = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(2, Rules(cash: 51m), "Wider still", AcknowledgeLoosening: true), "maker");
+        return (store, proposed.Pending!);
+    }
+
+    [Fact]
+    public async Task ApprovalWithoutADate_NeverBringsALaterLooseningForward()
+    {
+        var (store, pending) = await WaitingBehindAMarchLoosening();
+        pending.DefaultEffectiveFrom.Should().Be(new DateOnly(2027, 3, 1));
+
+        var approved = await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(3, pending.ProposalId!, "Checked"), "checker");
+
+        approved.Current.EffectiveFrom.Should().Be(new DateOnly(2027, 3, 1));
+        foreach (var period in new[] { new DateOnly(2026, 12, 31), new DateOnly(2027, 2, 28) })
+            (await store.GetProfileAsync("custody-cash", period)).CashRules[0].AbsoluteCashTolerance.Should().Be(1m,
+                "the approver was not told that limits before March change");
+        (await store.GetProfileAsync("custody-cash", new DateOnly(2027, 3, 31))).CashRules[0].AbsoluteCashTolerance.Should().Be(51m);
+    }
+
+    [Theory]
+    [InlineData("2027-02-01", "effective_date_before_current_version")]
+    [InlineData("2026-11-01", "effective_date_in_past")]
+    public async Task DateBeforeTheCurrentVersion_MustBeConfirmedAndNamesEveryChange(string date, string code)
+    {
+        var (store, pending) = await WaitingBehindAMarchLoosening();
+        var from = DateOnly.ParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        var unconfirmed = () => store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(3, pending.ProposalId!, "Earlier", from), "checker");
+        var refusal = (await unconfirmed.Should().ThrowAsync<StatementToleranceProfileException>()).Which;
+        refusal.Code.Should().Be(code);
+        refusal.Message.Should().Contain("version 1: Cash cash absoluteCashTolerance 1 to 51")
+            .And.Contain("version 2: Cash cash absoluteCashTolerance 50 to 51").And.Contain("2027-03-01");
+        (await store.GetProfileAsync("custody-cash", from)).Version.Should().Be(1, "a refused approval saves nothing");
+
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(3, pending.ProposalId!, "Earlier", from, AcknowledgeEarlierPeriods: true), "checker");
+        (await store.GetProfileAsync("custody-cash", from)).CashRules[0].AbsoluteCashTolerance.Should().Be(51m);
+        (await store.GetAuditAsync())[0].Reason.Should().Contain("confirmed to start before version 2, which applies from 2027-03-01");
+    }
+
+    [Fact]
+    public async Task PendingLoosening_ListsTheChangeFromTheVersionInForceInEveryPeriod()
+    {
+        var (_, pending) = await WaitingBehindAMarchLoosening();
+
+        pending.InForcePeriods!.Select(static period => (period.Version, period.From)).Should().Equal(
+            (1, null), (2, new DateOnly(2027, 3, 1)));
+        pending.InForcePeriods![0].Changes.Should().BeEquivalentTo(pending.ChangesFromInForce);
+        pending.InForcePeriods[1].Changes.Should().BeEquivalentTo(pending.Changes);
+    }
+
     [Fact]
     public async Task PendingLoosening_AgainstTheVersionInForce_CarriesNoSeparateComparison()
     {

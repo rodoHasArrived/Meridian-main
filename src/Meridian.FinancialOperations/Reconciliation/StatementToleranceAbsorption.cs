@@ -103,21 +103,62 @@ public static class StatementToleranceAbsorption
             : group.AmountVariance;
 
     /// <summary>
+    /// Restates each total in <paramref name="currency"/> at the rate for <paramref name="asOf"/>. Only a rate
+    /// that states its own date and method is used; without one an amount keeps its currency. The notes give
+    /// the rates, so a reviewer can recompute the total.
+    /// </summary>
+    public static (StatementToleranceAbsorptionSummary Summary, IReadOnlyList<string> Notes) RestateIn(
+        StatementToleranceAbsorptionSummary summary, string currency, DateOnly asOf, IReconciliationFxRateProvider rates)
+    {
+        var restated = new List<StatementToleranceAbsorbedAmountDto>(summary.ByCurrency.Count);
+        var notes = new List<string>();
+        foreach (var item in summary.ByCurrency)
+        {
+            if (item.Currency is null || string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase)
+                || !rates.TryResolveRate(item.Currency, currency, asOf, out var fx))
+            {
+                restated.Add(item);
+                continue;
+            }
+
+            restated.Add(new(currency, item.Count, Convert(item.Total), Convert(item.Largest)));
+            notes.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{item.Total:0.##########} {item.Currency} was converted at {fx.Rate:0.############} {currency} per {item.Currency} ({fx.Method} rate of {fx.RateDate:yyyy-MM-dd})."));
+
+            decimal Convert(decimal amount) => decimal.Round(amount * fx.Rate, 6, MidpointRounding.ToEven);
+        }
+
+        return notes.Count == 0 ? (summary, notes) : (new(restated
+            .GroupBy(static item => item.Currency, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => new StatementToleranceAbsorbedAmountDto(group.Key, group.Sum(static item => item.Count),
+                group.Sum(static item => item.Total), group.Max(static item => item.Largest)))
+            .ToArray()), notes);
+    }
+
+    /// <summary>
     /// The review break a run needs for its limit, or null when the limit is unset or shown to hold.
     /// Differences that cannot be converted to <paramref name="currency"/> leave the limit unproven, so
-    /// they go to review instead of being ignored or added in as if they were in that currency.
+    /// they go to review instead of being ignored or added in as if they were in that currency. A null
+    /// <paramref name="currency"/> means the limit's currency is not known, so no difference can be judged.
     /// </summary>
-    public static string? BreakCodeFor(StatementToleranceAbsorptionSummary summary, decimal? cap, string currency)
+    public static string? BreakCodeFor(StatementToleranceAbsorptionSummary summary, decimal? cap, string? currency)
     {
         if (cap is not { } limit)
             return null;
+        if (currency is null)
+            return summary.Count > 0 ? AggregateNotComparableBreakCode : null;
         if (summary.In(currency).Total > limit)
             return AggregateExceededBreakCode;
         return summary.OutsideOf(currency).Count > 0 ? AggregateNotComparableBreakCode : null;
     }
 
-    public static string Describe(StatementToleranceAbsorptionSummary summary, decimal cap, string currency)
+    public static string Describe(StatementToleranceAbsorptionSummary summary, decimal cap, string? currency,
+        IReadOnlyList<string>? conversions = null)
     {
+        if (currency is null)
+            return string.Create(CultureInfo.InvariantCulture,
+                $"This profile's limit of {cap:0.##########} on differences accepted inside tolerance could not be checked, because the ledger book's base currency is not known. The matches differ by {Amounts(summary.ByCurrency)}. Review the cited matches before relying on them.");
         var comparable = summary.In(currency);
         var others = summary.OutsideOf(currency);
         var parts = new List<string>(4);
@@ -128,8 +169,12 @@ public static class StatementToleranceAbsorption
             parts.Add(string.Create(CultureInfo.InvariantCulture,
                 $"This profile's limit of {cap:0.##########} {currency} on differences accepted inside tolerance could not be checked. Matches compared in {currency} differ by {comparable.Total:0.##########} {currency} in total."));
         if (others.Count > 0)
-            parts.Add($"Not included, because they could not be converted to {currency}: {string.Join("; ", others.Select(static item => string.Create(CultureInfo.InvariantCulture, $"{item.Total:0.##########} {item.Currency ?? "in an unstated currency"} across {item.Count} {(item.Count == 1 ? "match" : "matches")}")))}.");
+            parts.Add($"Not included, because they could not be converted to {currency}: {Amounts(others)}.");
+        parts.AddRange(conversions ?? []);
         parts.Add("Review the cited matches before relying on them.");
         return string.Join(" ", parts);
+
+        static string Amounts(IReadOnlyList<StatementToleranceAbsorbedAmountDto> amounts) => string.Join("; ", amounts.Select(static item =>
+            string.Create(CultureInfo.InvariantCulture, $"{item.Total:0.##########} {item.Currency ?? "in an unstated currency"} across {item.Count} {(item.Count == 1 ? "match" : "matches")}")));
     }
 }

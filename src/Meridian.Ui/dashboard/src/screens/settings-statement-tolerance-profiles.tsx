@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/statement-tolerance-profiles.api";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import {
+  defaultEffectiveFrom,
   describeCandidateWindow,
   describeChange,
   describeVarianceCap,
@@ -25,6 +26,7 @@ import {
   emptyTransactionRule,
   formatSettlementWindow,
   formFromRules,
+  periodsReplacedFrom,
   profileIdProblem,
   rulesFromForm,
   type ToleranceProfileForm,
@@ -70,6 +72,8 @@ function errorMessage(error: unknown, fallback: string): string {
       return "No loosening is waiting for approval on this profile any more. The list now shows its current state.";
     case "effective_date_in_past":
       return "This date reaches statement periods that have already ended. Confirm that the loosening should apply to them, or choose today or a later date.";
+    case "effective_date_before_current_version":
+      return "This date is before the current version starts, so it would bring limits approved for later forward. Reload, review the changes shown for that date and confirm them, or choose a later date.";
     default:
       return error instanceof Error && error.message ? error.message : fallback;
   }
@@ -519,7 +523,11 @@ function PendingRevisionPanel({ profileId, pending, busy, onApprove, onWithdraw 
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [acknowledgeEarlier, setAcknowledgeEarlier] = useState(false);
   const [problem, setProblem] = useState("");
-  const reachesEndedPeriods = effectiveFrom !== "" && effectiveFrom < todayIsoDate();
+  const today = todayIsoDate();
+  const defaultFrom = defaultEffectiveFrom(pending, today);
+  const reachesEndedPeriods = effectiveFrom !== "" && effectiveFrom < today;
+  const needsConfirmation = effectiveFrom !== "" && effectiveFrom < defaultFrom;
+  const replaced = needsConfirmation ? periodsReplacedFrom(pending, effectiveFrom) : [];
 
   function withReason(next: (trimmed: string) => void) {
     const trimmed = reason.trim();
@@ -543,10 +551,10 @@ function PendingRevisionPanel({ profileId, pending, busy, onApprove, onWithdraw 
           {pending.changes.map(change => <li key={`${change.category}-${change.ruleId}-${change.setting}`}>{describeChange(change)}</li>)}
         </ul>
       ) : null}
-      {pending.inForceVersion != null && (pending.changesFromInForce?.length ?? 0) > 0 ? (
+      {!needsConfirmation && pending.inForceVersion != null && (pending.changesFromInForce?.length ?? 0) > 0 ? (
         <>
           <p className="text-xs">
-            Version {pending.inForceVersion} is in force today. If approved from today, today's limits change from version {pending.inForceVersion}:
+            Version {pending.inForceVersion} is in force today and stays in force until {defaultFrom} unless you choose an earlier date. If approved from today, today's limits change from version {pending.inForceVersion}:
           </p>
           <ul aria-label="Changes from the version in force today" className="list-disc space-y-1 pl-5">
             {pending.changesFromInForce!.map(change => <li key={`in-force-${change.category}-${change.ruleId}-${change.setting}`}>{describeChange(change)}</li>)}
@@ -558,21 +566,38 @@ function PendingRevisionPanel({ profileId, pending, busy, onApprove, onWithdraw 
         <Input value={reason} onChange={event => setReason(event.target.value)} disabled={busy} />
       </label>
       <label className="grid gap-1">
-        Effective for periods ending on or after (blank for today)
+        Effective for periods ending on or after (blank for {defaultFrom > today ? `${defaultFrom}, when version ${pending.baseVersion} starts` : "today"})
         <Input type="date" value={effectiveFrom} disabled={busy}
           onChange={event => { setEffectiveFrom(event.target.value); setAcknowledgeEarlier(false); }} />
       </label>
-      {reachesEndedPeriods ? (
-        <Checkbox checked={acknowledgeEarlier} onCheckedChange={setAcknowledgeEarlier} disabled={busy}
-          label="Apply to statement periods that have already ended" />
+      {needsConfirmation ? (
+        <>
+          {replaced.map(period => (
+            <div key={period.version}>
+              <p className="text-xs">
+                {period.from != null && period.from > effectiveFrom
+                  ? `Version ${period.version} is in force from ${period.from}. It would change too:`
+                  : `Version ${period.version} is in force on ${effectiveFrom}. From that date it would change:`}
+              </p>
+              <ul aria-label={`Changes from version ${period.version}`} className="list-disc space-y-1 pl-5">
+                {period.changes.length === 0 ? <li>No threshold changes.</li> : null}
+                {period.changes.map(change => <li key={`${change.category}-${change.ruleId}-${change.setting}`}>{describeChange(change)}</li>)}
+              </ul>
+            </div>
+          ))}
+          <Checkbox checked={acknowledgeEarlier} onCheckedChange={setAcknowledgeEarlier} disabled={busy}
+            label={reachesEndedPeriods
+              ? "Apply to statement periods that have already ended"
+              : `Apply these limits before ${defaultFrom}, when version ${pending.baseVersion} starts`} />
+        </>
       ) : null}
       {problem ? <p role="alert" className="text-destructive">{problem}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={busy || (reachesEndedPeriods && !acknowledgeEarlier)}
+        <Button type="button" disabled={busy || (needsConfirmation && !acknowledgeEarlier)}
           onClick={() => withReason(trimmed => onApprove({
             reason: trimmed,
             effectiveFrom: effectiveFrom || null,
-            acknowledgeEarlierPeriods: reachesEndedPeriods && acknowledgeEarlier
+            acknowledgeEarlierPeriods: needsConfirmation && acknowledgeEarlier
           }))}>
           Approve loosening
         </Button>
@@ -606,7 +631,7 @@ function RuleEditor({ form, busy, onChange }: { form: ToleranceProfileForm; busy
   return (
     <div className="space-y-3">
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Cash rules (amounts in base currency; settlement window as 5m, 2h or 1d)</legend>
+        <legend className="text-sm font-medium">Cash rules (amounts in the run's currency; settlement window as 5m, 2h or 1d)</legend>
         {form.cash.map((rule, index) => (
           <div key={index} className="grid items-end gap-2 sm:grid-cols-5">
             {input("cash", index, "ruleId", "Rule id", rule.ruleId)}
@@ -620,7 +645,7 @@ function RuleEditor({ form, busy, onChange }: { form: ToleranceProfileForm; busy
           onClick={() => onChange({ ...form, cash: [...form.cash, emptyCashRule(form.cash.length + 1)] })}>Add cash rule</Button>
       </fieldset>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Position rules (quantity in units, market value in base currency, price per unit)</legend>
+        <legend className="text-sm font-medium">Position rules (quantity in units, market value in the run's currency, price per unit)</legend>
         {form.position.map((rule, index) => (
           <div key={index} className="grid items-end gap-2 sm:grid-cols-5">
             {input("position", index, "ruleId", "Rule id", rule.ruleId)}
@@ -634,7 +659,7 @@ function RuleEditor({ form, busy, onChange }: { form: ToleranceProfileForm; busy
           onClick={() => onChange({ ...form, position: [...form.position, emptyPositionRule(form.position.length + 1)] })}>Add position rule</Button>
       </fieldset>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Transaction rules (amount in base currency, price per unit)</legend>
+        <legend className="text-sm font-medium">Transaction rules (amount in the run's currency, price per unit)</legend>
         {form.transaction.map((rule, index) => (
           <div key={index} className="grid items-end gap-2 sm:grid-cols-5">
             {input("transaction", index, "ruleId", "Rule id", rule.ruleId)}
@@ -663,7 +688,9 @@ function RuleEditor({ form, busy, onChange }: { form: ToleranceProfileForm; busy
         </div>
         <p className="text-xs text-muted-foreground">
           The window decides how far either side of a trade date an unmatched transaction is still offered for review. The cap is the
-          most one run may accept inside tolerance in total; beyond it the run raises one review break.
+          most one run may accept inside tolerance in total; beyond it the run raises one review break. Rule amounts are in US dollars for
+          broker and custodian runs, and in the account's own currency for a bank-statement run. The cap stays in base currency: a bank
+          run's total is converted first, or sent to review when no dated exchange rate is available.
         </p>
       </fieldset>
     </div>

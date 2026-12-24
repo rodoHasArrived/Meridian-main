@@ -130,6 +130,11 @@ name another profile. List what exists, with versions and thresholds, under
 `GET /api/reconciliation/tolerance-profiles` (statement-run readers may call it). A run or fetch
 schedule that names an unknown profile is refused when the schedule is saved.
 
+**Create.** One person with `ModifyConfig` can create a new profile with any limits, however wide, and
+statement runs and fetch schedules can name it straight away. No second person approves it; only
+loosening an existing profile needs that. The reason and author are kept in the audit trail, so review
+new profiles there.
+
 **Change.** Changing a profile needs `ModifyConfig`. It never edits a version; it adds one:
 
 1. Open the profile in **Settings → Operations** and select **Preview impact** (or call
@@ -151,10 +156,14 @@ schedule that names an unknown profile is refused when the schedule is saved.
    version in force today (`inForceVersion`, `changesFromInForce`), so the approver sees what today's
    limits would become if they approve it from today.
 5. The approver chooses an **effective date**: the first statement period end the new version applies
-   to. It defaults to the approval date, so statements for periods that have already ended keep the
-   thresholds they were in force under. An earlier date reaches those periods and must be confirmed
-   (`acknowledgeEarlierPeriods`, otherwise `effective_date_in_past`); the audit trail records that it
-   was. The next statement run for a period on or after that date uses the new version without a
+   to. Left blank, it is the later of the approval date and the date the current version starts
+   (`defaultEffectiveFrom`), so approving a second change never brings an earlier, future-dated
+   loosening forward. An earlier date must be confirmed (`acknowledgeEarlierPeriods`). Without that the
+   approval is refused with `effective_date_in_past` when it reaches periods that have already ended, or
+   `effective_date_before_current_version` when it only starts before the current version does. Before
+   confirming, read the changes shown for that date: they compare the proposal with the version in force
+   on it and every later version it replaces (`inForcePeriods`). The refusal message lists the same
+   changes, and the audit trail records the confirmation. The next statement run for a period on or after that date uses the new version without a
    restart. Runs already retained keep their recorded version; rerun a statement deliberately if the
    new thresholds should apply to it.
 
@@ -178,6 +187,13 @@ changed after the loosening was proposed, withdraw it and propose it again again
   be converted, the run raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` instead, because the limit could not
   be checked. Load the missing rate and rerun, or review the cited matches.
 
+**Which currency limits are in.** Broker and custodian runs compare in US dollars, so their rule amounts
+and the run limit are US dollar amounts. A bank-statement run compares in the account's own currency, so
+a cash rule of 100 on a yen account allows 100 yen. The run limit is different: it stays in the base
+currency of the ledger book the statement belongs to. When the account is in another currency, the run
+converts its total at the reconciliation rate for the period end and states that rate on the break. With
+no dated rate, or no known base currency, it raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` for review.
+
 **Business days.** Settlement windows of a day or more and the candidate window count business days
 (weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
 profile, existing ones included, without a new version or an approval: an existing profile with a
@@ -190,7 +206,7 @@ when they are verified or replayed.
 **What a profile does not change.** Once a row is a break, its severity and whether it becomes a
 queue case come from fixed materiality thresholds, not from the profile; see
 [Statement break severity](../reference/reconciliation-break-taxonomy.md#statement-break-severity).
-Profiles compare amounts in the row's own currency.
+Severity thresholds compare amounts in the row's own currency.
 
 **Upgrading from `reconciliation/tolerance-profiles.json`.** Hosts that used the older hand-edited
 file import it once, at the versions it declared, into `reconciliation/tolerance-profile-store.json`

@@ -299,9 +299,47 @@ describe("SettingsStatementToleranceProfilesSection", () => {
     }));
   });
 
+  it("keeps the later start of the current version by default, and shows every change an earlier date makes", async () => {
+    const baseStart = isoDate(60);
+    const midStart = isoDate(20);
+    const change = (before: number) => ({ category: "Cash", ruleId: "cash", setting: "absoluteCashTolerance", unit: "base currency", before, after: 51, direction: "Looser" });
+    await renderLoaded([], {
+      ...pendingRevision(), proposedVersion: 4, baseVersion: 3, changes: [change(50)],
+      inForceVersion: 1, changesFromInForce: [change(1)], defaultEffectiveFrom: baseStart,
+      inForcePeriods: [
+        { version: 1, from: null, changes: [change(1)] },
+        { version: 2, from: midStart, changes: [change(10)] },
+        { version: 3, from: baseStart, changes: [change(50)] }
+      ]
+    });
+    vi.mocked(approveStatementToleranceRevision).mockResolvedValue(custodyCash());
+    fireEvent.click(screen.getByRole("row", { name: /custody-cash/ }));
+    const panel = screen.getByRole("region", { name: "custody-cash loosening waiting for approval" });
+    const date = within(panel).getByLabelText(new RegExp(`blank for ${baseStart}, when version 3 starts`));
+    fireEvent.change(within(panel).getByLabelText("Reason for approving or withdrawing"), { target: { value: "Needed sooner" } });
+
+    // After version 2 starts only versions 2 and 3 are replaced; from today version 1 is as well.
+    fireEvent.change(date, { target: { value: isoDate(30) } });
+    expect(within(panel).queryByRole("list", { name: "Changes from version 1" })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("list", { name: "Changes from version 2" })).toHaveTextContent("10 → 51");
+    const earlier = isoDate(5);
+    fireEvent.change(date, { target: { value: earlier } });
+    expect(within(panel).getByRole("list", { name: "Changes from version 1" })).toHaveTextContent('amount: 1 → 51 (looser)');
+    expect(within(panel).getByRole("list", { name: "Changes from version 2" })).toHaveTextContent("10 → 51");
+    expect(within(panel).getByRole("list", { name: "Changes from version 3" })).toHaveTextContent("50 → 51");
+
+    expect(within(panel).getByRole("button", { name: "Approve loosening" })).toBeDisabled();
+    fireEvent.click(within(panel).getByRole("checkbox", { name: `Apply these limits before ${baseStart}, when version 3 starts` }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Approve loosening" }));
+    await waitFor(() => expect(approveStatementToleranceRevision).toHaveBeenCalledWith("custody-cash", {
+      proposedVersion: 4, proposalId: "proposal-a", reason: "Needed sooner", effectiveFrom: earlier, acknowledgeEarlierPeriods: true
+    }));
+  });
+
   it.each([
     [403, "self_approval", "You proposed this loosening, so someone else must approve it."],
     [400, "effective_date_in_past", "This date reaches statement periods that have already ended."],
+    [400, "effective_date_before_current_version", "This date is before the current version starts"],
     [409, "stale_pending_revision", "changed after you opened it"]
   ])("explains a %s %s refusal", async (status, code, text) => {
     await renderLoaded([], pendingRevision());
