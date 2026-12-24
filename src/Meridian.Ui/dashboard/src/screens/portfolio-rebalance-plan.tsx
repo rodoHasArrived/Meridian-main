@@ -80,9 +80,24 @@ export function PortfolioRebalancePlanPanel() {
   const [notice, setNotice] = useState("");
   const [plan, setPlan] = useState<SleeveRebalancePlan | null>(null);
 
+  // The currency of the broker figure now in "Settled cash", or null when it was typed.
+  const [settledCurrency, setSettledCurrency] = useState<string | null>(null);
+
   const setText = (key: keyof RebalancePlanForm) => (event: { target: { value: string } }) => {
     setForm(current => ({ ...current, [key]: event.target.value }));
     setPlan(null);
+  };
+  const setSettledCash = (event: { target: { value: string } }) => {
+    setSettledCurrency(null);
+    setText("settledCash")(event);
+  };
+  const setCurrency = (event: { target: { value: string } }) => {
+    const { value } = event.target;
+    setText("currency")(event);
+    if (settledCurrency === null || value.trim().toUpperCase() === settledCurrency) return;
+    setForm(current => ({ ...current, settledCash: "" }));
+    setSettledCurrency(null);
+    setNotice(`Settled cash was cleared: the broker's figure is in ${settledCurrency} and the plan currency changed. Load again, or enter it if you know it.`);
   };
   const setFlag = (key: keyof RebalancePlanForm) => (checked: boolean) => {
     setForm(current => ({ ...current, [key]: checked }));
@@ -101,6 +116,7 @@ export function PortfolioRebalancePlanPanel() {
         const settled = settledCashFromBroker(blotter, reports, form.currency);
         const loaded = holdingsFromBlotter(blotter);
         setForm(current => ({ ...current, holdings: loaded.text, settledCash: settled.text }));
+        setSettledCurrency(settled.text ? form.currency.trim().toUpperCase() : null);
         setPlan(null);
         setNotice(`Loaded ${loaded.taken} equity position${loaded.taken === 1 ? "" : "s"} from ${blotter.source || "the execution account"}`
           + `${blotter.isBrokerBacked ? " (broker reported)" : " (simulated book)"}.`
@@ -164,11 +180,11 @@ export function PortfolioRebalancePlanPanel() {
             </label>
             <label className="grid gap-1 text-sm">
               Currency
-              <Input value={form.currency} onChange={setText("currency")} disabled={busy} maxLength={3} />
+              <Input value={form.currency} onChange={setCurrency} disabled={busy} maxLength={3} />
             </label>
             <label className="grid gap-1 text-sm">
               Settled cash (empty when not known)
-              <Input value={form.settledCash} onChange={setText("settledCash")} disabled={busy} inputMode="decimal" />
+              <Input value={form.settledCash} onChange={setSettledCash} disabled={busy} inputMode="decimal" />
             </label>
             <label className="grid gap-1 text-sm">
               Buying power (shown, never spent)

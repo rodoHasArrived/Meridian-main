@@ -201,6 +201,26 @@ describe("PortfolioRebalancePlanPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Settled cash is what the broker reported on Dec 14, 2026");
   });
 
+  it("clears the broker's settled cash when the plan currency changes, and keeps a typed figure", async () => {
+    vi.mocked(previewSleeveRebalance).mockResolvedValue(plan());
+    await load([brokerReport]);
+    fill(/^Currency/, "usd");
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("18000.5");
+    fill(/^Currency/, "EUR");
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent("Settled cash was cleared: the broker's figure is in USD");
+
+    fill(/Account or portfolio/, "paper-1");
+    fill(/Sleeves: one per line/, "momentum, 100000, AAPL 50%");
+    fireEvent.click(screen.getByRole("button", { name: "Prepare plan" }));
+    await screen.findByRole("region", { name: "Rebalance plan" });
+    expect(vi.mocked(previewSleeveRebalance).mock.calls[0][0]).toMatchObject({ currency: "EUR", settledCash: null });
+
+    fill(/Settled cash/, "700");
+    fill(/^Currency/, "GBP");
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("700");
+  });
+
   it.each([
     ["the broker did not report it", [{ ...brokerReport, settledCash: null }]],
     ["reports in EUR and the plan is in USD", [{ ...brokerReport, currency: "EUR" }]],
