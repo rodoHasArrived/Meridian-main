@@ -4,55 +4,60 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
-import {
-  INVESTIGATION_LIMIT,
-  INVESTIGATION_NOTES_MAX,
-  INVESTIGATION_PAGE_LIMIT,
-  INVESTIGATION_QUESTION_MAX,
-  addInvestigationPage,
-  deleteInvestigation,
-  getActiveInvestigation,
-  removeInvestigationPage,
-  setActiveInvestigation,
-  setInvestigationNotes,
-  startInvestigation,
-  useInvestigations,
-  type AddInvestigationPageOutcome
-} from "@/lib/investigations";
+import { INVESTIGATION_NOTES_MAX, INVESTIGATION_QUESTION_MAX } from "@/lib/investigations";
+import type { InvestigationOutcome, InvestigationsSource } from "@/lib/investigations-source";
 import { formatCompactTimestamp } from "@/lib/format";
+import type { InvestigationPageFreshness } from "@/types/investigations";
 
 interface InvestigationsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The page the operator is on, offered as the next page to add. Null on pages without a name. */
   currentPage: { route: string; label: string } | null;
+  source: InvestigationsSource;
 }
 
 function formatInvestigationTimestamp(value: string): string {
   return Number.isNaN(Date.parse(value)) ? "at an unknown time" : formatCompactTimestamp(value);
 }
 
-const ADD_OUTCOME_TEXT: Record<AddInvestigationPageOutcome, string> = {
-  added: "Added this page.",
-  "already-present": "This page is already in the investigation.",
-  full: `An investigation holds at most ${INVESTIGATION_PAGE_LIMIT} pages. Remove one first.`,
-  "not-found": "That investigation no longer exists.",
-  invalid: "This page cannot be added."
+const FRESHNESS_LABELS: Record<string, string> = {
+  Unchanged: "Unchanged",
+  Changed: "Changed since added",
+  NoLongerAvailable: "No longer available",
+  NotCheckable: "Not tracked",
+  Unavailable: "Could not check"
 };
 
+function freshnessLabel(freshness: InvestigationPageFreshness) {
+  return FRESHNESS_LABELS[freshness.status] ?? freshness.status;
+}
+
+function FreshnessNote({ freshness }: { freshness: InvestigationPageFreshness | undefined }) {
+  if (!freshness) return null;
+  const emphasis = freshness.status === "Changed" || freshness.status === "NoLongerAvailable";
+  return (
+    <span className="block text-xs" data-freshness={freshness.status}>
+      <span className={emphasis ? "font-semibold text-foreground" : "text-muted-foreground"}>{freshnessLabel(freshness)}</span>
+      <span className="text-muted-foreground"> · {freshness.detail}</span>
+    </span>
+  );
+}
+
 /**
- * Lists the operator's investigations and the pages gathered for the active one. Everything here
- * is personal and kept in this browser: an entry reopens a page, it never copies or changes a record.
+ * Lists the operator's investigations and the pages gathered for the active one. An entry reopens a
+ * page; it never copies or changes a record. On a host that keeps investigations, each page also says
+ * whether the record it shows changed after it was added.
  */
-export function InvestigationsDialog({ open, onOpenChange, currentPage }: InvestigationsDialogProps) {
-  const state = useInvestigations();
-  const active = getActiveInvestigation(state);
+export function InvestigationsDialog({ open, onOpenChange, currentPage, source }: InvestigationsDialogProps) {
+  const { active, checkFreshness, mode } = source;
   const titleId = useId();
   const helpId = useId();
   const [question, setQuestion] = useState("");
   const [notes, setNotes] = useState(active?.notes ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setNotes(active?.notes ?? "");
@@ -67,19 +72,44 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
     }
   }, [open]);
 
-  const atLimit = state.investigations.length >= INVESTIGATION_LIMIT;
-  const close = () => onOpenChange(false);
-  const start = () => {
-    const created = startInvestigation(question, currentPage);
-    if (!created) {
-      setMessage(atLimit
-        ? `You can keep at most ${INVESTIGATION_LIMIT} investigations. Close one first.`
-        : "Enter the question you are investigating.");
-      return;
+  // Check the active investigation's pages when it is shown, and again after each change on the host.
+  const activeId = active?.id ?? null;
+  const activeRevision = active?.revision ?? null;
+  useEffect(() => {
+    if (open && mode === "host" && activeId && activeRevision !== null) void checkFreshness();
+  }, [open, mode, activeId, activeRevision, checkFreshness]);
+
+  const run = async (action: () => Promise<InvestigationOutcome>, after?: (outcome: InvestigationOutcome) => void) => {
+    setBusy(true);
+    try {
+      const outcome = await action();
+      if (outcome.message) setMessage(outcome.message);
+      after?.(outcome);
+    } finally {
+      setBusy(false);
     }
-    setQuestion("");
-    setMessage(currentPage ? `Started, with ${currentPage.label} as its first page.` : "Started.");
   };
+
+  const start = () => void run(() => source.start(question, currentPage), (outcome) => {
+    if (outcome.ok) setQuestion("");
+  });
+  const close = () => onOpenChange(false);
+  const pagePresent = Boolean(currentPage && active?.pages.some((page) => page.route === currentPage.route));
+  const freshness = source.freshness && active && source.freshness.investigationId === active.id ? source.freshness : null;
+  const freshnessByRoute = new Map((freshness?.pages ?? []).map((page) => [page.route, page]));
+  const attentionCount = (freshness?.pages ?? []).filter((page) => page.status === "Changed" || page.status === "NoLongerAvailable").length;
+
+  const storageText = mode === "host"
+    ? "Saved on this host for you only. The desktop workstation and read-only assistant tools can read them."
+    : mode === "loading"
+      ? "Checking where investigations are kept…"
+      : "Saved in this browser for you only, because this host does not keep investigations.";
+
+  const freshnessSummary = source.freshnessError
+    ? `Changes could not be checked: ${source.freshnessError}`
+    : freshness
+      ? `${attentionCount === 0 ? "No page's record has changed" : `${attentionCount} ${attentionCount === 1 ? "page needs" : "pages need"} a second look`} · checked ${formatInvestigationTimestamp(freshness.checkedAt)}`
+      : "Checking whether records changed…";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -88,12 +118,29 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
         <DialogHeader>
           <DialogTitle id={titleId}>Investigations</DialogTitle>
           <DialogDescription id={helpId}>
-            Keep a question and the pages you used to answer it, with their scope and filters. Saved in this browser
-            for you only. Reopening a page shows the record as it is now, which may differ from when you added it.
+            Keep a question and the pages you used to answer it, with their scope and filters. {storageText} Reopening a
+            page shows the record as it is now, which may differ from when you added it.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
+          {source.hostUnavailableReason ? (
+            <p className="text-sm text-muted-foreground">
+              The host's investigations could not be read ({source.hostUnavailableReason}). Until it answers, new investigations stay in this browser.
+            </p>
+          ) : null}
+
+          {source.localOnlyCount > 0 ? (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2 text-sm">
+              <span>
+                {source.localOnlyCount} {source.localOnlyCount === 1 ? "investigation is" : "investigations are"} still only in this browser.
+              </span>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(source.moveLocalToHost)}>
+                Move to host
+              </Button>
+            </div>
+          ) : null}
+
           <section aria-label="Start an investigation" className="space-y-2">
             <label className="text-sm font-medium text-foreground" htmlFor={`${titleId}-question`}>
               Question
@@ -112,7 +159,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                   }
                 }}
               />
-              <Button type="button" size="sm" disabled={atLimit} disabledReason={atLimit ? `At most ${INVESTIGATION_LIMIT} investigations` : null} onClick={start}>
+              <Button type="button" size="sm" disabled={busy || mode === "loading"} onClick={start}>
                 Start
               </Button>
             </div>
@@ -120,24 +167,24 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
 
           {message ? <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{message}</p> : null}
 
-          {state.investigations.length === 0 ? (
+          {source.investigations.length === 0 ? (
             <p className="text-sm text-muted-foreground">No investigations yet. Start one with the question you are working on.</p>
           ) : (
             <section aria-label="Your investigations" className="space-y-1">
               <div className="eyebrow-label">Your investigations</div>
               <ul className="grid gap-1">
-                {state.investigations.map((item) => (
+                {source.investigations.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
                     <button
                       type="button"
-                      aria-pressed={item.id === state.activeId}
+                      aria-pressed={item.id === source.activeId}
                       className="min-w-0 flex-1 truncate text-left font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                      onClick={() => setActiveInvestigation(item.id === state.activeId ? null : item.id)}
+                      onClick={() => source.setActive(item.id === source.activeId ? null : item.id)}
                     >
                       {item.question}
                     </button>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {item.id === state.activeId ? "Active · " : ""}{item.pages.length} {item.pages.length === 1 ? "page" : "pages"}
+                      {item.id === source.activeId ? "Active · " : ""}{item.pages.length} {item.pages.length === 1 ? "page" : "pages"}
                     </span>
                   </li>
                 ))}
@@ -158,42 +205,56 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={active.pages.some((page) => page.route === currentPage.route)}
-                    disabledReason={active.pages.some((page) => page.route === currentPage.route) ? "This page is already in the investigation" : null}
-                    onClick={() => setMessage(ADD_OUTCOME_TEXT[addInvestigationPage(active.id, currentPage)])}
+                    disabled={busy || pagePresent}
+                    disabledReason={pagePresent ? "This page is already in the investigation" : null}
+                    onClick={() => void run(() => source.addPage(currentPage))}
                   >
                     Add {currentPage.label}
                   </Button>
                 ) : null}
               </div>
 
+              {active.revision !== null && active.pages.length > 0 ? (
+                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span aria-live="polite">{freshnessSummary}</span>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void checkFreshness()}>
+                    Check again
+                  </Button>
+                </div>
+              ) : null}
+
               {active.pages.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No pages yet. Open a page that helps answer the question, then add it.</p>
               ) : (
                 <ol className="grid gap-1" aria-label="Pages in this investigation">
-                  {active.pages.map((page) => (
-                    <li key={page.route} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
-                      <Link
-                        to={page.route}
-                        className="min-w-0 flex-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                        aria-label={`Reopen ${page.label}, added ${formatInvestigationTimestamp(page.addedAt)}`}
-                        onClick={close}
-                      >
-                        <span className="block truncate font-medium">{page.label}</span>
-                        <span className="block truncate font-mono text-xs text-muted-foreground" title={page.route}>{page.route}</span>
-                      </Link>
-                      <span className="shrink-0 text-xs text-muted-foreground">Added {formatInvestigationTimestamp(page.addedAt)}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Remove ${page.label} from this investigation`}
-                        onClick={() => removeInvestigationPage(active.id, page.route)}
-                      >
-                        Remove
-                      </Button>
-                    </li>
-                  ))}
+                  {active.pages.map((page) => {
+                    const pageFreshness = freshnessByRoute.get(page.route);
+                    return (
+                      <li key={page.route} className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
+                        <Link
+                          to={page.route}
+                          className="min-w-0 flex-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+                          aria-label={`Reopen ${page.label}, added ${formatInvestigationTimestamp(page.addedAt)}${pageFreshness ? `, ${freshnessLabel(pageFreshness)}` : ""}`}
+                          onClick={close}
+                        >
+                          <span className="block truncate font-medium">{page.label}</span>
+                          <span className="block truncate font-mono text-xs text-muted-foreground" title={page.route}>{page.route}</span>
+                          <FreshnessNote freshness={pageFreshness} />
+                        </Link>
+                        <span className="shrink-0 text-xs text-muted-foreground">Added {formatInvestigationTimestamp(page.addedAt)}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          aria-label={`Remove ${page.label} from this investigation`}
+                          onClick={() => void run(() => source.removePage(page.route))}
+                        >
+                          Remove
+                        </Button>
+                      </li>
+                    );
+                  })}
                 </ol>
               )}
 
@@ -204,7 +265,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                 rows={4}
                 onChange={(event) => setNotes(event.target.value)}
                 onBlur={() => {
-                  if (notes !== active.notes) setInvestigationNotes(active.id, notes);
+                  if (notes !== active.notes) void run(() => source.saveNotes(notes));
                 }}
               />
 
@@ -212,15 +273,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                 {armedDelete === active.id ? (
                   <>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setArmedDelete(null)}>Keep it</Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => {
-                        deleteInvestigation(active.id);
-                        setMessage("Investigation closed. No records were changed.");
-                      }}
-                    >
+                    <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void run(() => source.close(active.id))}>
                       Confirm close
                     </Button>
                   </>

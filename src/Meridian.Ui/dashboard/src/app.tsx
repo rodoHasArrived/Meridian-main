@@ -118,7 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { addInvestigationPage, getActiveInvestigation, useInvestigations } from "@/lib/investigations";
+import { useInvestigationsSource } from "@/lib/investigations-source";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -1003,8 +1003,8 @@ function AppShell({
     } : null,
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
-  const investigations = useInvestigations();
-  const activeInvestigation = getActiveInvestigation(investigations);
+  const investigations = useInvestigationsSource();
+  const activeInvestigation = investigations.active;
   const investigationActionItems = useMemo<CommandPaletteActionItem[]>(() => {
     const items: CommandPaletteActionItem[] = [{
       id: "investigations-open",
@@ -1025,15 +1025,15 @@ function AppShell({
         disabled: present,
         disabledReason: present ? "This page is already in the investigation." : null,
         run: async () => {
-          const outcome = addInvestigationPage(activeInvestigation.id, { route: currentPageRoute, label: currentPageLabel });
-          return outcome === "added"
+          const outcome = await investigations.addPage({ route: currentPageRoute, label: currentPageLabel });
+          return outcome.ok
             ? { title: `Added ${currentPageLabel} to the investigation.`, tone: "success" as const }
-            : { title: "The page was not added.", detail: outcome === "full" ? "The investigation is full. Remove a page first." : undefined, tone: "warning" as const };
+            : { title: "The page was not added.", detail: outcome.message, tone: "warning" as const };
         }
       });
     }
     return items;
-  }, [activeInvestigation, currentPageLabel, currentPageRoute]);
+  }, [activeInvestigation, currentPageLabel, currentPageRoute, investigations]);
   const headerWorkspace = useMemo(
     () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
     [shell.routePresentation, shell.activeWorkspace]
@@ -1408,6 +1408,7 @@ function AppShell({
         open={investigationsOpen}
         onOpenChange={setInvestigationsOpen}
         currentPage={typeof currentPageLabel === "string" ? { route: currentPageRoute, label: currentPageLabel } : null}
+        source={investigations}
       />
       <CommandPalette
         open={commandOpen}

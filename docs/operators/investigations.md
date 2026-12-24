@@ -8,8 +8,10 @@ An **investigation** keeps a question you are working on, the pages you used to 
 own notes. Use it when an answer needs several pages, such as a provider difference that reaches
 quotes, positions and a reconciliation break, and you want to stop and come back later.
 
-Investigations are in the browser workstation. They are kept in this browser for you only. They are
-not a record, an approval or shared state, and they cannot change anything.
+You start and edit investigations in the browser workstation. When the host keeps investigations,
+they are saved there for you only, so the desktop workstation (**Settings → Investigations**) and the
+read-only assistant tools can read them. On a host that does not, they stay in that browser. Either
+way they are not a record, an approval or shared state, and they cannot change anything.
 
 ## Start and return
 
@@ -23,12 +25,40 @@ not a record, an approval or shared state, and they cannot change anything.
 Choosing an investigation in the list makes it active; choosing it again clears the active one.
 Notes are saved when you leave the notes box.
 
-## What a reopened page shows
+## What a reopened page shows, and what changed
 
 A page reopens at its route. It shows the record **as it is now**, which may differ from when you
-added it: a break may since be resolved, or a value revised. To look at a record as it stood on an
-earlier date, use the page's own as-of control, or a [panel workspace](panel-workspaces.md) with
-**As of** set.
+added it. To look at a record as it stood on an earlier date, use the page's own as-of control, or a
+[panel workspace](panel-workspaces.md) with **As of** set.
+
+On a host that keeps investigations, opening an investigation checks each page's record against the
+version and state it had when you added the page:
+
+| Shown | Meaning |
+| --- | --- |
+| **Unchanged** | Same version and state. This does not re-verify the figures behind it. |
+| **Changed since added** | The version or state moved, for example a case went from Open to Resolved. |
+| **No longer available** | Not found, or no longer visible to you. Nothing else about it is shown. |
+| **Not tracked** | The page shows no record the host checks, or none could be read when you added it. |
+| **Could not check** | The record's source could not be read now. Nothing is known. |
+
+Three kinds of page are checked: instruments (`/records/instrument/…`), reconciliation cases
+(`/accounting/reconciliation?…reconciliationBreak=…`) and report runs (`/reporting/runs/detail?runId=…`).
+Each is read with the same permission and scope rules as its own page.
+
+## Moving investigations to the host
+
+If you started investigations in a browser before the host kept them, the dialog says how many are
+still only in this browser and offers **Move to host**. Each moves with its question, pages and notes;
+if the host refuses one, it stays in the browser and the dialog says why.
+
+## Desktop and assistant tools
+
+- **Desktop:** **Settings → Investigations** lists your investigations, each page with its change
+  status, and your notes. **Open selected page in browser** opens the page in the browser
+  workstation on the same host. The desktop does not edit investigations.
+- **Assistant tools (MCP):** `list_investigations` and `get_investigation_changes` read the same data
+  through your session. They change nothing.
 
 ## Limits
 
@@ -40,8 +70,8 @@ earlier date, use the page's own as-of control, or a [panel workspace](panel-wor
 | Notes | 4,000 characters | Longer text is cut. |
 
 **Close investigation** asks for confirmation and removes only the investigation. No record changes.
-Clearing this browser's site data, or using another browser or the desktop workstation, shows no
-investigations, because they are not stored on the host.
+On a host that does not keep investigations, clearing this browser's site data removes them, and
+another browser or the desktop does not see them.
 
 ## Panel workspaces or investigations
 

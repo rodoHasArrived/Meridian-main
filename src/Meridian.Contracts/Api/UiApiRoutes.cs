@@ -1058,6 +1058,18 @@ public static class UiApiRoutes
     /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
     public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
 
+    /// <summary>The signed-in operator's investigations (list with GET, start with POST). Personal working state only.</summary>
+    public const string WorkstationInvestigations = "/api/workstation/operator/investigations";
+
+    /// <summary>One investigation (read with GET, revise question or notes with PUT, close with DELETE).</summary>
+    public const string WorkstationInvestigationById = "/api/workstation/operator/investigations/{investigationId}";
+
+    /// <summary>Pages of one investigation (add with POST; remove with DELETE and a route query value).</summary>
+    public const string WorkstationInvestigationPages = "/api/workstation/operator/investigations/{investigationId}/pages";
+
+    /// <summary>Whether the records behind an investigation's pages changed since each page was added. Reads only.</summary>
+    public const string WorkstationInvestigationFreshness = "/api/workstation/operator/investigations/{investigationId}/freshness";
+
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
