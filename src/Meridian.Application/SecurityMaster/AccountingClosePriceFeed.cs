@@ -16,6 +16,7 @@ public enum AccountingClosePriceFeedOutcome
     SecurityUnavailable,
     UnsupportedSecurity,
     NoTicker,
+    AmbiguousTicker,
     NoClose,
     SimulatedPrice,
     DisputedPrice,
@@ -46,6 +47,9 @@ public sealed class AccountingClosePriceFeed
 
     private const string QuoteCurrency = "USD";
 
+    /// <summary>Wait before asking again when the answering feed was not one the hierarchy names.</summary>
+    private static readonly TimeSpan UnlistedSourceRetry = TimeSpan.FromDays(1);
+
     // Closes come from US markets, where the same ticker elsewhere is a different instrument. A
     // record with no recorded listing market is accepted: its hierarchy entry is the operator's opt-in.
     private static readonly HashSet<string> UsListingMics = new(StringComparer.Ordinal)
@@ -60,6 +64,10 @@ public sealed class AccountingClosePriceFeed
     private readonly IMarkPriceSource _closes;
     private readonly IOperationalTradingCalendar _calendar;
     private readonly ILogger<AccountingClosePriceFeed> _logger;
+
+    // Which source answered, and when. A provider serves one feed, so other sources a hierarchy names
+    // may never arrive; without this, their sessions would be fetched again on every run.
+    private readonly Dictionary<(Guid SecurityId, DateOnly Session), (string SourceId, DateTimeOffset At)> _answers = [];
 
     public AccountingClosePriceFeed(
         ISecurityMasterPricingStore store,
@@ -83,6 +91,9 @@ public sealed class AccountingClosePriceFeed
             return results;
 
         var sessions = CompletedSessions(now);
+        foreach (var expired in _answers.Keys.Where(key => sessions.Count == 0 || key.Session < sessions[0].Session).ToArray())
+            _answers.Remove(expired);
+
         foreach (var security in uses.GroupBy(static use => use.SecurityId))
         {
             var sourceIds = security.Select(static use => use.SourceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -92,7 +103,7 @@ public sealed class AccountingClosePriceFeed
                 AccountingClosePriceFeedOutcome outcome;
                 try
                 {
-                    outcome = await RecordAsync(security.Key, sourceIds, session, closedAt, ct).ConfigureAwait(false);
+                    outcome = await RecordAsync(security.Key, sourceIds, session, closedAt, now, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -113,14 +124,23 @@ public sealed class AccountingClosePriceFeed
     }
 
     private async Task<AccountingClosePriceFeedOutcome> RecordAsync(
-        Guid securityId, HashSet<string> sourceIds, DateOnly session, DateTimeOffset closedAt, CancellationToken ct)
+        Guid securityId, HashSet<string> sourceIds, DateOnly session, DateTimeOffset closedAt,
+        DateTimeOffset now, CancellationToken ct)
     {
         var retained = await _store.GetRawPricesAsync(securityId, closedAt, ct).ConfigureAwait(false);
-        if (sourceIds.All(id => retained.Any(price => price.PriceAsOf == closedAt
-                && string.Equals(price.SourceId, id, StringComparison.OrdinalIgnoreCase))))
+        if (sourceIds.All(IsRetained))
             return AccountingClosePriceFeedOutcome.AlreadyRecorded;
+        if (_answers.TryGetValue((securityId, session), out var answer))
+        {
+            if (IsRetained(answer.SourceId))
+                return AccountingClosePriceFeedOutcome.AlreadyRecorded;
+            if (!sourceIds.Contains(answer.SourceId) && now - answer.At < UnlistedSourceRetry)
+                return AccountingClosePriceFeedOutcome.SourceNotInHierarchy;
+        }
 
-        var security = await _securities.GetRecordedByIdAsOfAsync(securityId, closedAt, ct).ConfigureAwait(false);
+        // Read what is known now, not what was recorded at the close: a ticker change is often entered
+        // late, and the old ticker may already belong to another company.
+        var security = await _securities.GetByIdAsync(securityId, ct).ConfigureAwait(false);
         if (security is null || security.Status != SecurityStatusDto.Active)
             return Skip(AccountingClosePriceFeedOutcome.SecurityUnavailable);
         if (!IsSupported(security))
@@ -135,6 +155,11 @@ public sealed class AccountingClosePriceFeed
         if (string.IsNullOrEmpty(ticker))
             return Skip(AccountingClosePriceFeedOutcome.NoTicker);
 
+        // A retained price is never replaced, so record nothing unless this security alone owned the ticker.
+        var owners = await _securities.FindTickerOwnersAsync(ticker, closedAt, closedAt, ct).ConfigureAwait(false);
+        if (owners is not { Count: 1 } || owners[0].SecurityId != securityId)
+            return Skip(AccountingClosePriceFeedOutcome.AmbiguousTicker);
+
         var quote = await _closes.GetMarkPriceAsync(ticker, session, ct).ConfigureAwait(false);
         // The source falls back to an earlier session; that close belongs to its own date.
         if (quote is null || quote.PriceAsOf != session || quote.Price <= 0m || string.IsNullOrWhiteSpace(quote.Feed))
@@ -145,9 +170,10 @@ public sealed class AccountingClosePriceFeed
             return Skip(AccountingClosePriceFeedOutcome.DisputedPrice, quote.EvidenceReference);
 
         var sourceId = SourceIdFor(quote.Source, quote.Feed);
+        _answers[(securityId, session)] = (sourceId, now);
         if (!sourceIds.Contains(sourceId))
             return Skip(AccountingClosePriceFeedOutcome.SourceNotInHierarchy, quote.EvidenceReference);
-        if (retained.Any(price => price.PriceAsOf == closedAt && string.Equals(price.SourceId, sourceId, StringComparison.OrdinalIgnoreCase)))
+        if (IsRetained(sourceId))
             return AccountingClosePriceFeedOutcome.AlreadyRecorded;
 
         try
@@ -166,6 +192,9 @@ public sealed class AccountingClosePriceFeed
             "Recorded close {Price} for security {SecurityId} from {SourceId} on {Session}; evidence {EvidenceReference}.",
             quote.Price, securityId, sourceId, session, quote.EvidenceReference);
         return AccountingClosePriceFeedOutcome.Recorded;
+
+        bool IsRetained(string id) => retained.Any(price => price.PriceAsOf == closedAt
+            && string.Equals(price.SourceId, id, StringComparison.OrdinalIgnoreCase));
 
         AccountingClosePriceFeedOutcome Skip(AccountingClosePriceFeedOutcome outcome, string? evidence = null)
         {

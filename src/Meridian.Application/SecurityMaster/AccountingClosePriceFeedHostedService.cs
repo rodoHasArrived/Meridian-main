@@ -21,6 +21,9 @@ public sealed class AccountingClosePriceFeedHostedService(
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromHours(1);
 
+    // Kept between passes so it remembers which source answered for each session.
+    private AccountingClosePriceFeed? _feed;
+
     /// <summary>One pass, or null when this host cannot run the feed.</summary>
     public async Task<IReadOnlyList<AccountingClosePriceFeedItem>?> RunOnceAsync(CancellationToken ct = default)
     {
@@ -28,14 +31,14 @@ public sealed class AccountingClosePriceFeedHostedService(
             || services.GetService<ProviderRegistry>() is not { } registry)
             return null;
 
-        var feed = new AccountingClosePriceFeed(
+        _feed ??= new AccountingClosePriceFeed(
             store,
             services.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterPricingService>(),
             services.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
             CrossCheckedMarkPriceSource.ForRegistry(registry),
             services.GetService<IOperationalTradingCalendar>() ?? new TradingCalendar(),
             services.GetRequiredService<ILogger<AccountingClosePriceFeed>>());
-        return await feed.RunAsync(timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+        return await _feed.RunAsync(timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

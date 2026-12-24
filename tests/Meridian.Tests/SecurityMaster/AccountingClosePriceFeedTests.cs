@@ -37,6 +37,7 @@ public sealed class AccountingClosePriceFeedTests
         UseSources(IexSource);
         UseRetained();
         UseSecurity(Security());
+        UseOwners(SecurityId);
         _closes.GetMarkPriceAsync(Arg.Any<string>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .Returns(call => Quote(call.Arg<DateOnly>()));
         _pricing.RecordRawPriceAsync(Arg.Do<RecordRawPriceRequest>(_recorded.Add), Arg.Any<CancellationToken>())
@@ -133,6 +134,71 @@ public sealed class AccountingClosePriceFeedTests
     }
 
     [Fact]
+    public async Task TickerChangeEnteredLate_IsAppliedToTheSessionsItCovers()
+    {
+        // The rename took effect on the 23rd but was entered after that close. What was recorded at the
+        // close still says OLD, which another company may now use.
+        var renamedAt = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        SecurityIdentifierDto old = new(SecurityIdentifierKind.Ticker, "OLD", true, DateTimeOffset.UnixEpoch);
+        _securities.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Security() with { Identifiers = [old] });
+        UseSecurity(Security() with
+        {
+            Identifiers = [old with { ValidTo = renamedAt }, new(SecurityIdentifierKind.Ticker, "NEW", true, renamedAt)]
+        });
+
+        await RunAsync();
+
+        await _closes.DidNotReceive().GetMarkPriceAsync("OLD", new DateOnly(2026, 12, 23), Arg.Any<CancellationToken>());
+        await _closes.Received(1).GetMarkPriceAsync("NEW", new DateOnly(2026, 12, 23), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task TickerWithoutExactlyOneOwner_IsNotFetched(int owners)
+    {
+        UseOwners([.. new[] { SecurityId, Guid.NewGuid() }.Take(owners)]);
+
+        (await LatestOutcomeAsync()).Should().Be(AccountingClosePriceFeedOutcome.AmbiguousTicker);
+        await _closes.DidNotReceiveWithAnyArgs().GetMarkPriceAsync(default!, default, default);
+        await _securities.Received().FindTickerOwnersAsync("TEST", HalfDayClose, HalfDayClose, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SecondNamedSourceTheProviderNeverServes_IsNotFetchedEveryHour()
+    {
+        UseSources(IexSource, "alpaca-sip-close");
+        var feed = Feed();
+        await feed.RunAsync(Now);
+        UseRetained([.. _recorded.Select(price => new SecurityRawPriceDto(price.SourceId, price.Price, price.PriceAsOf, price.Unit))]);
+        _closes.ClearReceivedCalls();
+
+        var results = await feed.RunAsync(Now.AddHours(1));
+
+        results.Should().HaveCount(5).And.OnlyContain(item => item.Outcome == AccountingClosePriceFeedOutcome.AlreadyRecorded);
+        await _closes.DidNotReceiveWithAnyArgs().GetMarkPriceAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task UnlistedSource_IsRetriedDailyOrWhenTheHierarchyAddsIt()
+    {
+        UseSources("alpaca-sip-close");
+        var feed = Feed();
+        await feed.RunAsync(Now);
+        _closes.ClearReceivedCalls();
+
+        (await feed.RunAsync(Now.AddHours(1))).Should().OnlyContain(item => item.Outcome == AccountingClosePriceFeedOutcome.SourceNotInHierarchy);
+        await _closes.DidNotReceiveWithAnyArgs().GetMarkPriceAsync(default!, default, default);
+
+        await feed.RunAsync(Now.AddDays(1));
+        await _closes.Received(1).GetMarkPriceAsync("TEST", HalfDay, Arg.Any<CancellationToken>());
+
+        UseSources(IexSource);
+        (await feed.RunAsync(Now.AddDays(1).AddHours(1))).Should().OnlyContain(item => item.Outcome == AccountingClosePriceFeedOutcome.Recorded);
+    }
+
+    [Fact]
     public async Task UnusableCloses_AreReportedAndNotRecorded()
     {
         var valid = Quote(HalfDay);
@@ -203,7 +269,11 @@ public sealed class AccountingClosePriceFeedTests
             .Returns(call => prices.Where(price => price.PriceAsOf <= call.ArgAt<DateTimeOffset>(1)).ToArray());
 
     private void UseSecurity(SecurityDetailDto security)
-        => _securities.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
+        => _securities.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+
+    private void UseOwners(params Guid[] owners)
+        => _securities.FindTickerOwnersAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(owners.Select(owner => new SecurityIdentityClaim(owner, true)).ToArray());
 
     private static MarkPriceQuote Quote(DateOnly session)
         => new(101.25m, "Alpaca", "meridian://accounting-close/v1?provider=alpaca", FairValueLevel.Level1, session) { Feed = "iex" };

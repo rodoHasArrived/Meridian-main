@@ -137,7 +137,17 @@ The feed records a price only for active equities and investment funds in USD, a
 provider and feed that answered match the hierarchy's source ID. Other asset classes, and securities
 whose recorded listing market is outside the US, are skipped. A simulated price, or
 a close that an independent provider contradicts, is not recorded either; the host log gives the
-reason and the source evidence reference. The feed never prepares or approves a close-price set, and
+reason and the source evidence reference.
+
+Each close is fetched by the ticker that was valid at that close, using the security's current record.
+Enter ticker changes with their true effective date: a security with no ticker valid at the close, or
+whose ticker another security also held then, is skipped. A change entered after the close was already
+recorded does not correct it, and neither does a correction the provider publishes later. Prices belong
+to the security, not to one account. A close recorded because one account's hierarchy names the source
+is therefore also compared in other accounts' close-price sets, and can take them over their dispersion
+limit and hold up approval.
+
+The feed never prepares or approves a close-price set, and
 never replaces a recorded price. A manual entry under the same source ID and time therefore wins.
 
 Use **Cash forecast** to import a scoped forecast handoff, inspect its opening/closing cash,
