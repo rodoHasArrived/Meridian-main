@@ -26,6 +26,12 @@ public sealed class IBCallbackRouter
     private readonly ConcurrentDictionary<int, string> _quoteTickerMap = new();
     private readonly ConcurrentDictionary<int, OptionContractSpec> _optionTickerMap = new();
 
+    // IB trade ticks carry whole-second times and no ID or sequence, so genuine prints can look
+    // identical. Meridian asks for no tick history, so nothing is resent after a reconnect and the
+    // arrival is the identity.
+    private readonly string _arrivalSession = Guid.NewGuid().ToString("N");
+    private long _arrivals;
+
     // Per-ticker state for building quotes from separate price/size callbacks
     private readonly ConcurrentDictionary<int, QuoteState> _quoteStates = new();
 
@@ -167,7 +173,10 @@ public sealed class IBCallbackRouter
             Venue: exchange,
             Source: MarketDataSources.Ib
         )
-        { ExactSize = FractionalSize(size) };
+        {
+            ExactSize = FractionalSize(size),
+            ArrivalId = string.Create(CultureInfo.InvariantCulture, $"{_arrivalSession}-{Interlocked.Increment(ref _arrivals)}")
+        };
 
         _tradeCollector.OnTrade(trade);
     }
@@ -488,7 +497,9 @@ public sealed class IBCallbackRouter
 
         var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timeMs);
 
-        // RT Volume represents a trade
+        // RT Volume represents a trade. TWS may send the latest value again when the subscription is
+        // renewed, so the identity comes from the message: the day's running total differs between
+        // genuine prints and repeats with a resend.
         var trade = new MarketTradeUpdate(
             Timestamp: timestamp,
             Symbol: symbol,
@@ -500,7 +511,10 @@ public sealed class IBCallbackRouter
             Venue: null,
             Source: MarketDataSources.Ib
         )
-        { ExactSize = FractionalSize(size) };
+        {
+            ExactSize = FractionalSize(size),
+            ArrivalId = string.Create(CultureInfo.InvariantCulture, $"rtv-{timeMs}-{parts[3]}")
+        };
 
         _tradeCollector.OnTrade(trade);
     }
