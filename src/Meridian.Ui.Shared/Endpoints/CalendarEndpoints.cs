@@ -67,6 +67,8 @@ public static class CalendarEndpoints
             var targetYear = year ?? DateTime.UtcNow.Year;
             var holidays = calendar.GetHolidays(targetYear);
             var halfDays = calendar.GetHalfDays(targetYear);
+            var check = ExchangeHoursCheck.Compare(
+                calendar, LeanUsEquityHours.Pinned, new DateOnly(targetYear, 1, 1), new DateOnly(targetYear, 12, 31));
 
             return Results.Json(new
             {
@@ -78,11 +80,28 @@ public static class CalendarEndpoints
                 }),
                 halfDays = halfDays.Select(d => d.ToString("yyyy-MM-dd")),
                 holidayCount = holidays.Count,
-                halfDayCount = halfDays.Count
+                halfDayCount = halfDays.Count,
+                referenceCheck = new
+                {
+                    source = "QuantConnect LEAN exchange hours",
+                    version = check.ReferenceVersion,
+                    status = check.Status.ToString(),
+                    comparedFrom = check.ComparedFrom?.ToString("yyyy-MM-dd"),
+                    comparedThrough = check.ComparedThrough?.ToString("yyyy-MM-dd"),
+                    earlyClosesComparedFrom = check.EarlyClosesComparedFrom?.ToString("yyyy-MM-dd"),
+                    differences = check.Differences.Select(difference => new
+                    {
+                        kind = difference.Kind.ToString(),
+                        from = difference.From.ToString("yyyy-MM-dd"),
+                        through = difference.Through.ToString("yyyy-MM-dd"),
+                        days = difference.Days,
+                        detail = difference.Detail
+                    })
+                }
             }, jsonOptions);
         })
         .WithName("GetCalendarHolidays").DeclareOpenRead("Published exchange holiday list computed from TradingCalendar; public market structure with no deployment or account state.")
-        .WithDescription("Returns market holidays and half-days for a given year (defaults to current year).")
+        .WithDescription("Returns market holidays and half-days for a given year (defaults to current year), and how they compare with an independent exchange-hours reference.")
         .Produces(200);
 
         // Trading days for a date range
