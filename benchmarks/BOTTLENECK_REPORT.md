@@ -12,7 +12,8 @@ book receipt evidence journal and expectation lookups (2026-12-15);
 ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
 backtest retained input history (2026-12-23);
-fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23)
+fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23);
+live ingest save points, paper-session logs and replay spool segments (2026-12-24)
 
 ---
 
@@ -47,6 +48,76 @@ path before promoting it to the production `MemoryMappedJsonlReader`.
 | `NewlineScan_Avx2` _(SIMD — CI excluded)_ | 0 | 20 |
 
 ---
+
+---
+
+## Live Ingest Save Points (2026-12-24)
+
+**Scope:** the composed live pipeline: write-ahead log, dedup ledger and JSONL day files. No earlier
+benchmark covered it; the stage benchmarks use a bare channel and a memory stream.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| About one `fsync` per event at 500 symbols, and 51% of events dropped at 20,000 offered per second | Every 100-event batch synced each day file it touched, although the WAL already held the batch | The WAL is synced per batch. Day files, dedup identities and the WAL acknowledgement are grouped into a background save point about once a second. See [Pipeline save points](../docs/engineering/pipeline-save-points.md) |
+| A large batch synced the WAL dozens of times | The segment was opened `O_SYNC`, so every buffer spill was its own sync, and `EveryWrite` synced each record twice | One `fsync` per flush |
+| Span names built for every event with tracing off | Interpolation ran before `StartActivity` | Skipped when nothing listens |
+
+**Host.** 4-vCPU Xeon 2.10 GHz container, .NET 10.0, Release, Server GC, ext4 mounted `nobarrier`, so one
+`fsync` costs only about 0.1 ms. Old and new settings of the same build were run in alternation with
+[`Meridian.LiveIngest.Probe`](Meridian.LiveIngest.Probe/README.md). "Before" is
+`--batch 100 --save-point-ms 0`.
+
+| Measurement | Before | After |
+|---|---|---|
+| Stored events/s, 500 symbols, 3 runs | 4,336–4,888 | 35,635–37,485 |
+| Syncs per event, 500 symbols | 1.00 | 0.025 |
+| Allocated per event, 500 symbols | 27.6 KB | 4.6 KB |
+| p99 at 500 events/s, 100 symbols, 2 runs | 3.5, 5.4 ms | 1.2, 17.0 ms |
+| p99 at 2,000 events/s, 100 symbols, 2 runs | 16.5, 24.5 ms | 4.9, 2.9 ms |
+| p99 at 5,000 events/s, 100 symbols, 2 runs | 57.8, 46.9 ms | 5.4, 5.4 ms |
+| Dropped of 200,000 offered at 20,000/s, 500 symbols | 94,628 | 0 |
+| Stored events/s, 500 symbols, 0.9 ms added to every sync | 673 | 16,615 |
+
+The runs are short (4 s for the rate tests), so single p99 values are noisy; one 500 events/s run was
+worse than before. Latency now ends when the batch is durable in the WAL, not when the day files are
+synced. The 1 ms target of SLO-ING-001 is still not met.
+
+**Crash safety:** `EventPipelineSavePointCrashTests` kills a real process during ingest and requires every
+durable event in the day files exactly once. It passed 60 consecutive kills. A process kill keeps the
+operating system's cache, so this does not prove power-loss behaviour.
+
+**Still open, not changed here.**
+- Parquet, composite and compressed sinks still sync on every batch.
+- Each event is serialized twice, once for the WAL and once for its day file.
+- A burst still queues: 20,000 events/s at 500 symbols had a p99 of 139 ms.
+
+## Paper-Session Logs (2026-12-24)
+
+Each paper order update copied the whole order log to append one line. `orders.jsonl`, `fills.jsonl` and
+`fills.applied.jsonl` now append in place. Measured with 600-byte records on the two writers directly:
+
+| Records in the log | Copying writer, median | Appending writer, median |
+|---|---|---|
+| 101–1,000 | 1.29 ms | 0.13 ms |
+| 2,501–5,000 | 3.32 ms | 0.13 ms |
+
+The broker recovery store likewise appends each change to a journal instead of rewriting its snapshot.
+That change was not benchmarked. **Still open:** each fill append still re-reads both fill logs.
+
+## Replay Spool Segments (`JsonlReplayer`, 2026-12-24)
+
+Sorted runs are now ordered segments of one spool file, merged while pages are read. A source that is
+already in order produces about one segment and needs no sort or merge pass. `JsonlReplayerBenchmarks`,
+four alternating pairs on a busy host:
+
+| Events | Before | After |
+|---|---|---|
+| 100,000 | 1.04 s (0.88–1.18) | 0.83 s (0.76–0.91) |
+| 400,000 | 4.10 s (3.62–4.38) | 3.30 s (3.12–3.46) |
+
+Replaying ordered sources without a spool was rejected. A replay must finish with the original data when
+a source file is replaced midway, and the JSON round trip normalizes some events, such as
+`"source":null`. Reaching the cost of one decode needs a persistent cache, which is an owner decision.
 
 ---
 

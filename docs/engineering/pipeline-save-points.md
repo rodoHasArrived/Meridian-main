@@ -15,7 +15,8 @@ list the pipeline needed close to one `fsync` per event. Measurements are in the
 1. **Every batch:** append to the WAL, `fsync` it, then hand the events to the sink. The events are
    durable from here.
 2. **Every save point:** sync the sink, confirm the dedup identities, then acknowledge the WAL. In that
-   order, and only if the previous step succeeded.
+   order, and only if the previous step succeeded. This runs in the background, one save point at a
+   time, so the events arriving meanwhile do not wait for hundreds of files to sync.
 
 A save point is taken when the first of these happens:
 
@@ -26,8 +27,8 @@ A save point is taken when the first of these happens:
 - the pipeline shuts down.
 
 `ConsumedCount` and `FlushAsync` cover save points: events count as consumed only once they are synced
-in the sink. If a save point fails, the pipeline stops reading, retries every 250 ms and applies
-backpressure, as it did when a batch failed.
+in the sink. A failed save point is retried every 250 ms. If the next one falls due before it succeeds,
+the pipeline stops reading and applies backpressure, so at most two windows are ever unacknowledged.
 
 ## After a crash
 
@@ -38,7 +39,7 @@ ones. It matches whole lines and counts repeats. It never truncates or rewrites 
 
 The limits of that guarantee:
 
-- It covers one window, up to 20,000 events plus two of the largest batches. A longer unacknowledged
+- It covers two windows of up to 20,000 events, plus three of the largest batches. A longer unacknowledged
   log, for example after a WAL commit marker failed to write many times, is replayed at least once and
   can store duplicates, as before.
 - A day file that was compressed or sealed between the crash and the restart is not compared.
