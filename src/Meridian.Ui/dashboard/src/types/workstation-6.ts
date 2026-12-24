@@ -998,6 +998,8 @@ export interface LedgerTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   entryCount: number;
@@ -1077,6 +1079,8 @@ export interface LedgerPeriodTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   accountName: string;

@@ -1,5 +1,25 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto["LedgerEconomicEventKeyKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto["LedgerEconomicEventLineageDto"] {
+        +string EventKey
+        +LedgerEconomicEventKeyKindDto EventKeyKind
+        +bool PostedInComparison
+        +bool PostedInPrimary
+        +IReadOnlyList~LedgerEconomicEventBookPostingDto~ Postings
+    }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventRequirementSourceDto["LedgerEconomicEventRequirementSourceDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerEventAuditFailureData["LedgerEventAuditFailureData"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerEventAuditFailureKinds["LedgerEventAuditFailureKinds"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerEventAuditVerification["LedgerEventAuditVerification"] {
+        +long ChainedEvents
+        +DateTimeOffset GenesisAtUtc
+        +long UnprotectedGenesisFacts
+    }
     class Meridian_Contracts_Ledger_LedgerFileLayoutDto["LedgerFileLayoutDto"] {
         +IReadOnlyList~string~ Columns
         +string? Delimiter
@@ -139,12 +159,12 @@ classDiagram
         +string AccountName
         +string AccountType
         +decimal Balance
+        +Meridian_Contracts_Workstation_AmountPassportReferenceDto? BalanceAmountPassport
         +string? BalanceProofCurrency
         +LedgerAmountScopeDto? BalanceProofScope
         +string? BalanceProofSubjectId
         +decimal CreditTotal
         +decimal DebitTotal
-        +LedgerDimensionSetDto? Dimensions
     }
     class Meridian_Contracts_Ledger_LedgerPostingKindDto["LedgerPostingKindDto"] {
     }
@@ -674,56 +694,7 @@ classDiagram
         +bool WasAlreadyCreated
         +Guid WorkflowId
     }
-    class Meridian_Contracts_Ledger_PreviewClosePreparationRequestDto["PreviewClosePreparationRequestDto"] {
-        +bool AcknowledgePolicyChange
-        +OperationsActionOriginDto ActionOrigin
-        +string? Actor
-        +IReadOnlyList~ClosePreparationOwnerMappingDto~ OwnerMappings
-        +Guid TargetLedgerBookId
-        +Guid TargetPeriodId
-        +Guid TemplateId
-        +int TemplateVersion
-    }
-    class Meridian_Contracts_Ledger_PreviewJournalFileImportRequestDto["PreviewJournalFileImportRequestDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string Actor
-        +string? CompanyId
-        +string ContentBase64
-        +string EntityId
-        +string FileName
-        +string FundProfileId
-        +Guid LedgerBookId
-        +JournalFileImportProfileDto Profile
-        +string? TenantId
-    }
-    class Meridian_Contracts_Ledger_PreviewJournalTemplateRequest["PreviewJournalTemplateRequest"] {
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +string TemplateId
-        +string? TenantId
-    }
-    class Meridian_Contracts_Ledger_PreviewPrivateCapitalCallRequest["PreviewPrivateCapitalCallRequest"] {
-        +decimal AmountToCall
-        +string CallId
-        +IReadOnlyList~string~ CommitmentIds
-        +DateOnly DueDate
-        +DateOnly NoticeDate
-        +string PeriodId
-        +string? Purpose
-    }
-    class Meridian_Contracts_Ledger_PreviewPrivateCapitalUnitRegisterRequest["PreviewPrivateCapitalUnitRegisterRequest"] {
-        +string DocumentId
-        +string EvidenceLink
-        +Guid PeriodId
-    }
-    class Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto["PriorPeriodAdjustmentCorrectionDto"] {
-        +Guid JournalEntryId
-        +string Reason
-        +bool ReverseSides
-    }
+    Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerJournalEntryLineDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerJournalExecutionLineageDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto

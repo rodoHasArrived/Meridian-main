@@ -3793,7 +3793,7 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 
 ### Current Summary
 
-W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Journal import profiles and receipts are retained on the server, and journal and trial-balance files can be Excel workbooks. Acceptance open.
+W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Acceptance open.
 
 ### Status References
 

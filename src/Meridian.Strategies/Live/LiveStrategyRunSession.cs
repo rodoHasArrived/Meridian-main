@@ -25,7 +25,7 @@ namespace Meridian.Strategies.Live;
 /// fills back into <c>IBacktestStrategy.OnOrderFill</c>. Terminal run state and summary
 /// metrics are durably recorded on the promoted run entry.
 /// </summary>
-internal sealed class LiveStrategyRunSession
+internal sealed partial class LiveStrategyRunSession
 {
     private const string ActorId = "live-trading-engine";
 
@@ -355,7 +355,10 @@ internal sealed class LiveStrategyRunSession
                 var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
                     StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
                     StrategyRunLifecycleEventType.Suspended;
-                var activated = recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId);
+                var activated = (recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId)) with
+                {
+                    LastActivationId = _activationId
+                };
                 await _repository.RecordLifecycleEventAsync(
                     StrategyLifecycleFactMapping.Attach(
                         activated,
@@ -370,6 +373,9 @@ internal sealed class LiveStrategyRunSession
             // the capital it finds then, and posted history could not be changed to match.
             _journal?.PostOpeningCapital(_initialCapital, DateTimeOffset.UtcNow);
             await FlushRunJournalAsync().ConfigureAwait(false);
+            // Retained before anything is processed, so an activation that never closes a day is
+            // still known to have happened.
+            CaptureObservation(LastSeenDate, captured: null, StrategyRunMonitoringTokens.ObservationOpened);
 
             _logger.LogInformation(
                 "Live session started: run {RunId}, strategy {StrategyId} ({StrategyName}), mode {RunType}, universe [{Universe}]",
@@ -404,6 +410,7 @@ internal sealed class LiveStrategyRunSession
             // in-memory ledger stays readable for a completion requested after host suspension.
             if (_journal is { } journal)
                 await journal.DisposeAsync().ConfigureAwait(false);
+            await DrainObservationsAsync().ConfigureAwait(false);
         }
     }
 
@@ -413,17 +420,21 @@ internal sealed class LiveStrategyRunSession
     /// </summary>
     private async Task OpenRunJournalAsync(CancellationToken ct)
     {
-        if (_paperOrders is not null)
-            return;
-
         var recovering = _run.TerminalStatus == StrategyRunStatus.Paused || _run.LastLifecycleEvent is
             StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
             StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
+        // The latest event alone forgets an earlier activation once a restart has been deferred.
+        _resumesRun = recovering || _run.LastActivationId is not null;
+        if (_paperOrders is not null)
+            return;
+
         _journal = await LiveRunJournal.OpenAsync(
             _ledgerJournals, _run.RunId, _run.StrategyId,
             _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
             recovering, ct).ConfigureAwait(false);
         _context.AttachRunLedger(_journal.Ledger);
+        // A run last active before activations were named still has its journal to show for it.
+        _resumesRun |= _journal.Ledger.JournalEntryCount > 0;
     }
 
     /// <summary>
@@ -545,13 +556,14 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
-        _metrics.EventsProcessed++;
+        NoteMarketEvent(evt.Timestamp);
 
         var eventDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
         if (_currentDate is { } currentDate && eventDate > currentDate)
         {
             _currentDate = null;
-            CloseDay(currentDate);
+            var closed = CloseDay(currentDate);
+            CaptureObservation(currentDate, closed, StrategyRunMonitoringTokens.ObservationDayClose);
         }
 
         _currentDate ??= eventDate;
@@ -605,7 +617,7 @@ internal sealed class LiveStrategyRunSession
         await RouteQueuedOrdersAsync(ct).ConfigureAwait(false);
     }
 
-    private void CloseDay(DateOnly date)
+    private LivePortfolioObservation CloseDay(DateOnly date)
     {
         if (_strategy.Status == StrategyStatus.Running)
         {
@@ -621,17 +633,7 @@ internal sealed class LiveStrategyRunSession
         }
 
         SyncRunFinancing();
-        LivePortfolioObservation observation;
-        if (_book is null)
-        {
-            observation = _context.CapturePortfolioObservation();
-        }
-        else
-        {
-            var valuation = _book.Value(_context.GetLastPrice);
-            observation = new(valuation.Cash, valuation.Equity, valuation.Positions, valuation.Accounts, null);
-        }
-
+        var observation = CapturePortfolio();
         _metrics.RecordDayEnd(
             date,
             observation.Cash,
@@ -639,6 +641,16 @@ internal sealed class LiveStrategyRunSession
             observation.Positions,
             observation.Accounts,
             observation.AccountingEvidence);
+        return observation;
+    }
+
+    private LivePortfolioObservation CapturePortfolio()
+    {
+        if (_book is null)
+            return _context.CapturePortfolioObservation();
+
+        var valuation = _book.Value(_context.GetLastPrice);
+        return new(valuation.Cash, valuation.Equity, valuation.Positions, valuation.Accounts, null);
     }
 
     /// <summary>
@@ -753,6 +765,7 @@ internal sealed class LiveStrategyRunSession
             _ordersByClientId[clientOrderId] = order;
             _clientIdsByOrderId[order.OrderId] = clientOrderId;
             _admittedFillQuantities[clientOrderId] = 0m;
+            _ordersPlaced++;
 
             try
             {
@@ -785,6 +798,7 @@ internal sealed class LiveStrategyRunSession
 
                     // A synchronous rejection never enters the report stream, so this is the only
                     // point at which a strategy holding the symbol can learn the order is dead.
+                    _ordersRefused++;
                     NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.Rejected);
                     ForgetOrder(clientOrderId, order.OrderId);
                 }
@@ -832,6 +846,7 @@ internal sealed class LiveStrategyRunSession
 
                 // Same reasoning as the rejection path: the mapping is being dropped, so no later
                 // report can release a strategy's marker for this order.
+                _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.SubmissionFailed);
                 ForgetOrder(clientOrderId, order.OrderId);
             }
@@ -929,6 +944,8 @@ internal sealed class LiveStrategyRunSession
             // endings are reported.
             if (report.OrderStatus is not ExecutionSdk.OrderStatus.Filled)
             {
+                if (report.OrderStatus is ExecutionSdk.OrderStatus.Rejected)
+                    _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, report.OrderStatus switch
                 {
                     ExecutionSdk.OrderStatus.Rejected => LiveOrderOutcome.Rejected,
@@ -1199,6 +1216,7 @@ internal sealed class LiveStrategyRunSession
 
             if (_ordersByClientId.TryGetValue(clientOrderId, out var order))
             {
+                _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.ApprovalDeclined);
                 ForgetOrder(clientOrderId, order.OrderId);
             }
@@ -1332,12 +1350,15 @@ internal sealed class LiveStrategyRunSession
         // arriving after this host-only snapshot joins CompleteSuspendedRunAsync instead.
         var completeRun = _completeRunOnExit;
 
+        var closingDate = LastSeenDate;
+        LivePortfolioObservation? closing = null;
         if (_currentDate is { } lastDay)
         {
             _currentDate = null;
+            closingDate = lastDay;
             try
             {
-                CloseDay(lastDay);
+                closing = CloseDay(lastDay);
             }
             catch (Exception ex)
             {
@@ -1469,6 +1490,15 @@ internal sealed class LiveStrategyRunSession
             {
                 faulted = CombineFailures(faulted, ex);
             }
+        }
+
+        // Only an activation that ended in order leaves figures the next one can be read after.
+        // Captured before the run's paper session closes, while its account can still be read.
+        if (_strategyStartAttempted)
+        {
+            CaptureObservation(closingDate, closing, faulted is null
+                ? StrategyRunMonitoringTokens.ObservationEnded
+                : StrategyRunMonitoringTokens.ObservationFailed);
         }
 
         if (completeRun && faulted is null)
@@ -1766,7 +1796,8 @@ internal sealed class LiveStrategyRunSession
                     return null;
                 }
 
-                terminal = (latest ?? _run).Suspended(ActorId);
+                // A run restored paused records its activation here; it had no activation event.
+                terminal = (latest ?? _run).Suspended(ActorId) with { LastActivationId = _activationId };
                 eventType = StrategyRunLifecycleEventType.Suspended;
                 await _repository.RecordLifecycleEventAsync(terminal, eventType, CancellationToken.None).ConfigureAwait(false);
                 return null;

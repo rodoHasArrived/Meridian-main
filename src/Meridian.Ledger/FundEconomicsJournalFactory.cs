@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.Ledger;
 using FSharpLedger = Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
@@ -44,11 +45,14 @@ public static class FundEconomicsJournalFactory
         DateOnly effectiveDate,
         DateTimeOffset occurredAtUtc,
         string periodId,
-        IReadOnlyList<JournalEvidenceReference>? evidenceReferences = null)
+        IReadOnlyList<JournalEvidenceReference>? evidenceReferences = null,
+        string? currency = null)
     {
         var normalizedFundId = RequireId(fundId, nameof(fundId));
         var normalizedPeriodId = RequireId(periodId, nameof(periodId));
-        var fee = FSharpLedger.LedgerInterop.ManagementFeeAccrual(netAssets, annualRate, accrualDays, yearBasisDays);
+        var fee = currency is null
+            ? FSharpLedger.LedgerInterop.ManagementFeeAccrual(netAssets, annualRate, accrualDays, yearBasisDays)
+            : FSharpLedger.LedgerInterop.ManagementFeeAccrual(netAssets, annualRate, accrualDays, yearBasisDays, CurrencyMinorUnits.GetPrecision(currency));
         if (fee <= 0m)
             throw new InvalidOperationException("Management fee accrual produced a non-positive amount; nothing to post.");
 
@@ -99,20 +103,22 @@ public static class FundEconomicsJournalFactory
         DateTimeOffset occurredAtUtc,
         string periodId,
         IReadOnlyList<JournalEvidenceReference>? evidenceReferences = null,
-        decimal alreadyAccrued = 0m)
+        decimal alreadyAccrued = 0m,
+        string? currency = null)
     {
+        var decimals = currency is null ? 2 : CurrencyMinorUnits.GetPrecision(currency);
         var normalizedFundId = RequireId(fundId, nameof(fundId));
         var normalizedPeriodId = RequireId(periodId, nameof(periodId));
         if (alreadyAccrued < 0m)
             throw new ArgumentOutOfRangeException(nameof(alreadyAccrued), alreadyAccrued, "Already-accrued performance fee cannot be negative.");
         var accrual = FSharpLedger.LedgerInterop.PerformanceFeeAccrual(
-            endingNavBeforeFee, priorHighWaterMark, hurdleAmount, performanceFeeRate, crystallize);
+            endingNavBeforeFee, priorHighWaterMark, hurdleAmount, performanceFeeRate, crystallize, decimals);
         var periodAccrual = accrual.PerformanceFee - alreadyAccrued;
 
         AutomatedJournalDraft? draft = null;
         if (alreadyAccrued > 0m && periodAccrual != 0m)
         {
-            var amount = decimal.Round(Math.Abs(periodAccrual), 2, MidpointRounding.AwayFromZero);
+            var amount = decimal.Round(Math.Abs(periodAccrual), decimals, MidpointRounding.AwayFromZero);
             var idempotencyKey = FormattableString.Invariant(
                 $"performance-fee:{normalizedFundId}:{normalizedPeriodId}:{effectiveDate:yyyyMMdd}");
             var description = FormattableString.Invariant(
@@ -185,12 +191,15 @@ public static class FundEconomicsJournalFactory
         DateOnly effectiveDate,
         DateTimeOffset occurredAtUtc,
         string periodId,
-        IReadOnlyList<JournalEvidenceReference>? evidenceReferences = null)
+        IReadOnlyList<JournalEvidenceReference>? evidenceReferences = null,
+        string? currency = null)
     {
         var normalizedFundId = RequireId(fundId, nameof(fundId));
         var normalizedExpenseId = RequireId(expenseId, nameof(expenseId));
         var normalizedPeriodId = RequireId(periodId, nameof(periodId));
-        var accrued = FSharpLedger.LedgerInterop.ExpenseAccrual(annualAmount, accrualDays, yearBasisDays);
+        var accrued = currency is null
+            ? FSharpLedger.LedgerInterop.ExpenseAccrual(annualAmount, accrualDays, yearBasisDays)
+            : FSharpLedger.LedgerInterop.ExpenseAccrual(annualAmount, accrualDays, yearBasisDays, CurrencyMinorUnits.GetPrecision(currency));
         if (accrued <= 0m)
             throw new InvalidOperationException("Expense accrual produced a non-positive amount; nothing to post.");
 
