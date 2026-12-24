@@ -86,6 +86,14 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 string.Join(" ", unavailableRecoveryActions));
         }
 
+        // A run that stopped has no breaks because it compared nothing.
+        if (reconciliation.IsIncomplete)
+        {
+            return new CurrentReconciliationGate(false, reconciliation,
+                Math.Max(import.BreakCount, queueGate.OpenCaseCount), Math.Max(import.CaseCount, queueGate.BlockingCaseCount),
+                "The statement run stopped before its comparison was finished. Import the same statement again to finish it, then resume this workflow.");
+        }
+
         var openBreaks = reconciliation.Breaks.Count;
         var openCases = reconciliation.Cases.Count(IsOpenCase);
 
