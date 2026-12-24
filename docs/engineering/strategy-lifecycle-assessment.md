@@ -592,6 +592,22 @@ Worked fixture (`LiveStrategyRunSessionObservationTests.FromAnApprovedDraft_ARun
 - Each queue read loads the drafts and promotion decisions once per open run.
 - The desktop shows the items through the shared operator inbox and has no monitoring page. It runs no engine, so its own reading cannot say whether a run is loaded.
 
+### Why profit is not checked against an expected range
+
+A range for profit drawn from the backtest, with a pause when the run leaves it, was tested on simulated returns before any of it was built. It was not built, because it stops healthy runs and misses most failing ones.
+
+The test drew 250 pairs of a backtest and a later run per row, from daily returns with heavy tails and changing volatility (1% a day, annual Sharpe ratio 1.5). The range came from 1,000 block resamples of the backtest, at a 5% level. A run was flagged if its cumulative return fell below the range on any day from the fifth. The figures below are the lowest and highest over backtests of 252 and 756 days and runs of 60 and 120 days; with 250 pairs each can be off by several points.
+
+| What the run really did | Range set for each day alone | Range set for the whole path | Whole path, backtest uncertainty included |
+|---|---|---|---|
+| Behaved like the backtest (false alarm) | 20–32% | 5–11% | 5–9% |
+| Had no edge left | 38–51% | 15–23% | 12–18% |
+| Lost at the rate the backtest gained | 63–82% | 30–44% | 26–38% |
+| Lost a further 0.10% a day | 41–53% | 12–22% | 9–18% |
+| Swung twice as much | 44–56% | 26–36% | 24–34% |
+
+A fan chart shows the first kind of range, so a healthy run would often appear to have failed. The simulated backtests were also free of selection: a backtest chosen as the best of many overstates its result, which raises false alarms further. The limits that do act on losses are stated amounts: the run budget's loss limit, which refuses new risk, and the approved loss tolerance, which is reported here.
+
 ## Remaining priorities
 
 1. **Decision for the owner: require a retained review for live promotion.** Today a free-text `PAPER_VALIDATION_REVIEWED` value is still accepted. Making `paper-review/{id}` mandatory, separating reviewer from approver, and setting a maximum review age are policy choices that change who can promote.
