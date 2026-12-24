@@ -134,7 +134,7 @@ function SchedulesSection({ book, today, onChanged }: { book: FundFeeWorkbench; 
                   <p className="font-semibold">{name} <StatusBadge status={ended ? "info" : "ready"} label={ended ? "Ended" : "Active"} /></p>
                   <p>{termsText(schedule, book.currency)}</p>
                   <p className="text-xs text-muted-foreground">{scheduleText(schedule)}{schedule.accrueFrom ? `, accruing from ${schedule.accrueFrom}` : ""}. Retained by {schedule.createdBy}.</p>
-                  {schedule.endedBy ? <p className="text-xs text-muted-foreground">{`Ended by ${schedule.endedBy} at ${formatTimestamp(schedule.endedAtUtc)}: ${schedule.endReason}`}</p> : null}
+                  {schedule.endedBy && schedule.endedAtUtc ? <p className="text-xs text-muted-foreground">{`Ended by ${schedule.endedBy} at ${formatTimestamp(schedule.endedAtUtc)}: ${schedule.endReason}`}</p> : null}
                 </div>
                 {book.canManage ? (
                   <div className="flex flex-wrap gap-2">
