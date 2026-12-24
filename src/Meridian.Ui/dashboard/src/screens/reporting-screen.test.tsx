@@ -1952,6 +1952,11 @@ describe("ReportingScreen", () => {
       "/api/workstation/reporting?consolidationId=cross-fund%3Acompany"
     );
 
+    // This payload has no strategyRuns field: an older host mixed the runs into the row's figures.
+    expect(within(companyRow).getByRole("group", { name: "Fund accounts and strategy runs combined" }))
+      .toHaveTextContent("Do not read them as account balances.");
+    expect(within(companyRow).queryByRole("group", { name: "Fund accounts" })).not.toBeInTheDocument();
+
     const fundRow = screen.getByRole("listitem", { name: "fund-alpha Fund cross-fund consolidation" });
     expect(fundRow).toHaveTextContent("cross-fund:20260411160000:funds-1:entities-1:sources-3");
   });
