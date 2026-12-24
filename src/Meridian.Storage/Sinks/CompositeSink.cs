@@ -690,6 +690,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
                 await delivery.Backlog.ReclaimAsync(evt, token).ConfigureAwait(false);
                 recorded.Add(evt);
             }, ct).ConfigureAwait(false);
+            await delivery.Backlog.SettleReclaimedAsync(ct).ConfigureAwait(false);
         }
         catch
         {
@@ -709,6 +710,15 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         {
             return ex;
         }
+    }
+
+    // Recorded events the child took but could not store must not also be written at shutdown. Not
+    // cancellable: a cancelled pass is often the last one before shutdown. A failure leaves them with
+    // the child, and the next flush tries again.
+    private async Task ReclaimOfferedAsync(int i)
+    {
+        if (_sinks[i] is IReclaimableStorageSink && _deliveries![i].Backlog.ChildHoldsOfferedEvents)
+            await TryRecordUnflushedAsync(i, CancellationToken.None).ConfigureAwait(false);
     }
 
     // Best effort: everything here is already durable in a backlog, so nothing that goes wrong
@@ -743,13 +753,11 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
             }
             catch (OperationCanceledException)
             {
+                await ReclaimOfferedAsync(i).ConfigureAwait(false);
                 return;
             }
 
-            // Recorded events the child took but could not store must not also be written at shutdown.
-            // A failure leaves them with the child, and the next flush tries again.
-            if (delivery.Backlog.ChildHoldsOfferedEvents && _sinks[i] is IReclaimableStorageSink)
-                await TryRecordUnflushedAsync(i, ct).ConfigureAwait(false);
+            await ReclaimOfferedAsync(i).ConfigureAwait(false);
 
             // Waiting as long as the pass took leaves live events at least half of the time.
             delivery.NextRedelivery = _timeProvider.GetUtcNow() + (result == RedeliveryResult.Refused

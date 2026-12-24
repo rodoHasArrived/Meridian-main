@@ -250,6 +250,70 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         stored.Should().BeEquivalentTo([1, 2, 3]);
     }
 
+    [Fact]
+    public async Task WhenARedeliveryIsOnlyPartlyStored_OnlyTheRestIsOwed_AndNothingIsStoredTwice()
+    {
+        var stored = new List<long>();
+        await using (var composite = Create(new MemorySink(), new ShutdownWritingSink(stored) { Down = true }))
+        {
+            await AppendAsync(composite, 1, 3);
+            await composite.FlushAsync();
+        }
+
+        await using (var restarted = Create(new MemorySink(), new ShutdownWritingSink(stored) { Unstorable = 2 }))
+        {
+            await restarted.RecoverAsync();
+            stored.Should().Equal(1, 3);
+            restarted.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(1);
+        }
+
+        await using (var again = Create(new MemorySink(), new ShutdownWritingSink(stored)))
+            await again.RecoverAsync();
+
+        stored.Should().Equal(1, 3, 2);
+    }
+
+    [Fact]
+    public async Task WhenAReclaimStopsPartWay_EventsAlreadyHandedBackAreStillRedelivered()
+    {
+        var stored = new List<long>();
+        var child = new ShutdownWritingSink(stored) { FailingFlush = 2, Down = true, ReclaimLimit = 1 };
+        await using var composite = Create(new MemorySink(), child);
+        await AppendAsync(composite, 1, 3);
+        await composite.FlushAsync();
+        child.Down = false;
+        _clock.Advance(CircuitReset);
+        await composite.FlushAsync();
+
+        // The child recovers and stores what it kept; only the first event is still owed.
+        _clock.Advance(CircuitReset + CircuitReset);
+        await composite.FlushAsync();
+
+        stored.Should().BeEquivalentTo([1, 2, 3]);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task WhenARedeliveryIsCancelled_ShutdownDoesNotStoreItsEventsTwice()
+    {
+        var stored = new List<long>();
+        using var stop = new CancellationTokenSource();
+        var child = new ShutdownWritingSink(stored) { FailingFlush = 2, Down = true, OnFailingFlush = stop.Cancel };
+        await using (var composite = Create(new MemorySink(), child))
+        {
+            await AppendAsync(composite, 1, 3);
+            await composite.FlushAsync();
+            child.Down = false;
+            _clock.Advance(CircuitReset);
+            await composite.FlushAsync(stop.Token);
+        }
+
+        stored.Should().BeEmpty("the backlog owns events the child could not store");
+        await using (var restarted = Create(new MemorySink(), new ShutdownWritingSink(stored)))
+            await restarted.RecoverAsync();
+        stored.Should().Equal(1, 2, 3);
+    }
+
     private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
         new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
             timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
@@ -335,6 +399,12 @@ public sealed class CompositeSinkBacklogTests : IDisposable
 
         public int FailingFlush { get; init; }
 
+        public Action? OnFailingFlush { get; init; }
+
+        public long Unstorable { get; init; }
+
+        public int ReclaimLimit { get; init; } = int.MaxValue;
+
         public bool Down { get; set; }
 
         public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -348,15 +418,22 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         public Task FlushAsync(CancellationToken ct = default)
         {
             if (++_flushes == FailingFlush)
+            {
+                OnFailingFlush?.Invoke();
+                ct.ThrowIfCancellationRequested();
                 throw new IOException("synthetic flush outage");
+            }
+
             Store();
-            return Task.CompletedTask;
+            return _buffered.Count == 0 ? Task.CompletedTask : throw new IOException("synthetic unwritable file");
         }
 
         public async Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
         {
-            while (_buffered.Count > 0)
+            for (var taken = 0; _buffered.Count > 0; taken++)
             {
+                if (taken == ReclaimLimit)
+                    throw new IOException("synthetic reclaim failure");
                 await takeOver(_buffered[0], ct);
                 _buffered.RemoveAt(0);
             }
@@ -370,8 +447,8 @@ public sealed class CompositeSinkBacklogTests : IDisposable
 
         private void Store()
         {
-            stored.AddRange(_buffered.Select(evt => evt.Sequence));
-            _buffered.Clear();
+            stored.AddRange(_buffered.Select(evt => evt.Sequence).Where(sequence => sequence != Unstorable));
+            _buffered.RemoveAll(evt => evt.Sequence != Unstorable);
         }
     }
 

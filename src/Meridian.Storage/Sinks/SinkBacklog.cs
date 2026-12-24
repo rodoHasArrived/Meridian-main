@@ -43,8 +43,11 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
     // this set dies with it and they are.
     private readonly HashSet<long> _heldByChild = [];
 
-    // Events of a failed redelivery that the child took and may still hand back, by reference.
+    // The group a failed redelivery stopped in, until the child has handed back what it could not
+    // store. Events are matched by reference: these are the instances the child was given.
+    private Chunk? _interrupted;
     private readonly Dictionary<MarketEvent, long> _offered = new(ReferenceEqualityComparer.Instance);
+    private readonly List<MarketEvent> _returned = [];
 
     private WriteAheadLog? _journal;
     private long _lastSequence;
@@ -94,11 +97,11 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
     }
 
     /// <summary>The last redelivery failed after the child had taken some of the events.</summary>
-    public bool ChildHoldsOfferedEvents { get; private set; }
+    public bool ChildHoldsOfferedEvents => _interrupted is not null;
 
     /// <summary>
     /// Takes over an event the child gave up. One that came from this backlog is still recorded
-    /// here and only becomes due again; any other is recorded.
+    /// here and becomes due again; any other is recorded. Finish with <see cref="SettleReclaimedAsync"/>.
     /// </summary>
     public async Task ReclaimAsync(MarketEvent evt, CancellationToken ct)
     {
@@ -107,8 +110,9 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
         {
             if (_offered.Remove(evt, out var sequence))
             {
+                // No longer the child's: a flush of what it still holds must not settle this one.
                 _heldByChild.Remove(sequence);
-                ChildHoldsOfferedEvents = _offered.Count > 0;
+                _returned.Add(evt);
                 return;
             }
 
@@ -120,6 +124,38 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Ends an interrupted redelivery once the child has handed back everything it still buffered.
+    /// What it did not hand back is stored, so the group is forgotten; what it did goes to the back.
+    /// </summary>
+    public async Task SettleReclaimedAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_interrupted is not { } chunk || _journal is null)
+                return;
+
+            chunk.Accepted.Clear();
+            chunk.Refused.AddRange(_returned);
+            _returned.Clear();
+            var through = await SettleAsync(_journal, chunk, static _ => Task.CompletedTask, ct).ConfigureAwait(false);
+            ForgetInterrupted();
+            await _journal.TruncateAsync(through, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void ForgetInterrupted()
+    {
+        _interrupted = null;
+        _offered.Clear();
+        _returned.Clear();
     }
 
     public async Task FlushAsync(CancellationToken ct)
@@ -161,8 +197,7 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
             // Not left to the caller: its own flush may have skipped this child.
             if (_heldByChild.Count > 0)
                 await flushChild(ct).ConfigureAwait(false);
-            _offered.Clear();
-            ChildHoldsOfferedEvents = false;
+            ForgetInterrupted();
 
             await _journal.FlushAsync(ct).ConfigureAwait(false);
             _unflushed = false;
@@ -217,7 +252,8 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
                 _offered[evt] = sequence;
             }
 
-            ChildHoldsOfferedEvents = _offered.Count > 0;
+            if (chunk.Accepted.Count > 0)
+                _interrupted = chunk;
             if (ex is OperationCanceledException)
                 throw;
 
