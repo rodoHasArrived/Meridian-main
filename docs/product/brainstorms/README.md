@@ -64,6 +64,7 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `SOG` | Strategy, order management and governed execution | 2026-12-03 | 15 + 4 cross-cutting | 2 built, 10 partial, 7 not started | [pinned](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) |
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
+| `REV` | Report approval evidence and desktop parity | 2026-12-17 | 2 | One approval-evidence parity slice implemented in the task branch; one evidence drill-through opportunity remains open | — |
 | `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
 | `HLS` | Holdings risk and cross-domain product review | 2026-12-21 | 28 | 4 built (holdings loss study); the rest open: [review](../reviews/holdings-loss-study-2026-12-21.md) | — |
 | `HSC` | Forward-looking scenarios and financial resilience | 2026-12-22 | 24 | 5 built (holdings scenario); the rest open: [review](../reviews/holdings-scenario-2026-12-22.md) | — |
@@ -215,6 +216,12 @@ its "next" items at the baseline:
 | `SOG-X3` | Recorded sessions as strategy/OMS regression fixtures | Partial. One provider-level replay test (`PolygonRecordedSessionReplayTests`). | M | After `SOG-O5` |
 | `CUR-1` | Durable cross-lane action handoff | Partial. Browser endpoints already expose operator inbox, triage and worklist contracts; PostgreSQL/file triage stores and WPF inbox presentation exist, but browser and WPF do not yet present one durable claim, handoff and resolution journey. | M | `W8-WPF-PARITY-001`, `W10-SEAM-001`, `W10-PROV-001` | Give each work item one stable `WorkItemId`, owner state and auditable next action in the shared triage contract; consume it consistently in browser and WPF without granting extra authority |
 | `CUR-3` | Number Passport cover strip | Partial. Amount provenance, evidence graphs, proof drawers and ledger report packs exist, but not every amount has the same one-line passport across screens. | M | `W10-PROV-001`, `W11-PASSPORT-001`, `W10-SEAM-001` | Render subject, as-of date, source, validation state, journal/report linkage and first-blocker reason beside ledger and report amounts; drill to the existing evidence drawer rather than duplicating detail |
+
+### 9. Reporting evidence and approval
+
+| Origin | Opportunity | State at baseline | Effort | Roadmap owner | Smallest next increment |
+| --- | --- | --- | --- | --- | --- |
+| `REV-2` | Report-line source evidence drill-through | Partial. The browser comparison links a changed line to run evidence, while WPF presents retained source IDs; neither opens the exact contributing source row or calculation evidence from that line. | M | `W10-PROV-001`, `W11-PASSPORT-001`, `W12-FINRPT-001` | Route one changed monetary line from the retained review into the existing amount/evidence surface using its exact run and snapshot references; absent references stay unavailable and are never recomputed |
 
 ## Cross-cutting patterns
 
