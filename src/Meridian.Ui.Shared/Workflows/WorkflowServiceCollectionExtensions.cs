@@ -30,6 +30,10 @@ public static class WorkflowServiceCollectionExtensions
         services.AddSingleton<IOperatorWorklistStore>(sp => new FileOperatorWorklistStore(
             ResolveDataRoot(sp),
             sp.GetRequiredService<ILogger<FileOperatorWorklistStore>>()));
+        // Per-operator investigations: a question, the pages gathered for it, and notes (never a record).
+        services.AddSingleton<IInvestigationStore>(sp => new FileInvestigationStore(
+            ResolveDataRoot(sp),
+            sp.GetRequiredService<ILogger<FileInvestigationStore>>()));
         // Per-operator presentation preferences (theme, density, time zone, descriptions, shortcuts).
         services.AddSingleton<IOperatorPreferenceStore>(sp => new FileOperatorPreferenceStore(
             ResolveDataRoot(sp),

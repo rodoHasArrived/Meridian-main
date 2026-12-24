@@ -39,5 +39,15 @@ public static partial class WorkstationServiceCollectionExtensions
             },
             sp.GetService<TimeProvider>()));
         services.TryAddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
+
+        // What running strategies had done at each day close. The trading engine writes it and the
+        // monitoring reading reads it; order checks, promotions and ledgers do not.
+        services.TryAddSingleton<IStrategyRunObservationStore>(sp => new JsonlStrategyRunObservationStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyRunMonitoringService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunObservationStore>(),
+            sp.GetService<StrategyDeploymentDraftService>(),
+            sp.GetService<IStrategyRunActivitySource>(),
+            sp.GetService<TimeProvider>()));
     }
 }
