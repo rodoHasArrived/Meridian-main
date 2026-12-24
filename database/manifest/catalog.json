@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "583875313777e61bad4a4e4c045201f52c7a8bc1ba555278a081dba264bff128",
+  "database_fingerprint": "ee014bdd7ae836398356ba4b214da2751d18adbf61914e3b1c0f1bddc4a8ebb7",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -43491,6 +43491,10 @@
       "object": "index:fund_accounts.ix_bank_statement_import_scope"
     },
     {
+      "fingerprint": "5f4c07f2d74f2abeb8698cb9b8ff8b6e4920bab638eaa8c912aad09f42d2a4d3",
+      "object": "index:fund_accounts.ix_bank_statement_line_batch"
+    },
+    {
       "fingerprint": "059b4477825e2720cb1cbd5f1e2687ac76669e4c422fa612545b7325a073c183",
       "object": "index:fund_accounts.ix_bank_statement_publication_replaces"
     },
@@ -47819,7 +47823,7 @@
       "object": "schema:entity_master"
     },
     {
-      "fingerprint": "53db583c583504fdd85d72b97a826e7942dd95a452d06ded5b9413700602910d",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "object": "schema:fund_accounts"
     },
     {
@@ -48035,7 +48039,7 @@
       "object": "table:fund_accounts.bank_statement_import_event"
     },
     {
-      "fingerprint": "9c9ec8674b55423f340afe13bc22874b1dbe7a6ae79d4974085e5b6053524af2",
+      "fingerprint": "089f50b74895470e634b253184166458f1dd57543425394b5f0616c963233909",
       "object": "table:fund_accounts.bank_statement_line"
     },
     {
@@ -69920,7 +69924,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "53db583c583504fdd85d72b97a826e7942dd95a452d06ded5b9413700602910d",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -74451,7 +74455,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9c9ec8674b55423f340afe13bc22874b1dbe7a6ae79d4974085e5b6053524af2",
+          "fingerprint": "089f50b74895470e634b253184166458f1dd57543425394b5f0616c963233909",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -74491,6 +74495,28 @@
               "live": true,
               "method": "btree",
               "name": "ix_bank_statement_account_date",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_line_batch ON fund_accounts.bank_statement_line USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "5f4c07f2d74f2abeb8698cb9b8ff8b6e4920bab638eaa8c912aad09f42d2a4d3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_line_batch",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -88242,7 +88268,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9c9ec8674b55423f340afe13bc22874b1dbe7a6ae79d4974085e5b6053524af2",
+          "fingerprint": "089f50b74895470e634b253184166458f1dd57543425394b5f0616c963233909",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -88282,6 +88308,28 @@
               "live": true,
               "method": "btree",
               "name": "ix_bank_statement_account_date",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_line_batch ON fund_accounts.bank_statement_line USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "5f4c07f2d74f2abeb8698cb9b8ff8b6e4920bab638eaa8c912aad09f42d2a4d3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_line_batch",
               "options": [],
               "owner": "meridian",
               "predicate": null,

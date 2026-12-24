@@ -65,6 +65,14 @@ public sealed record ReportingLedgerPopulationSnapshot(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LedgerPeriodCloseSnapshot? ComparativeClose { get; init; }
 
+    /// <summary>
+    /// Whether journals are selected and placed by <see cref="JournalAccountingDate"/>. Set at capture when an
+    /// automatic fill's trade date is not its UTC day. A population retained without it is selected and placed by
+    /// timestamp, as when it was certified, so its replay and signature do not change.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlacesFillsByTradeDate { get; init; }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         // Relief posting lines are value tuples; their fields must survive retained replay.
@@ -126,7 +134,7 @@ public sealed record ReportingLedgerPopulationSnapshot(
             || snapshot.Journals.Select(static journal => journal.GlobalSequence).Distinct().Count() != snapshot.Journals.Length
             || snapshot.Journals.Any(journal => journal.GlobalSequence <= 0 || journal.PeriodId == Guid.Empty
                 || journal.AccountingBasis.ToString() != checkpoint.AccountingBasis
-                || journal.Entry.Timestamp > checkpoint.CutoffUtc
+                || !ReportingRetainedLedgerPopulationValidation.IsWithinCutoff(journal.Entry, checkpoint.CutoffUtc, snapshot.PlacesFillsByTradeDate)
                 || journal.Entry.Lines.Any(line => line.Dimensions?.FundId != checkpoint.FundId
                     || line.Dimensions?.BookId != checkpoint.LedgerBookId
                     || line.Dimensions?.OrganizationId != checkpoint.OrganizationId)))
@@ -145,10 +153,20 @@ public sealed record ReportingLedgerPopulationSnapshot(
     {
         var ledger = new Meridian.Ledger.Ledger();
         foreach (var record in Journals.OrderBy(static record => record.GlobalSequence))
-            ledger.Post(record.Entry);
-        return LedgerReportPackBuilder.Build(ledger, Request, taxLotReliefProjections: TaxLotReliefProjections,
-            corporateActionLotReports: CorporateActionLotReports, priorStatementControl: ReplayComparativeClose());
+            ledger.Post(Place(record.Entry));
+        return BuildReportPack(ledger);
     }
+
+    /// <summary>Builds the pack from a ledger that already holds these journals, placed as this population places them.</summary>
+    public LedgerFinancialReportPack BuildReportPack(IReadOnlyLedger ledger)
+        => LedgerReportPackBuilder.Build(ledger, Request, taxLotReliefProjections: TaxLotReliefProjections,
+            corporateActionLotReports: CorporateActionLotReports, priorStatementControl: ReplayComparativeClose(),
+            occurrenceTimes: !PlacesFillsByTradeDate ? null : Journals
+                .Where(static record => JournalAccountingDate.DiffersFromUtcDay(record.Entry))
+                .ToDictionary(static record => record.Entry.JournalEntryId, static record => record.Entry.Timestamp));
+
+    private JournalEntry Place(JournalEntry entry)
+        => PlacesFillsByTradeDate ? JournalAccountingDate.PlaceOnAccountingDate(entry) : entry;
 
     /// <summary>
     /// Verifies the retained comparative close against this history and builds its prior controls.
@@ -182,7 +200,9 @@ public sealed record ReportingLedgerPopulationSnapshot(
             || end >= Request.PeriodStart || prior.Entries.Any(item => item.AccountingBasis != Request.StatementControl.AccountingBasis)
             || !Sha256Digest.FixedEquals(snapshot.ContentHashSha256,
                 LedgerPeriodCloseSnapshot.Capture(prior.Period, prior.CloseEvent,
-                    Journals.Where(item => item.Entry.Timestamp <= end).ToArray()).ContentHashSha256))
+                    // The close retained the journals of its period and earlier ones, so a fill counts by trade date.
+                    Journals.Where(item => ReportingRetainedLedgerPopulationValidation.IsWithinCutoff(item.Entry, end, PlacesFillsByTradeDate))
+                        .ToArray()).ContentHashSha256))
             throw new LedgerValidationException("The comparative hard-close population differs from the corresponding current retained history.");
 
         var definition = new LedgerStatementControlDefinition(Request.StatementControl.Version, Request.StatementControl.AccountingBasis)
@@ -197,7 +217,7 @@ public sealed record ReportingLedgerPopulationSnapshot(
         { StatementControl = definition };
         var ledger = new Meridian.Ledger.Ledger();
         foreach (var record in prior.Entries.OrderBy(static item => item.GlobalSequence))
-            ledger.Post(record.Entry);
+            ledger.Post(Place(record.Entry));
         return LedgerReportPackBuilder.Build(ledger, request).StatementControl;
     }
 }

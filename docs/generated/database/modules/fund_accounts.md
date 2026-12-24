@@ -517,7 +517,7 @@ erDiagram
 | `bank_statement_batch` | table | 11 | `batch_id` | 1 | 1 | - |
 | `bank_statement_import` | table | 24 | `run_id` | 1 | 3 | Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery. |
 | `bank_statement_import_event` | table | 6 | `run_id`, `version` | 1 | 1 | Append-only evidence for each staging, recovery, failure, conflict and successful publication transition. |
-| `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 3 | - |
+| `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 4 | - |
 | `bank_statement_publication` | table | 10 | `receipt_id` | 4 | 5 | Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together. |
 | `custodian_position_line` | table | 13 | `position_line_id` | 2 | 2 | - |
 | `custodian_statement_batch` | table | 11 | `batch_id` | 1 | 2 | - |

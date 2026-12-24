@@ -32,14 +32,17 @@ internal sealed class CollectorFeatureRegistration : IServiceFeatureRegistration
             var publisher = sp.GetRequiredService<IMarketEventPublisher>();
             var quoteCollector = sp.GetRequiredService<QuoteCollector>();
             var sessionStats = sp.GetRequiredService<SessionStatsCollector>();
-            return new TradeDataCollector(publisher, quoteCollector, sessionStats);
+            return new TradeDataCollector(publisher, quoteCollector, sessionStats, sp.GetService<IQuoteUpdateNotifier>());
         });
 
         // MarketDepthCollector - L2 order book maintenance
         services.AddSingleton<MarketDepthCollector>(sp =>
         {
             var publisher = sp.GetRequiredService<IMarketEventPublisher>();
-            return new MarketDepthCollector(publisher, requireExplicitSubscription: true);
+            return new MarketDepthCollector(
+                publisher,
+                requireExplicitSubscription: true,
+                updates: sp.GetService<IQuoteUpdateNotifier>());
         });
 
         // OptionDataCollector - option quotes, trades, greeks, chains
