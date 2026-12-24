@@ -518,6 +518,10 @@ the proposer returns `403`. Decimal amounts are JSON strings. No route posts a j
 | `POST …/{shareClassId}/activities/{activityId}/journal-drafts` | Prepares one journal draft per investor for an approved activity. |
 | `POST …/{shareClassId}/payment-drafts` | Prepares the draft for a payment already made. Needs accepted bank evidence. |
 | `POST /api/ledger/private-capital/unit-register-liquidity` | Builds the liquidity ladder from the book's registers and commitments. Retains nothing. |
+| `GET …/{shareClassId}/ledger-valuation?valuationDate=` | Reads the class valuation lines for a dealing from posted journals, before that day's dealing. Basis `SingleClassBook`, `ClassAllocation` or `Unavailable` with a reason. |
+| `GET /api/ledger/private-capital/unit-register-ledger-check` | Compares every dealing in effect with ledger net assets now. Optional `tolerance` (default one minor unit). A `Differs` row blocks statements that include it. |
+| `GET /api/ledger/private-capital/nav-bridge?from=&to=` | Explains the change in book net assets between two closes by category and account. |
+| `GET /api/ledger/private-capital/shadow-nav?shadowLedgerBookId=&asOf=` | Compares the book with a shadow book of the same tenant, company and currency. Optional `navTolerance` and `accountTolerance`. |
 
 Draft routes return the existing draft when repeated. They return `409` for a closed period, a payment
 above what is owed, or capital already posted or drafted elsewhere. The journal workbench checks each
