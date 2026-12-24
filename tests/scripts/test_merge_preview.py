@@ -221,6 +221,15 @@ class MergePreviewTests(unittest.TestCase):
         self.assertEqual((item["name"], item["origin"]), ("Render index", "branch"))
         self.assertIn("cannot render Unrenderable", item["lines"][0])
 
+    def test_unlistable_generators_are_not_reported_as_current(self):
+        self.with_generator()
+        self.write("build/scripts/run-maintained-generation.py", "raise SystemExit('missing module yaml')\n")
+        self.commit("break the catalog")
+        self.on_main("src/Ledger/Notes.cs", "// main\n")
+        checks = self.checks()[1]
+        self.assertEqual((checks[0]["id"], checks[0]["status"]), ("merge-preview", "attention"))
+        self.assertIn("catalog could not be listed", checks[0]["detail"])
+
     def test_current_generated_files_pass_and_are_counted(self):
         self.with_generator()
         self.write("src/Ledger/Posting.cs", "// branch\n")

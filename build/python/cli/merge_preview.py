@@ -101,7 +101,8 @@ def source_generators(tree: Path) -> dict[str, list[str]]:
         return {}
     listing, failed = _run_script(tree, ["python3", GENERATOR_CATALOG, "--dry-run", "--source-only"])
     if failed:
-        return {}
+        # Without the catalog nothing was checked, which must not read as "nothing is stale".
+        raise MergePreviewError("the generator catalog could not be listed: " + "; ".join(failed)[:300])
     rows = (line.split(": ", 2) for line in listing.splitlines())
     commands = {row[1]: shlex.split(row[2]) for row in rows if len(row) == 3}
     return {name: argv for name, argv in commands.items() if argv[0] == "python3"}
@@ -133,7 +134,10 @@ def run_generators(root: Path, tree: Path, generators: dict[str, list[str]],
 
 
 def _diff(root: Path, start: str, end: str) -> str:
-    return _run(root, "diff", "--no-color", "--no-ext-diff", "-U0", start, end).stdout.decode("utf-8", "replace")
+    result = _run(root, "diff", "--no-color", "--no-ext-diff", "-U0", start, end)
+    if result.returncode != 0:
+        raise MergePreviewError(f"git diff failed: {result.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return result.stdout.decode("utf-8", "replace")
 
 
 def _added_by_file(diff_text: str) -> dict[str, list[tuple[int, str]]]:

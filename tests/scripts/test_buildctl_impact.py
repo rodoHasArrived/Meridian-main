@@ -427,6 +427,18 @@ class SharedSourceListTests(SyntheticRepository):
         self.assertIn(CONTRACT, removed)
         self.assertEqual(warnings, [])
 
+    def test_deleted_file_keeps_its_owner_after_it_leaves_the_list(self) -> None:
+        self.commit_all()
+        (self.root / CONTRACT).unlink()
+        self.write("src/Meridian.Contracts/Shared.props",
+                   '<Project><ItemGroup><WorkflowSource Include="$(MSBuildThisFileDirectory)Settlement/Moved.cs" />'
+                   '</ItemGroup></Project>\n')
+        self.write("src/Meridian.Contracts/Settlement/Moved.cs", FILES[CONTRACT])
+        result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
+        owners = {item["path"]: item["project"] for item in result["changed"]}
+        self.assertEqual(owners[CONTRACT], "Synth.Workflows")
+        self.assertFalse(any(item["removed"] for item in result["types"]), "the type only moved between listed files")
+
     def test_undefined_list_is_a_warning_not_silent_ownership(self) -> None:
         self.write("src/Meridian.Contracts/Shared.props", "<Project />\n")
         linked, _, warnings = impact.compile_overrides(self.root)
@@ -440,6 +452,8 @@ class RealRepositorySmoke(unittest.TestCase):
         routes = "src/Meridian.Contracts/Api/UiApiRoutes.cs"
         self.assertEqual(linked.get(routes), "src/Meridian.Contracts.Workflows")
         self.assertIn(routes, removed)
+        hints = impact.analyse(REPO_ROOT, [routes])["reviewHints"]
+        self.assertTrue(any("shared domain contracts" in hint for hint in hints), hints)
 
     def test_storage_ledger_files_belong_to_storage_accounting(self) -> None:
         linked, removed, _ = impact.compile_overrides(REPO_ROOT)

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T23:34:52Z",
+  "generatedAt": "2026-12-24T23:51:35Z",
   "generatorVersion": "1.3",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -1549,6 +1549,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Domain",
         "Meridian.Optimization",
         "Meridian.ProcessIsolation",
@@ -3032,6 +3033,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Domain",
         "Meridian.Optimization",
         "Meridian.ProcessIsolation",
@@ -5631,6 +5633,11 @@
       "from": "Meridian.QuantScript",
       "to": "Meridian.Contracts",
       "reason": "Meridian.QuantScript references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.QuantScript references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.QuantScript",
