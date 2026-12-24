@@ -1085,6 +1085,9 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         _cache[key] = new DedupCacheEntry(_timeProvider.GetUtcNow().Ticks, EntryVersionLegacy);
     }
 
+    /// <inheritdoc />
+    public string? GetIdentity(MarketEvent evt) => GetCachedOrComputeEventKey(evt);
+
     /// <summary>
     /// Returns the computed event key for <paramref name="evt"/> without performing
     /// any cache lookup or I/O. Used to measure key-computation cost in isolation.

@@ -15,6 +15,7 @@ namespace Meridian.Domain.Collectors;
 public sealed partial class TradeDataCollector
 {
     private readonly IMarketEventPublisher _publisher;
+    private readonly IQuoteUpdateNotifier _updates;
     private readonly IQuoteStateStore? _quotes;
     private readonly SessionStatsCollector? _sessionStats;
 
@@ -70,11 +71,13 @@ public sealed partial class TradeDataCollector
     public TradeDataCollector(
         IMarketEventPublisher publisher,
         IQuoteStateStore? quotes = null,
-        SessionStatsCollector? sessionStats = null)
+        SessionStatsCollector? sessionStats = null,
+        IQuoteUpdateNotifier? updates = null)
     {
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _quotes = quotes;
         _sessionStats = sessionStats;
+        _updates = updates ?? NullQuoteUpdateNotifier.Instance;
     }
 
     /// <summary>
@@ -178,8 +181,26 @@ public sealed partial class TradeDataCollector
 
         var symbolId = new SymbolId(symbol);
         var view = _active.GetOrAdd(symbolId, static _ => new());
+        bool admitted;
         lock (view)
-            return AdmitTrade(update, source, symbolId, view);
+            admitted = AdmitTrade(update, source, symbolId, view);
+        if (admitted)
+            NotifyTradeChanged(symbol);
+        return admitted;
+    }
+
+    // Fan-out signal for out-of-band consumers (UI market stream). A faulty notifier must
+    // never surface on the ingestion path.
+    private void NotifyTradeChanged(string symbol)
+    {
+        try
+        {
+            _updates.NotifyTradeChanged(symbol);
+        }
+        catch (Exception)
+        {
+            // Best effort: ingestion must never fail on a UI-streaming concern.
+        }
     }
 
     private bool AdmitTrade(MarketTradeUpdate update, string source, SymbolId symbolId, ActiveView view)

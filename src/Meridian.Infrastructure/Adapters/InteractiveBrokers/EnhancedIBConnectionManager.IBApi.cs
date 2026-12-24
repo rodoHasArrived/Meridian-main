@@ -1845,7 +1845,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             },
             Transmit = true,
             OrderRef = request.ClientOrderId ?? request.StrategyId ?? string.Empty,
-            OutsideRth = ParseBooleanMetadata(request.Metadata, "outside_rth")
+            OutsideRth = request.SessionIntent is { } sessionIntent
+                ? sessionIntent == OrderSessionIntent.ExtendedHours
+                : ParseBooleanMetadata(request.Metadata, "outside_rth")
         };
 
         if (request.LimitPrice is decimal limitPrice)

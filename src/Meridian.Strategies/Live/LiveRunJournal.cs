@@ -113,6 +113,37 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The signed quantity of each symbol the retained journal of <paramref name="runId"/> leaves
+    /// open (negative when short). Empty when it is flat; null when the journal cannot say, because
+    /// there is none or it starts after the run was already active. Read-only.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The journal fails verification or has no usable position evidence.</exception>
+    public static async Task<IReadOnlyDictionary<string, decimal>?> ReadOpenQuantitiesAsync(
+        ILedgerJournalLogFactory journals, string runId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(journals);
+        var open = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        if (await journals.LoadAsync(runId, ct).ConfigureAwait(false) is not { Journal.Count: > 0 } ledger
+            || ledger.Journal.Any(static entry => entry.Metadata.Tags?.ContainsKey(StartsAtRecoveryTag) == true))
+            return null;
+
+        foreach (var entry in ledger.Journal)
+        {
+            if (entry.Metadata.ActivityType == OpeningActivity)
+                continue;
+            if (entry.Metadata.Symbol is not { } symbol)
+                throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' is not a run posting.");
+            if (!SecurityTradePositionEvidence.TryRead(entry, out var effect, out var failure, LedgerPolicy.Trading().Chart))
+                throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' has no usable position evidence: {failure}");
+            open[symbol] = open.GetValueOrDefault(symbol) + effect!.LongQuantityChange - effect.ShortQuantityChange;
+        }
+
+        foreach (var symbol in open.Where(static pair => pair.Value == 0m).Select(static pair => pair.Key).ToArray())
+            open.Remove(symbol);
+        return open;
+    }
+
     /// <summary>Posts the run's starting capital, unless the journal already holds entries.</summary>
     public void PostOpeningCapital(decimal amount, DateTimeOffset timestamp)
     {
