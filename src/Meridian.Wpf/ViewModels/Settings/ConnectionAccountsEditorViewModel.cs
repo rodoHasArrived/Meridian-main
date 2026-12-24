@@ -63,7 +63,8 @@ public sealed class ConnectionAccountsEditorViewModel : BindableBase
         NewAccountId = string.Empty;
         IsBusy = false;
         Load(connection is null ? [] : _saved.TryGetValue(connection.ConnectionId, out var saved) ? saved
-            : connection.Accounts ?? (string.IsNullOrWhiteSpace(connection.ExternalAccountId) ? [] : [new(connection.ExternalAccountId)]));
+            : connection.Accounts is { } listed ? [.. listed]
+            : string.IsNullOrWhiteSpace(connection.ExternalAccountId) ? [] : [new(connection.ExternalAccountId)]);
         RaisePropertyChanged(nameof(HasConnection));
         StatusText = connection is null ? "Select an owned connection." : "Turning an account off stops its sync only; it does not stop orders.";
     }
@@ -116,9 +117,10 @@ public sealed class ConnectionAccountsEditorViewModel : BindableBase
         {
             var response = await _client.SetAccountsAsync(connection.ConnectionId,
                 new SetProviderConnectionAccountsRequest(Draft(), _baseline), operation.Token).ConfigureAwait(true);
-            if (response.Success && response.Data?.Accounts is { } retained
+            if (response.Success && response.Data?.Accounts is { } answered
                 && string.Equals(response.Data.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
             {
+                ProviderConnectionAccountDto[] retained = [.. answered];
                 _saved[connection.ConnectionId] = retained;
                 if (_operation != operation)
                     return;
