@@ -11,9 +11,9 @@ public enum OrderConnectionState : byte
     /// <summary>No connection names the gateway's account; it runs on provider-wide credentials.</summary>
     NotConfigured = 0,
     Enabled = 1,
-    /// <summary>Every connection that names the gateway's account is disabled or retired.</summary>
+    /// <summary>The connection that decides orders for the gateway's account is disabled or retired.</summary>
     Disabled = 2,
-    /// <summary>The gateway does not say which account it reached, and every connection it could be is disabled or retired.</summary>
+    /// <summary>The gateway does not say which account it reached, and a connection it could be using is disabled or retired.</summary>
     DisabledAccountUnconfirmed = 3
 }
 
@@ -31,25 +31,63 @@ public static class OrderConnectionRules
         ArgumentNullException.ThrowIfNull(matchAccount);
         var family = ProviderCredentialCatalog.NormalizeProviderId(providerFamilyId);
         // A connection that names no account cannot be tied to the gateway, so it neither allows nor stops orders.
-        var candidates = (section?.Connections ?? []).Concat(section?.RetiredConnections ?? [])
+        var claims = (section?.Connections ?? []).Concat(section?.RetiredConnections ?? [])
             .Where(connection => string.Equals(ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId), family, StringComparison.OrdinalIgnoreCase)
                 && EnvironmentsAgree(environment, connection.CredentialEnvironment))
-            .Select(connection => (Connection: connection, Matches: AccountsOf(connection).Select(matchAccount)
-                .Where(static match => match is not ProviderRuntimeAccountMatch.Different).ToArray()))
-            .Where(static candidate => candidate.Matches.Length > 0).ToArray();
-        if (candidates.Length == 0)
+            .SelectMany(connection => AccountsOf(connection).Select(account => new AccountClaim(connection, account, matchAccount(account))))
+            .Where(static claim => claim.Match is not ProviderRuntimeAccountMatch.Different).ToArray();
+        if (claims.Length == 0)
             return OrderConnectionState.NotConfigured;
 
-        // The type is only a label that defaults to DataVendor: the host can take a gateway's keys from
-        // a connection of any type, so none is ignored. A current brokerage connection decides for its
-        // account; without one, any current connection does.
-        var current = candidates.Where(static candidate => !candidate.Connection.IsRetired).ToArray();
-        var brokerage = current.Where(static candidate => candidate.Connection.ConnectionType is ProviderConnectionType.Brokerage).ToArray();
-        if ((brokerage.Length > 0 ? brokerage : current).Any(static candidate => candidate.Connection.Enabled))
+        // One group when the gateway names its account; otherwise one for each account it could have reached.
+        var accounts = claims.GroupBy(static claim => claim.Match is ProviderRuntimeAccountMatch.Same ? string.Empty : claim.Account.Trim(),
+            StringComparer.OrdinalIgnoreCase).ToArray();
+        if (AnyEnabled(claims.Select(static claim => claim.Connection))
+            && accounts.Any(static account => Allow(account.Select(static claim => claim.Connection)))
+            && !accounts.Any(IsOffAtItsOwnConnection))
             return OrderConnectionState.Enabled;
-        return candidates.Any(static candidate => candidate.Matches.Contains(ProviderRuntimeAccountMatch.Same))
+        return claims.Any(static claim => claim.Match is ProviderRuntimeAccountMatch.Same)
             ? OrderConnectionState.Disabled : OrderConnectionState.DisabledAccountUnconfirmed;
     }
+
+    /// <summary>
+    /// Whether the connections that name one account allow orders. Once one of them has, or had, a mode
+    /// that allows orders, only those decide: an enabled read-only connection does not replace a live
+    /// one that was turned off. ReadOnly is the default mode, so when none allows orders any may.
+    /// </summary>
+    private static bool Allow(IEnumerable<ProviderConnectionConfig> connections)
+    {
+        var named = connections.ToArray();
+        var ordering = named.Where(static connection => ProviderConnectionCapabilitySupport.ModeAllowsInstructions(connection.ConnectionMode)).ToArray();
+        return AnyEnabled(named) && (ordering.Length == 0 || AnyEnabled(ordering));
+    }
+
+    // The type is only a label that defaults to DataVendor: the host can take a gateway's keys from
+    // a connection of any type, so none is ignored. A current brokerage connection decides for its
+    // account; without one, any current connection does.
+    private static bool AnyEnabled(IEnumerable<ProviderConnectionConfig> connections)
+    {
+        var current = connections.Where(static connection => !connection.IsRetired).ToArray();
+        var brokerage = current.Where(static connection => connection.ConnectionType is ProviderConnectionType.Brokerage).ToArray();
+        return (brokerage.Length > 0 ? brokerage : current).Any(static connection => connection.Enabled);
+    }
+
+    /// <summary>
+    /// True when the account's own connection is turned off and only another login that lists the
+    /// account is enabled. Listing an account does not undo what was decided for it. A retired own
+    /// connection no longer decides, so a login that lists the account can replace it.
+    /// </summary>
+    private static bool IsOffAtItsOwnConnection(IEnumerable<AccountClaim> account)
+    {
+        var current = account.Where(static claim => !claim.Connection.IsRetired).ToArray();
+        var own = current.Where(static claim => string.Equals(claim.Account, claim.Connection.ExternalAccountId, StringComparison.Ordinal))
+            .Select(static claim => claim.Connection).ToArray();
+        return own.Length > 0 && !Allow(own)
+            && current.Any(claim => claim.Connection.Enabled && !own.Contains(claim.Connection));
+    }
+
+    /// <summary>One account a connection names, and whether the gateway is connected to it.</summary>
+    private readonly record struct AccountClaim(ProviderConnectionConfig Connection, string Account, ProviderRuntimeAccountMatch Match);
 
     /// <summary>
     /// Every account the connection's login reaches. An account turned off in the list still counts:

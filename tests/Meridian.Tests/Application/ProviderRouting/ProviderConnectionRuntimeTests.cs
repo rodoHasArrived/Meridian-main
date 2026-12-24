@@ -265,6 +265,20 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         orders.Reason.Should().Contain("another enabled connection still allows new orders");
     }
 
+    [Theory]
+    [InlineData(ProviderRuntimeAccountMatch.Same)]
+    [InlineData(ProviderRuntimeAccountMatch.Unknown)]
+    public async Task Orders_EnabledReadOnlyConnectionBesideADisabledPaperOne_IsNotReportedAsServed(ProviderRuntimeAccountMatch account)
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false },
+            Alpaca("reports", "PA-1") with { ConnectionMode = ProviderConnectionMode.ReadOnly });
+
+        var orders = PathOf(await ReportAsync(store, Facts(account)), "reports", "OrderRouting");
+
+        orders.State.Should().Be("ConfiguredNotServed");
+        orders.Reason.Should().Contain("another connection that decides its orders is disabled or retired").And.Contain("new orders are refused");
+    }
+
     [Fact]
     public async Task Orders_DisabledConnectionThatNamesNoAccount_SaysDisablingDoesNotStopOrders()
     {

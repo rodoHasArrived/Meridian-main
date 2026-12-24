@@ -789,6 +789,11 @@ the runtime report and `ConfiguredOrderConnectionAuthority` use it. The authorit
 preview and again immediately before dispatch, and for amendments that are not a pure quantity
 reduction. Cancellation, the kill switch and recovery never consult it. A gateway account that no
 connection names is unaffected; unreadable settings refuse every session except a verified paper one.
+Once a connection whose mode passes `ProviderConnectionCapabilitySupport.ModeAllowsInstructions` names
+the account, current or retired, only such connections can allow its orders; when none does, the mode is
+ignored, because `ReadOnly` is the default. A disabled connection whose `ExternalAccountId` is the
+account is not overridden by a login that only lists it. A gateway that names no account, such as an
+Interactive Brokers login with several, is judged for every account it could have reached.
 
 `SharedResiliencePolicies` retries only read-only HTTP methods (GET, HEAD, OPTIONS, TRACE). A POST,
 PUT, PATCH or DELETE is sent once, because a lost response does not prove the first attempt was

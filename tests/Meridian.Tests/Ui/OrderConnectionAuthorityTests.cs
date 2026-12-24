@@ -53,10 +53,26 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
     [InlineData("disabled-with-an-unknown-environment-label", true)]
     [InlineData("disabled-in-sandbox", false)]
     [InlineData("names-no-account", false)]
-    public async Task NewOrders_AreStoppedOnlyWhenEveryConnectionForTheAccountIsOff(string setup, bool refused)
+    [InlineData("read-only", false)]
+    [InlineData("disabled-read-only", true)]
+    [InlineData("disabled-read-only-and-read-only", false)]
+    [InlineData("disabled-live-and-read-only", true)]
+    [InlineData("retired-live-and-read-only", true)]
+    [InlineData("disabled-live-of-the-default-type-and-read-only-brokerage", true)]
+    [InlineData("disabled-live-and-research", true)]
+    [InlineData("disabled-live-and-paper-mode", false)]
+    [InlineData("disabled-live-and-live-and-read-only", false)]
+    [InlineData("disabled-live-of-another-account-and-read-only", false)]
+    [InlineData("own-disabled-and-a-login-that-lists-it", true)]
+    [InlineData("own-live-disabled-own-read-only-and-a-login-that-lists-it", true)]
+    [InlineData("own-enabled-and-a-login-that-lists-it", false)]
+    [InlineData("own-retired-and-a-login-that-lists-it", false)]
+    [InlineData("own-read-only-and-a-disabled-login-that-lists-it", true)]
+    public async Task NewOrders_AreStoppedWhenTheConnectionThatDecidesForTheAccountIsOff(string setup, bool refused)
     {
         var off = Connection("off") with { Enabled = false };
         var retired = off with { ConnectionId = "old", RetiredAt = DateTimeOffset.UtcNow };
+        var readOnly = Connection("read-only") with { ConnectionMode = ProviderConnectionMode.ReadOnly };
         var section = setup switch
         {
             "disabled" => new ProviderConnectionsConfig([off]),
@@ -86,6 +102,22 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
             "disabled-with-an-unknown-environment-label" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "public" }]),
             "disabled-in-sandbox" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "sandbox" }]),
             "names-no-account" => new ProviderConnectionsConfig([off with { ExternalAccountId = null }]),
+            "read-only" => new ProviderConnectionsConfig([readOnly]),
+            "disabled-read-only" => new ProviderConnectionsConfig([readOnly with { Enabled = false }]),
+            "disabled-read-only-and-read-only" => new ProviderConnectionsConfig([off with { ConnectionMode = ProviderConnectionMode.ReadOnly }, readOnly]),
+            "disabled-live-and-read-only" => new ProviderConnectionsConfig([off, readOnly]),
+            "retired-live-and-read-only" => new ProviderConnectionsConfig([readOnly]) { RetiredConnections = [retired] },
+            "disabled-live-of-the-default-type-and-read-only-brokerage" => new ProviderConnectionsConfig(
+                [off with { ConnectionType = ProviderConnectionType.DataVendor }, readOnly]),
+            "disabled-live-and-research" => new ProviderConnectionsConfig([off, readOnly with { ConnectionMode = ProviderConnectionMode.Research }]),
+            "disabled-live-and-paper-mode" => new ProviderConnectionsConfig([off, readOnly with { ConnectionMode = ProviderConnectionMode.Paper }]),
+            "disabled-live-and-live-and-read-only" => new ProviderConnectionsConfig([off, Connection("on"), readOnly]),
+            "disabled-live-of-another-account-and-read-only" => new ProviderConnectionsConfig([off with { ExternalAccountId = "PA-2" }, readOnly]),
+            "own-disabled-and-a-login-that-lists-it" => new ProviderConnectionsConfig([off, Listing(Connection("login"), true)]),
+            "own-live-disabled-own-read-only-and-a-login-that-lists-it" => new ProviderConnectionsConfig([off, readOnly, Listing(Connection("login"), true)]),
+            "own-enabled-and-a-login-that-lists-it" => new ProviderConnectionsConfig([Connection("on"), Listing(Connection("login"), true)]),
+            "own-retired-and-a-login-that-lists-it" => new ProviderConnectionsConfig([Listing(Connection("login"), true)]) { RetiredConnections = [retired] },
+            "own-read-only-and-a-disabled-login-that-lists-it" => new ProviderConnectionsConfig([readOnly, Listing(off with { ConnectionId = "login" }, true)]),
             _ => new ProviderConnectionsConfig()
         };
         var store = await SaveAsync(section);
@@ -111,6 +143,37 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
         var store = await SaveAsync(new([Connection("off") with { Enabled = false }, Connection("other", "PA-2") with { Enabled = anyEnabled }]));
 
         (Authority(store).EvaluateNewOrder(new Broker { Account = null })?.ReasonCode).Should().Be(refused ? Disabled : null);
+    }
+
+    // An Interactive Brokers session that reaches several accounts names none of them, and an order can
+    // choose any, so a login that lists an account must not override that account's own connection.
+    [Theory]
+    [InlineData("own-disabled", true)]
+    [InlineData("own-enabled", false)]
+    [InlineData("own-retired", false)]
+    [InlineData("own-disabled-but-not-listed", false)]
+    [InlineData("disabled-live-and-read-only-for-one-account", true)]
+    [InlineData("disabled-live-and-read-only-for-different-accounts", false)]
+    public async Task GatewayThatReachesSeveralAccounts_IsStoppedByTheOwnConnectionOfAListedAccount(string setup, bool refused)
+    {
+        var login = Connection("login") with { Accounts = [new("PA-1"), new("PA-2")] };
+        var own = Connection("own", "PA-2") with { Enabled = false };
+        var readOnly = Connection("read-only", "PA-2") with { ConnectionMode = ProviderConnectionMode.ReadOnly };
+        var store = await SaveAsync(setup switch
+        {
+            "own-disabled" => new([login, own]),
+            "own-enabled" => new([login, own with { Enabled = true }]),
+            "own-retired" => new([login]) { RetiredConnections = [own with { RetiredAt = DateTimeOffset.UtcNow }] },
+            "own-disabled-but-not-listed" => new([Connection("login"), own]),
+            "disabled-live-and-read-only-for-one-account" => new([own, readOnly]),
+            _ => new ProviderConnectionsConfig([own, readOnly with { ExternalAccountId = "PA-3" }])
+        });
+
+        var refusal = Authority(store).EvaluateNewOrder(new Broker { Account = null });
+
+        (refusal?.ReasonCode).Should().Be(refused ? Disabled : null);
+        if (refused)
+            refusal!.Reason.Should().Contain("does not say which account");
     }
 
     [Theory]
@@ -152,6 +215,24 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
 
         disabled.ConnectionType.Should().Be("Brokerage");
         store.Load().ProviderConnections!.Connections!.Single().ConnectionType.Should().Be(ProviderConnectionType.Brokerage);
+    }
+
+    // Dropping to ReadOnly would hide that the disabled connection was the one that allowed orders.
+    [Fact]
+    public async Task DisablingWithoutRepeatingTheMode_KeepsTheRetainedModeAndStillStopsOrders()
+    {
+        var store = await SaveAsync(new([Connection("read-only") with { ConnectionMode = ProviderConnectionMode.ReadOnly }]));
+        var service = new ProviderConnectionService(store);
+        var request = new CreateProviderConnectionRequest("desk", "alpaca", "Desk", "Brokerage", "Live", ExternalAccountId: "PA-1");
+        await service.UpsertForTenantAsync(request, "tenant-a", "live");
+
+        var disabled = await service.UpsertForTenantAsync(request with { ConnectionMode = null, Enabled = false }, "tenant-a", "live");
+        var created = await service.UpsertForTenantAsync(
+            request with { ConnectionId = "new", ConnectionMode = null, Enabled = false }, "tenant-a", "live");
+
+        disabled.ConnectionMode.Should().Be("Live");
+        created.ConnectionMode.Should().Be("ReadOnly");
+        (Authority(store).EvaluateNewOrder(new Broker())?.ReasonCode).Should().Be(Disabled);
     }
 
     // ---- What the order path does with it ----

@@ -359,24 +359,29 @@ public sealed class ProviderConnectionRuntimeService(
         }
 
         var disabledNote = string.Empty;
-        if (!connection.Enabled && facts.OrderAccount is not ProviderRuntimeAccountMatch.Different)
+        if (facts.OrderAccount is not ProviderRuntimeAccountMatch.Different)
         {
-            switch (OrderConnectionRules.Evaluate(config.ProviderConnections, family, facts.OrderEnvironment,
-                account => source?.ReadBrokerage(family, account)?.OrderAccount ?? ProviderRuntimeAccountMatch.Unknown))
+            var stopped = OrderConnectionRules.Evaluate(config.ProviderConnections, family, facts.OrderEnvironment,
+                account => source?.ReadBrokerage(family, account)?.OrderAccount ?? ProviderRuntimeAccountMatch.Unknown) switch
             {
-                case OrderConnectionState.Disabled when facts.OrderAccount is ProviderRuntimeAccountMatch.Same:
-                    return new(OrderRouting, NotServed,
-                        "The running order gateway is connected to this connection's account, but the connection is disabled, so new orders are refused. Working orders can still be cancelled.",
-                        facts.OrderEnvironment);
-                case OrderConnectionState.DisabledAccountUnconfirmed when !string.IsNullOrWhiteSpace(connection.ExternalAccountId):
-                    return new(OrderRouting, NotServed,
-                        "The connection is disabled and the running order gateway has not confirmed which account it reaches, so new orders are refused. Working orders can still be cancelled.",
-                        facts.OrderEnvironment);
+                OrderConnectionState.Disabled when facts.OrderAccount is ProviderRuntimeAccountMatch.Same =>
+                    "The running order gateway is connected to this connection's account, but ",
+                OrderConnectionState.DisabledAccountUnconfirmed when !string.IsNullOrWhiteSpace(connection.ExternalAccountId) =>
+                    "The running order gateway has not confirmed which account it reaches, and ",
+                _ => null
+            };
+            if (stopped is not null)
+            {
+                return new(OrderRouting, NotServed,
+                    stopped + (connection.Enabled ? "another connection that decides its orders is disabled or retired" : "the connection is disabled")
+                        + ", so new orders are refused. Working orders can still be cancelled.",
+                    facts.OrderEnvironment);
             }
 
-            disabledNote = string.IsNullOrWhiteSpace(connection.ExternalAccountId)
-                ? " This connection names no external account, so disabling it does not stop orders."
-                : " This connection is disabled, but another enabled connection still allows new orders.";
+            if (!connection.Enabled)
+                disabledNote = string.IsNullOrWhiteSpace(connection.ExternalAccountId)
+                    ? " This connection names no external account, so disabling it does not stop orders."
+                    : " This connection is disabled, but another enabled connection still allows new orders.";
         }
 
         return facts.OrderAccount switch
