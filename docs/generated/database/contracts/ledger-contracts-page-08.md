@@ -204,8 +204,8 @@ classDiagram
         +PostedPostingRuleJournalCandidateResultDto? AssetAccountingPostingResult
         +AssetAccountingPostIntentDto? AssetAccountingPostIntent
         +AutomatedJournalEvidenceAssessmentDto? AutomationEvidenceAssessment
+        +Meridian_Contracts_Reconciliation_BankMovementJournalSource? BankMovement
         +DateTimeOffset? ClosedLockedAtUtc
-        +string? CloseLockedBy
     }
     class Meridian_Contracts_Ledger_ManualJournalEntryEvidenceAttachmentDto["ManualJournalEntryEvidenceAttachmentDto"] {
         +DateTimeOffset AddedAtUtc

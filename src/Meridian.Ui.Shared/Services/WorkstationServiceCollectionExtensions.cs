@@ -1422,7 +1422,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 lifecycleCloseAuthority: sp.GetService<LifecycleLedgerPostingAuthority>(),
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
                 intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
-                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>()));
+                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>(),
+                accountQueriesFactory: () => sp.GetService<IAccountQueryService>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
