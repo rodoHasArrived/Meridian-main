@@ -297,9 +297,18 @@ sandbox accounts; only in-process paper execution can omit it. At the configured
 limit, fully processed fills and definitive rejections without a broker identity become compact
 durable tombstones before their full state and sidecars are removed. These identities remain
 reserved across restart and duplicate callbacks cannot be adopted as new external fills. Version 1
-recovery files remain readable; new writes use version 2 with tombstones. Active orders, ambiguous
+and 2 recovery files remain readable; new writes use version 3. Active orders, ambiguous
 outcomes, pending fill handoffs, and cancelled/expired orders retain their complete evidence for
 recovery and may exceed the display-cache limit. The permanent minimal identity index is not expired.
+
+The recovery state is the snapshot plus the journal it names (`{file}.journal-{generation}`). Each
+change is one appended line, fsynced before the call returns, and the store periodically compacts:
+it creates the next journal, atomically replaces the snapshot with one naming it, then deletes the
+older journal. The first write after a start, and the first after any failed write, also compacts,
+so a torn final line is ignored on load and never extended. A missing journal, an unreadable
+terminated line, or entries in a journal later than the snapshot fail startup closed. Back up,
+restore and reset the snapshot and its journals together. Hosts that predate version 3 refuse the
+snapshot instead of starting without the journaled dispatches.
 
 ## Purpose
 
