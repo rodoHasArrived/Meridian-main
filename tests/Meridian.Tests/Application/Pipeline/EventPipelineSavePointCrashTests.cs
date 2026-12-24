@@ -50,10 +50,12 @@ public sealed class EventPipelineSavePointCrashTests : IDisposable
 
             var stored = ReadStored();
             stored.Should().OnlyHaveUniqueItems($"round {round} must not store an event twice");
-            stored.Should().Contain(durable, $"round {round} must keep every event its log made durable");
+            durable.Except(stored).Should().BeEmpty($"round {round} must keep every event its log made durable");
             next = stored.Count + 1;
             stored.Order().Should().Equal(Enumerable.Range(1, stored.Count).Select(i => (long)i), "events are admitted in order, so what survives is a prefix");
         }
+
+        next.Should().BeGreaterThan(1, "at least one round must have stored something for this to prove anything");
     }
 
     private async Task RecoverAsync(int? expectSuppressed)

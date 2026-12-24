@@ -74,7 +74,11 @@ public sealed class JsonlStorageSinkReplayTests : IDisposable
     {
         await StoreAsync([Trade(1)]);
 
-        var sink = await ReplayAsync([Trade(1)]);
+        await using var sink = CreateSink();
+        sink.BeginReplay();
+        await sink.AppendAsync(ThroughLog(Trade(1)));
+        await sink.FlushAsync();
+        sink.EndReplay(completed: true);
 
         sink.GetStatistics().FsyncCount.Should().Be(1, "the lines may exist only in the operating system's cache");
         StoredLines().Should().HaveCount(1);
