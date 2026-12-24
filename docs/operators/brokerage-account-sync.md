@@ -162,6 +162,7 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+| `GET` | `/api/fund-accounts/{accountId}/value-bridge` | What moved the account's value between two recorded balance dates, in one currency. |
 
 ### Read borrowing and margin room across accounts
 
@@ -272,6 +273,30 @@ access. A refused section stays unavailable without hiding the other authorized 
    An isolated account view cannot establish household uniqueness. Affected currency totals are
    withheld. Cash and equity from paper and live environments also stay out of a combined total.
    Individual account observations remain visible. No ownership or allocation is inferred.
+
+**Investment return** in the same review lists each return method, its basis, its period and why any
+is withheld. Dividends, interest and fees count in these returns. Deposits, withdrawals and transfers do not.
+
+### Explain a change in value
+
+Choose **Explain the change in value** to see the opening value, each recorded cause and the closing
+value. The lines add up to the closing value exactly. Open a line to see its rows.
+
+| Line | What it holds |
+| --- | --- |
+| Deposits less withdrawals | Deposits, withdrawals and cash transfers |
+| Dividends and interest received | Dividends, and interest paid to the account |
+| Fees and interest charged | Fees and margin interest |
+| Other or unclassified cash | Cash the broker did not describe in a way Meridian recognizes |
+| Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
+
+- Buying or selling swaps cash for holdings, so it is not a line. The trades are listed under the last
+  line for reference. Trades not settled on either date, and transfers of holdings, also land there.
+- Balances are end of day in UTC. Cash dated on the opening date is already in the opening value.
+- Both dates need one recorded balance that states the holdings value. If a date has none, the answer
+  names the nearest recorded dates.
+- The answer is withheld in the same cases as performance: gaps in the activity read, more than one or
+  an unknown currency, two balances on one day, or a changed link.
 
 ### 5. Verify a historical window
 
