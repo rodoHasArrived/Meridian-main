@@ -29,7 +29,7 @@ quickstart: ## Zero-to-running setup for new contributors
 	@echo ""
 	@echo "$(BLUE)[2/5] Setting up configuration...$(NC)"
 	@if [ ! -f config/appsettings.json ]; then \
-		./build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json || exit 1; \
+		bash build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json || exit 1; \
 	else \
 		echo "  config/appsettings.json already exists"; \
 	fi
@@ -69,7 +69,7 @@ install-native: ## Native .NET installation
 
 setup-config: ## Create appsettings.json from template
 	@if [ ! -f config/appsettings.json ]; then \
-		./build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json || exit 1; \
+		bash build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json || exit 1; \
 		echo "$(YELLOW)Remember to edit with your API credentials$(NC)"; \
 	else \
 		echo "$(YELLOW)config/appsettings.json already exists$(NC)"; \

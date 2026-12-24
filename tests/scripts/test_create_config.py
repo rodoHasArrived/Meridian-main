@@ -37,7 +37,7 @@ def paper_orders(path: Path) -> bool:
 class CreateConfigTests(unittest.TestCase):
     def check(self, create) -> None:
         for name, (files, accepts) in SCENARIOS.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+            with self.subTest(name), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
                 for relative, content in files.items():
                     path = Path(root, relative)
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,7 +56,7 @@ class CreateConfigTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("bash"), "bash is required")
     def test_shell_installer_never_changes_an_existing_file(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
             target = Path(root, "appsettings.json")
             target.write_text(REFUSES, encoding="utf-8")
             subprocess.run(["bash", str(INSTALL / "create-config.sh"), str(SAMPLE), str(target)], check=True, capture_output=True)
