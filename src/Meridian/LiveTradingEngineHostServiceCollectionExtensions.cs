@@ -102,7 +102,10 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
             // The same test the workstation uses to decide whether in-process paper matching is authoritative.
             paperFillPricing: () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() is Meridian.Execution.PaperTradingGateway gateway
                 ? Meridian.Strategies.Models.PaperFillPricing.InProcess(gateway.ObservationMaxAge, gateway.AllowsScaffoldMarketFills)
-                : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper));
+                : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper,
+            observations: sp.GetService<IStrategyRunObservationStore>()));
+        // What this host's engine is doing with a run, for the monitoring reading. Read-only.
+        services.TryAddSingleton<IStrategyRunActivitySource>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();
         services.TryAddSingleton<DesignerPaperExecution>();
         services.TryAddSingleton<IPromotedRunLauncher>(static sp => sp.GetRequiredService<LiveTradingEngine>());
