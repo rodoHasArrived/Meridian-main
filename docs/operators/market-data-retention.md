@@ -17,8 +17,11 @@ and the [market-data retention review](../engineering/market-data-retention-revi
 
 ## What retention covers
 
-Guarded retention deletes only recognized market-data partitions (`.jsonl` and `.jsonl.gz`) under
-the storage root. It excludes known financial directories (fills, ledgers, audit trails), system
+Guarded retention deletes only recognized market-data partitions (`.jsonl`, `.jsonl.gz` and
+Parquet day files, `.parquet`) under the storage root. A Parquet day file is in scope only when its
+name, `{symbol}_{type}_{yyyyMMdd}.parquet`, matches the directory the storage layout chose for that
+symbol and type; it always covers one day. Hourly `.parquet-part` files are not in scope: the
+Parquet sink merges them into the day file. It excludes known financial directories (fills, ledgers, audit trails), system
 folders and links. A file is deleted only when the disposition assessor rates it `Eligible`:
 
 | Outcome | Why a file is kept |

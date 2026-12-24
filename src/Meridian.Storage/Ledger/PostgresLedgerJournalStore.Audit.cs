@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -96,15 +97,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var retainedSequence = reader.GetInt64(0);
-                var fact = new LedgerAuditFact(reader.GetString(1), reader.GetGuid(2), reader.GetInt64(3),
-                    reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.GetFieldValue<DateTimeOffset>(6), reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.IsDBNull(9) ? null : reader.GetString(9));
+                var computedPayloadHash = ComputeRetainedLedgerAuditPayloadHash(reader);
                 var payloadHash = reader.GetString(10);
                 var retainedPrevious = reader.IsDBNull(11) ? null : reader.GetString(11);
                 var entryHash = reader.GetString(12);
                 if (retainedSequence != sequence || retainedPrevious != previous
-                    || ComputeLedgerAuditPayloadHash(fact) != payloadHash
+                    || computedPayloadHash != payloadHash
                     || AccountingAuditChain.ComputeEntryHash(sequence, previous, payloadHash) != entryHash)
                     throw AuditIntegrityFailure($"Ledger audit event {sequence} has been mutated, removed, or reordered.", sequence, sequence - 1, genesisFacts,
                         LedgerEventAuditFailureKinds.EventMutated);
@@ -189,9 +187,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
              from {Qualified("journal_legs")} l where l.journal_entry_id = {alias}.journal_entry_id), '[]'::jsonb))::text
         """;
 
-    private static string RetainedAuditColumnsSql(string row, string snapshot) => $"""
+    // "offset 0" keeps PostgreSQL from folding the snapshot back into the filter, where the whole
+    // retained document would be parsed again for every column of the row.
+    internal static string RetainedAuditColumnsSql(string row, string snapshot) => $"""
         (select coalesce(jsonb_object_agg(column_value.key, column_value.value), jsonb_build_object())
-         from jsonb_each(to_jsonb({row})) column_value where ({snapshot}) ? column_value.key)
+         from (select {snapshot} as columns offset 0) retained
+         cross join lateral jsonb_each(to_jsonb({row})) column_value where retained.columns ? column_value.key)
         """;
 
     private string RetainedJournalAuditSnapshotSql() => $"""
@@ -201,6 +202,19 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
                 join jsonb_array_elements(a.fact_snapshot::jsonb -> 'legs') retained_leg
                   on retained_leg.value ->> 'entry_id' = l.entry_id::text
                 where l.journal_entry_id = j.journal_entry_id), '[]'::jsonb))
+        """;
+
+    /// <summary>
+    /// Whether journal <c>j</c> or its legs differ from the retained audit event <c>a</c>. A row that
+    /// still renders to exactly the retained text has every retained column, value and leg, so only
+    /// other rows need the column-by-column comparison that tolerates later additive columns.
+    /// </summary>
+    private string JournalDiffersFromAuditSql() => $"""
+        case when {JournalAuditSnapshotSql("j")} = a.fact_snapshot then false
+             else {RetainedJournalAuditSnapshotSql()} is distinct from a.fact_snapshot::jsonb
+                  or jsonb_array_length(a.fact_snapshot::jsonb -> 'legs') <>
+                     (select count(*) from {Qualified("journal_legs")} l where l.journal_entry_id = j.journal_entry_id)
+        end
         """;
 
     private static async Task SetLedgerAuditFormatAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
@@ -247,10 +261,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
                 left join {events} a on a.subject_kind = 'journal' and a.subject_id = j.journal_entry_id
                 left join {genesis} g on g.subject_kind = 'journal' and g.subject_id = j.journal_entry_id
                 where (a.subject_id is null and g.subject_id is null)
-                   or (a.subject_id is not null and
-                       ({RetainedJournalAuditSnapshotSql()} <> a.fact_snapshot::jsonb
-                        or jsonb_array_length(a.fact_snapshot::jsonb -> 'legs') <>
-                           (select count(*) from {Qualified("journal_legs")} l where l.journal_entry_id = j.journal_entry_id)))
+                   or (a.subject_id is not null and {JournalDiffersFromAuditSql()})
                 union all
                 select 1 from {events} a left join {Qualified("journal_entries")} j on j.journal_entry_id = a.subject_id
                 where a.subject_kind = 'journal' and j.journal_entry_id is null
@@ -294,19 +305,76 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
 
     private static string ComputeLedgerAuditPayloadHash(LedgerAuditFact fact)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var field in new[] { "ledger-event-v1", fact.Kind, fact.Id.ToString("D"),
-            fact.Version.ToString(CultureInfo.InvariantCulture), fact.Action, fact.Actor,
-            fact.Actor is null ? "unattributed" : "command-actor", fact.RecordedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-            fact.Snapshot, fact.CloseEventId?.ToString("D"), fact.CloseEventSnapshot })
-        {
-            var bytes = field is null ? null : Encoding.UTF8.GetBytes(field);
-            hash.AppendData(Encoding.UTF8.GetBytes((bytes?.Length ?? -1).ToString(CultureInfo.InvariantCulture) + ":"));
-            if (bytes is not null)
-                hash.AppendData(bytes);
-        }
+        using var hash = StartLedgerAuditPayloadHash(fact.Kind, fact.Id, fact.Version, fact.Action, fact.Actor, fact.RecordedAtUtc);
+        AppendAuditField(hash, fact.Snapshot);
+        AppendAuditField(hash, fact.CloseEventId?.ToString("D"));
+        AppendAuditField(hash, fact.CloseEventSnapshot);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
+
+    // Snapshots are hashed from the UTF-8 bytes PostgreSQL sends. Columns 1 to 9 are read in order,
+    // as sequential access requires.
+    private static string ComputeRetainedLedgerAuditPayloadHash(NpgsqlDataReader reader)
+    {
+        using var hash = StartLedgerAuditPayloadHash(reader.GetString(1), reader.GetGuid(2), reader.GetInt64(3),
+            reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetFieldValue<DateTimeOffset>(6));
+        AppendAuditBytes(hash, reader, 7);
+        AppendAuditField(hash, reader.IsDBNull(8) ? null : reader.GetGuid(8).ToString("D"));
+        if (reader.IsDBNull(9))
+            AppendAuditField(hash, null);
+        else
+            AppendAuditBytes(hash, reader, 9);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    private static IncrementalHash StartLedgerAuditPayloadHash(
+        string kind, Guid id, long version, string action, string? actor, DateTimeOffset recordedAtUtc)
+    {
+        var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendAuditField(hash, "ledger-event-v1");
+        AppendAuditField(hash, kind);
+        AppendAuditField(hash, id.ToString("D"));
+        AppendAuditField(hash, version.ToString(CultureInfo.InvariantCulture));
+        AppendAuditField(hash, action);
+        AppendAuditField(hash, actor);
+        AppendAuditField(hash, actor is null ? "unattributed" : "command-actor");
+        AppendAuditField(hash, recordedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        return hash;
+    }
+
+    private static void AppendAuditField(IncrementalHash hash, string? field)
+    {
+        var bytes = field is null ? null : Encoding.UTF8.GetBytes(field);
+        AppendAuditLength(hash, bytes?.Length ?? -1);
+        if (bytes is not null)
+            hash.AppendData(bytes);
+    }
+
+    private static void AppendAuditBytes(IncrementalHash hash, NpgsqlDataReader reader, int ordinal)
+    {
+        using var stream = reader.GetStream(ordinal);
+        var remaining = checked((int)stream.Length);
+        AppendAuditLength(hash, remaining);
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Clamp(remaining, 1, 64 * 1024));
+        try
+        {
+            while (remaining > 0)
+            {
+                var read = stream.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+                if (read == 0)
+                    throw new EndOfStreamException("A retained ledger audit snapshot ended before its declared length.");
+                hash.AppendData(buffer, 0, read);
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void AppendAuditLength(IncrementalHash hash, int length)
+        => hash.AppendData(Encoding.UTF8.GetBytes(length.ToString(CultureInfo.InvariantCulture) + ":"));
 
     private static LedgerValidationException AuditIntegrityFailure(
         string message, long? failedSequence = null, long? chainedEventsVerified = null, long? unprotectedGenesisFacts = null,
