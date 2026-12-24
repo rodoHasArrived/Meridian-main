@@ -68,7 +68,8 @@ public sealed class SecurityMasterExceptionCaseSync
             {
                 // Only a report that exists governs data-quality cases; without one they are left as-is.
                 categories.Add(DataQualityCategory);
-                foreach (var violation in report.Violations)
+                // An Info finding may be correct as recorded, so it carries no due date and opens no case.
+                foreach (var violation in report.Violations.Where(static item => item.Severity != DataQualityRuleSeverity.Info))
                 {
                     var days = violation.Severity switch
                     {

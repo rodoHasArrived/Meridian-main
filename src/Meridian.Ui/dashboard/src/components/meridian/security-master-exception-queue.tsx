@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +22,8 @@ import {
   type SecurityMasterQualityScanSummary
 } from "@/lib/api/security-master-review-queues.api";
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
-import { findingPassportHref } from "./security-master-finding-links";
+import { findingPassportHref, passportFieldHref } from "./security-master-finding-links";
+import type { SecurityMasterQualityViolation } from "@/types";
 
 /**
  * The deployment-global Security Master exception queue (review D2): conflicts, identifier ambiguities and
@@ -66,6 +68,7 @@ export function SecurityMasterExceptionQueuePanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [suggestions, setSuggestions] = useState<SecurityMasterQualityViolation[]>([]);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [assignee, setAssignee] = useState(defaultAssignee?.trim() ?? "");
 
@@ -142,6 +145,7 @@ export function SecurityMasterExceptionQueuePanel({
     setActionError(null);
     try {
       const report = await (scan ?? runSecurityMasterQualityScan)();
+      setSuggestions((report.violations ?? []).filter((violation) => violation.severity === "Info"));
       setNotice(`Scan checked ${report.securitiesScanned} active securities and found ${report.violationCount} violation(s). Sync cases to update the queue.`);
     } catch (error: unknown) {
       setActionError(describeReviewQueueFailure(error, "run the Security Master quality scan"));
@@ -225,6 +229,25 @@ export function SecurityMasterExceptionQueuePanel({
           <p role="status" className="text-sm text-muted-foreground">
             {notice}
           </p>
+        )}
+        {suggestions.length > 0 && (
+          <section className="space-y-2 text-sm" aria-label="Worth a look">
+            <h3 className="font-semibold">Worth a look ({suggestions.length})</h3>
+            <p className="text-muted-foreground">
+              These values may be correct. They open no case and block nothing.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              {suggestions.map((finding) => {
+                const href = passportFieldHref(finding.securityId, finding.fieldPath);
+                return (
+                  <li key={`${finding.ruleId}:${finding.securityId}`}>
+                    {finding.message}{" "}
+                    {href ? <Link className="text-primary underline" to={href} aria-label={`Check ${finding.ruleName} in the passport editor`}>Check in passport</Link> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
         {actionError && (
           <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
