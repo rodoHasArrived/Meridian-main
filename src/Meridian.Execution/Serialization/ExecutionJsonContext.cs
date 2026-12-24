@@ -82,6 +82,7 @@ namespace Meridian.Execution.Serialization;
 // Governed-approval queue persistence
 [JsonSerializable(typeof(RiskEscalationSnapshot))]
 [JsonSerializable(typeof(OrderRequest))]
+[JsonSerializable(typeof(OrderSizingExplanation))]
 [JsonSerializable(typeof(ExecutionJournalEntry))]
 [JsonSerializable(typeof(OrderPreviewResult))]
 [JsonSerializable(typeof(ExecutionAlertSettings))]

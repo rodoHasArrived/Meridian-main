@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
+public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable, Promotions.IStrategyRunExposureSource
 {
     private const string ActorId = "live-trading-engine";
 
@@ -101,7 +101,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
+        // Capital budgets on live grants are measured from the runs this engine owns.
+        liveAuthorizations?.AttachRunExposureSource(this);
     }
+
+    /// <inheritdoc/>
+    Promotions.StrategyRunExposureSnapshot? Promotions.IStrategyRunExposureSource.CaptureRunExposure(string runId) =>
+        _activeRuns.TryGetValue(runId, out var activeRun) ? activeRun.Session.CaptureExposure() : null;
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
     public IReadOnlyCollection<string> ActiveRunIds => _activeRuns.Keys.ToArray();

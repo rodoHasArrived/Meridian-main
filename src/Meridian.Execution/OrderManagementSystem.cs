@@ -677,10 +677,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
             Task<ExecutionReport> submission;
             await using (var authorization = await _admissionPolicy.AcquireLiveStrategyAuthorizationAsync(
-                safeRequest, runId, orderState.StrategyArtifactId, resolvedOrder, ct).ConfigureAwait(false))
+                safeRequest, runId, orderState.StrategyArtifactId, resolvedOrder, ct, orderId).ConfigureAwait(false))
             {
                 if (authorization.Refusal is { } reason)
-                    throw new BrokerageRequestNotSentException(reason);
+                    throw new BrokerageRequestNotSentException(reason) { ReasonCode = authorization.ReasonCode };
                 if (permissionRelease is { } approved)
                 {
                     var latest = _admissionPolicy.CheckAccountPermissions(prepared, observationOnly: false);
@@ -941,7 +941,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     // Stamped only when dispatch was attempted, because only then did the slot
                     // stay consumed. Marking a pre-dispatch failure would tell the status
                     // projection to count capacity the throttle had already released.
-                    Reason: dispatchAttempted ? AmbiguousSubmissionReason : null,
+                    Reason: dispatchAttempted ? AmbiguousSubmissionReason : (ex as BrokerageRequestNotSentException)?.ReasonCode,
                     Scope: BuildOrderAuditScope(safeRequest, runId)),
                     // CancellationToken.None: a cancelled caller must not erase the record of
                     // capacity the throttle is still holding on their behalf.
@@ -956,7 +956,13 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 OrderState = rejectedState,
                 RequiresOrderReconciliation = dispatchAttempted,
                 RiskWarnings = riskWarnings,
-                RiskDecision = riskDecision?.ToSummary()
+                RiskDecision = riskDecision?.ToSummary(),
+                // A coded refusal at the dispatch-time authorization (for example a run capital
+                // budget) keeps its code for the ticket, as a preflight refusal does.
+                AuthorityDecision = !dispatchAttempted && ex is BrokerageRequestNotSentException { ReasonCode: { } notSentCode }
+                    ? new AuthorityDecisionSummary(prepared.Authority.Origin, IsAuthorized: false, notSentCode, ex.Message,
+                        Checkpoint: "dispatch", ReadinessSnapshotVersion: null, PromotionAuditReference: null)
+                    : null
             };
         }
     }

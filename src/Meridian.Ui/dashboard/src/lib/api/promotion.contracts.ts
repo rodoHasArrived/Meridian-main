@@ -17,6 +17,8 @@ export interface ApprovePromotionRequest {
     expectedStrategyArtifactId: string;
     allowedSymbols: string[];
     maxOrderNotional: number;
+    /** Optional USD ceiling on the run's own gross exposure; omitted for no run capital budget. */
+    maxGrossExposure?: number;
     currency: "USD";
     expiresAt: string;
   };

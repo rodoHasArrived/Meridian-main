@@ -66,6 +66,8 @@ public static partial class ExecutionEndpoints
             return Refuse("A decision price is recorded by a strategy run and cannot be supplied on a ticket.");
         if (request.StrategyDecision is not null)
             return Refuse("A strategy decision is recorded by a strategy run and cannot be supplied on a ticket.");
+        if (request.SizingExplanation is not null)
+            return Refuse("A sizing explanation is recorded by a strategy run and cannot be supplied on a ticket.");
         if (request.Type is OrderType.Market or OrderType.Limit or OrderType.StopMarket or OrderType.StopLimit)
         {
             if (request.TrailPrice.HasValue || request.TrailPercent.HasValue)

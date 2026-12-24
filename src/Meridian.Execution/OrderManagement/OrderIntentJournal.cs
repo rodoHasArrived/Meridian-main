@@ -3,6 +3,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
+using Meridian.Execution.Serialization;
 
 namespace Meridian.Execution.OrderManagement;
 
@@ -11,6 +12,7 @@ internal sealed class OrderIntentJournal(IOperationalCaseHistoryStore history)
 {
     internal const string CaseType = "paper-order-intent";
     public const string PaperFillCaseType = "paper-order-fill-handoff";
+    internal const string SizingExplanationKey = "sizingExplanation";
 
     internal async Task RetainFillAsync(TradeExecutedEvent fill)
     {
@@ -74,6 +76,9 @@ internal sealed class OrderIntentJournal(IOperationalCaseHistoryStore history)
             if (decision.Data is { } observed)
                 data["decisionDataSha256"] = observed.ContentSha256;
         }
+        // Evidence of how the run sized the order, retained with the claim. Absent when not reported.
+        if (intent.StrategyAuthority is not null && intent.Terms.SizingExplanation is { } sizing)
+            data[SizingExplanationKey] = JsonSerializer.Serialize(sizing, ExecutionJsonContext.Default.OrderSizingExplanation);
 
         try
         {
@@ -116,6 +121,12 @@ internal sealed class OrderIntentJournal(IOperationalCaseHistoryStore history)
             Data = new Dictionary<string, string> { ["result"] = JsonSerializer.Serialize(result) }
         }, CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>The sizing explanation retained with a strategy intent's claim; null when none was reported.</summary>
+    internal static OrderSizingExplanation? ReadSizingExplanation(IReadOnlyList<OperationalCaseHistoryRecord> records) =>
+        records.LastOrDefault(record => record.EventType == "IntentClaimed")?.Data.GetValueOrDefault(SizingExplanationKey) is { Length: > 0 } payload
+            ? JsonSerializer.Deserialize(payload, ExecutionJsonContext.Default.OrderSizingExplanation)
+            : null;
 
     internal static OrderResult? ReadResult(IReadOnlyList<OperationalCaseHistoryRecord> records)
     {

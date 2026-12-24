@@ -526,7 +526,15 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
   applies the refusals and carries the resolved SecurityId. The trading owner decides when to enforce.
 
 The live authorization lease binds the active run, retained artifact, and account through the
-broker send. Scoped Designer paper intents retain the exact strategy version, review, and
+broker send. A grant may also carry a run capital budget (`MaxGrossExposure`, USD): the run's own
+holdings at fresh marks plus its working opening orders plus the new order's opening part must fit
+within it. Reductions are always allowed. The run's exposure comes from the live engine's run book
+(`IStrategyRunExposureSource`); when it cannot be measured (for example a recovered run, which has
+no run-scoped book) an opening order is refused with `RUN_CAPITAL_BUDGET_UNMEASURABLE`, and one that
+would exceed the budget with `RUN_CAPITAL_BUDGET_EXCEEDED`. Working exits against one holding share
+it once, so stacked exits beyond the holding count as opening exposure. A refusal at preflight,
+dispatch or replacement keeps its code on the order result's `authorityDecision` (and, at preflight
+and dispatch, on the audit entry's reason). Grants without a budget are unchanged. Scoped Designer paper intents retain the exact strategy version, review, and
 session with their own durable intent evidence.
 
 Retention and reporting:

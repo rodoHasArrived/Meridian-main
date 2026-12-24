@@ -1253,7 +1253,7 @@ describe("TradingScreen", () => {
       liveAuthorizationStatus: { state: "Active" },
       liveAuthorization: {
         fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749", allowedSymbols: ["AAPL"],
-        maxOrderNotional: 1200, currency: "USD", expiresAt: "2026-01-02T00:00:00Z"
+        maxOrderNotional: 1200, maxGrossExposure: 25000, currency: "USD", expiresAt: "2026-01-02T00:00:00Z"
       }
     }]);
     vi.mocked(api.revokeLiveAuthorization).mockResolvedValueOnce({
@@ -1263,6 +1263,7 @@ describe("TradingScreen", () => {
 
     await renderTradingScreen();
     const promotion = within(await openPromotionGate(user));
+    expect(await promotion.findByText(/USD 1200 per order · USD 25000 run capital budget/)).toBeVisible();
     await user.click(await promotion.findByText("Revoke live authorization"));
     const confirm = promotion.getByRole("button", { name: "Confirm revocation" });
     expect(confirm).toBeDisabled();

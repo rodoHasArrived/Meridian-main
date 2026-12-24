@@ -132,6 +132,13 @@ public sealed record OrderRequest
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public StrategyDecision? StrategyDecision { get; init; }
+
+    /// <summary>
+    /// How the strategy run sized this order. Only a strategy run records it; an operator ticket
+    /// that supplies one is refused. Evidence only: it never prices, sizes, routes or admits the order.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderSizingExplanation? SizingExplanation { get; init; }
 }
 
 /// <summary>Which part of the market event a strategy run was handling gave its decision price.</summary>

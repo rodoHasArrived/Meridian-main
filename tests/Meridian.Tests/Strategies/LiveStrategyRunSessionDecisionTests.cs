@@ -154,6 +154,75 @@ public sealed class LiveStrategyRunSessionDecisionTests
     }
 
     [Fact]
+    public async Task SizingExplanation_RecordedByTheStrategy_RidesOnItsOrderOnly()
+    {
+        var sizing = new ExecutionSdk.OrderSizingExplanation(ExecutionSdk.OrderSizingRules.FixedNotional, 9.97m,
+            ExecutionSdk.OrderSizingRounding.Floor, 9m)
+        {
+            SizingValue = 1_000m,
+            Price = 100.25m,
+            PriceSource = "synthetic",
+            CapsApplied = [new("max-shares", "synthetic-cap", 12m, 9m) { Limit = 9m }]
+        };
+        using var fixture = new Fixture(ctx =>
+        {
+            var sized = ctx.PlaceMarketOrder("AAPL", 9);
+            ((IOrderSizingExplanationSink)ctx).RecordSizingExplanation(sized, sizing);
+            ctx.PlaceMarketOrder("MSFT", -10);
+        }, TradeAt(0, 100.25m, sequence: 1));
+
+        await fixture.RunAsync();
+
+        fixture.Submitted.Should().HaveCount(2);
+        fixture.Submitted.Single(order => order.Symbol == "AAPL").SizingExplanation.Should().BeSameAs(sizing);
+        fixture.Submitted.Single(order => order.Symbol == "MSFT").SizingExplanation.Should().BeNull("its strategy did not say how it sized it");
+    }
+
+    [Fact]
+    public async Task BuyAndHold_RecordsItsFixedShareSizing_WithoutChangingTheQuantity()
+    {
+        var strategy = new Meridian.Strategies.Live.Strategies.BuyAndHoldLiveStrategy(quantityPerSymbol: 7);
+        var trade = new Trade(EventTime, "AAPL", 100.25m, 1, AggressorSide.Buy, 1);
+        using var fixture = new Fixture(ctx =>
+        {
+            strategy.OnTrade(trade, ctx);
+            strategy.OnTrade(trade, ctx);
+        }, TradeAt(0, 100.25m, sequence: 1));
+
+        await fixture.RunAsync();
+
+        var order = fixture.Submitted.Should().ContainSingle("buy-and-hold enters each symbol once").Subject;
+        order.Quantity.Should().Be(7m, "the explanation does not change the fixed share count");
+        order.Side.Should().Be(ExecutionSdk.OrderSide.Buy);
+        var sizing = order.SizingExplanation!;
+        sizing.Rule.Should().Be(ExecutionSdk.OrderSizingRules.FixedShares);
+        sizing.SizingValue.Should().Be(7m);
+        sizing.RawQuantity.Should().Be(7m);
+        sizing.Rounding.Should().Be(ExecutionSdk.OrderSizingRounding.None);
+        sizing.Quantity.Should().Be(7m);
+        sizing.Price.Should().Be(100.25m);
+        sizing.PriceSource.Should().Be("trade");
+        sizing.CapsApplied.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SizingExplanation_ForAnOrderNoLongerQueued_IsNotRetained()
+    {
+        var gateway = Substitute.For<IOrderGateway>();
+        var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
+            new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL" });
+        var sizing = new ExecutionSdk.OrderSizingExplanation(ExecutionSdk.OrderSizingRules.FixedShares, 5m,
+            ExecutionSdk.OrderSizingRounding.None, 5m);
+        var cancelled = context.PlaceMarketOrder("AAPL", 5);
+        context.CancelOrder(cancelled);
+
+        ((IOrderSizingExplanationSink)context).RecordSizingExplanation(cancelled, sizing);
+        ((IOrderSizingExplanationSink)context).RecordSizingExplanation(Guid.NewGuid(), sizing);
+
+        context.TakeSizingExplanation(cancelled).Should().BeNull();
+    }
+
+    [Fact]
     public void ObservationHash_SurvivesStorage_AndChangesWhenThePriceIsRevised()
     {
         MarketEventPayload seen = new Trade(EventTime, "AAPL", 100.25m, 5, AggressorSide.Buy, 41);

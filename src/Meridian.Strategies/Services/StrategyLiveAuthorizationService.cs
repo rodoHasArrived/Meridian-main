@@ -22,6 +22,14 @@ public sealed class StrategyLiveAuthorizationService(
     Func<Guid, CancellationToken, Task<bool>> accountIsCurrent) : ILiveStrategyOrderAuthorization
 {
     private readonly string _directory = Path.GetFullPath(Path.Combine(dataRoot, "strategies", "authorization-revocations"));
+    private IStrategyRunExposureSource? _runExposure;
+
+    /// <summary>
+    /// Supplies the active runs' own holdings and working orders for capital budgets. Until one is
+    /// attached, an order under a grant with a budget is refused as unmeasurable.
+    /// </summary>
+    public void AttachRunExposureSource(IStrategyRunExposureSource source) =>
+        Volatile.Write(ref _runExposure, source ?? throw new ArgumentNullException(nameof(source)));
 
     public async Task<(StrategyLiveAuthorization? Grant, string? Failure)> PrepareGrantAsync(
         StrategyRunEntry source, StrategyLiveAuthorizationRequest? request, CancellationToken ct)
@@ -36,6 +44,8 @@ public sealed class StrategyLiveAuthorizationService(
         if (!string.Equals(request.Currency, "USD", StringComparison.OrdinalIgnoreCase) ||
             request.MaxOrderNotional <= 0m || request.ExpiresAt <= clock.GetUtcNow())
             return (null, "Enter a positive USD per-order ceiling and a future expiry.");
+        if (request.MaxGrossExposure is <= 0m)
+            return (null, "Enter a positive USD run capital budget, or leave it blank for none.");
         if (await artifacts.GetAsync(artifactId, ct).ConfigureAwait(false) is not { } artifact ||
             !string.Equals(artifact.StrategyId, source.StrategyId, StringComparison.Ordinal) ||
             artifact.Route is StrategyAuthoringRoute.QuantScript or StrategyAuthoringRoute.ComposedResearch)
@@ -48,8 +58,12 @@ public sealed class StrategyLiveAuthorizationService(
         if (symbols.Length == 0 || symbols.Any(symbol => !artifact.Universe.Contains(symbol, StringComparer.OrdinalIgnoreCase)))
             return (null, "Authorize at least one symbol from the retained strategy universe.");
 
-        return (new(account, gateway.GatewayId, Sha256Digest.ComputeUtf8(brokerScope), symbols, request.MaxOrderNotional,
-            "USD", request.ExpiresAt.ToUniversalTime()), null);
+        var grant = new StrategyLiveAuthorization(account, gateway.GatewayId, Sha256Digest.ComputeUtf8(brokerScope), symbols,
+            request.MaxOrderNotional, "USD", request.ExpiresAt.ToUniversalTime())
+        {
+            MaxGrossExposure = request.MaxGrossExposure
+        };
+        return (grant, null);
     }
 
     public async Task<StrategyLiveAuthorizationStatus> CheckRunAsync(StrategyRunEntry run, CancellationToken ct)
@@ -60,7 +74,7 @@ public sealed class StrategyLiveAuthorizationService(
 
     public async Task<LiveStrategyOrderAuthorizationLease> AcquireAsync(
         string runId, string? strategyArtifactId, Guid? fundAccountId, string symbol, Func<decimal?> measureUsdNotional,
-        CancellationToken ct)
+        CancellationToken ct, LiveStrategyOrderTerms? terms = null)
     {
         var authorityLock = await LockAsync(runId, ct).ConfigureAwait(false);
         try
@@ -82,6 +96,12 @@ public sealed class StrategyLiveAuthorizationService(
                 return new("The order exceeds the live strategy authorization's per-order notional ceiling.", authorityLock);
             if (clock.GetUtcNow() >= grant.ExpiresAt)
                 return new("The live strategy authorization has expired.", authorityLock);
+            // The run's own exposure, measured under the run's authority lock. Without a budget the
+            // grant is unchanged; with one, an exposure that cannot be measured refuses an opening order.
+            if (grant.MaxGrossExposure is { } budget &&
+                StrategyRunCapitalBudget.Evaluate(budget, Volatile.Read(ref _runExposure)?.CaptureRunExposure(runId), symbol,
+                    terms?.Side, terms?.Quantity ?? 0m, terms?.OrderId, usdNotional.Value, terms?.MarkUsdPrice) is { } refusal)
+                return new(refusal.Reason, authorityLock, refusal.Code);
 
             return new(null, authorityLock);
         }

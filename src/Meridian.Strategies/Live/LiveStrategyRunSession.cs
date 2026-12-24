@@ -62,6 +62,11 @@ internal sealed class LiveStrategyRunSession
     // with the OMS-accepted quantity. An admitted report is always delivered to this session before
     // its inbox completes, so the count does not depend on the event loop still running.
     private readonly ConcurrentDictionary<string, decimal> _admittedFillQuantities = new(StringComparer.Ordinal);
+
+    // The orders this session has placed and not yet retired, at their full quantity, readable
+    // from the OMS thread that checks the run's capital budget. Seeded and retired with
+    // _admittedFillQuantities; an order is retired only after its terminal fill reached the book.
+    private readonly ConcurrentDictionary<string, Promotions.StrategyRunWorkingOrder> _workingOrders = new(StringComparer.Ordinal);
     private int _reportAdmissionClosed;
     private TimeSpan _acceptedFillDrainTimeout;
     private readonly LiveRunMetricsTracker _metrics;
@@ -753,6 +758,8 @@ internal sealed class LiveStrategyRunSession
             _ordersByClientId[clientOrderId] = order;
             _clientIdsByOrderId[order.OrderId] = clientOrderId;
             _admittedFillQuantities[clientOrderId] = 0m;
+            _workingOrders[clientOrderId] = new Promotions.StrategyRunWorkingOrder(
+                clientOrderId, order.Symbol, order.Quantity, order.LimitPrice);
 
             try
             {
@@ -1062,7 +1069,18 @@ internal sealed class LiveStrategyRunSession
         _parkedClientOrderIds.Remove(clientOrderId);
         _cancellationAttempts.Remove(orderId);
         _admittedFillQuantities.TryRemove(clientOrderId, out _);
+        _workingOrders.TryRemove(clientOrderId, out _);
     }
+
+    /// <summary>
+    /// The run's own holdings and working orders for its capital budget, or null when the run has
+    /// no book of its own fills from a flat start (a recovered or restored run, or a run observing a
+    /// scoped account): its holdings are then not the run's alone, or not all known. Thread-safe.
+    /// </summary>
+    internal Promotions.StrategyRunExposureSnapshot? CaptureExposure() =>
+        _context.RunBook is { } book
+            ? new Promotions.StrategyRunExposureSnapshot(book.SnapshotHoldings(), _workingOrders.Values.ToArray())
+            : null;
 
     /// <summary>
     /// Waits until every fill the order manager has already accepted for this run's orders has
@@ -1256,7 +1274,8 @@ internal sealed class LiveStrategyRunSession
             ["correlationId"] = _run.RunId
         },
         DecisionReference = _context.TakeDecisionReference(order.OrderId),
-        StrategyDecision = _context.TakeDecision(order.OrderId)
+        StrategyDecision = _context.TakeDecision(order.OrderId),
+        SizingExplanation = _context.TakeSizingExplanation(order.OrderId)
     };
 
     private async Task<VerifiedOperationOutcome?> FinishAsync(Exception? faulted)

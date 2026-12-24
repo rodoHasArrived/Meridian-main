@@ -1858,7 +1858,8 @@ public sealed partial class PromotionService
              !StrategyArtifact.IsValidId(record.StrategyArtifactId) ||
              grant.FundAccountId == Guid.Empty || string.IsNullOrWhiteSpace(grant.GatewayId) ||
              grant.BrokerScope is not { Length: 64 } || grant.BrokerScope.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0 ||
-             grant.Currency != "USD" || grant.MaxOrderNotional <= 0m || grant.ExpiresAt <= record.PromotedAt ||
+             grant.Currency != "USD" || grant.MaxOrderNotional <= 0m || grant.MaxGrossExposure is <= 0m ||
+             grant.ExpiresAt <= record.PromotedAt ||
              grant.AllowedSymbols is not { Count: > 0 } ||
              !grant.AllowedSymbols.SequenceEqual(grant.AllowedSymbols
                  .Where(symbol => !string.IsNullOrWhiteSpace(symbol))

@@ -3147,6 +3147,30 @@ describe("promotion approval checklist", () => {
     });
   });
 
+  it("adds an entered run capital budget to the live mandate and refuses a non-positive one", () => {
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-live-source",
+      approvedBy: "operator-1",
+      approvalReason: "Live readiness evidence reviewed",
+      manualOverrideId: "override-9",
+      evidenceReferences: livePromotionEvidenceReferences.join("\n"),
+      approvalChecklist: livePromotionApprovalChecklist,
+      liveSymbols: "AAPL",
+      liveNotional: "1200",
+      liveGrossExposure: " 25000 ",
+      liveExpiry: "2099-01-01T12:00"
+    };
+
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(form, evaluation).liveAuthorization?.maxGrossExposure).toBe(25000);
+    expect(buildPromotionApprovalRequest({ ...form, liveGrossExposure: "" }, evaluation).liveAuthorization)
+      .not.toHaveProperty("maxGrossExposure");
+    expect(validatePromotionApproval({ ...form, liveGrossExposure: "0" }, evaluation)).toContain("run capital budget");
+    expect(validatePromotionApproval({ ...form, liveGrossExposure: "abc" }, evaluation)).toContain("run capital budget");
+  });
+
   it("omits approvalChecklist from the request when the form list is empty", () => {
     const form = {
       ...emptyPromotionGateForm,

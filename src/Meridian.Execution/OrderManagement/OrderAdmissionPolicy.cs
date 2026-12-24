@@ -200,10 +200,10 @@ internal sealed partial class OrderAdmissionPolicy
         if (UsesLiveStrategyAuthorization && !observationOnly)
         {
             await using var authorization = await AcquireLiveStrategyAuthorizationAsync(
-                riskRequest, rootAuthority.RunId, rootAuthority.StrategyArtifactId, resolved, ct).ConfigureAwait(false);
+                riskRequest, rootAuthority.RunId, rootAuthority.StrategyArtifactId, resolved, ct, prepared.OrderId).ConfigureAwait(false);
             if (authorization.Refusal is { } reason)
                 return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness,
-                    new OrderAdmissionRefusal(reason, "order authority", "LIVE_AUTHORIZATION_REFUSED"));
+                    new OrderAdmissionRefusal(reason, "order authority", authorization.ReasonCode ?? "LIVE_AUTHORIZATION_REFUSED"));
         }
 
         var controlDecision = _operatorControls?.EvaluateOrder(prepared.ControlRequest, _portfolioState, prepared.RunId, observationOnly);
@@ -273,7 +273,8 @@ internal sealed partial class OrderAdmissionPolicy
         (_liveStrategyAuthorization is not null || _requireLiveStrategyAuthorization);
 
     internal async Task<LiveStrategyOrderAuthorizationLease> AcquireLiveStrategyAuthorizationAsync(
-        OrderRequest request, string? runId, string? artifactId, GatewayResolvedOrder? resolved, CancellationToken ct)
+        OrderRequest request, string? runId, string? artifactId, GatewayResolvedOrder? resolved, CancellationToken ct,
+        string? orderId = null)
     {
         if (!UsesLiveStrategyAuthorization)
             return new(null);
@@ -285,14 +286,26 @@ internal sealed partial class OrderAdmissionPolicy
             if (!await RequiresMarketReferenceAsync(request, ct).ConfigureAwait(false))
                 return new("Live authorization requires measurable USD equity order notional.");
 
+            var terms = new LiveStrategyOrderTerms(orderId ?? request.ClientOrderId ?? "", request.Side, request.Quantity,
+                MeasureLiveMark);
             return await _liveStrategyAuthorization.AcquireAsync(runId, artifactId, request.FundAccountId,
-                request.Symbol, () => MeasureLiveNotional(request, resolved), ct).ConfigureAwait(false);
+                request.Symbol, () => MeasureLiveNotional(request, resolved), ct, terms).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Live strategy authorization verification failed for run {RunId}.", runId);
             return new("The live strategy authorization could not be verified.");
         }
+    }
+
+    /// <summary>
+    /// A fresh USD mark for valuing a run's holdings and working orders. The buy-side reference is
+    /// the dearer side, so long and short exposure are both measured at the cost of taking them on.
+    /// </summary>
+    private decimal? MeasureLiveMark(string symbol)
+    {
+        var reference = _marketReferences?.GetReference(symbol, OrderSide.Buy);
+        return IsFreshReference(reference) ? reference!.Price : null;
     }
 
     private decimal? MeasureLiveNotional(OrderRequest request, GatewayResolvedOrder? resolved)

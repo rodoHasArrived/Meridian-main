@@ -36,8 +36,13 @@ namespace Meridian.Tests.Strategies;
 
 public sealed partial class LiveTradingEngineTests
 {
-    [Fact]
-    public async Task BuyAndHold_GovernedExecutionRehearsal()
+    // Runs without a run capital budget (the unbudgeted live path, unchanged), with one the entry
+    // fits, and with one the 1,000 USD entry exceeds, which the OMS refuses before the broker.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1_500)]
+    [InlineData(900)]
+    public async Task BuyAndHold_GovernedExecutionRehearsal(int? runCapitalBudget)
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = budget.Token;
@@ -141,7 +146,13 @@ public sealed partial class LiveTradingEngineTests
             var allow = await controls.CreateManualOverrideAsync(new ManualOverrideRequest(
                 ExecutionManualOverrideKinds.AllowLivePromotion, "Reviewed synthetic execution", "synthetic-reviewer",
                 StrategyId: paper.StrategyId, RunId: paper.RunId), ct);
-            var grant = new StrategyLiveAuthorizationRequest(artifactId, [symbol], 1_200m, "USD", clock.GetUtcNow().AddHours(1));
+            // With a budget, the run's capital is measured from its own book through the OMS's fresh
+            // marks: the 10-share entry (1,000 USD) fits, so a broken measurement path would refuse it.
+            // Without one, the grant behaves exactly as before the budget existed.
+            var grant = new StrategyLiveAuthorizationRequest(artifactId, [symbol], 1_200m, "USD", clock.GetUtcNow().AddHours(1))
+            {
+                MaxGrossExposure = runCapitalBudget
+            };
             var livePromotion = new PromotionService(runs, new BacktestToLivePromoter(), history, NullLogger<PromotionService>.Instance,
                 controls, audit, config, trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: authorization,
                 walkForwardReports: walkForwardReports);
@@ -181,6 +192,17 @@ public sealed partial class LiveTradingEngineTests
             var launch = await liveEngine.TryLaunchAsync(live, ct);
             launch.Launched.Should().BeTrue(launch.Reason);
             await SendRehearsalPriceAsync(liveFeed, liveCache, symbol, 100m, DateTimeOffset.UtcNow, 1, ct);
+            if (runCapitalBudget is < 1_000)
+            {
+                // The run's own book is flat, so the whole 10-share entry is opening exposure.
+                IReadOnlyList<ExecutionAuditEntry> rejections = [];
+                await WaitUntilAsync(() => (rejections = audit.GetAllAsync(ct).GetAwaiter().GetResult()
+                    .Where(entry => entry.Action == "OrderRejected" && entry.RunId == live.RunId).ToArray()).Count > 0);
+                rejections.Should().ContainSingle().Which.Reason.Should().Be(StrategyRunCapitalBudgetCodes.Exceeded);
+                broker.Requests.Should().BeEmpty("the budget refusal happens before the broker is called");
+                (await liveEngine.StopRunAsync(live.RunId, ct)).Should().BeTrue();
+                return;
+            }
             var order = broker.Requests.Should().ContainSingle().Subject;
             var filled = BuildFill(order) with { BrokerAccountId = RehearsalBroker.ExternalAccount, FillPrice = 100m, Commission = 1m };
             var partial = filled with
@@ -216,7 +238,7 @@ public sealed partial class LiveTradingEngineTests
                 .Should().Equal(receipts.Select(receipt => receipt.TradeEvent.FillId));
 
             var records = await journal.ReadAsync(account, ct);
-            await RetainRehearsalEvidenceAsync(root, new
+            await RetainRehearsalEvidenceAsync(root, runCapitalBudget is null ? "buy-and-hold.json" : "buy-and-hold-run-budget.json", new
             {
                 Evidence = "synthetic-verified",
                 Commit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
@@ -281,13 +303,13 @@ public sealed partial class LiveTradingEngineTests
         throw new InvalidOperationException("The rehearsal did not retain both accounting handoff receipts.");
     }
 
-    private static async Task RetainRehearsalEvidenceAsync(string root, object evidence, CancellationToken ct)
+    private static async Task RetainRehearsalEvidenceAsync(string root, string fileName, object evidence, CancellationToken ct)
     {
         var directory = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") is { Length: > 0 } workspace
             ? Path.Combine(workspace, "artifacts", "test-results", "dotnet", "governed-execution")
             : root;
         Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "buy-and-hold.json"),
+        await File.WriteAllTextAsync(Path.Combine(directory, fileName),
             JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }), ct);
     }
 

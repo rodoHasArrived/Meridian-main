@@ -4,9 +4,13 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.RuleEvaluation;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
+using Meridian.Strategies.Live;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Services;
 using Xunit;
+using OrderSizingExplanation = Meridian.Execution.Sdk.OrderSizingExplanation;
+using OrderSizingRounding = Meridian.Execution.Sdk.OrderSizingRounding;
+using OrderSizingRules = Meridian.Execution.Sdk.OrderSizingRules;
 
 namespace Meridian.Tests.Strategies;
 
@@ -140,6 +144,69 @@ public sealed class DesignerDecisionTraceTests
             reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH" && reason.HumanExplanation.Contains("0.505"));
     }
 
+    [Fact]
+    public void PercentAum_entry_and_its_exit_record_how_they_were_sized()
+    {
+        var strategy = Activate(Document("PRICE > 100", PercentAum("0.02")));
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        strategy.OnBar(Bar("SPY", 101.2m, 0), ctx);
+        ctx.FillWorkingOrders(strategy);
+        strategy.OnBar(Bar("SPY", 99m, 1), ctx);
+
+        ctx.OrderIds.Should().HaveCount(2);
+        var entry = ctx.Sizing[ctx.OrderIds[0]];
+        entry.Rule.Should().Be(OrderSizingRules.PercentAum);
+        entry.SizingValue.Should().Be(0.02m);
+        entry.Equity.Should().Be(100_000m);
+        entry.Cash.Should().BeNull("no Designer rule reads cash");
+        entry.Price.Should().Be(101.2m);
+        entry.PriceSource.Should().Be(DesignerDocumentStrategy.SizingPriceFromWindow);
+        entry.RawQuantity.Should().Be(100_000m * 0.02m / 101.2m);
+        entry.Rounding.Should().Be(OrderSizingRounding.Floor);
+        entry.Quantity.Should().Be(19m, "floor(2% of 100,000 / 101.2) = 19, unchanged by the explanation");
+        entry.CapsApplied.Should().BeEmpty();
+
+        var exit = ctx.Sizing[ctx.OrderIds[1]];
+        exit.Should().BeEquivalentTo(new OrderSizingExplanation(OrderSizingRules.ClosePosition, 19m, OrderSizingRounding.None, 19m));
+    }
+
+    [Theory]
+    [InlineData("FixedShares", "10", 10L, OrderSizingRounding.None)]
+    [InlineData("FixedNotional", "5000", 49L, OrderSizingRounding.Floor)]
+    [InlineData("PercentAUM", "0.02", 19L, OrderSizingRounding.Floor)]
+    public void Sizing_quantities_are_unchanged_whether_or_not_the_context_retains_the_explanation(
+        string method, string value, long expected, string rounding)
+    {
+        var trade = new Dictionary<string, string>
+        {
+            ["instrument"] = "Equity",
+            ["direction"] = "Buy",
+            ["sizingMethod"] = method,
+            ["sizingValue"] = value
+        };
+        foreach (var retains in new[] { true, false })
+        {
+            var strategy = Activate(Document("PRICE > 100", trade));
+            var ctx = new TraceContext("SPY", portfolioValue: 100_000m) { RetainsSizing = retains };
+            strategy.Initialize(ctx);
+
+            strategy.OnBar(Bar("SPY", 101.2m, 0), ctx);
+
+            ((IStrategyDecisionTraceSource)strategy).DecisionTraces.Should().ContainSingle()
+                .Which.IntendedQuantity.Should().Be(expected);
+            ctx.Placed.Should().ContainSingle().Which.Should().Be(expected);
+            if (retains)
+            {
+                var sizing = ctx.Sizing.Should().ContainSingle().Subject.Value;
+                sizing.Quantity.Should().Be(expected);
+                sizing.Rounding.Should().Be(rounding);
+                sizing.Equity.Should().Be(method == "PercentAUM" ? 100_000m : (decimal?)null);
+            }
+        }
+    }
+
     private static IBacktestStrategy Activate(StrategyDesignDocument document)
     {
         var service = new StrategyDesignService();
@@ -189,8 +256,18 @@ public sealed class DesignerDecisionTraceTests
     /// Context whose positions follow the fills the test applies, so the strategy's ownership
     /// check sees its own inventory.
     /// </summary>
-    private sealed class TraceContext(string symbol, decimal portfolioValue) : IBacktestContext
+    private sealed class TraceContext(string symbol, decimal portfolioValue) : IBacktestContext, IOrderSizingExplanationSink
     {
+        public Dictionary<Guid, OrderSizingExplanation> Sizing { get; } = [];
+
+        public bool RetainsSizing { get; init; } = true;
+
+        void IOrderSizingExplanationSink.RecordSizingExplanation(Guid orderId, OrderSizingExplanation explanation)
+        {
+            if (RetainsSizing)
+                Sizing[orderId] = explanation;
+        }
+
         private readonly Dictionary<string, Position> _positions = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<(Guid OrderId, string Symbol, long Quantity)> _working = [];
 
@@ -238,10 +315,13 @@ public sealed class DesignerDecisionTraceTests
 
         public decimal? GetLastPrice(string requested) => null;
 
+        public List<long> Placed { get; } = [];
+
         public Guid PlaceMarketOrder(string orderSymbol, long quantity)
         {
             var orderId = Guid.NewGuid();
             OrderIds.Add(orderId);
+            Placed.Add(quantity);
             _working.Add((orderId, orderSymbol, quantity));
             return orderId;
         }

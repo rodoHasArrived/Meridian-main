@@ -32,6 +32,10 @@ public sealed record JournalOrder(
 {
     /// <summary>The strategy decision that placed the order; null when it is not attributed to one.</summary>
     public StrategyDecision? StrategyDecision { get; init; }
+
+    /// <summary>How the strategy run sized the order; null when the run did not report it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderSizingExplanation? SizingExplanation { get; init; }
 }
 
 public sealed record JournalSummary(int Orders, int Fills, decimal? RealizedPnl, decimal? Commissions,
@@ -315,7 +319,8 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
             Metadata(request, "tag"), events.Min(entry => entry.RecordedAt), events.Max(entry => entry.RecordedAt), events, attempt.Id,
             ExecutionOrderMetadataPolicy.ReadOperatorRationale(request?.Metadata))
         {
-            StrategyDecision = request?.StrategyDecision
+            StrategyDecision = request?.StrategyDecision,
+            SizingExplanation = request?.SizingExplanation
         };
     }
 

@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Execution.Sdk;
 
 namespace Meridian.Strategies.Live.Strategies;
 
@@ -37,19 +38,31 @@ public sealed class BuyAndHoldLiveStrategy : LiveStrategyBase
 
     /// <inheritdoc/>
     public override void OnTrade(Trade trade, IBacktestContext ctx) =>
-        EnterIfFlat(trade.Symbol, ctx);
+        EnterIfFlat(trade.Symbol, ctx, trade.Price, "trade");
 
     /// <inheritdoc/>
     public override void OnBar(HistoricalBar bar, IBacktestContext ctx) =>
-        EnterIfFlat(bar.Symbol, ctx);
+        EnterIfFlat(bar.Symbol, ctx, bar.Close, "bar close");
 
-    private void EnterIfFlat(string symbol, IBacktestContext ctx)
+    private void EnterIfFlat(string symbol, IBacktestContext ctx, decimal observedPrice, string priceSource)
     {
         if (!ctx.Universe.Contains(symbol) || !_entered.Add(symbol))
         {
             return;
         }
 
-        ctx.PlaceMarketOrder(symbol, _quantityPerSymbol);
+        var orderId = ctx.PlaceMarketOrder(symbol, _quantityPerSymbol);
+        // Evidence for the live order record only; a backtest context retains nothing. The price is
+        // the observation that triggered the entry: a fixed share count does not divide by it.
+        if (ctx is IOrderSizingExplanationSink sink)
+        {
+            sink.RecordSizingExplanation(orderId, new OrderSizingExplanation(
+                OrderSizingRules.FixedShares, _quantityPerSymbol, OrderSizingRounding.None, _quantityPerSymbol)
+            {
+                SizingValue = _quantityPerSymbol,
+                Price = observedPrice,
+                PriceSource = priceSource
+            });
+        }
     }
 }

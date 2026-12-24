@@ -165,6 +165,19 @@ retained before this record existed, and orders the strategy placed outside a ca
 ticket that supplies one. Like the decision price it is evidence only: it does not price, size,
 route or admit an order, and approval of a parked order does not compare it.
 
+#### How a strategy sized an order
+
+A strategy that sizes its own orders can also record how it sized one
+(`OrderRequest.SizingExplanation`). A Designer run records it for every order it places, and the
+built-in buy-and-hold strategy records its fixed share count with the observed entry price: the
+rule (`FixedShares`, `FixedNotional`, `PercentAUM`, or `ClosePosition` for an exit), the rule's
+own value, the sizing price and where it came from, the equity when the rule used it, the raw
+quantity, the rounding (`none` or `floor`), the quantity placed, and any cap that changed it. The
+execution journal keeps it with the order, order reads return it as `sizingExplanation`, and the
+scoped paper intent claim keeps it as `sizingExplanation`. Orders without one, including code
+strategies that do not report their sizing, read as unexplained. A ticket that supplies one is
+refused. It is evidence only: it never changes the quantity, and the OMS does not read it.
+
 #### Compare a run with a cost assumption
 
 In **Trading → Orders → Execution quality**, optionally filter by an exact, case-sensitive

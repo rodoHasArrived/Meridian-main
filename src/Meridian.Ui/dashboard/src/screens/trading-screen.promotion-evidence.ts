@@ -25,10 +25,12 @@ export interface PromotionGateForm {
   acknowledgedDisclosures?: string[];
   liveSymbols?: string;
   liveNotional?: string;
+  /** Optional run capital budget in USD; blank means none. */
+  liveGrossExposure?: string;
   liveExpiry?: string;
 }
 
-export type LiveAuthorizationField = "liveSymbols" | "liveNotional" | "liveExpiry";
+export type LiveAuthorizationField = "liveSymbols" | "liveNotional" | "liveGrossExposure" | "liveExpiry";
 
 export const emptyPromotionGateForm: PromotionGateForm = {
   runId: "",
@@ -127,7 +129,7 @@ export function validatePromotionApproval(
   }
 
   if (liveTarget && !buildLiveAuthorization(form, evaluation)) {
-    return "Enter authorized symbols, a positive USD order ceiling, and a future expiry.";
+    return "Enter authorized symbols, a positive USD order ceiling, a positive run capital budget or none, and a future expiry.";
   }
 
   return null;
@@ -173,13 +175,18 @@ function buildLiveAuthorization(
   const symbols = form.liveSymbols?.split(/[,\s]+/).filter(Boolean).map((symbol) => symbol.toUpperCase()) ?? [];
   const limit = Number(form.liveNotional);
   const expiry = Date.parse(form.liveExpiry ?? "");
+  const budgetText = form.liveGrossExposure?.trim() ?? "";
+  const budget = budgetText ? Number(budgetText) : undefined;
   if (!evaluation.strategyArtifactId || symbols.length === 0 || !Number.isFinite(limit) || limit <= 0
     || !Number.isFinite(expiry) || expiry <= Date.now()) return undefined;
+  // An entered budget must be a positive amount; a mistyped one never silently becomes "no budget".
+  if (budget !== undefined && (!Number.isFinite(budget) || budget <= 0)) return undefined;
 
   return {
     expectedStrategyArtifactId: evaluation.strategyArtifactId,
     allowedSymbols: [...new Set(symbols)],
     maxOrderNotional: limit,
+    ...(budget !== undefined ? { maxGrossExposure: budget } : {}),
     currency: "USD",
     expiresAt: new Date(expiry).toISOString()
   };

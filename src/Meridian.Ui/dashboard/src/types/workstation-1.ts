@@ -1021,6 +1021,8 @@ export interface PromotionRecord {
     fundAccountId: string;
     allowedSymbols: string[];
     maxOrderNotional: number;
+    /** The run's capital budget (USD gross exposure ceiling); absent on grants made without one. */
+    maxGrossExposure?: number | null;
     currency: string;
     expiresAt: string;
   } | null;

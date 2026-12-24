@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.RuleEvaluation;
+using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Live.Designer;
@@ -593,7 +594,7 @@ internal sealed class DesignerDocumentStrategy
                 continue;
             }
 
-            SubmitOrder(ctx, symbol, -owned, isEntry: false, "exiting: entry conditions no longer hold");
+            SubmitOrder(ctx, symbol, -owned, isEntry: false, "exiting: entry conditions no longer hold", ExplainClose(owned));
         }
     }
 
@@ -622,7 +623,8 @@ internal sealed class DesignerDocumentStrategy
             // only way a long document inheriting its own short (or the reverse) converges.
             if (owned != 0L && Math.Sign(owned) != desiredSign)
             {
-                SubmitOrder(ctx, symbol, -owned, isEntry: false, "closing a position opposite the document's trade side");
+                SubmitOrder(ctx, symbol, -owned, isEntry: false, "closing a position opposite the document's trade side",
+                    ExplainClose(owned));
                 continue;
             }
 
@@ -650,14 +652,14 @@ internal sealed class DesignerDocumentStrategy
                 continue;
             }
 
-            var quantity = ResolveQuantity(symbol, ctx);
+            var (quantity, sizing) = ResolveSizing(symbol, ctx);
             if (quantity == 0L || !RiskGuardsAllowEntry(symbol, quantity, fields, ctx))
             {
                 continue;
             }
 
             occupied++;
-            SubmitOrder(ctx, symbol, quantity, isEntry: true, $"entering via trade cell {_plan.Trade.CellId}");
+            SubmitOrder(ctx, symbol, quantity, isEntry: true, $"entering via trade cell {_plan.Trade.CellId}", sizing);
         }
     }
 
@@ -717,7 +719,8 @@ internal sealed class DesignerDocumentStrategy
         return false;
     }
 
-    private void SubmitOrder(IBacktestContext ctx, string symbol, long quantity, bool isEntry, string reason)
+    private void SubmitOrder(
+        IBacktestContext ctx, string symbol, long quantity, bool isEntry, string reason, OrderSizingExplanation? sizing = null)
     {
         if (quantity == 0L)
         {
@@ -725,6 +728,12 @@ internal sealed class DesignerDocumentStrategy
         }
 
         var orderId = ctx.PlaceMarketOrder(symbol, quantity);
+        // Evidence for the live order record only; a backtest context retains nothing.
+        if (sizing is not null && ctx is IOrderSizingExplanationSink sink)
+        {
+            sink.RecordSizingExplanation(orderId, sizing);
+        }
+
         _pendingOrders[symbol] = new PendingOrder(orderId, quantity, ctx.CurrentTime, isEntry, CancelRequested: false);
         _decisions.LinkOrder(symbol, orderId, isEntry);
         _logger?.LogInformation(
@@ -928,30 +937,52 @@ internal sealed class DesignerDocumentStrategy
     /// could gate at the current midpoint and then size off a stale trade price. The window holds
     /// whatever this strategy most recently saw, which is the price the gates just used.
     /// </remarks>
-    private decimal ResolvePrice(string symbol, IBacktestContext ctx)
+    private decimal ResolvePrice(string symbol, IBacktestContext ctx) => ResolvePriceWithSource(symbol, ctx).Price;
+
+    private (decimal Price, string Source) ResolvePriceWithSource(string symbol, IBacktestContext ctx)
     {
         if (_windows.TryGetValue(symbol, out var window) && window.LastPrice > 0m)
         {
-            return window.LastPrice;
+            return (window.LastPrice, SizingPriceFromWindow);
         }
 
-        return ctx.GetLastPrice(symbol) ?? 0m;
+        return (ctx.GetLastPrice(symbol) ?? 0m, SizingPriceFromContext);
     }
 
-    private long ResolveQuantity(string symbol, IBacktestContext ctx)
+    /// <summary>The window's last observation priced the order.</summary>
+    internal const string SizingPriceFromWindow = "designer-window-last";
+
+    /// <summary>The execution context's last price priced the order.</summary>
+    internal const string SizingPriceFromContext = "context-last-price";
+
+    private long ResolveQuantity(string symbol, IBacktestContext ctx) => ResolveSizing(symbol, ctx).Quantity;
+
+    /// <summary>
+    /// Sizes an entry and explains it. The explanation is evidence only: the quantity is exactly
+    /// what the trade cell's rule gives, and the explanation is null when no order would be placed.
+    /// </summary>
+    private (long Quantity, OrderSizingExplanation? Explanation) ResolveSizing(string symbol, IBacktestContext ctx)
     {
-        var price = ResolvePrice(symbol, ctx);
+        var (price, priceSource) = ResolvePriceWithSource(symbol, ctx);
         if (price <= 0m)
         {
-            return 0L;
+            return (0L, null);
         }
 
         var trade = _plan.Trade;
-        var magnitude = trade.SizingMethod switch
+        // Equity is read only by the rule that uses it, as before the explanation existed.
+        decimal? equity = trade.SizingMethod == DesignerSizingMethod.PercentAum ? ctx.PortfolioValue : null;
+        var raw = trade.SizingMethod switch
         {
             DesignerSizingMethod.FixedShares => trade.SizingValue,
-            DesignerSizingMethod.FixedNotional => decimal.Floor(trade.SizingValue / price),
-            DesignerSizingMethod.PercentAum => decimal.Floor(ctx.PortfolioValue * trade.SizingValue / price),
+            DesignerSizingMethod.FixedNotional => trade.SizingValue / price,
+            DesignerSizingMethod.PercentAum => equity!.Value * trade.SizingValue / price,
+            _ => 0m
+        };
+        var magnitude = trade.SizingMethod switch
+        {
+            DesignerSizingMethod.FixedShares => raw,
+            DesignerSizingMethod.FixedNotional or DesignerSizingMethod.PercentAum => decimal.Floor(raw),
             _ => 0m
         };
 
@@ -959,7 +990,7 @@ internal sealed class DesignerDocumentStrategy
         // rather than allowed to throw OverflowException inside a market-event callback.
         if (magnitude < 1m)
         {
-            return 0L;
+            return (0L, null);
         }
 
         if (magnitude > long.MaxValue)
@@ -968,12 +999,32 @@ internal sealed class DesignerDocumentStrategy
                 "Designer document {DocumentId} computed an out-of-range quantity for {Symbol}; no order placed",
                 _plan.DocumentId,
                 symbol);
-            return 0L;
+            return (0L, null);
         }
 
         var quantity = (long)magnitude;
-        return trade.Side == DesignerTradeSide.Short ? -quantity : quantity;
+        var explanation = new OrderSizingExplanation(
+            trade.SizingMethod switch
+            {
+                DesignerSizingMethod.FixedShares => OrderSizingRules.FixedShares,
+                DesignerSizingMethod.FixedNotional => OrderSizingRules.FixedNotional,
+                _ => OrderSizingRules.PercentAum
+            },
+            raw,
+            trade.SizingMethod == DesignerSizingMethod.FixedShares ? OrderSizingRounding.None : OrderSizingRounding.Floor,
+            quantity)
+        {
+            SizingValue = trade.SizingValue,
+            Price = price,
+            PriceSource = priceSource,
+            Equity = equity
+        };
+        return (trade.Side == DesignerTradeSide.Short ? -quantity : quantity, explanation);
     }
+
+    /// <summary>An exit or side correction closes exactly what the document holds.</summary>
+    private static OrderSizingExplanation ExplainClose(long owned) =>
+        new(OrderSizingRules.ClosePosition, Math.Abs(owned), OrderSizingRounding.None, Math.Abs(owned));
 
     private readonly record struct PendingOrder(
         Guid OrderId,
