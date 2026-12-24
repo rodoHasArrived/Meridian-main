@@ -20,7 +20,10 @@ fixes the Release build, runtime, GC/tiering settings, one launch, three warmups
 eight measured iterations and a 250 ms target per iteration. Restore and the initial
 build are capped at five minutes each; BenchmarkDotNet's generated build is capped
 at ten minutes within the twenty-minute benchmark execution cap. The hosted job
-is capped at thirty-five minutes. Timeouts terminate the benchmark process group.
+is capped at thirty-five minutes, which covers every command at its limit plus setup.
+Timeouts terminate the benchmark process group and are reported as
+`Benchmark build timed out after 300 s (profile limit buildTimeoutSeconds)`;
+`Benchmark build failed` means that the compiler or MSBuild returned an error.
 There is no parameter matrix or user-supplied benchmark filter.
 The harness starts BenchmarkDotNet in the benchmark project directory, whose
 small solution file bounds project discovery and keeps it out of the dashboard's
@@ -39,6 +42,29 @@ Hosted CPUs and contention can vary: compare equivalent recorded profiles before
 claiming a regression or improvement. A violation still fails the lane. Never
 relax the existing thresholds to accommodate a noisy runner. Establishing a
 dedicated long-term reference host remains a separate infrastructure decision.
+
+### What the lane builds
+
+The profile's `buildProperties` set `MeridianPipelineBudgetOnly=true` for restore, the
+initial build and BenchmarkDotNet's generated build. The
+[benchmark project](../../benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj) then
+compiles only `PipelineBudgetBenchmarks`, `Program.cs` and the budget registry, and
+references `Meridian.Application`, `Core`, `Domain` and `Storage`: 26 projects in the
+graph instead of 43. The measured code and its dependencies are the same. Without the
+property, the project builds every benchmark. If a pipeline stage needs another
+project, move that reference out of the conditional group.
+
+### Changing the profile
+
+`run.json` records the profile's `id` and the SHA-256 of the file (`profileSha256`).
+Any edit changes the hash. Give the profile a new `id` suffix as well when the edit
+changes what is built, run or measured, or a limit, so that runs with one `id` stay
+comparable. Never edit a retained evidence packet to match.
+
+| Profile | Change |
+| --- | --- |
+| `prd112-linux-x64-net10-v1` | Built the complete benchmark project. |
+| `prd112-linux-x64-net10-v2` | Builds only the pipeline budget graph. Measurement settings, limits and budgets are unchanged from v1. |
 
 ## Measurement boundary
 

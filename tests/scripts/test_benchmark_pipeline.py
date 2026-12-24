@@ -43,11 +43,17 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 args = sys.argv[1:]
 scenario = os.environ["PIPELINE_TEST_SCENARIO"]
 with Path(os.environ["PIPELINE_TEST_CALLS"]).open("a") as calls:
-    calls.write(json.dumps(args) + "\n")
+    calls.write(json.dumps(dict(
+        args=args, pipelineBudgetOnly=os.environ.get("MeridianPipelineBudgetOnly"))) + "\n")
+stage = args[0] if args and args[0] in ("restore", "build") else "benchmark"
+if scenario == stage + "-timeout" and (stage != "benchmark" or "--artifacts" in args):
+    print(stage + " started (fixture)", flush=True)
+    time.sleep(60)
 if args == ["--version"]:
     print("10.0.101" if scenario == "wrong-sdk" else "10.0.100")
 elif args == ["--info"]:
@@ -298,9 +304,46 @@ class PipelineBenchmarkTests(unittest.TestCase):
                 self.assertNotIn("benchmark", result["commands"])
                 self.assertTrue((directory / f"{stage}.log").read_text())
                 self.assertIn("budget file not found", (directory / "budget-validation.log").read_text())
-                self.assertTrue(any(stage in message.lower() for message in result["errors"]))
+                self.assertIn(f"Benchmark {stage} failed.", result["errors"])
                 if stage == "restore":
                     self.assertNotIn("build", result["commands"])
+
+    def test_timeouts_are_reported_as_timeouts_and_not_as_failures(self):
+        benchmark = self.load_harness()
+        profile = json.loads(benchmark.PROFILE.read_text())
+        profile.update(buildTimeoutSeconds=2, benchmarkTimeoutSeconds=2)
+        short_profile = self.directory / "short-profile.json"
+        short_profile.write_text(json.dumps(profile))
+        for stage, setting in (("restore", "buildTimeoutSeconds"), ("build", "buildTimeoutSeconds"),
+                               ("benchmark", "benchmarkTimeoutSeconds")):
+            with self.subTest(stage=stage):
+                output = self.directory / f"{stage}-timeout"
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with patch.dict(os.environ, dict(self.environment, PIPELINE_TEST_SCENARIO=f"{stage}-timeout"),
+                                clear=True), patch.object(benchmark, "PROFILE", short_profile), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(1, benchmark.main(["--local", "--output-root", str(output)]))
+                manifest, = output.glob("*/*/run.json")
+                result = json.loads(manifest.read_text())
+                self.assertEqual("failure", result["conclusion"])
+                self.assertTrue(result["commands"][stage]["timedOut"])
+                self.assertIn(f"timed out after 2 s (profile limit {setting})", result["errors"][0])
+                self.assertNotIn("failed", result["errors"][0])
+                self.assertIn(result["errors"][0], stderr.getvalue())
+                self.assertIn(f"{stage}: Timed out after 2s", stdout.getvalue())
+
+    def test_every_build_uses_the_recorded_pipeline_only_project_graph(self):
+        completed, directory, result = self.run_lane()
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        properties = json.loads((directory / "profile.json").read_text())["buildProperties"]
+        self.assertEqual({"MeridianPipelineBudgetOnly": "true"}, properties)
+        self.assertEqual(properties, result["buildProperties"])
+        calls = [json.loads(line) for line in
+                 Path(self.environment["PIPELINE_TEST_CALLS"]).read_text().splitlines()]
+        # The benchmark process passes its environment to BenchmarkDotNet's generated build.
+        for marker in ("restore", "build", "--artifacts"):
+            self.assertEqual(["true"], [call["pipelineBudgetOnly"] for call in calls
+                                        if marker in call["args"]], marker)
 
     def test_sdk_mismatch_fails_preflight_with_recorded_diagnostics(self):
         completed, directory, result = self.run_lane("wrong-sdk")
