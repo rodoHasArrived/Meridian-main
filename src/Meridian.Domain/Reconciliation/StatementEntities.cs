@@ -15,9 +15,11 @@ public sealed record StatementAccountingScope(
 public sealed record StatementAccountingPeriod(DateOnly PeriodStart, StatementAccountingScope Scope);
 
 /// <summary>What follows a ledger period in the same book, up to its first open period.</summary>
-/// <param name="Open">The first open period, or null when a gap or the end of the calendar comes first.</param>
+/// <param name="Open">The first open period, or null when a gap, an ambiguous start or the end of the calendar comes first.</param>
 /// <param name="ClosedPeriodEnds">The last day of each closed period passed on the way, oldest first.</param>
-public sealed record StatementPeriodSearch(StatementAccountingPeriod? Open, IReadOnlyList<DateOnly> ClosedPeriodEnds);
+/// <param name="AmbiguousStart">The day more than one period starts on, where the search stopped; otherwise null.</param>
+public sealed record StatementPeriodSearch(
+    StatementAccountingPeriod? Open, IReadOnlyList<DateOnly> ClosedPeriodEnds, DateOnly? AmbiguousStart = null);
 
 public sealed record CanonicalStatementImport(
     string ImportId,

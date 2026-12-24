@@ -42,8 +42,8 @@ public interface IStatementReconciliationIntakeAuthority
 {
     /// <summary>
     /// Steps from <paramref name="current"/> through adjacent ledger periods of the same book to the
-    /// first open one. Stops at a gap, or where more than one period could be next. The caller must
-    /// already hold an authorized scope.
+    /// first open one. Stops at a gap, or where more than one period starts on the next day, open or
+    /// closed. The caller must already hold an authorized scope.
     /// </summary>
     Task<StatementPeriodSearch> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
         => Task.FromResult(new StatementPeriodSearch(null, []));
@@ -154,13 +154,15 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
         for (var end = current.AsOfDate; end < DateOnly.MaxValue; end = closed[^1])
         {
             var starting = periods[end.AddDays(1)].ToArray();
-            var open = Array.FindAll(starting, static period => period.Status == LedgerPeriodStatusDto.Open);
-            var next = open.Length > 0 ? open : starting;
-            if (next.Length != 1 || next[0].EndDate < next[0].StartDate)
+            // A closed period still counts: a quarter that starts with a closed month is not the month's successor.
+            if (starting.Length > 1)
+                return new(null, closed, end.AddDays(1));
+            if (starting.Length == 0 || starting[0].EndDate < starting[0].StartDate)
                 break;
-            if (open.Length == 1)
-                return new(new(next[0].StartDate, current with { AccountingPeriodId = next[0].PeriodId, AsOfDate = next[0].EndDate }), closed);
-            closed.Add(next[0].EndDate);
+            var next = starting[0];
+            if (next.Status == LedgerPeriodStatusDto.Open)
+                return new(new(next.StartDate, current with { AccountingPeriodId = next.PeriodId, AsOfDate = next.EndDate }), closed);
+            closed.Add(next.EndDate);
         }
 
         return new(null, closed);

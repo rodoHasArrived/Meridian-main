@@ -148,9 +148,13 @@ gate outcome in the selected fund, book and period.
    has fetched its period successfully at least three days after the period ended, the next due run
    moves to the period that starts the following day. If the period is closed before that settled fetch,
    the schedule also moves on. It passes over any following periods that are already closed, one after
-   another, to the first open one, but never across a gap in the calendar. Its last result keeps naming
-   every period that closed without a settled fetch. Review their statement coverage; the schedule does
-   not fetch them again. While no open period follows, a schedule on an open period stays there and keeps
+   another, to the first open one, but never across a gap in the calendar. It also stops when more than
+   one period starts on the next day, open or closed, for example a month and a quarter. Its last result
+   then says **Waiting** and gives that day; correct the ledger periods, or edit the schedule's period.
+   Its last result keeps naming every period that closed without a settled fetch, also after later moves.
+   Review their statement coverage; the schedule does not fetch them again. A period's warning ends when a
+   coverage backfill of it succeeds at least three days after it ended. Saving the schedule ends all of
+   them. At most the latest 12 periods are named and earlier ones are counted. While no open period follows, a schedule on an open period stays there and keeps
    fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
    the closed periods, and it looks again at each cadence.
    A source declared with a rolling schedule stays bound to it for the periods it has left, so their

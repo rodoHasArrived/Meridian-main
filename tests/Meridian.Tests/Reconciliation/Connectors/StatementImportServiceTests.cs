@@ -2135,7 +2135,10 @@ public sealed partial class StatementImportServiceTests : IDisposable
         public IReadOnlyList<DateOnly> ClosedPeriodEnds { get; init; } = [];
 
         public Task<StatementPeriodSearch> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
-            => Task.FromResult(new StatementPeriodSearch(NextPeriod, ClosedPeriodEnds));
+            => Task.FromResult(new StatementPeriodSearch(NextPeriod, ClosedPeriodEnds, AmbiguousStart));
+
+        /// <summary>The day more than one period starts on.</summary>
+        public DateOnly? AmbiguousStart { get; init; }
 
         /// <summary>The period that refuses new statements because it is closed.</summary>
         public StatementAccountingScope? ClosedScope { get; init; }
