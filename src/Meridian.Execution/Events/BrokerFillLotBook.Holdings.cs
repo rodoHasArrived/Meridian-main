@@ -85,7 +85,7 @@ public sealed partial class BrokerFillLotBook : IBrokerLotHoldingsSource
             var ticker = Ticker(lot.Symbol);
             if (!owners.TryGetValue(ticker, out var owner))
             {
-                owners[ticker] = owner = await DeclaredOwnerAsync(ticker, opening.AsOf, ct).ConfigureAwait(false);
+                owners[ticker] = owner = await TickerOwnerAsync(ticker, opening.AsOf, declaredOn, fillIdentities: null, ct).ConfigureAwait(false);
                 if (owner is null)
                     failures.Add($"The Security Master does not show which one security held the declared ticker {ticker}.");
             }

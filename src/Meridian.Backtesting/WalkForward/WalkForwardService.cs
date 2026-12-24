@@ -103,8 +103,8 @@ public sealed class WalkForwardService : IWalkForwardService
             var offset = index * step;
             var trainFrom = anchoredTraining ? from : from.AddDays(offset);
             var trainTo = from.AddDays(offset + trainingDays - 1);
-            // Embargoed days sit between training and test so that positions, labels or rolling
-            // series formed at the end of training cannot leak into the first test days.
+            // Embargoed days sit between training and test, so the test does not start in the
+            // market conditions training ended in. Warm-up can still replay them to the strategy.
             var testFrom = trainTo.AddDays(1 + embargoDays);
             if (testFrom > to)
                 break;

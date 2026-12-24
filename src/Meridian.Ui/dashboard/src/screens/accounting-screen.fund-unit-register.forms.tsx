@@ -5,15 +5,16 @@ import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TextArea } from "@/components/ui/text-area";
+import { getEntityOperation } from "@/lib/api/entity-operations.api";
 import { parseDecimalInput, type FundUnitDistributionResult } from "@/lib/api/fund-capital.api";
 import {
-  ORDER_HEADER, VALUATION_HEADER, dealingToCsv, parseOrdersCsv, parseValuationCsv, unitRegisterPath,
-  type UnitDealingStrike, type UnitRegisterActivity, type UnitRegisterDealingInput, type UnitRegisterDistributionInput,
+  ORDER_HEADER, VALUATION_HEADER, dealingToCsv, parseOrdersCsv, parseValuationCsv, unitRegisterPath, valuationToCsv,
+  type UnitDealingStrike, type UnitLedgerValuation, type UnitRegisterActivity, type UnitRegisterDealingInput, type UnitRegisterDistributionInput,
   type UnitRegisterStatementPreview, type UnitRegisterView
 } from "@/lib/api/fund-unit-register.api";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { formatTaxDecimal as formatDecimalText } from "@/lib/ledger-tax-results-format";
-import { MutationFeedback, OperationError, useEntityMutation } from "./accounting-screen.entity-operations.shared";
+import { MutationFeedback, OperationError, operationFailure, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 import { DistributionResult, StatementResult } from "./accounting-screen.investor-unit-statement";
 
 export interface RegisterFormProps {
@@ -75,6 +76,7 @@ export function DealingForm({ view, onChanged, correcting }: RegisterFormProps &
   const [source, setSource] = useState("");
   const [rationale, setRationale] = useState("");
   const [priced, setPriced] = useState<{ input: UnitRegisterDealingInput; strike: UnitDealingStrike } | null>(null);
+  const [fromLedger, setFromLedger] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
   const mutation = useEntityMutation();
   const parsed = useParsed<UnitRegisterDealingInput>(() => ({
     dealingDate, valuationDate: valuationDate || dealingDate, valuation: parseValuationCsv(valuation), orders: parseOrdersCsv(orders),
@@ -97,6 +99,23 @@ export function DealingForm({ view, onChanged, correcting }: RegisterFormProps &
       { commandId: mutation.identity(command), ...command }, "Dealing proposed.")) onChanged();
   };
   const strike = priced?.strike;
+  const valueOn = valuationDate || dealingDate || correcting?.dealing?.input.valuationDate || "";
+  // Reads the class valuation from posted journals; the operator still prices, proposes and approves it.
+  const fillFromLedger = async () => {
+    setFromLedger({ busy: true, note: null, error: null });
+    try {
+      const read = await getEntityOperation<UnitLedgerValuation>(unitRegisterPath("LedgerPrivateCapitalUnitRegisterLedgerValuation",
+        view.scope.ledgerBookId, ids, { valuationDate: valueOn }));
+      if (read.basis === "Unavailable") { setFromLedger({ busy: false, note: null, error: read.reason ?? "The ledger cannot value this class for that date." }); return; }
+      edit(setValuation)(valuationToCsv(read.lines));
+      if (!source.trim()) setSource(`Ledger valuation ${read.valuationDate}`);
+      setFromLedger({ busy: false, error: null, note: read.basis === "ClassAllocation"
+        ? `Class share of the book: ${show(read.classNetAssets, view.scope.currency)} of ${show(read.bookNetAssets, view.scope.currency)}, allocated by net assets after the classes' prior dealing.`
+        : `Ledger net assets before dealing: ${show(read.classNetAssets, view.scope.currency)}.` });
+    } catch (failure) {
+      setFromLedger({ busy: false, note: null, error: operationFailure(failure, "The ledger valuation could not be read.") });
+    }
+  };
 
   return <fieldset className="space-y-3" disabled={mutation.busy}>
     {correcting ? <p className="text-sm">Correcting the dealing of {correcting.effectiveDate}. The original stays on record; later activity is not repriced.</p> : null}
@@ -106,6 +125,9 @@ export function DealingForm({ view, onChanged, correcting }: RegisterFormProps &
       <Field label="Dealing source" value={source} onChange={edit(setSource)} />
     </FormGrid>
     <CsvField label="Class valuation (CSV; leave an amount empty when it is unavailable)" header={VALUATION_HEADER} value={valuation} onChange={edit(setValuation)} />
+    <Button type="button" variant="outline" disabled={!valueOn || fromLedger.busy} onClick={() => void fillFromLedger()}>Fill valuation from the ledger</Button>
+    {fromLedger.note ? <p className="text-sm text-muted-foreground" role="status">{fromLedger.note}</p> : null}
+    <OperationError error={fromLedger.error} />
     <CsvField label="Orders (CSV; cash for a subscription, units for a redemption)" header={ORDER_HEADER} value={orders} onChange={edit(setOrders)} />
     <OperationError error={parsed.error} />
     <PreviewThenRetain busy={mutation.busy} ready={!!dealingDate && !!source.trim()} previewLabel="Price dealing" retainLabel="Propose dealing"

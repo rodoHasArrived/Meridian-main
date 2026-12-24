@@ -49,6 +49,8 @@ public sealed class LedgerApiClient
     internal static readonly IReadOnlySet<string> OperationsReadRoutes = new HashSet<string>(StringComparer.Ordinal)
     {
         "api/workstation/operator/inbox",
+        "api/workstation/operator/investigations",
+        "api/workstation/operator/investigations/{investigationId}/freshness",
         "api/workstation/setup-assistant",
         "api/workstation/setup-assistant/page-readiness",
         "api/workstation/settings/feature-capabilities",
