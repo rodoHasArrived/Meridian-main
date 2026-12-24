@@ -327,6 +327,35 @@ binding recommendation; it requires a new template name and a portable scope and
 secrets. See [provider connection templates](../../src/Meridian.Ui.Shared/README.md#provider-connection-templates)
 for the contract detail.
 
+#### When a saved connection is not routed
+
+Saving a connection adds no binding, so the router never selects it. After you save one, and whenever you
+select it in **Settings**, Meridian says which of these applies:
+
+| State | Meaning |
+| --- | --- |
+| Routed | At least one capability is routed to it. |
+| Saved, not routed | No binding routes anything to it. |
+| Backup only | Another connection's binding lists it as a backup. |
+| Bound, but not routed | It has bindings, but none can be used as configured. |
+| Nothing to route | It offers no capability that needs routing. |
+
+Choose the capabilities you want and select **Route to this connection**. In the desktop app, load the owned
+connections under **Ownership administration** and select one; the button there routes everything offered.
+
+- A new binding ranks after the ones a capability already has. If the connection is limited to a fund
+  or account, its binding has the same limit, and is preferred for requests within it.
+- Order capabilities are never offered here.
+- An account capability is offered only when the connection is limited to one fund account, unless the policy
+  allows a wider binding.
+- A capability served by the host's default data source is not offered, because the binding would replace
+  that default.
+- Account sync does not use bindings. A brokerage connection can show **Saved, not routed** and still sync
+  its linked fund accounts.
+- Routing does not change which connection the running host uses.
+
+Routing a connection needs credential, provider and configuration administration.
+
 ## Certification and production readiness
 
 Certification sets `ProductionReady` only when the vendor confirmed the connection's own scoped

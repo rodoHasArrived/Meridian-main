@@ -196,6 +196,10 @@ export interface ProviderConnectionCapabilityRow {
   policyIsDefault: boolean;
   /** The adapter type and contract behind a declared account capability; absent or null otherwise. */
   declaredBy?: string | null;
+  /** True when connection setup may add the missing binding. Absent from older hosts. */
+  canBind?: boolean;
+  /** For a capability with no binding, what adding one would do, or why setup does not offer it. */
+  bindNote?: string | null;
 }
 
 /**
@@ -301,6 +305,12 @@ export interface ProviderConnectionCertificationSummary {
   expired: boolean;
 }
 
+/** Whether the router can select a saved connection. Saving one adds no binding. */
+export interface ProviderConnectionRouting {
+  state: "Routed" | "BackupOnly" | "Blocked" | "NotRouted" | "NothingToRoute" | "Disabled";
+  summary: string;
+}
+
 /**
  * What one owned connection is configured to do. Configuration only: it is not evidence of what the
  * institution permits on the account and says nothing about whether the connection is reachable.
@@ -320,6 +330,8 @@ export interface ProviderConnectionCapabilityReport {
   certification: ProviderConnectionCertificationSummary | null;
   capabilities: ProviderConnectionCapabilityRow[];
   notes: string[];
+  /** Whether anything is routed to the connection. Absent from older hosts; null for a manifest connection. */
+  routing?: ProviderConnectionRouting | null;
   /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */

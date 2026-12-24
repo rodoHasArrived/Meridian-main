@@ -3,6 +3,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
+import { capabilityLabel } from "@/lib/provider-capability-label";
 import type { ProviderRoutingConnection } from "@/types";
 import { BrokerReportedAccounts } from "./settings-broker-reported-accounts";
 import type { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
@@ -22,6 +23,8 @@ export interface ConnectionCapabilitiesPanelProps {
   displayName: string;
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
+  /** Changes when the connection's routing changed, so an open report is read again. */
+  revision?: number;
   api?: {
     load?: typeof getProviderConnectionCapabilities;
     loadBrokerReports?: typeof getBrokerReportedAccountStates;
@@ -92,13 +95,6 @@ const runtimeColumns: DenseDataTableColumn<ProviderConnectionRuntimePath>[] = [
 /** Why the institution column has nothing to show, when the entitlement report is not on screen. */
 type EntitlementLoad = "loading" | "loaded" | "unavailable";
 
-/** Capability names arrive as PascalCase kinds; the operator reads them as words. */
-export function capabilityLabel(capability: string): string {
-  if (capability === "PnLStream") return "P&L stream";
-  const words = capability.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 function bindingsLabel(row: ProviderConnectionCapabilityRow): string {
   if (row.enabledBindingCount === 0) return "None";
   return row.accountScopedBindingCount === row.enabledBindingCount
@@ -164,7 +160,7 @@ const buildColumns = (
  * What the selected connection is configured to do, capability by capability, read from the same
  * rule the router applies, and whether the running host uses the connection. It changes nothing.
  */
-export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} }: ConnectionCapabilitiesPanelProps) {
+export function ConnectionCapabilitiesPanel({ displayName, connection, revision = 0, api = {} }: ConnectionCapabilitiesPanelProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
   const loadEntitlements = api.loadEntitlements ?? getProviderConnectionEntitlements;
   const connectionId = connection?.connectionId ?? "";
@@ -214,7 +210,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
         setState("failed");
       });
     return () => controller.abort();
-  }, [open, connectionId, load, loadEntitlements]);
+  }, [open, connectionId, revision, load, loadEntitlements]);
 
   const conflicts = entitlements?.capabilities.filter(capability => capability.conflict) ?? [];
 

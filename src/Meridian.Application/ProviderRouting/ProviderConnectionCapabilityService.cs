@@ -73,9 +73,7 @@ public sealed class ProviderConnectionCapabilityService
         var configuredPolicies = (section.Policies ?? [])
             .Select(policy => policy.Capability)
             .ToHashSet();
-        var policies = ProviderRoutingConfigExtensions.GetEffectivePolicies(cfg)
-            .GroupBy(policy => policy.Capability)
-            .ToDictionary(group => group.Key, group => ProviderRoutingMapper.ToPolicy(group.First()));
+        var policies = EffectivePolicies(cfg);
         var certifications = (section.Certifications ?? [])
             .GroupBy(certification => certification.ConnectionId, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() == 1)
@@ -94,9 +92,10 @@ public sealed class ProviderConnectionCapabilityService
                 }
 
                 certifications.TryGetValue(connection.ConnectionId, out var certification);
-                return BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now)
-                    with
-                { Runtime = _runtime?.Describe(cfg, connection) };
+                return ProviderConnectionRouting.Describe(cfg, connection,
+                    BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now)
+                        with
+                    { Runtime = _runtime?.Describe(cfg, connection) });
             })
             .Select(report => manifests is null ? report with { Notes = [.. report.Notes, ManifestConnectionReports.UnreadableNote] } : report)
             .Concat((manifests ?? []).Select(connection => ManifestConnectionReports.Build(connection, byId, policies, configuredPolicies)))
@@ -105,6 +104,74 @@ public sealed class ProviderConnectionCapabilityService
             .ToArray();
         return reports;
     }
+
+    /// <summary>
+    /// Adds one binding for each named capability of a connection the tenant owns, and returns the
+    /// updated report. Null when the tenant owns no such connection. A capability already bound to the
+    /// connection is left as it is. Nothing is added when any named capability may not be bound here.
+    /// </summary>
+    public async Task<ProviderConnectionCapabilityReportDto?> BindForTenantAsync(
+        string connectionId,
+        string tenantId,
+        IReadOnlyList<string> capabilities,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentNullException.ThrowIfNull(capabilities);
+        // Names only: a number would parse as a kind the operator was never shown.
+        var names = Enum.GetNames<ProviderCapabilityKind>();
+        if (capabilities.Count == 0 || capabilities.Any(name => !names.Contains(name, StringComparer.Ordinal)))
+            throw new ArgumentException("Choose at least one capability from the connection's own list.", nameof(capabilities));
+
+        var id = connectionId.Trim();
+        var found = await _store.UpdateRequiredAsync(cfg =>
+        {
+            var connection = ManifestConnectionLinkService.OwnedBy(cfg, tenantId.Trim())
+                .SingleOrDefault(candidate => string.Equals(candidate.ConnectionId, id, StringComparison.OrdinalIgnoreCase));
+            if (connection is null)
+                return (cfg, false);
+
+            var rows = DescribeForBinding(cfg, connection).Capabilities.ToDictionary(row => row.Capability, StringComparer.Ordinal);
+            var section = ProviderRoutingConfigExtensions.GetSection(cfg);
+            var bindings = (section.Bindings ?? []).ToList();
+            var retained = bindings.Count;
+            foreach (var name in capabilities.Distinct(StringComparer.Ordinal))
+            {
+                if (!rows.TryGetValue(name, out var row))
+                    throw new InvalidOperationException($"{name} is not offered by this connection. Reload it and choose again.");
+                if (row.EnabledBindingCount > 0)
+                    continue;
+                if (!row.CanBind)
+                    throw new InvalidOperationException($"{name} was not routed. {row.BindNote ?? row.Reason}");
+                bindings.Add(ProviderConnectionRouting.NewBinding(connection, Enum.Parse<ProviderCapabilityKind>(name), bindings));
+            }
+
+            return bindings.Count == retained
+                ? (cfg, true)
+                : (cfg with { ProviderConnections = section with { Bindings = [.. bindings] } }, true);
+        }, ct).ConfigureAwait(false);
+
+        return found
+            ? (await GetReportsForTenantAsync(tenantId, ct).ConfigureAwait(false))
+                .SingleOrDefault(report => report.Source is null && string.Equals(report.ConnectionId, id, StringComparison.OrdinalIgnoreCase))
+            : null;
+    }
+
+    private ProviderConnectionCapabilityReportDto DescribeForBinding(AppConfig cfg, ProviderConnectionConfig connection)
+        => ProviderConnectionRouting.Describe(cfg, connection, BuildReport(
+            connection,
+            _catalog.GetFamily(connection.ProviderFamilyId),
+            ProviderRoutingConfigExtensions.GetEffectiveBindings(cfg).Where(binding => binding.Enabled).ToArray(),
+            EffectivePolicies(cfg),
+            configuredPolicies: new HashSet<ProviderCapabilityKind>(),
+            certification: null,
+            _time.GetUtcNow()));
+
+    private static Dictionary<ProviderCapabilityKind, ProviderSafetyPolicy> EffectivePolicies(AppConfig cfg)
+        => ProviderRoutingConfigExtensions.GetEffectivePolicies(cfg)
+            .GroupBy(policy => policy.Capability)
+            .ToDictionary(group => group.Key, group => ProviderRoutingMapper.ToPolicy(group.First()));
 
     internal static ProviderConnectionCapabilityReportDto BuildReport(
         ProviderConnectionConfig connection,

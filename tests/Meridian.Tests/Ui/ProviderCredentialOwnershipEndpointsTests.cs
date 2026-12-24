@@ -165,6 +165,43 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         (await FindAsync("foreign")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task ConnectionBindings_AreAddedForTheOwner_AndRefusalsSayWhy()
+    {
+        await using var app = await CreateAppAsync();
+        var connections = new ProviderConnectionService(Config);
+        await connections.UpsertForTenantAsync(new("own", "alpaca", "Own", "Brokerage", ExternalAccountId: "A-1"), "tenant-a", "paper");
+        await connections.UpsertForTenantAsync(new("foreign", "alpaca", "Foreign", "Brokerage", ExternalAccountId: "A-2"), "tenant-b", "paper");
+        Task<HttpResponseMessage> BindAsync(string id, params string[] capabilities)
+            => app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionBindings.Replace("{connectionId}", id), new { capabilities });
+
+        var added = await BindAsync("own", "ReconciliationFeed");
+        var orders = await BindAsync("own", "OrderExecution");
+        var none = await BindAsync("own");
+        var foreign = await BindAsync("foreign", "ReconciliationFeed");
+
+        added.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await added.Content.ReadFromJsonAsync<ProviderConnectionCapabilityReportDto>())!.Routing!.State.Should().Be("Routed");
+        orders.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Config.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle().Which.ConnectionId.Should().Be("own");
+    }
+
+    [Fact]
+    public async Task ConnectionBindings_RequireAllAdministrativeGrants()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageCredentials);
+        (await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionBindings.Replace("{connectionId}", "own"),
+            new { capabilities = new[] { "ReconciliationFeed" } })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private sealed class NoAdapters : IProviderFamilyCatalogService
+    {
+        public IReadOnlyList<Meridian.ProviderSdk.IProviderFamilyAdapter> GetFamilies() => [];
+        public Meridian.ProviderSdk.IProviderFamilyAdapter? GetFamily(string providerFamilyId) => null;
+    }
+
     private sealed class BrokerAccountStub : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Hosts { get; } = [];
@@ -339,6 +376,8 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         builder.Services.AddSingleton<Meridian.PortfolioRecords.FundAccounts.IFundAccountService, Meridian.PortfolioRecords.FundAccounts.InMemoryFundAccountService>();
         builder.Services.AddSingleton(new BrokeragePortfolioSyncOptions(Path.Combine(_root, "sync"), TimeSpan.FromHours(1), "alpaca"));
         builder.Services.AddSingleton<BrokeragePortfolioSyncService>();
+        builder.Services.AddSingleton<IProviderFamilyCatalogService>(new NoAdapters());
+        builder.Services.AddSingleton(services => new ProviderConnectionCapabilityService(Config, services.GetRequiredService<IProviderFamilyCatalogService>()));
         if (clients is not null)
             builder.Services.AddSingleton(clients);
         if (applier is not null)
