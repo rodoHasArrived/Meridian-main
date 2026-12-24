@@ -186,10 +186,11 @@ QuickBooks journal posting uses the scoped vault connection pinned in its
 [book policy](external-gl-providers.md#set-the-book-policy). Posting rechecks the retained realm
 and environment and rotates credentials in that exact connection.
 
-The default Plaid workstation runtime is also legacy-only: owned families refuse link, item and transfer
-credential access before provider calls or fallback to configured options. A tenant-authorized Plaid
-item/connection runtime is required before that family can resume activity under owned credentials.
-The same restriction applies to default IB Flex remote statement retrieval and provider-module
+Plaid linking and sync work with an owned connection only when the host's
+[`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) name it; every other owned Plaid
+connection is refused before provider calls or fallback to configured options. Plaid transfers are
+legacy-only and refuse every owned connection, including one those bindings name.
+The legacy-only restriction also applies to default IB Flex remote statement retrieval and provider-module
 compatibility testing. IB Flex file import remains available without remote credentials. Module tests
 refuse before configuring or probing a provider, and module credential status cannot borrow environment
 values for an owned family. Legacy sidecar import validates every provider in its batch before any
@@ -454,6 +455,8 @@ and in the `runtime` field of both reports.
 | Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
 | Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
 | Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
+| Bank linking and sync | Plaid. The host's [`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) must name the connection. The selection is not consulted. An authorized connection shows **Not confirmed**, because its credentials and mapped accounts are checked on each link or sync. |
+| Bank transfers | Plaid. Transfers follow the same rule as accounting import, even for a connection authorized for sync. |
 
 | State | Meaning |
 | --- | --- |
@@ -685,7 +688,7 @@ For ownership migration or rollback, also retain:
 | Reconstruction | Affected activity was stopped, in-flight requests drained and old provider instances discarded; reconstructed instances use the retained host binding. |
 | Recovery drill | On the supported Windows user/host, interrupted publication and restart preserve the selected ownership, current replacement and recovery copy; no unassigned/config/environment fallback occurs. |
 | Refusals | Wrong tenant/account, concurrent ownership change, stale generation and rollback after replacement refuse without changing unrelated records. |
-| Runtime eligibility | Owned accounting imports, Plaid activity, IB Flex remote retrieval and module compatibility tests remain blocked until their tenant-aware runtime paths are implemented and reviewed. |
+| Runtime eligibility | Owned accounting imports, Plaid transfers, Plaid linking and sync without a host binding, IB Flex remote retrieval and module compatibility tests remain blocked until their tenant-aware runtime paths are implemented and reviewed. |
 
 Use this in the support/evidence handoff index for promotion decisions.
 

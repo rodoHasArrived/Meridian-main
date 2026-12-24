@@ -50,13 +50,16 @@ public sealed class BackfillCoordinatorPreviewTests : IDisposable
         symbol.WouldOverwrite.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task PreviewAsync_DailyRequest_IgnoresIntradayFilesWhenCheckingExistingData()
+    [Theory]
+    [InlineData("bar_1min")]
+    [InlineData("bar_weekly")]
+    [InlineData("bar_monthly")]
+    public async Task PreviewAsync_DailyRequest_IgnoresNonDailyFilesWhenCheckingExistingData(string prefix)
     {
         await using var fixture = await CreateCoordinatorAsync();
         var symbolDir = Path.Combine(_dataRoot, "historical", "SPY");
         Directory.CreateDirectory(symbolDir);
-        await File.WriteAllTextAsync(Path.Combine(symbolDir, "bar_1min_2024-01-02.jsonl"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(symbolDir, $"{prefix}_2024-01-02.jsonl"), "{}");
 
         var preview = await fixture.Coordinator.PreviewAsync(new BackfillRequest(
             "yahoo",

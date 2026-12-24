@@ -7,6 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 
@@ -67,6 +68,8 @@ public sealed partial class JsonlMarketDataStore
             await using var source = await JsonlArchiveFiles.OpenReadAsync(file, readToken, FileShare.None).ConfigureAwait(false);
             using var stream = CompressedJsonlStream.Decompress(source, source.Name);
             using var reader = new StreamReader(stream, new UTF8Encoding(false, throwOnInvalidBytes: true));
+            var nonDaily = BackfillBarFiles.DeclaredNonDaily(file);
+            var warned = false;
             var lineNumber = 0;
             await foreach (var line in ReadAlignmentLinesAsync(reader, budget, readToken).ConfigureAwait(false))
             {
@@ -88,12 +91,22 @@ public sealed partial class JsonlMarketDataStore
                         ? canonical.GetString() : symbolElement.GetString();
                     if (symbol is null || !symbols.Contains(symbol))
                         continue;
-                    if (!root.TryGetProperty("type", out var typeElement) ||
-                        !TryReadAlignmentType(typeElement, out var type))
-                        throw new JsonException("Stored event has an invalid event type.");
-                    if (!eventTypes.Contains(type))
-                        continue;
-                    evt = root.Deserialize<MarketEvent>(MarketDataJsonContext.HighPerformanceOptions);
+                    MarketEventType type;
+                    if (!root.TryGetProperty("type", out var typeElement) &&
+                        StoredMarketEventJson.TryReadBareBar(Encoding.UTF8.GetBytes(line), out evt))
+                    {
+                        type = MarketEventType.HistoricalBar;
+                        if (!eventTypes.Contains(type))
+                            continue;
+                    }
+                    else
+                    {
+                        if (!TryReadAlignmentType(typeElement, out type))
+                            throw new JsonException("Stored event has an invalid event type.");
+                        if (!eventTypes.Contains(type))
+                            continue;
+                        evt = root.Deserialize<MarketEvent>(MarketDataJsonContext.HighPerformanceOptions);
+                    }
                     if (evt is null || evt.SchemaVersion != 1 || evt.Timestamp == default ||
                         evt.Payload is null || evt.Type != type)
                         throw new JsonException("Stored event has an invalid schema, timestamp or payload.");
@@ -106,6 +119,14 @@ public sealed partial class JsonlMarketDataStore
                 // Include event timestamps near the edges for local dates and daily session labels.
                 if (evt.Timestamp < from || evt.Timestamp >= toExclusive)
                     continue;
+                if (nonDaily is { } granularity && evt.Payload is HistoricalBar)
+                {
+                    Interlocked.Increment(ref _nonDailyBarsExcluded);
+                    if (!warned)
+                        Log.Warning("Left {Granularity} bars in {File} out of the alignment: they are not daily bars", granularity, file);
+                    warned = true;
+                    continue;
+                }
                 if (streamingResolution is { } resolution && evt.Source == Contracts.Domain.MarketDataSources.Polygon &&
                     AggregateRevision.IsStreaming(evt) && evt.Payload is AggregateBarPayload { Feed: not null } aggregate &&
                     aggregate.Timeframe != resolution)

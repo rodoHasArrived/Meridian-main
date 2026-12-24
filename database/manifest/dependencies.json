@@ -18382,12 +18382,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionResultDto"
     },
     {
@@ -40469,12 +40463,6 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:security-master-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
     },
     {
       "kind": "contract-set-member",
@@ -109066,12 +109054,6 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
     },
     {
       "classification": "dto",

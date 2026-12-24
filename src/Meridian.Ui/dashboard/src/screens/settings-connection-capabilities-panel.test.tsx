@@ -94,6 +94,18 @@ describe("connection capabilities panel", () => {
     expect(row).toHaveTextContent("cannot use a connection that has an owner");
   });
 
+  it("reports bank sync and bank transfers separately", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "BankSync", state: "NotConfirmed", reason: "The host's bank sync settings authorize this connection.", environment: "sandbox" },
+      { path: "BankTransfer", state: "ConfiguredNotServed", reason: "Bank transfers cannot use a connection that has an owner." }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Plaid" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Where this host uses Broker A" });
+    expect(within(table).getByRole("row", { name: /Bank linking and sync/ })).toHaveTextContent("Not confirmed");
+    expect(within(table).getByRole("row", { name: /^Bank transfers/ })).toHaveTextContent("Not in use");
+  });
+
   it("says so when the host does not report the running adapters", async () => {
     const load = vi.fn().mockResolvedValue([report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);

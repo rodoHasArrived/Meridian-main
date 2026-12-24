@@ -243,6 +243,10 @@ internal static class BackfillPreviewPlanner
         if (granularity.IsIntraday())
             return fileName.Contains(granularity.ToStorageFilePrefix(), StringComparison.OrdinalIgnoreCase);
 
+        // Scheduled backfills name weekly and monthly files; they are not daily coverage.
+        if (Meridian.Storage.Backfill.BackfillBarFiles.DeclaredGranularity(fileName) is { } declared)
+            return declared == granularity;
+
         if (fileName.Contains(DataGranularity.Daily.ToStorageFilePrefix(), StringComparison.OrdinalIgnoreCase))
             return true;
 

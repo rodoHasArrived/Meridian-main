@@ -255,8 +255,8 @@ public sealed record ProviderConnectionCapabilityReportDto(
 /// an observation of the running host; it grants nothing and does not say that an order would pass.
 /// </summary>
 /// <param name="Path">
-/// <c>MarketData</c>, <c>AccountSync</c>, <c>OrderRouting</c>, <c>AccountingImport</c> or
-/// <c>StatementDownload</c>.
+/// <c>MarketData</c>, <c>AccountSync</c>, <c>OrderRouting</c>, <c>AccountingImport</c>,
+/// <c>StatementDownload</c>, <c>BankSync</c> or <c>BankTransfer</c>.
 /// </param>
 /// <param name="State">
 /// <c>Serving</c> (the running adapter is known to act for this connection),

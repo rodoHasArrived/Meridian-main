@@ -30,8 +30,9 @@ internal static class StoredBars
         File.Delete(path);
     }
 
-    /// <summary>Stores one bar as a deployment-scheduled backfill does: a bare bar replay rejects.</summary>
-    internal static Task WriteScheduledBackfillAsync(string dataRoot, string symbol) =>
+    /// <summary>Stores one bar as a deployment-scheduled backfill does.</summary>
+    internal static Task WriteScheduledBackfillAsync(
+        string dataRoot, string symbol, DataGranularity granularity = DataGranularity.Daily) =>
         new JsonlBackfillBarWriter(dataRoot).WriteAsync(
-            DataGranularity.Daily, [new HistoricalBar(symbol, First, 100m, 101m, 99m, 100m, 1_000_000, "stooq", 1)], "stooq");
+            granularity, [new HistoricalBar(symbol, First, 100m, 101m, 99m, 100m, 1_000_000, "stooq", 1)], "stooq");
 }

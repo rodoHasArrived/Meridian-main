@@ -32,6 +32,7 @@
     <!-- Configurable matching rules — depends on ReconciliationTypes.fs -->
     <Compile Include="ReconciliationRules.fs" />
     <Compile Include="ReconciliationCaseWorkflow.fs" />
+    <Compile Include="WorkflowTransitions.fs" />
     <Compile Include="LedgerReadModels.fs" />
     <Compile Include="PeriodManagement.fs" />
     <Compile Include="LotReliefOrdering.fs" />
