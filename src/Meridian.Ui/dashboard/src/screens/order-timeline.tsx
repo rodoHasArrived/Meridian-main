@@ -108,20 +108,20 @@ function FillBookings({ booking, orderId }: { booking: OrderBooking; orderId: st
  * submission, broker acknowledgement, fills and booking. When the broker outcome is not
  * established, the outcome reads "Outcome unknown at broker" and is never shown as finished.
  */
-export function OrderTimelinePanel({ accountId, orderId }: { accountId: string; orderId: string }) {
+export function OrderTimelinePanel({ accountId, orderId, attemptId }: { accountId: string; orderId: string; attemptId?: string }) {
   const [read, setRead] = useState<{ key: string; timeline?: OrderTimeline; error?: string } | null>(null);
   const [revision, setRevision] = useState(0);
-  const key = `${accountId}:${orderId}`;
+  const key = `${accountId}:${orderId}:${attemptId ?? ""}`;
   useEffect(() => {
     const controller = new AbortController();
     let current = true;
-    getOrderTimeline(accountId, orderId, { signal: controller.signal }).then((timeline) => {
+    getOrderTimeline(accountId, orderId, { signal: controller.signal }, attemptId).then((timeline) => {
       if (current) setRead({ key, timeline });
     }).catch((error: unknown) => {
       if (current) setRead({ key, error: error instanceof Error ? error.message : "Order timeline unavailable." });
     });
     return () => { current = false; controller.abort(); };
-  }, [accountId, orderId, key, revision]);
+  }, [accountId, orderId, attemptId, key, revision]);
   const scoped = read?.key === key ? read : null;
   const timeline = scoped?.timeline;
   const unknown = timeline?.outcome === "OutcomeUnknown";

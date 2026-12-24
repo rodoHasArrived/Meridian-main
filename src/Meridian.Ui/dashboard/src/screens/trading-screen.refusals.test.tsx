@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api-errors";
 import { ExecutionAuditTrailPanel } from "@/screens/trading-screen.audit-trail";
 import { summarizeRefusals } from "@/screens/trading-screen.audit-refusals";
 import { readRiskRefusal } from "@/screens/trading-screen.order-refusal";
-import { RefusedOrdersPanel } from "@/screens/trading-screen.refused-orders";
+import { describeRefusal, RefusedOrdersPanel, refusedOrderNote } from "@/screens/trading-screen.refused-orders";
 import type { JournalOrder } from "@/lib/api/execution-workflows.api";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
 
@@ -37,9 +37,20 @@ beforeEach(() => { vi.resetAllMocks(); });
 describe("refusals by rule", () => {
   it("counts orders, not entries, and states exactly what the counts cover", () => {
     expect(summarizeRefusals(result(refusals, 40))).toEqual({
-      counts: [{ rule: "OrderNotional", label: "Order notional", orders: 2 }, { rule: "GrossExposure", label: "Gross exposure", orders: 1 }],
-      orders: 2, withoutRule: 1, from: "2026-12-24T11:00:00Z", to: "2026-12-24T14:00:00Z", partial: true
+      counts: [{ rule: "OrderNotional", label: "Order notional", orders: 2, changes: 0 }, { rule: "GrossExposure", label: "Gross exposure", orders: 1, changes: 0 }],
+      orders: 2, changes: 0, withoutRule: 1, from: "2026-12-24T11:00:00Z", to: "2026-12-24T14:00:00Z", partial: true
     });
+  });
+
+  it("counts a refused change apart from refused orders, and a parked order as neither", () => {
+    const summary = summarizeRefusals(result([
+      ...refusals,
+      entry("o-5", "2026-12-24T14:30:00Z", ["FatFinger"], { action: "OrderModifyRejected" }),
+      entry("o-6", "2026-12-24T14:40:00Z", ["OrderNotional"], { action: "OrderParkedForApproval", outcome: "Parked" })
+    ]));
+    expect(summary.counts).toContainEqual({ rule: "FatFinger", label: "Fat finger", orders: 0, changes: 1 });
+    expect(summary.counts[0]).toMatchObject({ rule: "OrderNotional", orders: 2 });
+    expect(summary).toMatchObject({ orders: 2, changes: 1, withoutRule: 1 });
   });
 
   it("filters the audit trail by outcome on the server and by rule in the entries loaded", async () => {
@@ -62,32 +73,49 @@ describe("refusals by rule", () => {
 });
 
 describe("refused orders list", () => {
-  const order = (orderId: string, events: JournalOrder["events"]): JournalOrder => ({
-    orderId, scope: "s", accountId: "acct", symbol: "SPY", side: "Buy", status: "Rejected", quantity: 100, filledQuantity: 0,
+  const order = (orderId: string, events: JournalOrder["events"], attemptId?: string): JournalOrder => ({
+    orderId, attemptId, scope: "s", accountId: "acct", symbol: "SPY", side: "Buy", status: "Rejected", quantity: 100, filledQuantity: 0,
     createdAt: "2026-12-24T14:00:00Z", updatedAt: "2026-12-24T14:00:00Z", events
   });
   const local = order("o-1", [{ eventId: "e", kind: "Rejected", recordedAt: "2026-12-24T14:00:00Z", detail: "Order notional exceeds the limit." }]);
-  const broker = order("o-2", [{ eventId: "e", kind: "Rejected", recordedAt: "2026-12-24T14:00:00Z", report: { filledQuantity: 0, timestamp: "2026-12-24T14:00:00Z" } }]);
+  const broker = order("o-2", [{ eventId: "e", kind: "Rejected", recordedAt: "2026-12-24T14:00:00Z", report: { filledQuantity: 0, rejectReason: "Insufficient buying power.", timestamp: "2026-12-24T14:00:00Z" } }]);
 
   it("opens a refused order, and separates Meridian's refusals from the broker's", async () => {
     api.getJournal.mockResolvedValue([local, broker]);
     const onSelect = vi.fn();
     const user = userEvent.setup();
-    render(<RefusedOrdersPanel accountId="acct" selectedOrderId={null} onSelect={onSelect} detailPanelId="detail" />);
+    render(<RefusedOrdersPanel accountId="acct" selected={null} onSelect={onSelect} detailPanelId="detail" />);
     const region = screen.getByRole("region", { name: "Refused orders" });
     expect(await within(region).findByText(/2 refused in the last 7 days/)).toBeInTheDocument();
     expect(api.getJournal).toHaveBeenCalledWith("acct", { status: "Rejected", from: expect.any(String) }, expect.anything());
 
     await user.selectOptions(within(region).getByLabelText("Refused by filter"), "Broker");
     expect(within(region).queryByText("o-1")).not.toBeInTheDocument();
-    expect(within(region).getByText("No reason recorded")).toBeInTheDocument();
+    expect(within(region).getByText("Insufficient buying power.")).toBeInTheDocument();
     await user.click(within(region).getByRole("row", { name: "Open refused order o-2, SPY" }));
-    expect(onSelect).toHaveBeenCalledWith("o-2");
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ order: broker, by: "Broker" }));
+  });
+
+  it("hands over the attempt that was refused, not only the order ID it shares with a working order", async () => {
+    const duplicate = order("o-1", [{ eventId: "d", kind: "DuplicateSubmission", recordedAt: "2026-12-24T14:05:00Z", detail: "Duplicate client order id." }], "copy");
+    api.getJournal.mockResolvedValue([duplicate, { ...local, attemptId: "first" }]);
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    render(<RefusedOrdersPanel accountId="acct" selected={describeRefusal(duplicate)} onSelect={onSelect} detailPanelId="detail" />);
+    await user.click((await screen.findAllByRole("row", { name: "Open refused order o-1, SPY" }))[0]!);
+    const chosen = onSelect.mock.calls[0]![0];
+    expect(chosen).toMatchObject({ order: { attemptId: "copy" }, by: "Meridian", reason: "Duplicate client order id." });
+    expect(refusedOrderNote(chosen)).toContain("is separate and may still be working");
+    expect(screen.getAllByRole("row", { selected: true })).toHaveLength(1);
+  });
+
+  it("says so when no reason was kept", () => {
+    expect(describeRefusal(order("o-3", [{ eventId: "e", kind: "Rejected", recordedAt: "2026-12-24T14:00:00Z" }])).reason).toBe("No reason recorded");
   });
 
   it("does not present a failed read as no refusals", async () => {
     api.getJournal.mockRejectedValue(new Error("down"));
-    render(<RefusedOrdersPanel accountId="acct" selectedOrderId={null} onSelect={vi.fn()} detailPanelId="detail" />);
+    render(<RefusedOrdersPanel accountId="acct" selected={null} onSelect={vi.fn()} detailPanelId="detail" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Refused orders unavailable: down");
     expect(screen.queryByText(/0 refused/)).not.toBeInTheDocument();
   });

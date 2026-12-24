@@ -35,7 +35,7 @@ export interface ServerOrderPreview {
 }
 export interface JournalEvent {
   eventId: string; kind: string; recordedAt: string; detail?: string;
-  report?: { gatewayOrderId?: string; replacesOrderId?: string; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
+  report?: { gatewayOrderId?: string; replacesOrderId?: string; rejectReason?: string | null; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
   activityFill?: { fillId: string; quantity: number; price: number; commission?: number; filledAt: string };
 }
 export interface JournalOrder {
@@ -174,9 +174,10 @@ export function getJournal(accountId: string, filters: { symbol?: string; strate
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
   return apiGetJson<JournalOrder[]>(`/api/execution/journal/orders?${query}`, { ...options, allowDevelopmentFallback: false });
 }
-/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". */
-export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}) {
+/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". An ID can be used more than once: name the attempt to read that one. */
+export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
   const query = new URLSearchParams({ accountId });
+  if (attemptId) query.set("attemptId", attemptId);
   return apiGetJson<OrderTimeline>(
     `${UI_API_ROUTES.ExecutionJournalOrderTimeline.replace("{orderId}", encodeURIComponent(orderId))}?${query}`,
     { ...options, allowDevelopmentFallback: false });

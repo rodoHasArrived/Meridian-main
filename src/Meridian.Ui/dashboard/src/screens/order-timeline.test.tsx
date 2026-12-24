@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithRouter as render } from "@/test/render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OrderTimelinePanel } from "@/screens/order-timeline";
@@ -39,7 +39,16 @@ describe("OrderTimelinePanel", () => {
     expect(within(stages).getAllByRole("listitem")).toHaveLength(7);
     expect(within(stages).getByText("Outcome unknown")).toBeInTheDocument();
     expect(screen.queryByText("Filled")).not.toBeInTheDocument();
-    expect(api.getOrderTimeline).toHaveBeenCalledWith("acct-1", "ord-1", expect.anything());
+    expect(api.getOrderTimeline).toHaveBeenCalledWith("acct-1", "ord-1", expect.anything(), undefined);
+  });
+
+  it("reads the attempt it was asked for, and reads again when only the attempt changes", async () => {
+    api.getOrderTimeline.mockResolvedValue(timeline());
+    const view = render(<OrderTimelinePanel accountId="acct-1" orderId="ord-1" attemptId="copy" />);
+    await screen.findByRole("list", { name: "Stages for ord-1" });
+    expect(api.getOrderTimeline).toHaveBeenLastCalledWith("acct-1", "ord-1", expect.anything(), "copy");
+    view.rerender(<OrderTimelinePanel accountId="acct-1" orderId="ord-1" attemptId="first" />);
+    await waitFor(() => expect(api.getOrderTimeline).toHaveBeenLastCalledWith("acct-1", "ord-1", expect.anything(), "first"));
   });
 
   it("lists what is still open, such as an unconfirmed cancellation", async () => {

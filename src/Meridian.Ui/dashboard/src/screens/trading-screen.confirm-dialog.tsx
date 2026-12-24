@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { pluralizeCount } from "@/lib/format";
 import type { KillSwitchSweepFailure } from "@/types";
 import { StrategyInterventionPreviewPanel } from "./trading-screen.intervention-preview.view";
-import { ActionReasonForm } from "./trading-screen.action-reason";
+import { ActionReasonForm, takesReason } from "./trading-screen.action-reason";
 import type { TradingConfirmViewModel } from "./trading-screen.view-model";
 
 function RemainingOrders({ orders }: { orders: KillSwitchSweepFailure[] }) {
@@ -146,9 +146,9 @@ export function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
           </div>
         )}
 
-        {vm.isCompleted && vm.state.result && vm.state.result.status !== "Failed"
+        {vm.isCompleted && vm.state.result && takesReason(vm.state.result.status)
           && (vm.state.action?.kind === "open-circuit-breaker" || vm.state.action?.kind === "close-position") ? (
-          <ActionReasonForm key={vm.state.result.actionId} actionId={vm.state.result.actionId} />
+          <ActionReasonForm key={vm.state.result.actionId} actionId={vm.state.result.actionId} status={vm.state.result.status} />
         ) : null}
         {vm.isCompleted && (
           <div className="panel-action-zone pt-2">

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ActionReasonForm } from "@/screens/trading-screen.action-reason";
+import { ActionReasonForm, takesReason } from "@/screens/trading-screen.action-reason";
 import { BrokerNotes } from "@/screens/trading-screen.broker-notes";
 import type { TradingBrokerageOrderAwaitingEvidence } from "@/types";
 
@@ -21,7 +21,7 @@ describe("reason after an action", () => {
   it("is optional, and saves against the action already taken", async () => {
     api.recordActionReason.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<ActionReasonForm actionId="act-1" />);
+    render(<ActionReasonForm actionId="act-1" status="Completed" />);
     expect(screen.getByRole("button", { name: "Save reason" })).toBeDisabled();
     await user.type(screen.getByLabelText("Why did you do this? (optional)"), "  Bad prices. ");
     await user.click(screen.getByRole("button", { name: "Save reason" }));
@@ -32,11 +32,27 @@ describe("reason after an action", () => {
   it("keeps the text and says the action stands when saving fails", async () => {
     api.recordActionReason.mockRejectedValue(new Error("offline"));
     const user = userEvent.setup();
-    render(<ActionReasonForm actionId="act-1" />);
+    render(<ActionReasonForm actionId="act-1" status="Completed" />);
     await user.type(screen.getByLabelText("Why did you do this? (optional)"), "Bad prices.");
     await user.click(screen.getByRole("button", { name: "Save reason" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The action itself is not affected.");
     expect(screen.getByLabelText("Why did you do this? (optional)")).toHaveValue("Bad prices.");
+  });
+});
+
+describe("what the reason form claims", () => {
+  it.each([
+    ["Completed", "The action is already done."],
+    ["PendingApproval", "waiting for approval and nothing has been sent"],
+    ["Unknown", "does not change the action or its result"]
+  ] as const)("for %s", (status, text) => {
+    render(<ActionReasonForm actionId="act-1" status={status} />);
+    expect(screen.getByText(new RegExp(text))).toBeInTheDocument();
+    if (status !== "Completed") expect(screen.queryByText(/already done/)).not.toBeInTheDocument();
+  });
+
+  it("is not asked when nothing was done", () => {
+    expect([takesReason("Rejected"), takesReason("Failed"), takesReason("PendingApproval")]).toEqual([false, false, true]);
   });
 });
 

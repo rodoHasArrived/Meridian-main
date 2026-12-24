@@ -437,7 +437,7 @@ export interface ResolveReconciliationBreakRequest {
 
 export interface TradingActionResult {
   actionId: string;
-  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed" | "Unknown";
+  status: "Accepted" | "Completed" | "Partial" | "PendingApproval" | "Rejected" | "Failed" | "Unknown";
   message: string;
   occurredAt: string;
   auditId?: string | null;

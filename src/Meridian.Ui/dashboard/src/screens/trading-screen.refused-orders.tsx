@@ -11,18 +11,27 @@ const WINDOW_DAYS = 7;
 const READ_LIMIT = 100;
 
 type RefusedBy = "Meridian" | "Broker";
-interface RefusedOrder { order: JournalOrder; by: RefusedBy; reason: string }
+export interface RefusedOrder { order: JournalOrder; by: RefusedBy; reason: string; duplicate: boolean }
+
+const rowId = (order: JournalOrder) => `${order.orderId}:${order.attemptId ?? ""}`;
 
 /** A broker report on the order means it reached the broker; without one Meridian's own checks stopped it. */
 export function describeRefusal(order: JournalOrder): RefusedOrder {
   const by: RefusedBy = order.events.some((event) => event.report) ? "Broker" : "Meridian";
-  const reason = order.events.filter((event) => event.kind === "Rejected" && event.detail).at(-1)?.detail;
-  return { order, by, reason: reason ?? "No reason recorded" };
+  const refusals = order.events.filter((event) => event.kind === "Rejected" || event.kind === "DuplicateSubmission");
+  const reason = refusals.map((event) => event.report?.rejectReason || event.detail).filter(Boolean).at(-1);
+  return { order, by, reason: reason ?? "No reason recorded", duplicate: order.events.some((event) => event.kind === "DuplicateSubmission") };
+}
+
+/** What the detail pane says about the selected refusal. It speaks for this attempt only: an order ID can be used again. */
+export function refusedOrderNote({ order, by, duplicate }: RefusedOrder): string {
+  if (duplicate) return `Refused copy of order ${order.orderId}. The original order with this ID is separate and may still be working. The timeline below is for the refused copy; the journey also shows the original.`;
+  return `Refused order ${order.orderId}. ${by === "Broker" ? "The broker refused it." : "This attempt was never sent to the broker."} If the ID was used again, the journey below also shows that order.`;
 }
 
 /** Orders that were refused recently. They never join the open orders or fills, so they are opened from here. */
-export function RefusedOrdersPanel({ accountId, selectedOrderId, onSelect, detailPanelId }: {
-  accountId: string; selectedOrderId: string | null; onSelect: (orderId: string) => void; detailPanelId: string;
+export function RefusedOrdersPanel({ accountId, selected, onSelect, detailPanelId }: {
+  accountId: string; selected: RefusedOrder | null; onSelect: (refused: RefusedOrder) => void; detailPanelId: string;
 }) {
   const [read, setRead] = useState<{ accountId: string; from: string; orders?: JournalOrder[]; error?: string } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -72,11 +81,11 @@ export function RefusedOrdersPanel({ accountId, selectedOrderId, onSelect, detai
           sourceDescription={`Refused orders kept in the execution journal for this account in the last ${WINDOW_DAYS} days, newest first, at most ${READ_LIMIT}.`}
           completePopulation={!capped && !by} getSearchText={(row) => `${row.order.orderId} ${row.order.symbol} ${row.order.side} ${row.reason}`}
           ariaLabel="Refused orders" emptyText={by ? "No refusals match this filter." : `No refused orders are kept from the last ${WINDOW_DAYS} days.`}
-          rows={rows} getRowId={(row) => `${row.order.orderId}:${row.order.attemptId ?? ""}`}
+          rows={rows} getRowId={(row) => rowId(row.order)}
           getRowSelectAriaLabel={(row) => `Open refused order ${row.order.orderId}, ${row.order.symbol}`}
           getRowAriaControls={() => detailPanelId}
-          selectedRowId={rows.filter((row) => row.order.orderId === selectedOrderId).map((row) => `${row.order.orderId}:${row.order.attemptId ?? ""}`)[0] ?? null}
-          onRowSelect={(row) => onSelect(row.order.orderId)}
+          selectedRowId={selected ? rowId(selected.order) : null}
+          onRowSelect={onSelect}
           columns={[
             { id: "when", label: "Refused", className: "whitespace-nowrap", render: (row) => <TimeText value={row.order.updatedAt} precision="second" />, exportValue: (row) => row.order.updatedAt },
             { id: "order", label: "Order", className: "font-mono", render: (row) => row.order.orderId, exportValue: (row) => row.order.orderId },
