@@ -317,6 +317,20 @@ A Fixed or InflationLinked bond must state `couponRate`, `0` included, or the wr
 rate stay readable and calculate as 0; the stored document keeps the rate null through later writes that
 do not replace the terms, so `MA002` still reports it. `VC004` lists stored 0% coupons for review.
 
+## Who may create a security
+
+The governance profile decides, and the rule is the same for people, the desktop and every automated ingest.
+
+- `Standard`: a new security is created directly by whoever or whatever adds it.
+- `Institutional`: a new security needs two people. It starts as a creation draft in the first person's
+  name. A different person approves it, and it exists only once it is published. An automated ingest names
+  the validated person or workload that ran it, and that name cannot approve the draft.
+
+The rule covers the browser, the API, the desktop create and import, and the EDGAR, Polygon, Nasdaq
+Trader, CSV and JSON ingests. A host that cannot stage a draft refuses with `GovernedCreationRequired` and
+creates nothing. The Security Master service refuses a direct create itself, so a caller cannot skip the
+rule. A staged draft is never counted or shown as a created security.
+
 ## Who recorded a cash-flow source
 
 `PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
