@@ -245,6 +245,12 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         if (!_instruments.Any(instrument => instrument.PendingBarDate == date))
             return; // weekend, holiday, or a day outside every instrument's data
 
+        if (ctx.IsWarmingUp)
+        {
+            WarmUpDay(date);
+            return;
+        }
+
         BeginDay(date, ctx);
         CloseFinishedTrades(date);
         CancelExpiredEntryOrders(ctx);
@@ -291,6 +297,19 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     // ------------------------------------------------------------------ //
     //  Daily state                                                         //
     // ------------------------------------------------------------------ //
+
+    /// <summary>
+    /// A warm-up day before the backtest window (backtesting-010) only advances the rolling
+    /// series. Nothing is decided, journaled or counted towards coverage, so the window's results
+    /// and data-quality figures describe the window alone.
+    /// </summary>
+    private void WarmUpDay(DateOnly date)
+    {
+        _context.Date = date;
+        foreach (var instrument in _instruments)
+            instrument.CloseDay(instrument.PendingBarDate == date);
+        EvaluateSeries();
+    }
 
     private void BeginDay(DateOnly date, IBacktestContext ctx)
     {
