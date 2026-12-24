@@ -29,29 +29,7 @@ public static class BrokerFinancingCapacity
         if (staleAfter <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(staleAfter), "The staleness limit must be positive.");
 
-        // One broker account linked to two fund accounts is one debt. The most recent report that
-        // can enter a total stands for it; the others stay visible and are left out of the totals.
-        // A link that states no environment cannot prove it is a different account from another
-        // link to the same number, so it is taken as the same one.
-        var represented = new Dictionary<Guid, bool>();
-        foreach (var sameNumber in states.GroupBy(static state => (Provider: NormalizeProvider(state.ProviderId), state.ExternalAccountId)))
-        {
-            var rows = sameNumber.ToArray();
-            var sets = rows.Any(static state => NormalizeEnvironment(state.Environment) == UnknownEnvironment)
-                ? [rows]
-                : rows.GroupBy(static state => NormalizeEnvironment(state.Environment), StringComparer.Ordinal)
-                    .Select(static group => group.ToArray());
-            foreach (var set in sets)
-            {
-                var representative = set
-                    .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
-                    .ThenByDescending(static state => state.ReportedAt)
-                    .ThenBy(static state => state.FundAccountId)
-                    .First();
-                foreach (var state in set)
-                    represented[state.FundAccountId] = ReferenceEquals(state, representative);
-            }
-        }
+        var represented = ChooseRepresentatives(states);
 
         var accounts = states
             .Select(state => BuildAccount(state, generatedAt, staleAfter, represented[state.FundAccountId]))
@@ -88,6 +66,39 @@ public static class BrokerFinancingCapacity
 
         return new BrokerFinancingCapacityDto(
             generatedAt, Minutes(staleAfter), currencies, accounts, notReported, notes);
+    }
+
+    /// <summary>
+    /// For each fund account, whether its row stands for the broker account it is linked to. Exactly
+    /// one of several links to the same broker account does.
+    /// </summary>
+    internal static IReadOnlyDictionary<Guid, bool> ChooseRepresentatives(IEnumerable<BrokerReportedAccountStateDto> states)
+    {
+        // One broker account linked to two fund accounts is one debt. The most recent report that
+        // can enter a total stands for it; the others stay visible and are left out of the totals.
+        // A link that states no environment cannot prove it is a different account from another
+        // link to the same number, so it is taken as the same one.
+        var represented = new Dictionary<Guid, bool>();
+        foreach (var sameNumber in states.GroupBy(static state => (Provider: NormalizeProvider(state.ProviderId), state.ExternalAccountId)))
+        {
+            var rows = sameNumber.ToArray();
+            var sets = rows.Any(static state => NormalizeEnvironment(state.Environment) == UnknownEnvironment)
+                ? [rows]
+                : rows.GroupBy(static state => NormalizeEnvironment(state.Environment), StringComparer.Ordinal)
+                    .Select(static group => group.ToArray());
+            foreach (var set in sets)
+            {
+                var representative = set
+                    .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
+                    .ThenByDescending(static state => state.ReportedAt)
+                    .ThenBy(static state => state.FundAccountId)
+                    .First();
+                foreach (var state in set)
+                    represented[state.FundAccountId] = ReferenceEquals(state, representative);
+            }
+        }
+
+        return represented;
     }
 
     /// <summary>

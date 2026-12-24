@@ -79,6 +79,7 @@ public sealed partial class FundOperationsWorkspaceReadService
     private FundReportingSummaryDto BuildReportingSummary(
         string fundProfileId,
         IReadOnlyList<FundAccountSummary> accounts,
+        IReadOnlyList<FundAccountSummary> countedAccounts,
         FundLedgerSummary ledger,
         FundLedgerReconciliationSnapshot ledgerReconciliationSnapshot,
         CashFinancingSummary cashFinancing,
@@ -131,7 +132,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var runScope = ReportingCurrencyScope.Split(
             runSources, cashFinancing.Currency, static source => source.Portfolio.LedgerCurrency);
         runSources = runScope.IncludedOrUndeclared;
-        var portfolioCuts = BuildPortfolioReportingCuts(accounts, cashFinancing, nav, runSources, asOf,
+        var portfolioCuts = BuildPortfolioReportingCuts(countedAccounts, cashFinancing, nav, runSources, asOf,
             runScope.DescribeExcluded("Run equity", static source => source.Portfolio.TotalEquity));
         var livePortfolioViews = BuildPortfolioReportingLiveViews(accounts.Count, portfolioCuts, runSources, asOf);
         var pnlSlices = BuildPortfolioReportingPnlSlices(runSources, cashFinancing.Currency, asOf);
@@ -206,7 +207,12 @@ public sealed partial class FundOperationsWorkspaceReadService
                     .First(),
                 EqualityComparer<Guid>.Default);
 
-        foreach (var projection in allAccountProjections)
+        // The rows below add account balances, so a broker account linked twice counts once and test
+        // money stays out of real money, as in the treasury totals.
+        var accountScope = await TreasuryAccountScope.ResolveAsync(
+            allAccountProjections.Select(static projection => projection.Summary).ToArray(), _brokerageSync, ct).ConfigureAwait(false);
+        var countedAccounts = accountScope.Counted.Select(static account => account.AccountId).ToHashSet();
+        foreach (var projection in allAccountProjections.Where(projection => countedAccounts.Contains(projection.Summary.AccountId)))
         {
             ct.ThrowIfCancellationRequested();
             var account = projection.Summary;
@@ -292,7 +298,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 currency,
                 sources,
                 asOf,
-                ["company", "cross-fund", "consolidated"])
+                ["company", "cross-fund", "consolidated"],
+                accountScope.Notes)
         };
 
         rows.AddRange(sources
@@ -359,14 +366,25 @@ public sealed partial class FundOperationsWorkspaceReadService
         string currency,
         IReadOnlyList<CrossFundReportingSource> allSources,
         DateTimeOffset asOf,
-        IReadOnlyList<string> tags)
+        IReadOnlyList<string> tags,
+        IReadOnlyList<string>? accountNotes = null)
     {
         var currencyScope = ReportingCurrencyScope.Split(allSources, currency, static source => source.Currency);
         var sources = currencyScope.Included;
         var unobserved = allSources.Count(static source => source.LacksBalanceObservation);
         var unvalued = allSources.Count(static source => source.LacksSecuritiesValue);
         var assumed = sources.Count(static source => source.AssumesReportingCurrency);
+        // A run's cash and equity are the strategy's own figures, often for money an account already
+        // reports, so the two are given side by side and never added.
+        var accounts = sources.Where(static source => source.AccountCount > 0).ToArray();
+        var runs = sources.Where(static source => source.RunCount > 0).ToArray();
         var coverageNote = ReportingCurrencyScope.JoinNotes(
+            [.. accountNotes ?? [],
+            runs.Length == 0
+                ? null
+                : accounts.Length == 0
+                    ? "No fund account contributes; the account figures are unavailable, not zero."
+                    : "Balances and exposure cover fund accounts; strategy runs are reported separately and not added.",
             currencyScope.DescribeExcluded("Shadow NAV", static source => source.ShadowNav),
             currencyScope.Undeclared.Count == 0
                 ? null
@@ -379,7 +397,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 : $"{unobserved} account(s) have no balance observation; their value is unknown and is not included.",
             unvalued == 0
                 ? null
-                : $"{unvalued} account(s) reported cash without a securities value; NAV and exposure cover their cash only.");
+                : $"{unvalued} account(s) reported cash without a securities value; NAV and exposure cover their cash only."]);
         var fundCount = sources.Select(static source => source.FundKey).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var entityCount = sources
             .Where(static source => !string.IsNullOrWhiteSpace(source.EntityKey))
@@ -389,9 +407,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         var accountCount = sources.Sum(static source => source.AccountCount);
         var runCount = sources.Sum(static source => source.RunCount);
         var sourceCount = accountCount + runCount;
-        var grossExposure = sources.Sum(static source => source.GrossExposure);
-        var netExposure = sources.Sum(static source => source.NetExposure);
-        var shadowNav = sources.Sum(static source => source.ShadowNav);
+        var grossExposure = accounts.Sum(static source => source.GrossExposure);
+        var netExposure = accounts.Sum(static source => source.NetExposure);
+        var shadowNav = accounts.Sum(static source => source.ShadowNav);
         var shadowNavVariance = shadowNav - netExposure;
         var isReady = sourceCount > 0;
 
@@ -407,10 +425,10 @@ public sealed partial class FundOperationsWorkspaceReadService
             RunCount: runCount,
             GrossExposure: grossExposure,
             NetExposure: netExposure,
-            LongMarketValue: sources.Sum(static source => source.LongMarketValue),
-            ShortMarketValue: sources.Sum(static source => source.ShortMarketValue),
-            TotalCash: sources.Sum(static source => source.TotalCash),
-            PendingSettlement: sources.Sum(static source => source.PendingSettlement),
+            LongMarketValue: accounts.Sum(static source => source.LongMarketValue),
+            ShortMarketValue: accounts.Sum(static source => source.ShortMarketValue),
+            TotalCash: accounts.Sum(static source => source.TotalCash),
+            PendingSettlement: accounts.Sum(static source => source.PendingSettlement),
             TotalPnl: sources.Sum(static source => source.TotalPnl),
             ShadowNav: shadowNav,
             ShadowNavVariance: shadowNavVariance,
@@ -425,7 +443,18 @@ public sealed partial class FundOperationsWorkspaceReadService
                         : "No active fund accounts or fund-scoped runs are available for cross-fund consolidation.",
                 coverageNote)!,
             Tags: tags,
-            VersionStamp: BuildCrossFundConsolidationVersionStamp(asOf, fundCount, entityCount, sourceCount));
+            VersionStamp: BuildCrossFundConsolidationVersionStamp(asOf, fundCount, entityCount, sourceCount),
+            StrategyRuns: runs.Length == 0
+                ? null
+                : new CrossFundStrategyRunTotalsDto(
+                    runCount,
+                    runs.Sum(static source => source.TotalCash),
+                    runs.Sum(static source => source.GrossExposure),
+                    runs.Sum(static source => source.NetExposure),
+                    runs.Sum(static source => source.LongMarketValue),
+                    runs.Sum(static source => source.ShortMarketValue),
+                    runs.Sum(static source => source.TotalPnl),
+                    runs.Sum(static source => source.ShadowNav)));
     }
 
     private static string ResolveCrossFundAccountKey(
