@@ -384,13 +384,15 @@ public sealed class FundAccountEndpointAuthorizationTests
             var now = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
             var synced = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-SYNCED") with { AccountType = AccountTypeDto.Brokerage };
             var unreported = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-UNREPORTED") with { AccountType = AccountTypeDto.Brokerage };
+            var registry = TreasuryRegistry();
+            registry.IsAccessibleAsync(TreasuryFund.ToString("D"), "tenant-test", "company-test", Arg.Any<CancellationToken>()).Returns(true);
             await using var app = await CreateAppAsync([synced, unreported],
                 [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, synced.AccountId), (AccessScopeKindDto.Account, unreported.AccountId)],
                 UserPermission.ManageDirectLending | UserPermission.ViewTrades,
                 includeTenantScope: true,
                 configureServices: services =>
                 {
-                    services.AddSingleton(TreasuryRegistry());
+                    services.AddSingleton(registry);
                     services.AddSingleton<TimeProvider>(new FixedClock(now));
                     services.AddSingleton(new Meridian.FinancialOperations.Banking.ExternalLiabilityService(
                         new Meridian.Storage.FundAccounts.FilePrivateCapitalRecordStore(root), new FixedClock(now)));

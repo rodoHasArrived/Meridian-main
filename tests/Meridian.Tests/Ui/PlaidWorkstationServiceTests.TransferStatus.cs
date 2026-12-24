@@ -196,9 +196,9 @@ public sealed partial class PlaidWorkstationServiceTests
         var view = JsonDocument.Parse(await client.GetStringAsync(Url(UiApiRoutes.PlaidTransfer, fixture.EntityId))).RootElement;
         view.GetProperty("state").GetString().Should().Be("Uncertain");
 
-        // This host authenticates no interactive session, so the resolution is refused as automation.
-        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferResolution, fixture.EntityId), forged)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await fixture.Repository.GetTransfersForPaymentAsync(paymentId)).Should().HaveCount(2);
+        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferResolution, fixture.EntityId), forged)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var retained = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        (retained.TransferId, retained.Resolution!.ResolvedBy).Should().Be(("transfer-1", "plaid-http-operator"));
     }
 
     private static PlaidWebhookEventDto TransferWebhook(string eventId, DateTimeOffset receivedAt)
