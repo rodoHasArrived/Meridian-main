@@ -165,7 +165,8 @@ public sealed class StrategyBuilderBacktestService(
 
         var missing = strategy.Symbols.Where(symbol => !result.Universe.Contains(symbol)).ToArray();
         var coverage = result.EngineMetadata?.InputCoverage;
-        var read = (coverage?.SourceMix ?? []).Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var windowSources = WindowSources(coverage);
+        var read = windowSources.Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (missing.Length == 0 && request.BarSources is not null)
         {
             // The universe is found from what is stored, not from what the restriction let through,
@@ -193,7 +194,7 @@ public sealed class StrategyBuilderBacktestService(
                 "Backfill them or import them with --import-bars-csv.");
         }
 
-        if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
+        if (ShareCountChangeError(request.Definition, strategy.Symbols, result) is { } shareCountError)
             return Refused(validation, shareCountError);
 
         var economicEvidence = StrategyBuilderEconomicEvidence.Capture(request.Definition, retainedEconomicInputs, strategy.Journal);
@@ -227,7 +228,7 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
-        var repeated = RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)).ToArray();
+        var repeated = RepeatedSessionWarnings(DescribeSources(windowSources), SessionsWithBars(request.Definition, strategy)).ToArray();
         warnings.AddRange(repeated);
         if (request.BarSources is not null)
             warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
@@ -434,6 +435,21 @@ public sealed class StrategyBuilderBacktestService(
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
     }
 
+    /// <summary>
+    /// The bars read inside the window. Warm-up bars are in the source mix, because a change of source
+    /// there still moves the rolling series, but they are not trading days of the run.
+    /// </summary>
+    private static IReadOnlyList<BacktestSourceCount> WindowSources(BacktestInputCoverage? coverage)
+    {
+        var warmup = (coverage?.WarmupSourceMix ?? []).ToDictionary(row => (row.Symbol, row.Source), row => row.Bars);
+        return
+        [
+            .. (coverage?.SourceMix ?? [])
+                .Select(row => row with { Bars = row.Bars - warmup.GetValueOrDefault((row.Symbol, row.Source)) })
+                .Where(row => row.Bars > 0)
+        ];
+    }
+
     private static IReadOnlyList<StrategyBuilderDataSource>? DescribeSources(IReadOnlyList<BacktestSourceCount>? mix) =>
         mix is not { Count: > 0 }
             ? null
@@ -624,6 +640,8 @@ public sealed class StrategyBuilderBacktestService(
             return "The end date is before the start date.";
         if (request.To.DayNumber - request.From.DayNumber > MaxYears * 366)
             return $"The window is longer than {MaxYears} years.";
+        if (new BacktestRequest(request.From, request.To) { WarmupFrom = request.WarmupFrom }.ValidateWarmup() is { Count: > 0 } warmupProblems)
+            return string.Join(" ", warmupProblems);
         if (request.InitialCash <= 0m)
             return "Initial cash must be positive.";
         if (request.MaxParticipationRate is < 0m or > 1m)
@@ -653,26 +671,41 @@ public sealed class StrategyBuilderBacktestService(
     /// the definition trades. The engine rescales the position, but a definition's trade records,
     /// rolling series and dividend fields still read pre-event quantities and unadjusted closes:
     /// a 2:1 split reads as a 50% loss, so stops fire falsely, exits sell only the pre-split
-    /// share count, and the trade statistics sweeps rank by are wrong. A definition made only of
+    /// share count, and the trade statistics sweeps rank by are wrong. A split during the warm-up
+    /// leaves the same mixed closes in the series the window opens with. A definition made only of
     /// base allocations reads none of these, so it still runs.
     /// </summary>
     private static string? ShareCountChangeError(
-        StrategyDefinition definition, IReadOnlyList<string> symbols, IReadOnlyList<AssetEvent>? applied)
+        StrategyDefinition definition, IReadOnlyList<string> symbols, BacktestResult result)
     {
-        if (applied is not { Count: > 0 }
-            || definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
-        {
+        if (definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
             return null;
-        }
 
         var traded = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var changes = applied
-            .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
-            .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        string[] Changes(IReadOnlyList<AssetEvent>? events) =>
+        [
+            .. (events ?? [])
+                .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
+                .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
+                .Distinct(StringComparer.Ordinal)
+        ];
+
+        var changes = Changes(result.Request.AssetEvents);
         if (changes.Length == 0)
-            return null;
+        {
+            if (result.WarmupActionsError is { } unreadable)
+            {
+                return $"Corporate actions during the warm-up could not be read, so a split in it cannot be ruled out: {unreadable} " +
+                    "Run it on adjusted prices, or shorten the warm-up.";
+            }
+
+            var warmupChanges = Changes(result.WarmupShareCountChanges);
+            return warmupChanges.Length == 0
+                ? null
+                : $"A split or other share-count change falls inside the warm-up before the window ({string.Join(", ", warmupChanges)}). " +
+                    "The rolling series would open the window mixing prices from before and after it. Run it on adjusted prices, " +
+                    "or shorten the warm-up so it does not span the change.";
+        }
 
         return $"A split or other share-count change falls inside the window ({string.Join(", ", changes)}). " +
             "Trade rules, series and dividend fields do not yet follow a share-count change on unadjusted prices, " +
