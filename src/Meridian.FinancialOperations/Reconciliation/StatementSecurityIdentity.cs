@@ -153,6 +153,10 @@ internal static class StatementSecurityIdentity
         }
     }
 
+    /// <summary>The comparison policy of a run: <paramref name="matcherPolicy"/>, marked when identifiers were resolved.</summary>
+    public static string PolicyFingerprint(string matcherPolicy, IReadOnlyList<StatementSecurityResolution>? resolutions)
+        => resolutions is null ? matcherPolicy : Sha256Digest.ComputeUtf8(matcherPolicy + PolicySuffix);
+
     /// <summary>Records what was resolved, and separates the run's comparison policy from text-only runs.</summary>
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
         IReadOnlyList<StatementSecurityResolution>? resolutions)
@@ -160,7 +164,7 @@ internal static class StatementSecurityIdentity
         if (resolutions is null)
             return artifact;
         var policy = artifact.SourceComparisonPolicyFingerprint is { } fingerprint
-            ? Sha256Digest.ComputeUtf8(fingerprint + PolicySuffix) : null;
+            ? PolicyFingerprint(fingerprint, resolutions) : null;
         return artifact with
         {
             SecurityResolutions = resolutions,

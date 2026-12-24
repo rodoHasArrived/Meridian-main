@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reconciliation;
@@ -6,24 +7,26 @@ using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
-/// <summary>Matching rules to apply. Earlier revisions only verify evidence they retained.</summary>
+/// <summary>
+/// Matching rules to apply. Earlier revisions only verify evidence they retained. Changes to matching
+/// or normalization semantics must add a revision here and move <see cref="Current"/> to it before
+/// comparisons can establish clearing across runs. The revision that was current keeps its name, so
+/// runs it retained are still recognised.
+/// </summary>
 internal enum StatementMatcherRevision
 {
-    Current,
-    V5,
-    V4
+    /// <summary>Accepted a position on quantity alone when its value had no FX rate, and retained no rates.</summary>
+    V4 = 4,
+    /// <summary>Sent every unconverted position to review, even when the book stated no value to compare.</summary>
+    V5 = 5,
+    /// <summary>Sends an unconverted position to review only when the book states a value to compare.</summary>
+    V6 = 6,
+    Current = V6
 }
 
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
 internal static class StatementRunComparisonEvidence
 {
-    // Changes to matching/normalization semantics must advance this token before comparisons can
-    // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v6";
-    // v5 sent every unconverted position to review, even when the book stated no value to compare.
-    private const string UnconditionalReviewRevision = "statement-run-matcher-v5";
-    // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
-    private const string BeforeFxEvidenceRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
@@ -31,12 +34,7 @@ internal static class StatementRunComparisonEvidence
         StatementMatcherRevision matcher = StatementMatcherRevision.Current)
     {
         var revision = legacy ? PreviousMatcherRevision
-            : matcher switch
-            {
-                StatementMatcherRevision.V4 => BeforeFxEvidenceRevision,
-                StatementMatcherRevision.V5 => UnconditionalReviewRevision,
-                _ => CurrentMatcherRevision
-            };
+            : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)matcher}");
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
         return mapping is null
@@ -45,13 +43,17 @@ internal static class StatementRunComparisonEvidence
             { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
     }
 
-    /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
+    /// <summary>
+    /// The rules an artifact was retained under, found by its fingerprint among every named revision.
+    /// Anything unrecognised is verified as the oldest one, v4.
+    /// </summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
-        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations) =>
-        retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-            bankFeed: populations.BankActivity?.FeedConnected, matcher: StatementMatcherRevision.V5)
-            ? StatementMatcherRevision.V5
-            : StatementMatcherRevision.V4;
+        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
+        => Enum.GetValues<StatementMatcherRevision>().Distinct().OrderDescending().FirstOrDefault(
+            revision => retained.SourceComparisonPolicyFingerprint == StatementSecurityIdentity.PolicyFingerprint(
+                PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
+                    bankFeed: populations.BankActivity?.FeedConnected, matcher: revision), retained.SecurityResolutions),
+            StatementMatcherRevision.V4);
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.

@@ -791,6 +791,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   revision covers external transaction identity, date-window, ambiguity, execution-price, and
   unconverted-position rules. Runs retained by v3, v4, and v5 keep their original evidence and fingerprint,
   and replay is verified under the rules that produced them. Clearing is not inferred across revisions.
+  Each revision is a named `StatementMatcherRevision`, and its number is its fingerprint token. A new rule
+  set adds a name and moves `Current`, so runs retained by the previous one, with or without resolved
+  securities, are still recognised.
   Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
   When a stated market value has no FX rate to the base currency, evidence says "Market value not
   compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it

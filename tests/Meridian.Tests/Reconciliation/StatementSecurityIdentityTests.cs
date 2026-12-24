@@ -121,6 +121,34 @@ public sealed class StatementSecurityIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task RunRetainedByAnEarlierMatcher_WithResolvedSecurities_ReplaysUnderThatMatcher()
+    {
+        var request = Request(await WriteAsync("earlier-matcher.csv", Position("037833100")));
+        var interrupted = async () => await Workflow(Book("AAPL"), Master(), new FailOnce()).CreateAsync(request);
+        await interrupted.Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
+        var current = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId))!;
+        // This position is valued in USD on both sides, so v5 differs from today only in its fingerprint.
+        var fingerprint = StatementSecurityIdentity.PolicyFingerprint(StatementRunComparisonEvidence.PolicyFingerprint(
+            StatementToleranceProfile.Default, current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V5), current.SecurityResolutions);
+        var retained = current with
+        {
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_root, "reconciliation", "statement-runs", ReconciliationRecordFileName.For(runId), "workflow-match-artifact.json"),
+            System.Text.Json.JsonSerializer.Serialize(retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+
+        var recovered = await Workflow(Book("AAPL"), Master()).CreateAsync(request);
+
+        recovered.Breaks.Should().BeEmpty();
+        (await ArtifactAsync(recovered)).SourceComparisonPolicyFingerprint.Should().Be(fingerprint, "retained evidence is never rewritten");
+        (await Workflow(Book("AAPL"), Master()).PreviewMatchingAsync(recovered))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+    }
+
+    [Fact]
     public async Task RunRetainedBeforeSecurityMasterWasUsed_StillVerifiesAndAgreesWhenTheOutcomeIsTheSame()
     {
         var request = Request(await WriteAsync("earlier.csv", Position("AAPL")));
