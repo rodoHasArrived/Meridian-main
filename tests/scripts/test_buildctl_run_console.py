@@ -79,8 +79,48 @@ class StepTests(unittest.TestCase):
         rendered = "\n".join(run_console.render_build_step("build", result))
         self.assertIn("src/Mine.cs(1): warning CS1573", rendered)
         self.assertNotIn("src/Old.cs", rendered)
-        self.assertIn("1 project(s), 40 warning(s) in unchanged files", rendered)
+        self.assertIn("1 project(s), 40 other warning(s)", rendered)
         self.assertIn("build: ok", rendered)
+
+    def test_errors_and_warnings_are_shown_without_credentials(self):
+        result, shown = self.run_script("""
+            feed = "https://builder:synthetic-secret-2@packages.example.test/index.json"
+            print(f"{ROOT}/src/A.csproj : error NU1301: Unable to load the service index for source {feed}.")
+            print(f"{ROOT}/src/A.csproj : warning NU1801: Unable to load the service index for source {feed}.")
+            sys.exit(1)
+        """, changed={"src/A.csproj"}, name="restore")
+        rendered = "\n".join(run_console.render_build_step("restore", result))
+        self.assertIn("src/A.csproj: error NU1301: Unable to load", shown)
+        self.assertIn("src/A.csproj: warning NU1801: Unable to load", rendered)
+        self.assertIn("packages.example.test", shown)
+        self.assertNotIn("synthetic-secret-2", shown + rendered + repr(result))
+
+    def test_every_msbuild_diagnostic_form_is_recognised(self):
+        result, _ = self.run_script("""
+            for level in ("error", "warning"):
+                print(f"CSC : {level} CS8785: Generator 'G' failed to generate source. [{ROOT}/src/A.csproj]")
+                print(f"{ROOT}/src/A.csproj(9,5): {level} : Schema file is missing. [{ROOT}/src/A.csproj]")
+                print(f"{ROOT}/tests/T.cs(3,7): {level} xUnit1031: Do not block. (https://xunit.net/xunit1031) [{ROOT}/T.csproj]")
+                print(f"C:\\Program Files (x86)\\Sdk.targets(4,1): {level} MSB3073: exited with code 1.")
+                print(f"MSBUILD : {level} MSB1009: Project file does not exist.")
+                print(f"     2>{ROOT}/src/B.cs(1,2): {level} CS0103: The name 'x' does not exist [{ROOT}/src/A.csproj]")
+            print("    6 Warning(s)")
+            print("    6 Error(s)")
+            print("  Restoring: error handling and warning levels are not diagnostics")
+            sys.exit(1)
+        """, changed={"tests/T.cs"})
+        self.assertEqual(result.errors, [
+            "CSC: error CS8785: Generator 'G' failed to generate source.",
+            "src/A.csproj(9): error: Schema file is missing.",
+            "tests/T.cs(3): error xUnit1031: Do not block. (https://xunit.net/xunit1031)",
+            "C:/Program Files (x86)/Sdk.targets(4): error MSB3073: exited with code 1.",
+            "MSBUILD: error MSB1009: Project file does not exist.",
+            "src/B.cs(1): error CS0103: The name 'x' does not exist",
+        ])
+        self.assertEqual(result.warnings, 6)
+        self.assertEqual(result.changed_warnings,
+                         ["tests/T.cs(3): warning xUnit1031: Do not block. (https://xunit.net/xunit1031)"])
+        self.assertIn("6 error(s), 5 other warning(s)", run_console.render_build_step("build", result)[-1])
 
     def test_unrecognised_failure_shows_the_end_of_the_log_without_credentials(self):
         """Fixture G: a synthetic secret in failing output is not echoed."""
@@ -123,6 +163,21 @@ class StepTests(unittest.TestCase):
         rendered = "\n".join(run_console.render_test_step(result, results, self.root))
         self.assertIn("Thirty360", rendered)
         self.assertIn("Test host process crashed", rendered)
+
+    def test_crashed_host_early_in_a_long_log_is_still_reported(self):
+        result, _ = self.run_script("""
+            print("The active test run was aborted. Reason: Test host process crashed : Password=synthetic-secret-3")
+            print("\\n".join(f"filler {n}" for n in range(500)))
+            sys.exit(1)
+        """, name="test")
+        results = self.root / "results"
+        results.mkdir()
+        (results / "a.trx").write_text(TRX, encoding="utf-8")
+        rendered = "\n".join(run_console.render_test_step(result, results, self.root))
+        self.assertIn("Thirty360", rendered)
+        self.assertEqual(rendered.count("Test host process crashed"), 1)
+        self.assertNotIn("synthetic-secret-3", rendered)
+        self.assertLess(len(rendered.splitlines()), 40)
 
     def test_surviving_child_process_does_not_hang_the_step(self):
         started = time.monotonic()
@@ -261,11 +316,30 @@ class CommandTests(unittest.TestCase):
         self.assertEqual([call.args[0][1] for call in stream.call_args_list], ["test"])
 
 
+class ConsoleEncodingTests(unittest.TestCase):
+    def test_character_the_console_lacks_does_not_hide_the_error(self):
+        script = textwrap.dedent(f"""
+            import pathlib, sys, tempfile
+            sys.path.insert(0, {str(CLI)!r})
+            import run_console
+            run_console.prepare_stdout()
+            child = "import sys; sys.stdout.buffer.write('src/A.cs(1,1): error CS0029: int \\u2192 string'.encode()); sys.exit(1)"
+            with tempfile.TemporaryDirectory() as root:
+                root = pathlib.Path(root)
+                result = run_console.run_step("build", [sys.executable, "-c", child], root, root / "build.log")
+            sys.exit(result.exit_code)
+        """)
+        process = subprocess.run([sys.executable, "-c", script], capture_output=True, check=False,
+                                 env=dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"))
+        self.assertEqual((process.returncode, process.stderr), (1, b""))
+        self.assertIn(b"src/A.cs(1): error CS0029: int \\u2192 string", process.stdout)
+
+
 @unittest.skipIf(os.name == "nt", "uses a POSIX pipe")
 class ClosedPipeTests(unittest.TestCase):
     def test_reader_that_stops_early_gets_no_traceback_and_the_real_exit_code(self):
         for expected in (0, 5):
-            script = (f"import sys; sys.path.insert(0, {str(CLI)!r}); import run_console; run_console.tolerate_closed_pipe()\n"
+            script = (f"import sys; sys.path.insert(0, {str(CLI)!r}); import run_console; run_console.prepare_stdout()\n"
                       "for n in range(20000): print('line', n)\n"
                       "print('done', file=sys.stderr)\n"
                       f"sys.exit({expected})")
