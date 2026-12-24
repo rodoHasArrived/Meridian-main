@@ -778,7 +778,9 @@ external account, the same environment and the same owner, and never infers an i
 created per provider family, so it reports each path on its own: market data from
 `ProviderRuntimeProvenance`, account sync from the host's runtime credential selection, and orders
 from `BrokerageConfiguration` and the account the gateway is connected to. The composing host
-supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
+supplies the brokerage facts through `IProviderRuntimeBindingSource`. Imports and Plaid transfers read
+through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing owned connections;
+Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
 `IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
