@@ -20,7 +20,10 @@ describe("fund fee decisions", () => {
     const performance: FeeForm = { ...management, kind: "performance-fee-accrual", yearBasisDays: "" };
     expect(feeFormProblem(performance)).toMatch(/high-water mark/);
     expect(feeFormProblem({ ...performance, highWaterMark: "10000000" })).toMatch(/hurdle/);
-    expect(feeFormProblem({ ...performance, highWaterMark: "10000000", hurdleAmount: "0" })).toBeNull();
+    const priced = { ...performance, highWaterMark: "10000000", hurdleAmount: "0" };
+    expect(feeFormProblem(priced)).toMatch(/date the high-water mark was measured/);
+    expect(feeFormProblem({ ...priced, highWaterMarkDate: priced.firstRunOn })).toMatch(/before the first run/);
+    expect(feeFormProblem({ ...priced, highWaterMarkDate: "2025-12-31" })).toBeNull();
     expect(feeFormProblem({ ...management, kind: "fund-expense-accrual" })).toMatch(/Name the expense/);
     expect(feeFormProblem({ ...management, kind: "fund-expense-accrual", expenseId: "audit" })).toMatch(/annual amount/);
   });
@@ -28,8 +31,8 @@ describe("fund fee decisions", () => {
   it("sends the rate as the percentage entered and drops terms the kind does not use", () => {
     const input = buildFeeInput({ ...management, highWaterMark: "5", crystallize: true, expenseId: "old", annualAmount: "9" }, { fundProfileId: "fund", ledgerBookId: "book" }, { evidenceId: "ima" });
     expect(input).toMatchObject({ ratePercent: 1.35, yearBasisDays: 365, highWaterMark: null, crystallize: false, expenseId: null, annualAmount: null, evidence: [{ evidenceId: "ima" }] });
-    expect(buildFeeInput({ ...management, kind: "performance-fee-accrual", highWaterMark: "5", hurdleAmount: "0", accrueFrom: "2026-10-05" }, { fundProfileId: "f", ledgerBookId: "b" }, {}))
-      .toMatchObject({ accrueFrom: null, yearBasisDays: null, highWaterMark: 5, hurdleAmount: 0 });
+    expect(buildFeeInput({ ...management, kind: "performance-fee-accrual", highWaterMark: "5", highWaterMarkDate: "2025-12-31", hurdleAmount: "0", accrueFrom: "2026-10-05" }, { fundProfileId: "f", ledgerBookId: "b" }, {}))
+      .toMatchObject({ accrueFrom: null, yearBasisDays: null, highWaterMark: 5, highWaterMarkDate: "2025-12-31", hurdleAmount: 0 });
   });
 
   it("offers an end only from the latest run that has a journal, on month ends", () => {

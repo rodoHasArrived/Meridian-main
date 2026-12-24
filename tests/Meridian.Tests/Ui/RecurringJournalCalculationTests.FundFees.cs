@@ -16,7 +16,7 @@ public sealed partial class RecurringJournalCalculationTests
 {
     private static FundFeeScheduleInput FeeInput(string kind = FundFeeScheduleService.ManagementFee, DateOnly? firstRun = null) => new(Fund, Book, Entity, kind,
         RecurringJournalCadence.Monthly, firstRun ?? JanuaryEnd, [Source()], RatePercent: kind == FundFeeScheduleService.PerformanceFee ? 20m : 2m, YearBasisDays: 365,
-        HighWaterMark: 10_000_000m, HurdleAmount: 0m);
+        HighWaterMark: 10_000_000m, HurdleAmount: 0m, HighWaterMarkDate: new(2025, 12, 31));
 
     private async Task<(FundFeeScheduleService Service, Fixture Fixture)> CreateFeesAsync(DateTimeOffset now)
     {
@@ -256,7 +256,7 @@ public sealed partial class RecurringJournalCalculationTests
     public async Task FundFees_PerformanceFee_WarnsWhenTheRunWouldTakeBackAnEarlierFee()
     {
         Capitalize(10_000_000m);
-        // A crystallized 200,000 that has not been paid is still payable when the mark is reset.
+        // 200,000 booked after the mark date, while net assets earned nothing above the mark.
         Post(new(2026, 1, 2), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
         var (service, _) = await CreateFeesAsync(Due(JanuaryEnd));
 
@@ -264,22 +264,26 @@ public sealed partial class RecurringJournalCalculationTests
 
         preview.Runs[0].Should().BeEquivalentTo(new { Amount = 200_000m, Reduces = true });
         preview.Warnings.Should().ContainSingle().Which.Should().Contain("take back 200000.00 USD");
+        // Measured from the day that fee was booked, there is nothing to take back.
+        var later = await service.PreviewAsync(FeeInput(FundFeeScheduleService.PerformanceFee) with { HighWaterMarkDate = new(2026, 1, 2) }, Tenant, Company, CancellationToken.None);
+        later.Runs[0].Should().BeEquivalentTo(new { Amount = 0m, Reduces = false });
     }
 
     [Fact]
-    public async Task FundFees_PerformanceFeeContinuation_WarnsThatAnUnpaidFeeIsDeducted_EvenWhenTheRunIsPositive()
+    public async Task FundFees_PerformanceFeeContinuation_SaysWhatIsDeducted_EvenWhenTheRunIsPositive()
     {
         Capitalize(20_000_000m);
         var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
         var input = FeeInput(FundFeeScheduleService.PerformanceFee);
         var old = await RetainAsync(service, input);
+        old.Terms.HighWaterMarkDate.Should().Be(new DateOnly(2025, 12, 31));
         await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
         await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "Crystallized", "controller", Tenant, Company, CancellationToken.None);
 
         var preview = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd, HighWaterMark = 15_000_000m }, Tenant, Company, CancellationToken.None);
 
         preview.Runs[0].Should().BeEquivalentTo(new { Amount = 1_000_000m, Reduces = false });
-        preview.Warnings.Should().Contain(static warning => warning.Contains("post its payment first"));
+        preview.Warnings.Should().Contain(static warning => warning.Contains("sets the high-water mark instead of these terms"));
     }
 
     [Fact]
@@ -292,6 +296,8 @@ public sealed partial class RecurringJournalCalculationTests
             (FeeInput() with { RatePercent = 101m }, "at most 100"),
             (FeeInput() with { YearBasisDays = 364 }, "360, 365 or 366"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMark = null }, "high-water mark"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = null }, "date the high-water mark was measured"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = JanuaryEnd }, "before the first run"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, AccrueFrom = new(2026, 1, 5) }, "cumulative"),
             (FeeInput() with { Kind = FundFeeScheduleService.FundExpense, AnnualAmount = 5m }, "Name the expense"),
             (FeeInput() with { Kind = "fx-revaluation" }, "Choose a management fee"),
