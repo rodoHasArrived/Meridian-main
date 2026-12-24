@@ -91,6 +91,7 @@ import {
   DATA_PROVIDER_DETAIL_PANEL_ID,
   useDataViewModel
 } from "@/screens/data-screen.view-model";
+import { PROVIDER_SETUP_ELSEWHERE } from "@/screens/data-screen.provider-setup.catalog";
 import type { DataWorkspaceResponse } from "@/types";
 import type {
   BackfillLiveProgressState,
@@ -1372,6 +1373,17 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                   disabledReasonId={`${vm.providerSetupDialogState.providerKindField.id}-disabled-reason`}
                 />
               </label>
+
+              <section aria-label="Sources set up elsewhere" className="text-xs leading-5 text-muted-foreground">
+                <p>Not in this list:</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {PROVIDER_SETUP_ELSEWHERE.map((source) => (
+                    <li key={source.id} className="[overflow-wrap:anywhere]">
+                      <span className="font-medium text-foreground">{source.label}.</span> {source.detail}
+                    </li>
+                  ))}
+                </ul>
+              </section>
 
               <div
                 className="rounded-lg border border-border/70 bg-secondary/25 px-3 py-3"
