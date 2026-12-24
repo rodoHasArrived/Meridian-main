@@ -417,6 +417,7 @@ CUSIP, ISIN, SEDOL, FIGI and OCC option symbol where the text has that format, t
 Imports and provider feeds date an identifier from the day it was loaded, so an older statement usually has no
 record for its date. A ticker is then used only if every record of it starts later and the security did not
 carry another ticker before, because tickers are reused. Duplicates that were merged count as the survivor.
+Trades that share an external ID but name different instruments get the same explanation.
 
 For a `security-mapping` break, add or correct the identifier in the Security Master, then import the
 statement again. The break blocks close like any other.

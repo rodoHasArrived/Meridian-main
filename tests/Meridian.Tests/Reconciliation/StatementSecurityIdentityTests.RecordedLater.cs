@@ -123,6 +123,28 @@ public sealed partial class StatementSecurityIdentityTests
         result.Cases.Should().ContainSingle(item => item.Rationale.Contains("'0263494' is not in the Security Master as a SEDOL or ticker on 2026-05-29"));
     }
 
+    [Theory]
+    [InlineData("037833100", "AAPL", "trade", "USD", true)]
+    [InlineData("AAPL", "037833100", "trade", "USD", true)]
+    [InlineData("037833100", "AAPL", "trade", "EUR", false)]
+    [InlineData("AAPL", "META", "trade", "USD", false)]
+    public async Task TradesThatShareAnExternalId_NameTheMappingGap(string stated, string booked, string bookedType, string bookedCurrency, bool mapping)
+    {
+        var master = Master();
+        master.Claims.RemoveAll(claim => claim.Kind == SecurityIdentifierKind.Cusip);
+        var trade = $"EXT-1,{stated},5,200,-1000,trade,2026-05-20,2026-05-21,USD,,FILL-1";
+        var book = new InternalReconciliationPopulations([], [], [new InternalLedgerTransaction("i-tx", "FILL-1", "EXT-1", booked, bookedCurrency,
+            new DateOnly(2026, 5, 20), new DateOnly(2026, 5, 21), bookedType, 5m, -1000m, "internal:tx")]);
+
+        var result = await RunAsync(trade, book, master);
+
+        var item = result.Breaks.Should().ContainSingle().Which;
+        item.BreakCode.Should().Be("TRANSACTION_IDENTITY_CONFLICT");
+        item.Classification.Should().Be(mapping ? ReconciliationBreakClassifications.SecurityMapping : null);
+        var gap = stated == "037833100" || booked == "037833100";
+        result.Cases.Single().Rationale.Contains("'037833100' is not in the Security Master as a CUSIP or ticker on 2026-05-20").Should().Be(gap);
+    }
+
     [Fact]
     public async Task OneIdentifierOnManyDates_IsReadOnce()
     {

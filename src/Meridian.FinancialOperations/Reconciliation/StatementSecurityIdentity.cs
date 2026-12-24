@@ -22,6 +22,8 @@ internal static class StatementSecurityIdentity
     // Advances the comparison policy only for runs that used the Security Master.
     private const string PolicySuffix = "+security-identity-v1";
 
+    private const string IdentityConflictCode = "TRANSACTION_IDENTITY_CONFLICT";
+
     /// <summary>Most Security Master reads one run may make; identifiers after that are compared as text.</summary>
     internal const int MaxLookups = 5_000;
 
@@ -134,8 +136,9 @@ internal static class StatementSecurityIdentity
     }
 
     /// <summary>
-    /// Restores the statement rows as imported, and marks an unmatched record whose identifier the
-    /// Security Master could not settle as a security-mapping break that says why.
+    /// Restores the statement rows as imported, and marks an unmatched record, or a pair that shares an
+    /// external ID, whose identifier the Security Master could not settle as a security-mapping break that
+    /// says why.
     /// </summary>
     public static StatementRunMatchResult Explain(StatementRunMatchResult result,
         IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations,
@@ -158,19 +161,24 @@ internal static class StatementSecurityIdentity
             if (item.StatementRow is { } compared && original.TryGetValue(compared.SourceRowNumber, out var imported))
                 item = item with { StatementRow = imported };
             var engine = item.EngineResult;
-            if (engine.Kind == StatementMatchKind.Cash || engine.MatchTier != StatementMatchTier.Unmatched)
+            // Records paired by a shared external ID disagree on what they name, so either side may be the gap.
+            var conflict = engine.BreakCode == IdentityConflictCode;
+            if (engine.Kind == StatementMatchKind.Cash || (engine.MatchTier != StatementMatchTier.Unmatched && !conflict))
                 return item;
 
-            var key = item.StatementRow is { } row ? Key(row.Symbol, row.TradeDate)
-                : engine.InternalEvidenceReference is { } reference && book.TryGetValue(reference, out var known) ? known
-                : default;
-            if (key.Identifier is not { Length: > 0 } || !byKey.TryGetValue(key, out var resolution) || Reason(resolution) is not { } reason)
+            var stated = item.StatementRow is { } row ? Key(row.Symbol, row.TradeDate) : default;
+            var booked = engine.InternalEvidenceReference is { } reference && book.TryGetValue(reference, out var known) ? known : default;
+            var gaps = (conflict ? new[] { stated, booked } : [item.StatementRow is null ? booked : stated])
+                .Where(static key => key.Identifier is { Length: > 0 }).Distinct()
+                .Select(key => byKey.GetValueOrDefault(key)).OfType<StatementSecurityResolution>()
+                .Where(static answer => Reason(answer) is not null).ToArray();
+            if (gaps.Length == 0)
                 return item;
 
-            var explanation = string.IsNullOrWhiteSpace(engine.Explanation) ? reason : $"{engine.Explanation} {reason}";
+            var explanation = string.Join(" ", gaps.Select(Reason).Prepend(engine.Explanation).Where(static text => !string.IsNullOrWhiteSpace(text)));
             // Only a missing or contested mapping can be corrected by adding one. A Security Master that was not
             // read, or an identifier recorded for other dates, is explained and nothing more.
-            var mapping = resolution.Status is Statuses.Ambiguous or Statuses.NotFound;
+            var mapping = gaps.Any(static gap => gap.Status is Statuses.Ambiguous or Statuses.NotFound) && (!conflict || NamesOnlyTheInstrumentDifferently(engine));
             return item with
             {
                 Record = !mapping ? item.Record : item.Record with
@@ -182,6 +190,11 @@ internal static class StatementSecurityIdentity
             };
         }
     }
+
+    /// <summary>The conflict code also covers a different currency or transaction type, which no mapping settles.</summary>
+    private static bool NamesOnlyTheInstrumentDifferently(StatementMatchResult engine)
+        => engine.BrokerRecords is [NormalizedStatementTransaction stated] && engine.InternalRecords is [InternalLedgerTransaction booked]
+            && Normalize(stated.Currency) == Normalize(booked.Currency) && Normalize(stated.TransactionType) == Normalize(booked.TransactionType);
 
     /// <summary>The comparison policy of a run: <paramref name="matcherPolicy"/>, marked when identifiers were resolved.</summary>
     public static string PolicyFingerprint(string matcherPolicy, IReadOnlyList<StatementSecurityResolution>? resolutions)
