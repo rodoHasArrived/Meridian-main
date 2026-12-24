@@ -97,10 +97,10 @@ of a particular strategy: the run checks that. If any sampled bar was generated,
 labelled **Synthetic data**. Every storage naming convention is recognised. Recorded ticks alone show
 **Configured, not verified**.
 
-Backtests currently cannot read what a *deployment-scheduled* backfill stores. A backtest fails when
-such a file is among those it reads: always for that instrument, and in every layout except
-by-symbol for all other instruments too. The step names the instruments affected. Backfills you run
-from the **Backfills** page are readable.
+Daily bars stored by a *deployment-scheduled* backfill count, including files stored by earlier
+versions. Weekly, monthly and intraday files do not: a backtest replays daily bars and leaves them
+out. A backtest reads only an instrument's own folder when the data directory has one, so the step
+names instruments whose daily bars are stored only elsewhere.
 
 ### A new Security Master database needs activation
 

@@ -578,11 +578,11 @@ public sealed partial class BacktestEngine(
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            new JsonlReplayer(root, symbols, request.From, request.To)
+            ReadStoredEventsAsync(new JsonlReplayer(root, symbols, request.From, request.To)
             {
                 OrderByReceipt = true,
                 VerifiedPartitions = verifiedPartitions
-            }.ReadEventsAsync(token);
+            }, inputEvidence, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -616,6 +616,14 @@ public sealed partial class BacktestEngine(
             streams.Add(source);
         }
         return Task.FromResult<IReadOnlyList<IAsyncEnumerable<MarketEvent>>>(streams);
+    }
+
+    private static async IAsyncEnumerable<MarketEvent> ReadStoredEventsAsync(
+        JsonlReplayer replayer, BacktestInputEvidence? inputEvidence, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            yield return evt;
+        inputEvidence?.RecordExcluded(replayer.NonDailyBarsExcluded);
     }
 
     /// <summary>
@@ -1262,7 +1270,10 @@ public sealed partial class BacktestEngine(
         {
             EngineMetadata = (result.EngineMetadata ?? new BacktestEngineMetadata("MeridianNative")) with
             {
-                InputCoverage = coverage
+                InputCoverage = coverage,
+                CoverageWarnings = evidence.ExclusionWarnings is { Count: > 0 } excluded
+                    ? [.. result.EngineMetadata?.CoverageWarnings ?? [], .. excluded]
+                    : result.EngineMetadata?.CoverageWarnings
             },
             BiasDisclosure = result.BiasDisclosure! with
             {

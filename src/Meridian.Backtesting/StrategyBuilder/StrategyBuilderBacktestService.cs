@@ -158,12 +158,12 @@ public sealed class StrategyBuilderBacktestService(
         }
 
         var missing = strategy.Symbols.Where(symbol => !result.Universe.Contains(symbol)).ToArray();
+        var coverage = result.EngineMetadata?.InputCoverage;
+        var read = (coverage?.SourceMix ?? []).Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (missing.Length == 0 && request.BarSources is not null)
         {
             // The universe is found from what is stored, not from what the restriction let through,
             // so an instrument the chosen sources hold nothing for has to be found from the bars read.
-            var read = (result.EngineMetadata?.InputCoverage?.SourceMix ?? [])
-                .Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unread = strategy.Symbols.Where(symbol => !read.Contains(symbol)).ToArray();
             if (unread.Length > 0)
             {
@@ -171,6 +171,13 @@ public sealed class StrategyBuilderBacktestService(
                     $"No daily bars from {string.Join(", ", request.BarSources)} are stored for {string.Join(", ", unread)} " +
                     $"between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd}. Another source's bars were not substituted.");
             }
+        }
+
+        // Weekly, monthly or intraday files put an instrument in the universe but replay no bars.
+        if (missing.Length == 0)
+        {
+            missing = strategy.Symbols.Where(symbol => !read.Contains(symbol)
+                && coverage?.NonDailyBarSymbols.Contains(symbol, StringComparer.OrdinalIgnoreCase) == true).ToArray();
         }
 
         if (missing.Length > 0)
