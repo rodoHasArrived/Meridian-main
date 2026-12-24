@@ -13,9 +13,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
+using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 using ExecutionMode = Meridian.Execution.Sdk.ExecutionMode;
 
-namespace Meridian.Tests.Execution;
+namespace Meridian.Tests.Ui;
 
 /// <summary>Disabling a connection stops new broker orders and leaves cancellation working.</summary>
 public sealed class OrderConnectionAuthorityTests : IDisposable
@@ -237,12 +238,13 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
 
     private async Task<ConfigStore> SaveAsync(ProviderConnectionsConfig section)
     {
-        var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
-        await store.SaveAsync(new AppConfig(DataRoot: _root, ProviderConnections: section));
-        return store;
+        // The core store: the workstation's save guard checks unrelated sections this test leaves out.
+        var path = Path.Combine(_root, "appsettings.json");
+        await new CoreConfigStore(path).SaveAsync(new AppConfig(DataRoot: _root, ProviderConnections: section));
+        return new ConfigStore(path);
     }
 
-    private static Task DisableAsync(ConfigStore store) => store.UpdateAsync(config => config with
+    private static Task DisableAsync(ConfigStore store) => new CoreConfigStore(store.ConfigPath).UpdateAsync(config => config with
     {
         ProviderConnections = config.ProviderConnections! with
         {
@@ -256,7 +258,9 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IExecutionGateway>(broker);
-        services.AddSingleton(new BrokerageConfiguration());
+        var routing = new BrokerageConfiguration { Gateway = broker.GatewayId };
+        routing.BrokerFlows[broker.GatewayId] = new BrokerFlowFlags { PaperOrderFlowEnabled = true };
+        services.AddSingleton(routing);
         services.AddSingleton(authority);
         services.AddSingleton(new FileBrokerageOrderRecoveryStore(Path.Combine(_root, "orders.json"), broker.GatewayId));
         var provider = services.BuildServiceProvider();

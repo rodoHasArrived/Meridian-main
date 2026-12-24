@@ -91,7 +91,7 @@ public sealed partial class BrokerageOrderRecoveryTests
     public async Task GatewayFailure_ReturnsRateCapacityApprovalAndAuditOnlyWhenNothingWasSent(bool notSent)
     {
         using var directory = new RecoveryDirectory();
-        var request = Request("settlement");
+        var request = Request("settlement") with { Metadata = null };
         var queue = new RiskEscalationQueueService(NullLogger<RiskEscalationQueueService>.Instance,
             options: new RiskEscalationQueueOptions(System.IO.Path.Combine(directory.Path + "-queue", "escalations.json")));
         var parked = queue.Park(request, "review", ruleName: "OrderNotional");
