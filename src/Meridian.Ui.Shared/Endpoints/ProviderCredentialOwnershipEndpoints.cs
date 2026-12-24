@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
@@ -21,8 +22,22 @@ public static class ProviderCredentialOwnershipEndpoints
 
         group.MapPost("", (CreateOwnedProviderConnectionRequest request, HttpContext context,
             [FromServices] ProviderConnectionService service) => ExecuteAsync(context, async (tenant, actor) =>
-                Results.Json(await service.UpsertForTenantAsync(request.Connection, tenant, request.Environment,
-                    context.RequestAborted).ConfigureAwait(false), jsonOptions)))
+            {
+                if (request.Connection?.Accounts is { } accounts)
+                {
+                    try
+                    {
+                        ProviderConnectionAccounts.Validate(accounts, request.Connection.ExternalAccountId);
+                    }
+                    catch (ArgumentException exception)
+                    {
+                        return Results.BadRequest(new { code = "ConnectionAccountsInvalid", error = exception.Message });
+                    }
+                }
+
+                return Results.Json(await service.UpsertForTenantAsync(request.Connection!, tenant, request.Environment,
+                    context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }))
             .WithName("CreateOwnedProviderConnection").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         // Changes the institution label only. The label decides which connections may back each other
@@ -52,6 +67,21 @@ public static class ProviderCredentialOwnershipEndpoints
             .WithName("SetProviderConnectionInstitution").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")
             .Produces<ProviderConnectionDto>(StatusCodes.Status200OK);
+
+        // The link moves a manifest connection into the routed connection's institution in the reports,
+        // so it takes the same permissions as stating an institution.
+        app.MapPut(UiApiRoutes.ProviderRoutingManifestConnectionLink, (string connectionId, SetManifestConnectionLinkRequest request,
+            HttpContext context, [FromServices] ManifestConnectionLinkService service) => ExecuteAsync(context, async (tenant, actor) =>
+                await service.SetForTenantAsync(connectionId, tenant, request.RoutingConnectionId, actor, context.RequestAborted)
+                    .ConfigureAwait(false) is { } link
+                    ? Results.Json(link, jsonOptions)
+                    : Results.NotFound(new { code = "ConnectionNotFound", error = "No manifest connection with that identity is retained for this tenant." })))
+            .WithTags("Provider Credential Ownership")
+            .RequireWorkstationTenantScope()
+            .RequirePermission(UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig)
+            .WithName("SetManifestConnectionLink").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("Links a connection set up through an integration manifest to one of the tenant's routed connections, or removes the link. It changes no activation state, credential, binding or route.")
+            .Produces<Meridian.Contracts.Integrations.ManifestConnectionLinkDto>(StatusCodes.Status200OK);
 
         group.MapPut("/{connectionId}/runtime-credentials", (string connectionId, BindProviderRuntimeCredentialRequest request,
             HttpContext context, [FromServices] ProviderRuntimeCredentialService service) => ExecuteAsync(context, async (tenant, actor) =>

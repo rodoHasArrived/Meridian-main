@@ -49,6 +49,25 @@ and its detail pane shows the execution journey for the selected order.
 | `GET` | `/api/execution/orders/{orderId}` | One order. `404` if it does not exist or is out of scope |
 | `GET` | `/api/execution/journal/orders` | Retained order journal, filtered by account, symbol, strategy, status and dates (at most 500 rows) |
 | `GET` | `/api/execution/journal/orders/{orderId}` | Event history for one order, including fills |
+| `GET` | `/api/execution/journal/orders/{orderId}/timeline?accountId=` | The order's stages from intent to booking, with an explicit unknown broker outcome |
+
+### 1a. Read the order timeline
+
+Above the execution journey, **Order timeline** lists seven stages in a fixed order: intent,
+pre-trade controls, approval, submission, broker acknowledgement, fills and booking. Each stage says
+what the retained journal establishes: **Recorded**, **In progress**, **Refused**, **Not recorded**,
+**Not applicable**, **Not checked here** or **Outcome unknown**.
+
+- **Outcome unknown at broker** appears when the order manager holds the order as awaiting broker
+  evidence, or a cancellation or replace has not been settled by a broker report. The report can
+  arrive before or after the call fails; a partial fill settles neither. The order is never shown as
+  finished in that state. Do not resend it: check it at the broker, then reconcile
+  it from **Orders awaiting broker evidence**.
+- **Approval** names who released the order and who requested it when a release is retained. It
+  says "No separate release is retained" otherwise, which does not mean that no approval was needed.
+- **Booking** is not read here. Open the order's execution journal entries in Accounting.
+
+Reading the timeline changes nothing.
 
 The server assigns each submitted order a `correlationId`. A value the client sent is kept as
 `clientCorrelationId`. Use the server value when searching the audit trail.
@@ -145,11 +164,63 @@ Two records can look like accounting and should not be confused:
 | Governed fill postings | Journal entries written by the fill-posting consumer when fill posting is enabled for a configured book. Each entry carries `OrderId`, `FillId`, `StrategyId` and an idempotency key built from the fill. | `GET /api/ledger/books/{ledgerBookId}/execution-journal-entries?fillId=` or `?orderId=` (give exactly one) |
 
 When fill posting is enabled, fills are handed off through a durable queue and posted without
-per-fill human approval. The canonical accounting protocol supports only in-process paper fills
+per-fill human approval. Fills from a broker also need the account's opening lots; see
+[Post broker fills](#post-broker-fills). The canonical accounting protocol supports only in-process paper fills
 of long USD cash equities and needs an operator-activated posting grant. Broker and live fills are
 refused under it. The browser's order ledger panel shows whether a fill posted. Automated fill
 accounting records the fill, not the order. Configuration is described in
 [`src/Meridian.Execution/README.md`](../../src/Meridian.Execution/README.md).
+
+#### Post broker fills
+
+A broker reports what was filled, not the cost of what was sold. Meridian keeps its own lots for that,
+starting from what you declare the account held. Without a declaration, broker fills are retained but
+stay pending. Add this to the fill-posting settings and restart the host:
+
+```json
+{
+  "Execution": {
+    "TradeFillLedgerPosting": {
+      "BrokerLots": {
+        "Accounts": [
+          {
+            "FinancialAccountId": "11111111-1111-1111-1111-111111111111",
+            "AsOf": "2026-12-01T00:00:00-05:00",
+            "Lots": [
+              { "Symbol": "AAPL", "AcquiredAt": "2026-03-02T15:00:00Z", "Quantity": 100, "CostBasis": 21050.00 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+- `FinancialAccountId` is the Meridian fund account the orders were placed for.
+- List every long equity lot held at `AsOf`. **A symbol you leave out is declared flat.** An empty
+  `Lots` list declares an account with no holdings.
+- `CostBasis` is the total cost of the lot, not the price per share.
+- Fills at or before `AsOf` are treated as already included and are not posted.
+- The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
+  securities balances in the ledger separately.
+
+Sales take the oldest lots first. Splits recorded in the Security Master are applied. These stay
+pending, with the reason in the handoff status:
+
+- short sales, and sales larger than the known lots;
+- options, crypto, bonds, futures and non-USD securities;
+- a fill older than a sale that has already posted;
+- a sale after a spin-off, merger, return of capital or similar event;
+- any later fill in the same account and symbol as an unresolved one.
+
+To add a holding you left out, add its lots and restart; the waiting fills then post. To correct lots
+that fills have already used, declare the whole account again with an `AsOf` later than its last fill.
+Fills still pending from before that time must then be booked manually.
+
+The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
+regulatory and other fees are missing from the ledger. Trades placed outside Meridian and transfers are
+not seen either. Compare the account with the broker's statement regularly and book the differences.
 
 ### 5. Use the kill switch and review cancel-all incidents
 
@@ -202,7 +273,7 @@ ID or the statement that fill posting is off on this host.
 | `503` from execution routes | The order manager or the needed store is not active on this host. | Check the host mode and preflight. |
 | Order answered `502` | The outcome is unconfirmed. | Run brokerage sync or the Alpaca **Synchronize and reconcile** action. Do not resubmit until the order's state is known. See [Brokerage and Bank Account Sync](brokerage-account-sync.md). |
 | Every order refused with `CIRCUIT_BREAKER_OPEN` | The breaker is open, possibly from a Critical rule. | Read the audit entry that opened it before closing it. |
-| Fill present but no ledger entry | Fill posting is off, or the fill is outside the posting scope. | Check the handoff status. Book the trade through governed journal workflows, not by editing the session. |
+| Fill present but no ledger entry | Fill posting is off, the fill is outside the posting scope, or a broker fill has no known lots. | Check the handoff status; it gives the reason for each pending fill. For a broker fill, see [Post broker fills](#post-broker-fills). Book the trade through governed journal workflows, not by editing the session. |
 | Session close answers `409` | The session's ledger checks do not agree. | Review the session reconciliation before trying again. |
 
 ## Evidence and handoff

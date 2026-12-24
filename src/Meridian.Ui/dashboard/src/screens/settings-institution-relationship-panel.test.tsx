@@ -91,6 +91,30 @@ describe("institution relationship panel", () => {
     expect(within(table).getByRole("row", { name: /Older host/ })).toHaveTextContent("Not reported");
   });
 
+  it("lists a linked manifest connection under its own name when it shares the routed connection's identifier", async () => {
+    const bank = member({ connectionId: "gateway", displayName: "First Bank", providerFamilyId: "first-bank", connectionType: "NotStated",
+      connectionMode: "NotStated", productionReady: false, externalAccountId: null, credentialEnvironment: null, statedInstitution: null,
+      source: "IntegrationManifest", routingConnectionId: "gateway" });
+    const load = vi.fn().mockResolvedValue([stated({ connections: [bank, member({})], capabilities: [
+      { capability: "AccountBalances", isAccountCapability: true, sendsInstructions: false, sources: [
+        { connectionId: "gateway", externalAccountId: "U-100", support: "AssumedFromConnectionType", state: "Configured" },
+        { connectionId: "gateway", externalAccountId: null, support: "DeclaredByManifest", state: "NotRouted", source: "IntegrationManifest" }] }] })]);
+    render(<InstitutionRelationshipPanel displayName="Interactive Brokers" connection={connection("gateway")} api={{ load }} />);
+    open();
+
+    expect(await screen.findByLabelText("Interactive Brokers institution summary")).toHaveTextContent("Connections here2");
+    const table = screen.getByRole("table", { name: "Connections at Prime Broker" });
+    const row = within(table).getByRole("row", { name: "First Bank" });
+    expect(row).toHaveTextContent("Set up through an integration manifest");
+    expect(row).toHaveTextContent("Import active");
+    expect(row).not.toHaveTextContent("Selected above");
+    expect(within(table).getByRole("row", { name: "Gateway" })).toHaveTextContent("Selected above");
+    const sources = within(screen.getByRole("table", { name: "Capabilities at Prime Broker" })).getAllByRole("listitem");
+    expect(sources.map(source => source.textContent?.split(":")[0])).toEqual(["Gateway", "First Bank"]);
+    // The routed connection's label is the one being edited, not the manifest connection's.
+    expect(screen.getByRole("textbox", { name: "Interactive Brokers institution" })).toHaveValue("Prime Broker");
+  });
+
   it("shows the selected connection's institution, counting a shared account once", async () => {
     const load = vi.fn().mockResolvedValue([unstated(), stated()]);
     render(<InstitutionRelationshipPanel displayName="Interactive Brokers" connection={connection("GATEWAY")} api={{ load }} />);

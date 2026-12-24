@@ -61,12 +61,8 @@ public sealed class ProviderConnectionCapabilityService
         var section = ProviderRoutingConfigExtensions.GetSection(cfg);
         // A connection id configured more than once has no single owner and is never routable, so it
         // is not reported, as in the connection list.
-        var connections = (section.Connections ?? [])
-            .GroupBy(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() == 1)
-            .Select(group => group.Single())
-            .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
-            .ToArray();
+        var connections = ManifestConnectionLinkService.OwnedBy(cfg, tenant);
+        var byId = connections.ToDictionary(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase);
         var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, connections.Length > 0, ct).ConfigureAwait(false);
         if (connections.Length == 0 && manifests is not { Count: > 0 })
             return [];
@@ -103,7 +99,7 @@ public sealed class ProviderConnectionCapabilityService
                 { Runtime = _runtime?.Describe(cfg, connection) };
             })
             .Select(report => manifests is null ? report with { Notes = [.. report.Notes, ManifestConnectionReports.UnreadableNote] } : report)
-            .Concat((manifests ?? []).Select(connection => ManifestConnectionReports.Build(connection, policies, configuredPolicies)))
+            .Concat((manifests ?? []).Select(connection => ManifestConnectionReports.Build(connection, byId, policies, configuredPolicies)))
             .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
             .ToArray();
@@ -191,7 +187,8 @@ public sealed class ProviderConnectionCapabilityService
                     certification.ExpiresAt,
                     Expired: certification.ExpiresAt is { } expires && expires <= now),
             Capabilities: rows,
-            Notes: notes);
+            Notes: notes)
+        { Accounts = connection.Accounts };
     }
 
     private static (string State, string Reason) Describe(

@@ -794,6 +794,17 @@ Robinhood adapter is configured for the whole host. Account
 discovery uses the same source: it returns one outcome per connection and labels each account with
 the connection that listed it.
 
+One login can reach several accounts, as an Interactive Brokers session does.
+`ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
+list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
+the host's selection and order routing use it alone, and the list never selects credentials.
+`ConnectionBrokerageSyncRules.RequireAccounts` is what sync and discovery read. Each sync resolves its
+scope for the one account its fund-account link names, so an unlisted or turned-off account is refused
+before the broker is asked, and changing one account does not discard a read of another. A list that is
+edited by hand into something invalid refuses every account. Failover under `SameInstitutionOnly`
+requires both connections to list the same accounts. Bindings still target a connection, not one of its
+accounts.
+
 `IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
 a connection from its own last test, discovery and sync. The vault retains the test;
 `ProviderConnectionOutcomeStore` retains the last discovery and sync in
@@ -805,6 +816,8 @@ credentials, never a secret. The host-selected connection reads through the shar
 name its credentials, so its success counts while it is no older than the saved ones; until the host
 restarts, that adapter can still hold the earlier ones. A retained file that cannot be opened is left
 alone, so one failed read never drops other connections' outcomes.
+Each listed account keeps its own sync outcome, and the connection is impaired while any account that is
+turned on has a failed one. Tests and discovery are about the login, so any account's later sync clears them.
 The snapshot carries the failure kind in `Status` and the outcome's time in `CheckedAt`. A read refused
 over scope, discarded because the link changed, cancelled by the caller, or stopped by a fault in the
 host's own retained activity files records nothing, and a
@@ -818,6 +831,13 @@ and `Events` have no canonical kind, and the report says so. `ManifestConnection
 tenant's manifest connections to the capability, entitlement and institution reports with
 `Source = IntegrationManifest` and state `NotRouted`. The router does not read them. Connection
 identifiers are chosen separately in the two places, so match on `Source` as well as `ConnectionId`.
+
+An operator can link a manifest connection to a routed one
+(`PUT /api/provider-routing/manifest-connections/{connectionId}/link`). `ManifestConnectionLinkService`
+retains the link, with who set it and when, apart from both connection records: saving a link cannot
+restore an old activation state, and saving setup again cannot erase the link. A linked connection
+takes the routed connection's institution in the reports. The link changes no route, credential or
+account evidence.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the

@@ -40,6 +40,8 @@ public static partial class WorkstationEndpoints
             var reason = !permitted
                 ? "Journal and reconciliation access are required."
                 : service is null ? "The journal workbench is unavailable."
+                // A reviewed proposal is the supported way to journal a bank case; the free-form rule does not apply to it.
+                : bank?.Proposal is not null ? bank.BlockedReason
                 : bank?.BlockedReason ?? ReconciliationBreakAdjustmentService.AdjustmentUnavailableReason(detail);
             commands.Add(new("PrepareAdjustment", reason is null, reason));
         }

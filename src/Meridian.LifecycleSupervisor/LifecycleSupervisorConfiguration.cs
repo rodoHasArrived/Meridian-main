@@ -15,6 +15,7 @@ internal sealed record LifecycleSupervisorConfiguration
     public required string ReceiptRoot { get; init; }
     public required string StartupOutcomeReceiptRoot { get; init; }
     public required string SupervisorLogPath { get; init; }
+    public required string MetricsPath { get; init; }
     public required string HostLogRoot { get; init; }
     public required string DatabaseLogPath { get; init; }
     public required string SecretPath { get; init; }
@@ -75,6 +76,7 @@ internal sealed record LifecycleSupervisorConfiguration
             ReceiptRoot = Path.Combine(runtimeRoot, "receipts"),
             StartupOutcomeReceiptRoot = startupOutcomeReceiptRoot,
             SupervisorLogPath = Path.Combine(secretRoot, "logs", "lifecycle-supervisor.log"),
+            MetricsPath = Path.Combine(runtimeRoot, "metrics", "meridian_supervisor.prom"),
             HostLogRoot = Path.Combine(dataRoot, "_logs"),
             DatabaseLogPath = Path.Combine(dataRoot, "postgresql", "postgresql.log"),
             SecretPath = Path.Combine(secretRoot, "lifecycle-shutdown-token.dpapi"),

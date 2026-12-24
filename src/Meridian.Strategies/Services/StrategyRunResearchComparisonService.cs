@@ -437,7 +437,40 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 : metrics.MaxDrawdownPercent);
     }
 
-    private async Task<StrategyRunEntry?> FindResearchParentAsync(
+    /// <summary>
+    /// Reads a running run's interim figures against <paramref name="research"/> with the same
+    /// measures and ranges as an ended run. Null when the backtest retained no result.
+    /// </summary>
+    internal static StrategyRunInterimComparison? CompareInterim(StrategyRunEntry research, StrategyRunInterimFigures figures)
+    {
+        ArgumentNullException.ThrowIfNull(research);
+        ArgumentNullException.ThrowIfNull(figures);
+        if (ReadSide(research) is not { } researchSide)
+            return null;
+
+        var observed = ToSide(figures);
+        return new StrategyRunInterimComparison(researchSide.ToWindow(), BuildMeasures(researchSide, observed));
+    }
+
+    internal static StrategyRunBehaviourWindowDto InterimWindow(StrategyRunInterimFigures figures) => ToSide(figures).ToWindow();
+
+    private static Side ToSide(StrategyRunInterimFigures figures) => new(
+        figures.From,
+        figures.To,
+        figures.Weekdays,
+        figures.StartingCapital,
+        figures.FillCount,
+        figures.TradedNotional,
+        figures.Commissions,
+        figures.FillsWithReportedCommission,
+        // As for an ended run: a rate needs a reported commission and a principal for every fill.
+        figures.FillCount > 0 && figures.FillsWithReportedCommission == figures.FillCount && figures.FillPrincipal > 0m
+            ? figures.Commissions / figures.FillPrincipal * 10_000m
+            : null,
+        figures.TotalReturn,
+        figures.MaxDrawdownFraction);
+
+    internal async Task<StrategyRunEntry?> FindResearchParentAsync(
         StrategyRunEntry run,
         StrategyRunReadScope scope,
         CancellationToken ct)
@@ -512,3 +545,25 @@ internal sealed record StrategyRunRetainedFigures(
     int? FillCount,
     decimal? TotalReturn,
     decimal? MaxDrawdownFraction);
+
+/// <summary>
+/// What a running run has done so far. A null return or drawdown is not measured for the run; it
+/// is not zero.
+/// </summary>
+/// <param name="Weekdays">Weekdays on which the run was active, so days between activations do not lower a rate.</param>
+internal sealed record StrategyRunInterimFigures(
+    DateOnly From,
+    DateOnly To,
+    int Weekdays,
+    decimal StartingCapital,
+    int FillCount,
+    decimal TradedNotional,
+    decimal FillPrincipal,
+    decimal Commissions,
+    int FillsWithReportedCommission,
+    decimal? TotalReturn,
+    decimal? MaxDrawdownFraction);
+
+internal sealed record StrategyRunInterimComparison(
+    StrategyRunBehaviourWindowDto Research,
+    IReadOnlyList<StrategyRunBehaviourMeasureDto> Measures);

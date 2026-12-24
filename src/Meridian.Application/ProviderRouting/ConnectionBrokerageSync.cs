@@ -1,3 +1,4 @@
+using Meridian.Contracts.Api;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
@@ -62,5 +63,21 @@ public static class ConnectionBrokerageSyncRules
         }
 
         return scope;
+    }
+
+    /// <summary>
+    /// The accounts sync may read through this connection. Throws when a retained list no longer describes
+    /// one login, so a damaged list refuses every account rather than widening what may be read. The caller
+    /// must have authorized the connection.
+    /// </summary>
+    public static IReadOnlyList<ProviderConnectionAccountDto> RequireAccounts(AppConfig config, string connectionId)
+    {
+        var connection = config.ProviderConnections!.Connections!.Single(candidate => candidate.ConnectionId == connectionId);
+        if (connection.Accounts is null)
+            return ProviderConnectionAccounts.Of(connection);
+        var accounts = ProviderConnectionAccounts.Validate(connection.Accounts, connection.ExternalAccountId);
+        return accounts.SequenceEqual(connection.Accounts)
+            ? accounts
+            : throw new InvalidDataException("The connection's retained account list is not canonical.");
     }
 }

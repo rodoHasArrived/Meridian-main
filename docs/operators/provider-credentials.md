@@ -444,7 +444,10 @@ router skips what the provider does not declare.
 
 The provider list in Settings ends with **Connections set up through an integration manifest**. It
 lists your organization's manifest connections, whether each import is active, and what it imports,
-in the same capability words as other connections. It is read-only. These connections import records
+in the same capability words as other connections. If one is the same relationship as a connection
+above, choose that connection under **Same relationship as**; reports then group both under one
+institution. The link changes nothing else, and needs credential, provider and configuration
+administration. These connections import records
 on their own path: provider routing never selects them, and they cannot be backups. A connection
 saved without an organization has no owner and is not listed.
 
@@ -495,6 +498,39 @@ the same credentials and report each connection on its own row, so one failed lo
 the others. An administrator's list also covers the tenant's connections that no fund account is
 linked to yet. Each listed account names its connection; give that connection when you link it.
 
+#### Several accounts behind one login
+
+An Interactive Brokers login can manage several accounts. Save one connection and list them, instead of
+one connection per account. Send the list with the connection to
+`POST /api/provider-routing/connections`:
+
+```json
+{
+  "connection": {
+    "connectionId": "ib-main", "providerFamilyId": "ibkr", "displayName": "IB main",
+    "connectionType": "Brokerage", "externalAccountId": "U100",
+    "accounts": [
+      { "externalAccountId": "U100", "displayName": "Main fund" },
+      { "externalAccountId": "U200" },
+      { "externalAccountId": "U300", "enabled": false }
+    ]
+  },
+  "environment": "live"
+}
+```
+
+- Include the connection's own `externalAccountId`. It identifies the login and cannot change later.
+- Link each fund account to `ib-main` and to its own account number. Each one syncs, and succeeds or
+  fails, separately.
+- `"enabled": false` stops account sync for that account only. It does **not** stop orders: order routing
+  does not read this list.
+- An update that leaves `accounts` out keeps the saved list. To go back to one account, send a list that
+  holds only that account.
+- An account that is not on the list is refused, even when the login reaches it.
+- Existing connections have no list and work as before, with one account.
+
+The browser and desktop screens do not edit the list yet.
+
 #### What a connection's health means
 
 The Provider Connection Center shows each connection's health from its own last credential test,
@@ -504,6 +540,9 @@ refused this login three hours ago.
 
 - A failure stays until the same check, or a deeper one, succeeds: a sync clears a failed sync,
   discovery or test, but a passing test does not clear a failed sync. Fix the cause, then sync again.
+- When a connection lists several accounts, it is impaired while any account that is turned on has a failed
+  sync, for example `impaired: last sync failed for 1 of 4 accounts (Unauthorized)`. Only that account's
+  next successful sync, or turning it off, clears it.
 - **unknown** means nothing has been read with the saved credentials yet. It is not a failure. A healthy
   connection returns to unknown when you replace or delete its credentials: test or sync it again.
 - A problem with Meridian's own saved activity files does not change health. The sync's warnings report it.

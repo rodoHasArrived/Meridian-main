@@ -10,8 +10,18 @@ export interface CreateOwnedProviderConnectionRequest {
     connectionMode?: string;
     enabled?: boolean;
     description?: string;
+    /** Every account the login reaches, including externalAccountId. On an update, leaving it out keeps the retained list. */
+    accounts?: ProviderConnectionAccount[];
   };
   environment: string;
+}
+
+/** One external account a connection's login reaches. */
+export interface ProviderConnectionAccount {
+  externalAccountId: string;
+  displayName: string | null;
+  /** False stops account sync for this account only. It does not change order routing. */
+  enabled: boolean;
 }
 
 export interface BindProviderRuntimeCredentialRequest {
@@ -255,6 +265,8 @@ export interface ProviderConnectionCapabilityReport {
   enabled: boolean;
   productionReady: boolean;
   externalAccountId: string | null;
+  /** The accounts this login reaches when more than one was listed. Absent or null for a one-account connection. */
+  accounts?: ProviderConnectionAccount[] | null;
   /** Null when no certification was retained. */
   certification: ProviderConnectionCertificationSummary | null;
   capabilities: ProviderConnectionCapabilityRow[];
@@ -263,6 +275,10 @@ export interface ProviderConnectionCapabilityReport {
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
   source?: string | null;
+  /** For a manifest connection, the routed connection an operator linked it to. */
+  routingConnectionId?: string | null;
+  /** True when the retained link points to a routed connection that is no longer available. Absent from older hosts. */
+  linkTargetUnavailable?: boolean;
 }
 
 /** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
@@ -299,6 +315,8 @@ export interface ProviderInstitutionConnection {
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
   source?: string | null;
+  /** For a manifest connection, the routed connection an operator linked it to. */
+  routingConnectionId?: string | null;
 }
 
 /** One external account at the institution in one environment, and the connections that reach it. */
@@ -355,6 +373,18 @@ export interface ProviderInstitutionRelationship {
   retiredConnectionCount: number;
   observations: string[];
   notes: string[];
+}
+
+export interface SetManifestConnectionLinkRequest {
+  /** The routed connection. Null removes the link. */
+  routingConnectionId: string | null;
+}
+
+export interface ManifestConnectionLink {
+  connectionId: string;
+  routingConnectionId: string | null;
+  changedBy: string;
+  changedAt: string;
 }
 
 export interface SetProviderConnectionInstitutionRequest {

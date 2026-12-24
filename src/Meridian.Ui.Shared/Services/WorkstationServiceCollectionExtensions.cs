@@ -378,7 +378,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
             sp.GetRequiredService<StrategyRunReviewService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetService<StrategyRunMonitoringService>()));
         services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<StrategyVersionDiffService>(),
@@ -1422,7 +1423,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 lifecycleCloseAuthority: sp.GetService<LifecycleLedgerPostingAuthority>(),
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
                 intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
-                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>()));
+                unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>(),
+                accountQueriesFactory: () => sp.GetService<IAccountQueryService>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
@@ -1608,6 +1610,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FixedAssetDepreciationService>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IFundFeeCalculator>(sp => sp.GetRequiredService<RecurringJournalRunner>());
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FundFeeScheduleService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(

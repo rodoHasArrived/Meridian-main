@@ -211,31 +211,6 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         return Path.Combine(root, year, month, day, source, symbol, $"{prefix}{type}{ext}");
     }
 
-    /// <summary>
-    /// The JSONL file the configured layout would write in <paramref name="directory"/> for a
-    /// symbol, event type and day. A Parquet day file uses its own name inside the directory the
-    /// layout chose, so this lets the JSONL parser prove that directory belongs to the partition
-    /// the Parquet name claims.
-    /// </summary>
-    /// <param name="directory">The directory holding the Parquet day file.</param>
-    /// <param name="symbolSegment">The encoded symbol segment from the Parquet file name.</param>
-    /// <param name="eventTypeName">The event type's enum name, as JSONL paths spell it.</param>
-    /// <param name="day">The day the Parquet file covers.</param>
-    internal string RetentionEquivalentJsonlPath(string directory, string symbolSegment, string eventTypeName, DateOnly day)
-    {
-        var dateStr = FormatDate(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        var ext = GetExtension();
-        var fileName = _options.NamingConvention switch
-        {
-            FileNamingConvention.Flat => string.IsNullOrEmpty(dateStr)
-                ? $"{_filePrefix}{symbolSegment}_{eventTypeName}{ext}"
-                : $"{_filePrefix}{symbolSegment}_{eventTypeName}_{dateStr}{ext}",
-            FileNamingConvention.ByDate or FileNamingConvention.Canonical => $"{_filePrefix}{eventTypeName}{ext}",
-            _ => string.IsNullOrEmpty(dateStr) ? $"{_filePrefix}data{ext}" : $"{_filePrefix}{dateStr}{ext}"
-        };
-        return Path.Combine(directory, fileName);
-    }
-
     private string FormatDate(DateTime utc)
     {
         return _options.DatePartition switch

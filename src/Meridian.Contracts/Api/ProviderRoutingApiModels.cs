@@ -3,6 +3,12 @@ using Meridian.Contracts.RuleEvaluation;
 
 namespace Meridian.Contracts.Api;
 
+/// <summary>One external account a connection's login reaches.</summary>
+/// <param name="ExternalAccountId">The institution's identifier, compared exactly.</param>
+/// <param name="DisplayName">An optional label for operators.</param>
+/// <param name="Enabled">False stops account sync for this account only. It does not change order routing.</param>
+public sealed record ProviderConnectionAccountDto(string ExternalAccountId, string? DisplayName = null, bool Enabled = true);
+
 /// <summary>
 /// Request to create or update a provider connection.
 /// </summary>
@@ -19,7 +25,14 @@ public sealed record CreateProviderConnectionRequest(
     ProviderRouteScopeDto? Scope = null,
     string[]? Tags = null,
     string? Description = null,
-    bool ProductionReady = false);
+    bool ProductionReady = false)
+{
+    /// <summary>
+    /// Every account the login reaches, including <see cref="ExternalAccountId"/>. Leave it out for a
+    /// one-account connection; on an update, leaving it out keeps the retained list.
+    /// </summary>
+    public ProviderConnectionAccountDto[]? Accounts { get; init; }
+}
 
 /// <summary>
 /// Request to create or update a provider binding.
@@ -87,7 +100,12 @@ public sealed record ProviderConnectionDto(
     string? Description,
     bool ProductionReady,
     string? TenantId = null,
-    string? CredentialEnvironment = null);
+    string? CredentialEnvironment = null)
+{
+    /// <summary>The accounts this login reaches when more than one was listed; null for a one-account connection.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
+}
 
 /// <summary>
 /// Provider binding DTO exposed to clients.
@@ -245,6 +263,16 @@ public sealed record ProviderConnectionCapabilityReportDto(
     /// so the same <c>ConnectionId</c> on each does not mean one connection.
     /// </summary>
     public string? Source { get; init; }
+
+    /// <summary>The accounts this login reaches when more than one was listed; null for a one-account connection.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
+
+    /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
+    public string? RoutingConnectionId { get; init; }
+
+    /// <summary>True when a link is retained but its routed connection is no longer available, so the link can be removed.</summary>
+    public bool LinkTargetUnavailable { get; init; }
 }
 
 /// <summary>
@@ -431,6 +459,10 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
 public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
 
+/// <summary>Request to link a manifest connection to a routed connection, or to remove the link.</summary>
+/// <param name="RoutingConnectionId">The routed connection. Null or blank removes the link.</param>
+public sealed record SetManifestConnectionLinkRequest(string? RoutingConnectionId);
+
 /// <summary>
 /// The connections one tenant holds with one institution, and what they are configured to do between
 /// them. An institution is only the label stated on each connection: nothing is inferred from the
@@ -475,6 +507,9 @@ public sealed record ProviderInstitutionConnectionDto(
     /// As <see cref="ProviderConnectionCapabilityReportDto.Source"/>.
     /// </summary>
     public string? Source { get; init; }
+
+    /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
+    public string? RoutingConnectionId { get; init; }
 }
 
 /// <summary>

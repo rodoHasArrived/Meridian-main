@@ -165,6 +165,18 @@ public sealed class PaperTradingGateway :
     /// <inheritdoc />
     public ExecutionMode ExecutionMode => ExecutionMode.Paper;
 
+    /// <summary>
+    /// The oldest quote or trade print that may still price, trigger or fill a paper order, or null
+    /// when no freshness window applies and orders match against the feed cache however old.
+    /// </summary>
+    public TimeSpan? ObservationMaxAge => _freshness.MaxAge;
+
+    /// <summary>
+    /// Whether a market order with no market price fills at the configured placeholder price
+    /// instead of being rejected.
+    /// </summary>
+    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills;
+
     internal Models.OrderGatewayCapabilities Capabilities =>
         _canonicalSyntheticPricing ? CanonicalCapabilities : NativeCapabilities;
 

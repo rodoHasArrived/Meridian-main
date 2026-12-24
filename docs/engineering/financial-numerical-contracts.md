@@ -35,6 +35,7 @@ Consumers on this contract:
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
+| `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -46,12 +47,28 @@ rounded all three to 2 decimals. Forecasts saved then are not rewritten; see
 `Bai2StatementConnector` also used a private table until then. It lacked only BYR, so BYR statement
 amounts were divided by 100. Statements imported earlier keep the amounts saved with them.
 
-`currencyMinorUnits` in the dashboard's `exact-financial-value.ts` is the one remaining copy of the
+`currencyMinorUnits` in the dashboard's `exact-decimal.ts` is the one remaining copy of the
 table, because the browser cannot call the C# rule. `exact-financial-value.test.ts` reads the C#
 source and fails if any currency code has a different precision in the dashboard.
 
-The dashboard's `format.ts` does not use that table. It takes decimals from the browser's `Intl`
-data, which can differ from ISO 4217. For example, Node 22 reports 0 decimals for IQD, not 3.
+The dashboard's `format.ts` uses the same function. Until December 2026 it took decimals from the
+browser's `Intl` data, which gives 0 for IQD, HUF, IDR, COP, PKR and others that have decimals in ISO
+4217. The FX policy form suggested the same value, and the server refused it.
+
+Until December 2026 those two arrangement repayments were rounded to 2 decimals in every currency, so a
+JPY loan could have fractional yen repayments. Other equal-principal and level-payment schedules are
+not rounded to the minor unit in any currency; the cash-flow engine keeps 8 decimals. In a currency
+with no minor unit, a very small loan over many periods, such as JPY 10 over 12, is now refused with
+`PrincipalScheduleExceedsPrincipal`, because whole-yen repayments would exceed the principal.
+
+Arrangement evidence files hold the calculated schedule. A file
+saved before the correction fails to verify, with `EvidenceReplayMismatch`, if its currency does not
+have 2 decimals and the rounding changed a repayment. The file itself is not altered. Files in
+2-decimal currencies, and loans that divide evenly, still verify.
+
+Saved asset and liability runs are not recalculated and stay readable. Comparing one saved before the
+correction with one saved after it can report such a loan as a liability revision, although its terms
+did not change. The builder version is the same in both.
 
 `ArrangementAmortizedCostPreview` refuses a schedule when the last period would have to absorb more
 than one minor unit for each period, plus one. It takes that unit from the shared rule. Until December

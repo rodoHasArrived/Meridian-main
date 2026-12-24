@@ -59,7 +59,10 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().DataRoot,
             sp.GetRequiredService<ILogger>()));
         services.TryAddSingleton(sp => new StorageSearchService(sp.GetRequiredService<StorageOptions>()));
-        services.TryAddSingleton(sp => new HistoricalDataQueryService(sp.GetRequiredService<CommandServicePaths>().DataRoot));
+        services.TryAddSingleton(sp => new HistoricalDataQueryService(
+            sp.GetRequiredService<CommandServicePaths>().DataRoot,
+            new Microsoft.Extensions.Logging.Logger<HistoricalDataQueryService>(
+                new Serilog.Extensions.Logging.SerilogLoggerFactory(sp.GetRequiredService<ILogger>()))));
         services.TryAddSingleton<AutoConfigurationService>();
         services.TryAddSingleton(sp => new Meridian.Workflow.Runbooks.JsonRunbookStore(sp.GetRequiredService<CommandServicePaths>().DataRoot));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>

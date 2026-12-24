@@ -289,16 +289,18 @@ public sealed partial class AutomatedPostingGrantTests
             reference.PolicyId, reference.PolicyVersion, reference.MappingRevision, reference.SourceMode, reference.CompanyId);
 
     private static async Task<(AutomatedPostingGrantReferenceDto Reference, LedgerAccountingPeriod Period,
-        AccountingConfigurationWorkspaceDto Workspace)> CreateScopeAsync(LedgerPostgresTestDatabase database, string? companyId = null)
+        AccountingConfigurationWorkspaceDto Workspace)> CreateScopeAsync(LedgerPostgresTestDatabase database, string? companyId = null,
+        DateOnly? periodStart = null)
     {
         const string fund = "synthetic-fill-fund";
+        var start = periodStart ?? new DateOnly(2026, 5, 1);
         await new PostgresFundProfileTenancyRegistry(database.Options).BindAsync(fund, TenantId, companyId);
         var book = new LedgerBookRecord(Guid.NewGuid(), fund, Guid.NewGuid(), FundStructureNodeKindDto.Fund,
             "Synthetic fill accounting", "USD", Timestamp, Timestamp,
             AccountingPolicyId: "synthetic-fill-policy", AccountingPolicyVersion: "v1");
         await database.JournalStore.SaveLedgerBookAsync(book);
         var period = await database.JournalStore.SavePeriodAsync(new LedgerAccountingPeriod(Guid.NewGuid(),
-            book.LedgerBookId, 2026, 5, "Synthetic May", new(2026, 5, 1), new(2026, 5, 31),
+            book.LedgerBookId, start.Year, start.Month, "Synthetic month", start, start.AddMonths(1).AddDays(-1),
             "Open", Timestamp, null, 0), 0);
         var workspace = new AccountingConfigurationWorkspaceDto(fund, book.LedgerBookId,
             AccountingConfigurationStatusDto.Active, "mapping-v1", Timestamp, [], [], [], [], [], [], TenantId: TenantId, CompanyId: companyId);

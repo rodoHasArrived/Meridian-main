@@ -1,4 +1,6 @@
-import { formatExactMagnitude, parseExactDecimal as parseSharedDecimal } from "@/lib/exact-decimal";
+import { currencyMinorUnits, formatExactMagnitude, parseExactDecimal as parseSharedDecimal } from "@/lib/exact-decimal";
+
+export { currencyMinorUnits };
 
 /** Strict retained-value adapter over the workstation's shared exact-decimal engine. */
 export interface ExactDecimal { coefficient: bigint; scale: number }
@@ -11,15 +13,6 @@ export function readLegacyFinancialText(value: string): { value: string | null; 
   const match = /^([+-]?)([$€£¥]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?$/.exec(text);
   if (!match) return { value: null };
   return { value: `${negative ? "-" : match[1]}${match[3].replace(/,/g, "")}${match[4] ?? ""}`, unit: match[2] || undefined };
-}
-
-/** Mirrors Meridian.Contracts.Ledger.CurrencyMinorUnits. */
-export function currencyMinorUnits(currency?: string): number {
-  const code = currency?.toUpperCase();
-  if (["CLF", "UYW"].includes(code ?? "")) return 4;
-  if (["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].includes(code ?? "")) return 3;
-  if (["BIF", "BYR", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"].includes(code ?? "")) return 0;
-  return 2;
 }
 
 export function parseExactDecimal(value: string | number | null | undefined): ExactDecimal | null {
