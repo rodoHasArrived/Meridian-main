@@ -201,15 +201,19 @@ pending, with the reason in the handoff status:
 - any later fill in the same account and security as an unresolved one, also after a ticker change;
 - a fill that a declared ticker might belong to, because the Security Master does not show which one
   security held that ticker at `AsOf`. While a declared ticker is unknown, this includes fills in every
-  security that has no declared lots. Record the missing security or ticker history to clear them.
-  If a duplicate security also claims the ticker, merge it into the right one; deactivating it is not
-  enough;
-- a fill in a merged security when the duplicate's fills already used its lots. Declare the account
-  again as of a time after them.
+  security that has no declared lots;
+- a fill in a security that had a duplicate merged into it after `AsOf`, or whose merged duplicate has
+  its own later split or similar event, or fills that already used the lots.
 
-To add a holding you left out, add its lots and restart; the waiting fills then post. To correct lots
-that fills have already used, declare the whole account again with an `AsOf` later than its last fill.
-Fills still pending from before that time must then be booked manually.
+To add a holding you left out, add its lots and restart; the waiting fills then post.
+
+To clear any other hold in this list that concerns lots, tickers or merged securities:
+
+1. In the Security Master, make sure every ticker you will declare names exactly one active security.
+   Add missing securities and merge duplicates.
+2. Declare the whole account again, using current tickers, with an `AsOf` after its last fill and after
+   any such merge. This is also how to correct lots that fills have already used.
+3. Restart. Later fills then post. Book fills still pending from before the new `AsOf` manually.
 
 The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
 regulatory and other fees are missing from the ledger. Trades placed outside Meridian and transfers are

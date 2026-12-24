@@ -286,7 +286,16 @@ public sealed class BrokerFillLotBookTests
         await host.PostAsync(Fill(side, 10m, 160m, 1));
         (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain($"declared ticker {declared}");
 
-        await host.MergeAsync(duplicate, active);
+        await host.MergeAsync(duplicate, active, at: Start.AddHours(2));
+        if (active == host.SecurityId)
+        {
+            await host.PostAsync();
+            (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("merged as a duplicate");
+            host.Options = Declare(Start.AddHours(3), Lot(10m, 1_000m, declared));
+            host.ForgetHandoff();
+            await host.PostAsync(Fill(side, 10m, 160m, 4));
+        }
+
         await host.PostAsync();
         (await host.PendingAsync()).Should().BeEmpty();
         (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(side == OrderSide.Sell ? 600m : 0m);
@@ -307,41 +316,121 @@ public sealed class BrokerFillLotBookTests
     }
 
     [Fact]
-    public async Task MergedDuplicateClaimingATickerTheSurvivorDidNotHaveThen_HoldsTheFill()
-    {
-        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
-        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
-        host.Actions.Clear();
-        var duplicate = Guid.NewGuid();
-        host.Tickers.Add(new("META", duplicate, Start.AddYears(-10)));
-        host.RetiredAt[duplicate] = Start.AddDays(1);
-        await host.MergeAsync(duplicate, host.SecurityId);
-
-        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 48, symbol: "META"));
-
-        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker META");
-    }
-
-    [Fact]
-    public async Task LotsUsedUnderADuplicateBeforeItsMerge_AreNotUsedAgainUnderTheSurvivor()
+    public async Task LotsUsedUnderAMergedSecurity_AreNotUsedAgainUnderTheSurvivor()
     {
         await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
         var duplicate = Guid.NewGuid();
-        host.Tickers.Clear();
-        host.Tickers.Add(new("AAPL", duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = Start.AddDays(-1);
+        await host.MergeAsync(duplicate, host.SecurityId, at: Start.AddDays(-1));
         await using (var book = host.OpenBook())
             await book.ResolveAsync(Fill(OrderSide.Sell, 10m, 110m, 1), duplicate);
-        host.RetiredAt[duplicate] = Start.AddHours(2);
-        host.Tickers.Add(new("AAPL", host.SecurityId, Start.AddYears(-10)));
-        await host.MergeAsync(duplicate, host.SecurityId);
 
         await using (var book = host.OpenBook())
             await book.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 10m, 160m, 3), host.SecurityId))
-                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*duplicate security '{duplicate:D}'*");
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*lots of merged security '{duplicate:D}'*");
 
         host.Options = Declare(Start.AddHours(3), Lot(10m, 1_200m));
         await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 4));
         (await host.PendingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DuplicateMergedBeforeTheDeclaration_NoLongerClaimsItsTicker()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var duplicate = Guid.NewGuid();
+        host.Tickers.Add(new("AAPL", duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = Start.AddDays(-1);
+        await host.MergeAsync(duplicate, Guid.NewGuid(), at: Start.AddDays(-1));
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 1));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    [Theory]
+    [InlineData("FB", true)]
+    [InlineData("META", false)]
+    public async Task DeclarationLateOnTheEveOfATickerChange_UsesTheTickerOfItsExchangeDate(string declared, bool posts)
+    {
+        // 23:59:59 Eastern on November 30; the new ticker is recorded from 00:00 UTC on December 1.
+        var asOf = new DateTimeOffset(2026, 12, 1, 4, 59, 59, TimeSpan.Zero);
+        await using var host = new BrokerFillLedgerHarness(Declare(asOf, Lot(10m, 1_000m, declared)));
+        host.Rename("FB", "META", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), oldTickerFrom: Start.AddYears(-10));
+
+        var sale = Fill(OrderSide.Sell, 10m, 160m, 0, symbol: "META") with { OccurredAt = asOf.AddHours(12) };
+        await host.PostAsync(sale);
+
+        (await host.PendingAsync()).Should().HaveCount(posts ? 0 : 1);
+        if (posts)
+            (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    public static TheoryData<bool, bool, string, string> MergeCases()
+    {
+        var cases = new TheoryData<bool, bool, string, string>();
+        foreach (var mergedAfter in new[] { false, true })
+            foreach (var sameTicker in new[] { false, true })
+                foreach (var split in new[] { "none", "duplicate", "survivor", "both" })
+                    foreach (var held in new[] { "none", "duplicate", "duplicate-unresolved", "survivor" })
+                        cases.Add(mergedAfter, sameTicker, split, held);
+        return cases;
+    }
+
+    /// <summary>
+    /// A duplicate merged before the declaration posts on the survivor's own record or holds; one
+    /// merged after it always holds. Declaring the account again clears every hold.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MergeCases))]
+    public async Task MergedDuplicate_GivesTheRightBasisOrHoldsUntilTheAccountIsDeclaredAgain(
+        bool mergedAfter, bool sameTicker, string split, string held)
+    {
+        var ticker = sameTicker ? "AAPL" : "DUP";
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, mergedAfter ? ticker : "AAPL")));
+        var duplicate = Guid.NewGuid();
+        var mergedAt = mergedAfter ? Start.AddHours(2) : Start.AddDays(-1);
+        host.Tickers.Add(new(ticker, duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = mergedAt;
+        await host.MergeAsync(duplicate, host.SecurityId, mergedAt);
+        foreach (var identity in new[] { duplicate, host.SecurityId })
+        {
+            if (split == "both" || split == (identity == duplicate ? "duplicate" : "survivor"))
+                host.Actions.Add(Action(CorporateActionEventTypes.StockSplit, Start.AddDays(1), splitRatio: 2m) with { SecurityId = identity });
+        }
+
+        var sale = Fill(OrderSide.Sell, 10m, 160m, 50);
+        var heldFill = Fill(OrderSide.Sell, 1m, 160m, 49, symbol: held is "none" or "survivor" ? "AAPL" : ticker);
+        await using (var book = host.OpenBook())
+        {
+            if (held == "duplicate-unresolved")
+                await book.HoldAsync(heldFill);
+            else if (held != "none")
+            {
+                host.LookupFailure = new IOException("Security Master unavailable");
+                await book.Invoking(value => value.ResolveAsync(heldFill, held == "duplicate" ? duplicate : host.SecurityId))
+                    .Should().ThrowAsync<Exception>();
+                host.LookupFailure = null;
+            }
+
+            var reason = mergedAfter ? "*merged as a duplicate*"
+                : held != "none" ? $"*earlier fill '{heldFill.FillId:D}'*"
+                : split is "duplicate" or "both" ? "*recorded on merged security*"
+                : null;
+            if (reason is null)
+            {
+                (await book.ResolveAsync(sale, host.SecurityId)).RealizedPnl.Should().Be(split == "survivor" ? 1_100m : 600m);
+                return;
+            }
+
+            await book.Invoking(value => value.ResolveAsync(sale, host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage(reason);
+        }
+
+        host.Options = Declare(Start.AddHours(51), Lot(10m, 2_000m));
+        await using (var book = host.OpenBook())
+            (await book.ResolveAsync(Fill(OrderSide.Sell, 10m, 160m, 52), host.SecurityId)).RealizedPnl.Should().Be(-400m);
     }
 
     [Theory]
@@ -602,8 +691,8 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
     public Dictionary<Guid, DateTimeOffset> RetiredAt { get; } = [];
     private readonly InMemorySecurityMasterRedirectStore _redirects = new();
 
-    public Task MergeAsync(Guid retired, Guid survivor)
-        => _redirects.AddAsync(new SecurityMasterRedirect(retired, survivor, DateTimeOffset.UtcNow, "operator", "duplicate"));
+    public Task MergeAsync(Guid retired, Guid survivor, DateTimeOffset at)
+        => _redirects.AddAsync(new SecurityMasterRedirect(retired, survivor, at, "operator", "duplicate"));
 
     /// <summary>Records a completed ticker change of the traded security.</summary>
     public void Rename(string from, string to, DateTimeOffset at, DateTimeOffset oldTickerFrom,
