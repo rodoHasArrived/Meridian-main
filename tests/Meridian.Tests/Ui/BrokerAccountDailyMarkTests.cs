@@ -6,6 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Meridian.Tests.Ui;
@@ -70,6 +71,37 @@ public sealed class BrokerAccountDailyMarkTests
         SecuritiesBalance().Should().Be(0m);
         Unrealized().Should().Be(0m);
         (await ResolveAsync(Day1.AddDays(2))).Positions.Should().BeEmpty("nothing is left to release");
+    }
+
+    [Fact]
+    public async Task ScheduledRun_StillDraftsTheReleaseOfASoldHolding()
+    {
+        Fill(Day1.AddHours(-4), debit: 1_000m);
+        Hold(10m, 100m);
+        await MarkAsync(Day1, close: 110m);
+        Fill(Day1.AddDays(1).AddHours(-4), credit: 1_000m);
+        _held = [];
+        var asOf = Day1.AddDays(1);
+        var quotes = Substitute.For<IMarkPriceSource>();
+        quotes.GetMarkPriceAsync("AAPL", Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(call => new MarkPriceQuote(112m, "official-close", "price://aapl", PriceAsOf: call.Arg<DateOnly>()));
+        var positions = PositionService(asOf);
+        var drafts = new InMemoryManualJournalEntryDraftStore();
+        var configuration = new AccountingConfigurationService(new InMemoryAccountingConfigurationStore(), new InMemoryAccountingActionAuditStore());
+        var runner = new AutomatedJournalIntakeRunner(
+            new AutomatedJournalDraftIntakeService(
+                new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore()), drafts, configuration),
+            new FeeScheduleAccrualEventProducer(),
+            dailyMarkToMarketService: new DailyMarkToMarketService(quotes, new LedgerMarkToMarketCarryingValueSource(Store())),
+            dailyValuationPositionService: positions);
+        var schedules = new InMemoryDailyValuationPortfolioSource();
+        await schedules.SaveAsync(WorkItem() with { NextRunAtUtc = asOf });
+
+        var batch = await new DailyValuationScheduledWorker(schedules, runner, NullLogger<DailyValuationScheduledWorker>.Instance, positions)
+            .RunDueAsync(asOf);
+
+        var run = batch.Runs.Should().ContainSingle().Subject;
+        run.JournalEntryIds.Should().ContainSingle(run.Summary + string.Join(" ", run.Blockers));
     }
 
     [Fact]
@@ -229,6 +261,17 @@ public sealed class BrokerAccountDailyMarkTests
                 LedgerBookId: BookId, EntityId: Entity));
 
     private Task<DailyValuationPositionResolution> ResolveAsync(DateTimeOffset asOf)
+        => PositionService(asOf).ResolveConfiguredAsync(WorkItem(), asOf);
+
+    private static DailyValuationScheduleWorkItem WorkItem()
+        => DailyValuationPositionServiceTests.WorkItem() with
+        {
+            LedgerBookId = BookId,
+            EntityId = Entity,
+            PositionSnapshotScopes = [new("run-a", Account)]
+        };
+
+    private DailyValuationPositionService PositionService(DateTimeOffset asOf)
     {
         var snapshots = Substitute.For<IPositionSnapshotStore>();
         snapshots.GetSnapshotHistoryAsync("run-a", Account, Arg.Any<PositionSnapshotOwnerScope>(), Arg.Any<DateTimeOffset>(),
@@ -248,12 +291,7 @@ public sealed class BrokerAccountDailyMarkTests
         var detail = DailyValuationPositionServiceTests.SecurityDetail(_status, "USD") with { SecurityId = Aapl };
         var master = Substitute.For<ISecurityMasterQueryService>();
         master.GetRecordedByIdAsOfAsync(Aapl, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(detail);
-        var item = DailyValuationPositionServiceTests.WorkItem() with
-        {
-            LedgerBookId = BookId,
-            PositionSnapshotScopes = [new("run-a", Account)]
-        };
-        return new DailyValuationPositionService(snapshots, registry, master, Store()).ResolveConfiguredAsync(item, asOf);
+        return new DailyValuationPositionService(snapshots, registry, master, Store());
     }
 
     private ILedgerJournalStore Store()

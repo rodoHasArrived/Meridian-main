@@ -92,7 +92,15 @@ public sealed record RunDailyMarkToMarketDraftIntakeRequest(
     string? TenantId = null,
     string? CompanyId = null,
     string? BatchCorrelationId = null,
-    string? ScheduleId = null);
+    string? ScheduleId = null)
+{
+    /// <summary>
+    /// Set only by the host for positions it resolved from a schedule. Those may have a quantity of
+    /// zero, because the ledger was first shown to carry no cost for them; a caller's may not.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool PositionsResolvedBySchedule { get; init; }
+}
 
 /// <summary>
 /// Outcome of one automated intake run: producer-side skips plus the intake result
@@ -316,6 +324,8 @@ public sealed partial class AutomatedJournalIntakeRunner
             throw new ArgumentException("Ledger period id is required.", nameof(request));
         if (request.MaximumMarkAgeDays < 0)
             throw new ArgumentOutOfRangeException(nameof(request), "Maximum mark age cannot be negative.");
+        if (!request.PositionsResolvedBySchedule && request.Positions.FirstOrDefault(static position => position.Quantity == 0m) is { } empty)
+            throw new ArgumentException($"Position '{empty.Symbol}' has a quantity of zero. Marking it would write off its whole carrying value, cost included.", nameof(request));
         if (_dailyValuationPositionService is null)
         {
             throw new InvalidOperationException(

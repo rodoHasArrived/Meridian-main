@@ -467,7 +467,8 @@ public sealed class DailyValuationScheduledWorker
                     item.EntityId,
                     item.TenantId,
                     item.CompanyId,
-                    batchCorrelationId),
+                    batchCorrelationId)
+                { PositionsResolvedBySchedule = true },
                 ct).ConfigureAwait(false);
             batchCorrelationId = run.BatchCorrelationId ?? batchCorrelationId;
 
