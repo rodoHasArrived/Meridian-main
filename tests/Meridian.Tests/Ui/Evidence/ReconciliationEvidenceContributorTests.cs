@@ -117,6 +117,7 @@ public sealed class ReconciliationEvidenceContributorTests
 
     [Theory]
     [InlineData(StatementRunStatus.Failed, EvidenceStatusDto.Blocked, "was not compared")]
+    [InlineData(StatementRunStatus.ReviewRequired, EvidenceStatusDto.ReviewRequired, "0/4 item(s) matched")]
     [InlineData(StatementRunStatus.Completed, EvidenceStatusDto.Ready, "4/4 item(s) matched")]
     public async Task ContributeAsync_StatementRunWithoutBreaks_IsReadyOnlyWhenItWasCompared(
         StatementRunStatus status, EvidenceStatusDto expected, string summary)

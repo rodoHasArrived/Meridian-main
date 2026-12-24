@@ -81,7 +81,9 @@ public class ReconciliationApiService : IReconciliationApiService
                     CompletedAtUtc = bank.Current ? summary.CompletedAtUtc : null
                 };
             }
-            if (await _statementRunWorkflowService.IsIncompleteAsync(import.ImportId, ct).ConfigureAwait(false))
+            // A bank statement that waits for its bank evidence keeps the review status set above.
+            if (summary.BankReview is not { Current: false }
+                && await _statementRunWorkflowService.IsIncompleteAsync(import.ImportId, ct).ConfigureAwait(false))
                 summary = summary with
                 {
                     Status = StatementRunStatus.Failed,
@@ -740,7 +742,8 @@ public class ReconciliationApiService : IReconciliationApiService
         var import = result.Import;
         var reviewCount = breaks.Count(item => ReconciliationBreakQueueProjection.IsOpenStatementBreak(item.Status));
         // A run that stopped has compared nothing it can report, so it is neither complete nor clean.
-        var status = result.IsIncomplete ? StatementRunStatus.Failed
+        // One that waits for its bank evidence needs review, as before.
+        var status = result.IsIncomplete && result.BankActivityCurrent != false ? StatementRunStatus.Failed
             : reviewCount == 0 && result.BankActivityCurrent != false
             ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
         var automatic = result.IsIncomplete ? 0 : result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);

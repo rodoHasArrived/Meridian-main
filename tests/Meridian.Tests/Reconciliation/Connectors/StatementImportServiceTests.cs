@@ -1399,8 +1399,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
     private (StatementImportService Service, StatementRunWorkflowService Workflow) ServiceWithSecurityMaster(Func<bool> outage)
     {
         var securities = Substitute.For<ISecurityResolver>();
-        securities.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(_ => outage()
-            ? throw new TimeoutException("Synthetic outage.") : SecurityCanonicalResolution.NotFound);
+        securities.FindClaimWindowsAsync(Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => outage()
+            ? throw new TimeoutException("Synthetic outage.") : (IReadOnlyList<SecurityIdentityClaimWindow>?)[]);
         var statementStore = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         var workflow = StatementRunWorkflowService.CreateEphemeralForTesting(statementStore,
             new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),

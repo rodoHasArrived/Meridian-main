@@ -56,7 +56,7 @@ public sealed partial class ReconciliationEvidenceContributor
         // A run that stopped has no breaks because it compared nothing.
         var stopped = detail.Status == StatementRunStatus.Failed;
         var status = stopped ? EvidenceStatusDto.Blocked
-            : openExceptionCount > 0 ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready;
+            : openExceptionCount > 0 || detail.Status == StatementRunStatus.ReviewRequired ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready;
         var generatedAt = detail.CompletedAtUtc ?? detail.ImportedAtUtc ?? detail.StartedAtUtc ?? DateTimeOffset.UtcNow;
         var route = $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(runKey)}";
         var sourceFileHash = string.IsNullOrWhiteSpace(detail.SourceFileHash) ? null : detail.SourceFileHash;
