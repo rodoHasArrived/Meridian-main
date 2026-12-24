@@ -153,6 +153,21 @@ gate outcome in the selected fund, book and period.
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+BAI2 statements in BYR, the retired Belarusian ruble, used to import at one hundredth of their value.
+They now import in whole rubles. Statements imported before the correction keep their saved amounts,
+so treat their breaks and cases as based on amounts that are 100 times too small. Importing one of
+those files again does not replace the earlier import:
+
+- For a bank account whose statement was published to bank records, the import is refused with "This
+  statement revision conflicts with retained evidence. Verify the bank revision." The bank's file is
+  not at fault. The published lines stay at the old amounts, and BAI2 has no way to supply a revision.
+- Otherwise, importing from the browser creates a second run, because duplicate detection includes the
+  converted amounts. Check for the earlier run first.
+- An API import sent without a `reviewId` can return the earlier run, with the old amounts.
+
+Do not retry a BYR delivery that was still unpublished when the correction was installed. Retry uses
+the saved amounts, not the file. Preview and import the file again instead.
+
 When a file is scoped to an external account, use the same account for preview, validation and
 import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
 account on tax lots and borrow positions. If an account conflicts, verify the selected account and

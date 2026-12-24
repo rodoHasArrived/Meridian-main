@@ -42,6 +42,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
 using ContractSecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -123,6 +124,7 @@ public static partial class WorkstationEndpoints
         MapStreamEndpoints(group, jsonOptions);
         MapStrategyDesignerEndpoints(group, jsonOptions);
         MapStrategyBuilderEndpoints(group, jsonOptions);
+        MapBacktestSupportEndpoints(group, jsonOptions);
         MapStrategyEngineEndpoints(group, jsonOptions);
         MapInvestmentThesisEndpoints(group, jsonOptions);
         MapDeploymentDraftEndpoints(group, jsonOptions);

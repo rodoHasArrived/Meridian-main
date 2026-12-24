@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -393,7 +392,7 @@ public sealed class MemoryMappedJsonlReader
             {
                 try
                 {
-                    results[i] = JsonSerializer.Deserialize<MarketEvent>(lines[i], MarketDataJsonContext.HighPerformanceOptions);
+                    results[i] = StoredMarketEventJson.Deserialize(lines[i]);
                 }
                 catch (Exception ex)
                 {
@@ -420,7 +419,7 @@ public sealed class MemoryMappedJsonlReader
                 MarketEvent? evt = null;
                 try
                 {
-                    evt = JsonSerializer.Deserialize<MarketEvent>(line, MarketDataJsonContext.HighPerformanceOptions);
+                    evt = StoredMarketEventJson.Deserialize(line);
                 }
                 catch (Exception ex)
                 {

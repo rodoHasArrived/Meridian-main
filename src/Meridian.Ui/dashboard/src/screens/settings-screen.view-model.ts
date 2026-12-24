@@ -1,7 +1,8 @@
 import { formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-screen-counts";
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatRelativeAge } from "@/lib/time";
 import { resolveKpi } from "@/lib/kpi-registry";
 import {
   connectAlpacaConnection,
@@ -2635,7 +2636,8 @@ function providerRoutingHealthLabel(
   }
 
   if (snapshot?.healthStatus?.trim()) {
-    return snapshot.healthStatus.trim();
+    const status = snapshot.healthStatus.trim();
+    return snapshot.healthCheckedAt ? `${status} · ${formatRelativeAge(snapshot.healthCheckedAt)}` : status;
   }
 
   return connection.productionReady ? "Routable" : "Certification needed";
@@ -2662,7 +2664,7 @@ function providerRoutingHealthTone(
   }
 
   const status = snapshot.healthStatus.toLowerCase();
-  return status.includes("blocked") || status.includes("degraded") ? "danger" : "warning";
+  return status.includes("blocked") || status.includes("degraded") || status.includes("impaired") ? "danger" : "warning";
 }
 
 function providerRoutingRecommendedAction(
@@ -2723,6 +2725,12 @@ function formatProviderRoutingCapability(capability: string): string {
       return "Cash activity";
     case "BankStatements":
       return "Statements";
+    case "SettlementStatus":
+      return "Settlement status";
+    case "MarginAndFinancing":
+      return "Margin and financing";
+    case "SecuritiesBorrow":
+      return "Securities borrow";
     default:
       return capability.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
@@ -2737,6 +2745,9 @@ function providerRoutingCapabilityGroup(capability: string): "brokerage" | "data
     case "ReconciliationFeed":
     case "CashTransactions":
     case "BankStatements":
+    case "SettlementStatus":
+    case "MarginAndFinancing":
+    case "SecuritiesBorrow":
       return "brokerage";
     default:
       return "data";
@@ -2882,8 +2893,8 @@ export function buildSettingsScreenViewModel(
         },
         { label: "Active runs", value: resolveKpi("system.active-runs", { overview }).value, tone: "default" },
         { label: "Open positions", value: resolveKpi("portfolio.open-positions", { portfolio: payload.portfolio }).value, tone: "default" },
-        { label: "Symbols monitored", value: String(overview.symbolsMonitored), tone: "default" },
-        { label: "Active backfills", value: String(overview.activeBackfills), tone: "muted" },
+        { label: "Symbols monitored", value: formatNumber(overview.symbolsMonitored), tone: "default" },
+        { label: "Active backfills", value: formatNumber(overview.activeBackfills), tone: "muted" },
         { label: "Storage health", value: overview.storageHealth, tone: storageTone(overview.storageHealth) },
         { label: "Last heartbeat", value: systemFreshness.label, tone: systemFreshness.tone }
       ]
@@ -2894,7 +2905,7 @@ export function buildSettingsScreenViewModel(
     ? "warning"
     : statusTone;
   const sysSummary = overview
-    ? `${overview.systemStatus} · ${providerHealth ? `${formatProviderHealth(providerHealth)} healthy` : "provider health unavailable"} · ${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"} · heartbeat ${systemFreshness.status}`
+    ? `${overview.systemStatus} · ${providerHealth ? `${formatProviderHealth(providerHealth)} healthy` : "provider health unavailable"} · ${overview.activeRuns == null ? "active runs not reported" : `${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"}`} · heartbeat ${systemFreshness.status}`
     : "System overview unavailable.";
   const diagnosticSection = buildDiagnosticEndpointSection(payload);
   const backendCapabilitySection = buildBackendCapabilitySection(payload);

@@ -219,20 +219,33 @@ not refresh the broker account first: a retained observation older than `Provide
 comparison evidence; missing or unsupported lot history is shown as unavailable rather than becoming
 a zero position.
 
-**Do not treat a matched daily run as proof that the books agree.** These limits were confirmed in
-source on 2026-12-23:
+A comparison reports a match only when independent evidence was compared:
 
-- **The balance check can compare the broker with itself.** A broker sync also records the broker's
-  cash and equity as the account's latest balance snapshot, and the check uses that snapshot as the
-  internal side. Read the separate posted-ledger lines.
-- **Unavailable posted-ledger lines do not block the result.** A run can finish as matched while
-  posted cash, quantity or cost was never compared. Check the unavailable line count.
-- **A break that lasts into the next day can block that day's run.** Its case is tied to the earlier
-  broker observation. Cases for later breaks in the same run are then not created.
-- **A run that fails or is interrupted early may not recover that day.** The retry can be refused as
-  an input conflict, which the worker treats as finished.
+- Balances written by brokerage sync or Plaid come from the institution, so they never stand in for
+  the internal ledger. When no other balance exists for the latest recorded date, the run is blocked.
+  An older internal balance is not substituted.
+- A posted cash, quantity or cost line that cannot be compared blocks the run. Today that
+  includes any position that was partly or fully sold, and any option, bond or crypto holding, so an
+  account with one of these stays blocked and gets two review cases for it on each as-of date.
+- A break gets its own case for each as-of date, because hard close selects cases by exact date. A
+  changed variance, or a break found by a later sync after its case was resolved, also opens a new
+  case. Earlier cases are never edited, so a break that persists for five dates leaves five cases to
+  resolve.
+
+A failed daily attempt retries against the evidence available at that time. A failed ownership or
+ledger-book read, and a journal posting that lands during the comparison, are retried too. A blocked
+result is final for that UTC day and is logged as a warning. An operator-supplied operation ID still
+refuses changed evidence.
+
+These limits remain:
+
 - **A missed day is not caught up.** The worker looks only at the current UTC date, from `UtcHour`
-  to midnight. That is one hour at the default.
+  to midnight. That is one hour at the default. Retained broker evidence is the latest sync, not a
+  historical position.
+- **A manually entered balance counts as independent**, whatever its true origin.
+- **Balance and broker-sync dates are not checked against each other.**
+- **A corrected corporate-action amount keeps its open case.** On the same as-of date, that case still
+  shows the earlier amount.
 
 An `UtcHour` before the market close also makes the paper-session check log a retry warning at each
 `RetryMinutes` interval until the close.

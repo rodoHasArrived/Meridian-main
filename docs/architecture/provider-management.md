@@ -420,22 +420,23 @@ Multi-provider router for historical data with automatic failover. Chains provid
 - **Cross-provider validation:** Optionally validates results from multiple providers for data consistency.
 - **Aggregated capabilities:** Reports the union of all child provider capabilities.
 
-### PriorityBackfillQueue
+### BackfillRequestQueue
 
-**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/PriorityBackfillQueue.cs`
+**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillRequestQueue.cs`
 
-Backfill job queue with priority-based ordering:
+Priority-ordered queue of the date-range requests a backfill job is split into:
 
-- **Priorities:** Critical, High, Normal, Low, Deferred
-- **Batch enqueue** for bulk job submission
-- **Dependency chains** for orchestrated multi-step workflows
-- **Completion tracking** with retry support
+- **Ordering:** lower numeric priority first, from the job's priority, its failures and data recency
+- **Overall concurrency limit** on requests in flight
+- **Per-provider concurrency and rate limits**, for requests without a routing snapshot. Hosted
+  backfills capture a snapshot, and the routed providers apply their own limits
+- **Retry** at a lower priority, up to the request's retry limit
 
 ### BackfillWorkerService
 
 **Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillWorkerService.cs`
 
-Background service that dequeues jobs from `PriorityBackfillQueue` (or `BackfillRequestQueue`) and executes them through `CompositeHistoricalDataProvider`.
+Background service that dequeues requests from `BackfillRequestQueue` and executes them through `CompositeHistoricalDataProvider`.
 
 ### Backfill Ordering and Gap-Remediation Contract
 
@@ -457,8 +458,7 @@ architecture supports the following deterministic semantics:
   feed, and fetches every uncovered part of the requested range (before, inside and after the
   recorded coverage). Date-only checkpoints are not used to skip. Fresh non-resume runs clear only
   matching-granularity checkpoints and coverage, so intraday and daily lanes do not wipe each other.
-- `PriorityBackfillQueue` orders jobs by `Critical`, `High`, `Normal`, `Low`, then `Deferred`, and
-  keeps dependency-blocked jobs paused until all dependencies complete.
+- Scheduled backfills carry a `BackfillPriority` (`Critical`, `High`, `Normal`, `Low`, `Deferred`).
 
 `AutoGapRemediationService` adds guardrails plus retained SLA classification and status projection,
 not a complete cross-provider SLA engine. It requires minimum gap duration/size, applies symbol and
@@ -778,8 +778,31 @@ external account, the same environment and the same owner, and never infers an i
 created per provider family, so it reports each path on its own: market data from
 `ProviderRuntimeProvenance`, account sync from the host's runtime credential selection, and orders
 from `BrokerageConfiguration` and the account the gateway is connected to. The composing host
-supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
+supplies the brokerage facts through `IProviderRuntimeBindingSource`. Imports and Plaid transfers read
+through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing owned connections;
+Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
+
+`IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
+account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
+sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.
+`ConnectionBrokerageSyncRules` decides which connections qualify; a missing record never falls back
+to host-wide credentials. The host-selected connection keeps the shared adapter. The source returns
+no order gateway, and it is registered with the hosted gateways, so a host that composes no
+brokerage sync has none. Only Alpaca is supported: Interactive Brokers is session-backed and the
+Robinhood adapter is configured for the whole host. Account
+discovery uses the same source: it returns one outcome per connection and labels each account with
+the connection that listed it.
+
+`IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
+a connection from its own last test, discovery and sync. The vault retains the test;
+`ProviderConnectionOutcomeStore` retains the last discovery and sync in
+`_status/connection-outcomes.json`, keyed by tenant, connection, external account and environment.
+A failure stands until the same check or a deeper one (test, then discovery, then sync) succeeds.
+The snapshot carries the failure kind in `Status` and the outcome's time in `CheckedAt`. A read refused
+over scope, discarded because the link changed, or cancelled by the caller records nothing, and a
+connection with no outcome is unknown, never healthy. An impaired connection is unhealthy to the
+router: it can fail over, or be refused where its policy forbids failover.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the
@@ -1000,6 +1023,10 @@ export TIINGO__TOKEN=your-token
   types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
   connector that backs them. A family with a declaration offers exactly what it declares, bounded by
   the connection's type; a family without one keeps the assumption from its connection type.
+- `SettlementStatus`, `MarginAndFinancing` and `SecuritiesBorrow` are declared and reported only
+  (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed
+  from a connection type, cannot be requested by a template, and no caller routes by them. The
+  entitlement report is their only consumer.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside

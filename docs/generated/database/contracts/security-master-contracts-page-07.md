@@ -2,17 +2,11 @@
 
 # `security-master-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 696. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 695. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto["SecurityEvidenceLinkDto"] {
-        +string EvidenceId
-        +string EvidenceKind
-        +string? Route
-        +string? Summary
-    }
     class Meridian_Contracts_SecurityMaster_SecurityFactorComparison["SecurityFactorComparison"] {
         +decimal DifferenceFromSelected
         +SecurityFactorHistoryPoint Point
@@ -447,6 +441,8 @@ classDiagram
         +int ReadyCount
         +int SecuritiesScanned
         +string TargetAssetClass
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterProvenanceReader["SecurityMasterProvenanceReader"] {
     }
     Meridian_Contracts_SecurityMaster_SecurityFactorComparison --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
     Meridian_Contracts_SecurityMaster_SecurityFactorDriftReport --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow

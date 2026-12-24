@@ -25,6 +25,9 @@ public sealed partial class ConsolidationService
                 x.AccountingArrangementId, x.AccountingArrangementRevisionId, x.TransactionCurrency ?? x.Currency ?? book.BaseCurrency, isIncome,
                 isIncome ? x.IntercompanyTransactionId : null);
         }).ToDictionary(x => x.Key, x => x.ToArray());
+        var groupIdentities = grouped.Keys.Select(x => (x.Creditor, x.Debtor, x.Agreement, x.Revision, x.IsIncome, x.Transaction)).ToHashSet();
+        var postedBalances = new Dictionary<(IntercompanyAccountRoleDto Role, string Entity, string Counterparty,
+            string? Agreement, string? Revision, string? Transaction), decimal>();
         // An attributed legacy population may move into agreement-specific groups. Retain old
         // overlay groups as zero targets so migration creates a reviewed reclassification rather
         // than counting the old aggregate elimination a second time.
@@ -39,12 +42,14 @@ public sealed partial class ConsolidationService
                 continue;
             var creditor = first ? line.Dimensions!.EntityId! : line.Dimensions!.CounterpartyId!;
             var debtor = first ? line.Dimensions!.CounterpartyId! : line.Dimensions!.EntityId!;
-            if (grouped.Keys.Any(x => x.Creditor == creditor && x.Debtor == debtor &&
-                x.Agreement == line.Dimensions!.AccountingArrangementId && x.Revision == line.Dimensions.AccountingArrangementRevisionId && x.IsIncome == isIncome &&
-                (!isIncome || x.Transaction == line.Dimensions.IntercompanyTransactionId)))
-                continue;
-            grouped.TryAdd(new MatchKey(creditor, debtor, line.Dimensions!.AccountingArrangementId, line.Dimensions.AccountingArrangementRevisionId, book.BaseCurrency,
-                isIncome, isIncome ? line.Dimensions.IntercompanyTransactionId : null), []);
+            var agreement = line.Dimensions!.AccountingArrangementId;
+            var revision = line.Dimensions.AccountingArrangementRevisionId;
+            var transaction = isIncome ? line.Dimensions.IntercompanyTransactionId : null;
+            var balance = (role.Value, line.Dimensions.EntityId!, line.Dimensions.CounterpartyId!, agreement, revision, transaction);
+            postedBalances[balance] = postedBalances.GetValueOrDefault(balance) + (line.Debit - line.Credit);
+            // Any matching currency already represents this overlay group.
+            if (groupIdentities.Add((creditor, debtor, agreement, revision, isIncome, transaction)))
+                grouped.Add(new MatchKey(creditor, debtor, agreement, revision, book.BaseCurrency, isIncome, transaction), []);
         }
         foreach (var pair in grouped.OrderBy(x => x.Key.Creditor, StringComparer.Ordinal).ThenBy(x => x.Key.Debtor, StringComparer.Ordinal)
             .ThenBy(x => x.Key.Agreement, StringComparer.Ordinal).ThenBy(x => x.Key.Revision, StringComparer.Ordinal).ThenBy(x => x.Key.Currency, StringComparer.Ordinal)
@@ -75,13 +80,7 @@ public sealed partial class ConsolidationService
             var firstSign = key.IsIncome ? 1m : -1m;
             var secondSign = -firstSign;
             decimal Current(IntercompanyAccountRoleDto role, string entity, string cp)
-                => posted.SelectMany(x => x.Entry.Lines).Where(x =>
-                    ResolveBinding(overlayBindings, x.Account.Name, x.Dimensions?.ChartAccountNodeId)?.Role == role &&
-                    x.Dimensions?.EntityId == entity && x.Dimensions.CounterpartyId == cp &&
-                    x.Dimensions.AccountingArrangementId == key.Agreement &&
-                    x.Dimensions.AccountingArrangementRevisionId == key.Revision &&
-                    (!key.IsIncome || x.Dimensions.IntercompanyTransactionId == key.Transaction))
-                    .Sum(x => x.Debit - x.Credit);
+                => postedBalances.GetValueOrDefault((role, entity, cp, key.Agreement, key.Revision, key.Transaction));
             var firstDelta = firstTarget * firstSign - Current(firstRole, key.Creditor, key.Debtor);
             var secondDelta = secondTarget * secondSign - Current(secondRole, key.Debtor, key.Creditor);
             Add(firstBinding, key.Creditor, key.Debtor, firstDelta);

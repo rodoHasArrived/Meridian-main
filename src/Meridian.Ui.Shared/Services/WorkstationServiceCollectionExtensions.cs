@@ -133,32 +133,23 @@ public static partial class WorkstationServiceCollectionExtensions
             return new ConfigStore(core.ConfigPath, sp.GetRequiredService<ProviderCredentialOwnershipPolicy>());
         });
 
-        // The UI coordinator is a read-model façade over the core coordinator. Reuse the
-        // composition-root core singleton when it is registered so UI endpoints and non-UI
-        // callers (execution gateway, governance summaries) share one run gate; otherwise
-        // build a façade-owned core from the shared UI config store.
-        services.AddSingleton<BackfillCoordinator>(sp =>
-        {
-            var core = sp.GetService<Meridian.Application.Backfill.BackfillCoordinator>();
-            if (core is not null)
-            {
-                return new BackfillCoordinator(core);
-            }
-
-            var configStore = sp.GetRequiredService<ConfigStore>();
-            var registry = sp.GetService<ProviderRegistry>();
-            var factory = sp.GetService<ProviderFactory>();
-            return new BackfillCoordinator(configStore, registry, factory,
-                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
-                loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
-        });
-
         if (services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Scheduling.BackfillExecutionHistory)) &&
             services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Backfill.BackfillCoordinator)))
         {
             services.TryAddSingleton<Meridian.Application.Backfill.WorkstationBackfillQueue>();
             services.AddHostedService(sp => sp.GetRequiredService<Meridian.Application.Backfill.WorkstationBackfillQueue>());
         }
+
+        // UI endpoints and non-UI callers (execution gateway, governance summaries) share the
+        // composition root's coordinator, and so one run gate. Hosts composed without backfill
+        // services get one here. Keep it after the queue check above, so the fallback never causes
+        // the workstation queue to be hosted.
+        services.TryAddSingleton(sp => new Meridian.Application.Backfill.BackfillCoordinator(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp.GetService<ProviderRegistry>(),
+            sp.GetService<ProviderFactory>(),
+            providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
+            loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
         services.AddHttpClient();
         services.AddHttpClient(ProviderCredentialProbe.ClientName)
@@ -308,7 +299,6 @@ public static partial class WorkstationServiceCollectionExtensions
         if (!isProductionComposition)
         {
             services.TryAddSingleton<IOperatorInboxService, InMemoryOperatorInboxService>();
-            services.TryAddSingleton<ImmutableAuditLogService>();
         }
         services.TryAddSingleton<FeatureCapabilitySettingsService>();
         services.TryAddSingleton<IngestionOperationsService>();
@@ -457,6 +447,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DirectLendingOperationsReadService>();
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
         services.TryAddSingleton(BrokerageConnectionOptions.RobinhoodFromConfiguration(configuration));
         services.TryAddSingleton<BrokerageConnectionService>();
@@ -814,6 +805,7 @@ public static partial class WorkstationServiceCollectionExtensions
             {
                 new DrawdownGuardrailRule(runtime),
                 orderRateThrottle,
+                CreateRequiredLiveLimitsRule(sp, runtime),
             };
 
             var operatorControls = sp.GetService<Meridian.Execution.Services.ExecutionOperatorControlService>();
@@ -1725,9 +1717,6 @@ public static partial class WorkstationServiceCollectionExtensions
         var configStore = services.GetRequiredService<ConfigStore>();
         return configStore.GetDataRoot(configStore.Load());
     }
-
-    private static string ResolveWorkstationDataDirectory(IServiceProvider services)
-        => Path.Combine(ResolveConfigDataRoot(services), "workstation");
 }
 
 internal sealed class WorkstationScopedAccessMigrationHostedService(

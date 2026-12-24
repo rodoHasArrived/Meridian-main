@@ -1308,6 +1308,25 @@ describe("DataScreen", () => {
     expect(screen.getByText("Enter at least one symbol before previewing a backfill.")).toBeInTheDocument();
   });
 
+  it("opens the form filled in from a setup link, submits nothing, and does not reopen once closed", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=polygon&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Backfill symbols" })).toHaveValue("SPY");
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("polygon");
+
+    await user.click(screen.getByRole("button", { name: "Close backfill dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves the provider unselected when a setup link names one this host does not offer", async () => {
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=synthetic&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("");
+  });
+
   it("keeps preview disabled until the backfill symbols are valid", async () => {
     const user = userEvent.setup();
 

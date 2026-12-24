@@ -138,6 +138,9 @@ public sealed class ProviderSdkContractTests
             [ProviderCapabilityKind.PnLStream] = ProviderSafetyMode.NoAutomaticFailover,
             [ProviderCapabilityKind.MarketRules] = ProviderSafetyMode.HealthAwareFailover,
             [ProviderCapabilityKind.InstrumentDiscovery] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.SettlementStatus] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.MarginAndFinancing] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.SecuritiesBorrow] = ProviderSafetyMode.NoAutomaticFailover,
         };
 
     [Fact]

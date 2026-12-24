@@ -336,6 +336,99 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     }
 
     [Fact]
+    public async Task MarginFiguresInTheLastRead_AreReported_WithTheBrokersTime()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var state = State(FundAccountA, "PA-1", false, false) with { MarginDebit = 1_200m, MaintenanceMargin = 900m };
+
+        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+
+        row.ConfigurationState.Should().Be("ReportedOnly");
+        row.DeclaredBy.Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
+        row.Entitlement.Should().Be(Report.Reported);
+        row.LastAnsweredAt.Should().Be(Reported);
+        row.EntitlementReason.Should().Be(
+            "The institution reported a margin loan, maintenance margin on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
+        row.StaleEvidence.Should().BeFalse();
+        row.Conflict.Should().BeFalse();
+    }
+
+    // Alpaca's adapter concludes "no loan" from the cash balance, which is not a report on margin.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task NoMarginFigure_IsNotReported_AndIsNeverCalledZero(int? marginDebit)
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var state = State(FundAccountA, "PA-1", false, false) with { MarginDebit = marginDebit };
+
+        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+
+        row.Entitlement.Should().Be(Report.NotReported);
+        row.LastAnsweredAt.Should().BeNull();
+        row.EntitlementReason.Should().Be(
+            "The institution did not report it for account 'PA-1' (as of 2026-12-14 09:12 UTC); that is unknown, not zero.");
+    }
+
+    [Fact]
+    public async Task MarginReportedForOneOfTwoAccounts_NamesBoth_AndAStaleReportIsMarked()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+
+        var row = Row(Report.Build(
+            capabilities,
+            [
+                State(FundAccountA, "PA-1", false, false) with { ExcessLiquidity = 10m },
+                State(FundAccountB, "PA-2", null, null) with { ReportedAt = null }
+            ],
+            Reported.AddHours(1), StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+
+        row.Entitlement.Should().Be(Report.ReportedForSome);
+        row.LastAnsweredAt.Should().Be(Reported);
+        row.StaleEvidence.Should().BeTrue();
+        row.EntitlementReason.Should().StartWith(
+            "The institution reported excess liquidity on account 'PA-1' (as of 2026-12-14 09:12 UTC). " +
+            "The institution did not report it for account 'PA-2' (no account evidence retained); that is unknown, not zero.")
+            .And.Contain("The report for account 'PA-1' is older than the sync's staleness limit");
+    }
+
+    [Fact]
+    public async Task AFactTheAdapterDoesNotRead_IsNotOffered_WhateverTheRetainedStateCarries()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var state = State(FundAccountA, "PA-1", false, false) with { SettledCash = 5m, BorrowTermsReported = true };
+
+        var report = Report.Build(capabilities, [state], Now, StaleAfter).Single();
+
+        foreach (var capability in new[] { ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.SecuritiesBorrow })
+        {
+            Row(report, capability).Entitlement.Should().Be(Report.NotOffered);
+            Row(report, capability).EntitlementReason.Should().Contain("not a statement that there is none");
+        }
+    }
+
+    [Fact]
+    public async Task SettledCashAndBorrowTerms_AreReportedWhereTheAdapterReadsThem()
+    {
+        var store = await SaveAsync([Connection("rh", "robinhood", ProviderConnectionMode.ReadOnly, "RH-1")], []);
+        var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
+        var state = State(FundAccountA, "RH-1", false, false) with
+        {
+            ProviderId = "robinhood",
+            ConnectionId = "rh",
+            SettledCash = 0m,
+            BorrowTermsReported = true
+        };
+
+        var reported = Report.Build(capabilities, [state], Now, StaleAfter).Single();
+        var unobserved = Report.Build(capabilities, [], Now, StaleAfter).Single();
+
+        Row(reported, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.Reported, "a reported zero is a report");
+        Row(reported, ProviderCapabilityKind.SecuritiesBorrow).Entitlement.Should().Be(Report.Reported);
+        Row(unobserved, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.NoAccountObserved);
+    }
+
+    [Fact]
     public void NoConnections_YieldNoReports()
     {
         Report.Build([], [State(FundAccountA, "PA-1", false, false)], Now, StaleAfter).Should().BeEmpty();

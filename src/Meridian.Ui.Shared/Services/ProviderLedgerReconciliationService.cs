@@ -30,6 +30,7 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed partial class ProviderLedgerReconciliationService
 {
+    internal const string AuthorityUnavailableCode = "PROVIDER_RECONCILIATION_AUTHORITY_UNAVAILABLE";
     private const string DefaultActor = "provider-ledger-reconciliation";
     private const string OperationKind = "provider-ledger.reconciliation";
     private const string RunIntentSchemaVersion = "meridian.provider-ledger-reconciliation.intent.v1";
@@ -93,6 +94,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 accessScope: null,
                 verifiedLedgerBook: null,
                 request,
+                rebindFailedInput: false,
                 ct)
             .ConfigureAwait(false);
 
@@ -103,6 +105,17 @@ public sealed partial class ProviderLedgerReconciliationService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(accessScope);
+        return await RunAuthorizedAsync(accountId, accessScope, request, rebindFailedInput: false, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<ProviderLedgerReconciliationDetailDto> RunAuthorizedAsync(
+        Guid accountId,
+        ReconciliationBreakQueueScope accessScope,
+        ProviderLedgerReconciliationRequestDto? request,
+        bool rebindFailedInput,
+        CancellationToken ct)
+    {
         request ??= new ProviderLedgerReconciliationRequestDto();
         var operationId = NormalizeOperationId(request.OperationId);
         request = request with { OperationId = operationId };
@@ -118,7 +131,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 authority.Error!);
         }
 
-        return await RunInternalAsync(accountId, accessScope, authority.LedgerBook, request, ct)
+        return await RunInternalAsync(accountId, accessScope, authority.LedgerBook, request, rebindFailedInput, ct)
             .ConfigureAwait(false);
     }
 
@@ -127,6 +140,7 @@ public sealed partial class ProviderLedgerReconciliationService
         ReconciliationBreakQueueScope? accessScope,
         LedgerBookDto? verifiedLedgerBook,
         ProviderLedgerReconciliationRequestDto? request,
+        bool rebindFailedInput,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -162,6 +176,11 @@ public sealed partial class ProviderLedgerReconciliationService
                 }
             }
 
+            // Earlier versions saved the request hash here when an attempt failed before reading evidence.
+            var retainedInputHash = rebindFailedInput
+                || string.Equals(existingIntent?.InputHashSha256, requestHash, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : existingIntent?.InputHashSha256;
             var startedAt = DateTimeOffset.UtcNow;
             var activeIntent = new ProviderLedgerReconciliationRunIntent(
                 SchemaVersion: RunIntentSchemaVersion,
@@ -169,7 +188,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 RunId: existingIntent?.RunId ?? Guid.NewGuid(),
                 AccountId: accountId,
                 RequestHashSha256: requestHash,
-                InputHashSha256: existingIntent?.InputHashSha256,
+                InputHashSha256: retainedInputHash,
                 AttemptNumber: (existingIntent?.AttemptNumber ?? 0) + 1,
                 StartedAtUtc: existingIntent?.StartedAtUtc ?? startedAt,
                 UpdatedAtUtc: startedAt,
@@ -236,7 +255,7 @@ public sealed partial class ProviderLedgerReconciliationService
         var staleAfterMinutes = Math.Max(1, request.ProviderStaleAfterMinutes);
         var runId = activeIntent.RunId;
         var createdAt = activeIntent.StartedAtUtc;
-        var previousLatest = await GetLatestAsync(accountId, ct).ConfigureAwait(false);
+        var previousLatest = await GetLatestEvaluatedAsync(accountId, ct).ConfigureAwait(false);
         var lifecycle = new BreakLifecycleContext(
             CreatedAt: createdAt,
             AmountTolerance: tolerance,
@@ -247,14 +266,14 @@ public sealed partial class ProviderLedgerReconciliationService
             RoutingTenantId: accessScope?.TenantId);
 
         var providerProjection = await _brokerageSync.GetActivityAsync(accountId, ct).ConfigureAwait(false);
-        var internalSnapshot = await _fundAccountService.GetLatestBalanceSnapshotAsync(accountId, ct).ConfigureAwait(false);
+        var (internalSnapshot, asOfDate, missingBalanceReason) = await SelectInternalBalanceAsync(accountId, ct).ConfigureAwait(false);
         ProviderLedgerScope? ledgerScope = null;
         string? ledgerScopeError = null;
         try
         {
             ledgerScope = await ResolvePrimaryLedgerScopeAsync(
                     accountId,
-                    internalSnapshot?.AsOfDate,
+                    asOfDate,
                     verifiedLedgerBook,
                     ct)
                 .ConfigureAwait(false);
@@ -393,7 +412,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 "internal-ledger",
                 null,
                 null,
-                "No internal account ledger/balance snapshot exists for this fund account.");
+                missingBalanceReason!);
         }
         else
         {
@@ -464,16 +483,16 @@ public sealed partial class ProviderLedgerReconciliationService
         }
 
         var detailPath = BuildRunDetailPath(accountId, runId);
-        IReadOnlyList<CustodianPositionLineDto> custodianPositions = internalSnapshot is null
+        IReadOnlyList<CustodianPositionLineDto> custodianPositions = asOfDate is null
             ? []
             : await _fundAccountService
-                .GetCustodianPositionsAsync(accountId, internalSnapshot.AsOfDate, ct)
+                .GetCustodianPositionsAsync(accountId, asOfDate.Value, ct)
                 .ConfigureAwait(false);
-        IReadOnlyList<BankStatementLineDto> bankStatementLines = internalSnapshot is null
+        IReadOnlyList<BankStatementLineDto> bankStatementLines = asOfDate is null
             ? []
             : BankStatementClosingBalanceAuthority.ForStatementDate(await _fundAccountService
                 .GetBankStatementLinesAsync(accountId, ct: ct)
-                .ConfigureAwait(false), internalSnapshot.AsOfDate).ToArray();
+                .ConfigureAwait(false), asOfDate.Value).ToArray();
         var shadowBookComparison = BuildShadowBookComparison(
             accountId,
             createdAt,
@@ -489,7 +508,7 @@ public sealed partial class ProviderLedgerReconciliationService
             {
                 postedLines = await _postedLedgerSource.CompareAsync(ledgerScope.Book, accountId, providerProjection, tolerance, ct);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is not PostedJournalChangedException && ex is InvalidOperationException or ArgumentException or NotSupportedException)
             {
                 postedLines = [new("posted-ledger-population", "Posted ledger population", "posted-ledger", "provider-sync",
                     null, null, null, ProviderLedgerReconciliationCheckStatusDto.Blocked, ex.Message)];
@@ -981,8 +1000,9 @@ public sealed partial class ProviderLedgerReconciliationService
     {
         foreach (var line in shadowBookComparison.Lines)
         {
-            if (IsUnraisedCurrencyConflict(line))
+            if (IsUnraisedCurrencyConflict(line) || IsUnavailablePostedLedgerLine(line))
             {
+                var suffix = IsUnavailablePostedLedgerLine(line) ? "UNAVAILABLE" : "CURRENCY_MISMATCH";
                 AddBreak(
                     runId,
                     lifecycle,
@@ -991,7 +1011,7 @@ public sealed partial class ProviderLedgerReconciliationService
                     $"shadow-book:{line.Dimension}",
                     line.Label,
                     ProviderLedgerReconciliationCheckStatusDto.Blocked,
-                    $"SHADOW_BOOK_{NormalizeBreakIdPart(line.Dimension).Replace('-', '_').ToUpperInvariant()}_CURRENCY_MISMATCH",
+                    $"SHADOW_BOOK_{NormalizeBreakIdPart(line.Dimension).Replace('-', '_').ToUpperInvariant()}_{suffix}",
                     MapShadowBookBreakCategory(line.Dimension),
                     MapShadowBookBreakSeverity(line.Dimension),
                     line.InternalSource,
@@ -1231,7 +1251,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 caseCount,
                 0,
                 IsSatisfied: false,
-                IsBlocked: true,
+                IsBlocked: false,
                 [],
                 "The authoritative fund-profile owner could not be verified.");
         }
@@ -1310,50 +1330,7 @@ public sealed partial class ProviderLedgerReconciliationService
             }
         }
 
-        var retainedCaseIds = new List<string>(items.Count);
-        foreach (var item in items)
-        {
-            ct.ThrowIfCancellationRequested();
-            var existing = await _breakQueueRepository
-                .GetByIdAsync(accessScope, item.BreakId, ct)
-                .ConfigureAwait(false);
-            if (existing is null)
-            {
-                await _breakQueueRepository
-                    .CreateIfMissingAsync(accessScope, item, ct)
-                    .ConfigureAwait(false);
-                existing = await _breakQueueRepository
-                    .GetByIdAsync(accessScope, item.BreakId, ct)
-                    .ConfigureAwait(false);
-            }
-
-            if (existing is null)
-            {
-                throw new InvalidOperationException(
-                    $"Reconciliation case '{item.BreakId}' was not readable after the queue accepted its persistence request.");
-            }
-
-            if (!HasEquivalentProviderCaseIdentity(existing, item))
-            {
-                return new ProviderCaseworkPersistenceResult(
-                    items.Count,
-                    retainedCaseIds.Count,
-                    IsSatisfied: false,
-                    IsBlocked: true,
-                    retainedCaseIds,
-                    $"Existing reconciliation case '{item.BreakId}' is bound to different source evidence or accounting scope. Resolve or supersede that case before retaining this run.");
-            }
-
-            retainedCaseIds.Add(existing.BreakId);
-        }
-
-        return new ProviderCaseworkPersistenceResult(
-            items.Count,
-            retainedCaseIds.Count,
-            IsSatisfied: retainedCaseIds.Count == items.Count,
-            IsBlocked: false,
-            retainedCaseIds,
-            null);
+        return await RetainCasesAsync(_breakQueueRepository, accessScope, items, ct).ConfigureAwait(false);
     }
 
     private static bool HasEquivalentProviderCaseIdentity(
@@ -1444,7 +1421,7 @@ public sealed partial class ProviderLedgerReconciliationService
         if (_ledgerBookService is null || _fundProfileTenancyRegistry is null)
         {
             return ProviderLedgerAuthorityVerification.Failed(
-                "PROVIDER_RECONCILIATION_AUTHORITY_UNAVAILABLE",
+                AuthorityUnavailableCode,
                 "Provider-ledger reconciliation authority requires the ledger-book service and fund-profile tenancy registry.");
         }
 
@@ -1517,7 +1494,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 "Provider-ledger reconciliation authority verification failed ({FailureType})",
                 ex.GetType().Name);
             return ProviderLedgerAuthorityVerification.Failed(
-                "PROVIDER_RECONCILIATION_AUTHORITY_UNAVAILABLE",
+                AuthorityUnavailableCode,
                 "Provider-ledger reconciliation authority could not be verified.");
         }
     }

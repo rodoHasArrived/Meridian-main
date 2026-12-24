@@ -20,6 +20,8 @@ namespace Meridian.Execution.Serialization;
     PropertyNameCaseInsensitive = true,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BrokerActivityImportRecord))]
+[JsonSerializable(typeof(ReconciliationReport))]
+[JsonSerializable(typeof(ReconciliationReportHistory))]
 [JsonSerializable(typeof(BrokerActivityImportCheckpoint))]
 [JsonSerializable(typeof(PersistedSessionRecord))]
 [JsonSerializable(typeof(ExecutionReport))]

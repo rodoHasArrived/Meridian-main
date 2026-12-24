@@ -5,6 +5,7 @@ import { useState } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { ReportingScreen } from "@/screens/reporting-screen";
 import { renderWithRouter, TestMemoryRouter } from "@/test/render";
+import { normalizeDesignSystemSeverity } from "@/design-system/status";
 import { useReportRunStream } from "@/hooks/use-report-run-stream";
 import type {
   AccountingWorkspaceResponse,
@@ -1700,6 +1701,8 @@ describe("ReportingScreen", () => {
     expect(screen.getAllByText("Investor Monthly Statement").length).toBeGreaterThan(0);
     const queue = screen.getByRole("list", { name: "Report run review queue" });
     expect(within(queue).getByText("Published")).toBeVisible();
+    // The same status has the same colour on every screen, whether or not the period is confirmed.
+    expect(within(queue).getByText("Published")).toHaveAttribute("data-severity", normalizeDesignSystemSeverity("Published"));
     expect(within(queue).getByText("Incomplete evidence · 1/2 sections linked")).toBeVisible();
     expect(screen.getByText("Period confirmation required")).toBeInTheDocument();
     expect(screen.getByText("The workflow state is retained, but this run has no as-of date. Confirm the report period before treating the output as approved or published.")).toBeInTheDocument();

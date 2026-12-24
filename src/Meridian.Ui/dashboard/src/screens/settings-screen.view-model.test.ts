@@ -640,6 +640,27 @@ describe("buildSettingsScreenViewModel", () => {
     });
   });
 
+  it("shows an impaired connection's failure kind and the age of that outcome", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      providerConnections: [],
+      providerRoutingConnections: [{ ...providerRoutingConnections[0], enabled: true, productionReady: true }],
+      providerRoutingBindings,
+      providerRoutingTrustSnapshots: [{
+        ...providerRoutingTrustSnapshots[0],
+        isHealthy: false,
+        healthStatus: "impaired: last sync failed (Unauthorized)",
+        healthCheckedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
+      }]
+    });
+
+    expect(vm.providerConnectionCenter.groups.flatMap((group) => group.rows)[0]).toMatchObject({
+      healthLabel: "impaired: last sync failed (Unauthorized) · 3h ago",
+      healthTone: "danger"
+    });
+  });
+
   it("merges provider-routing connections, bindings, and trust snapshots into the connection center", () => {
     const vm = buildSettingsScreenViewModel({
       session,
@@ -1595,6 +1616,23 @@ describe("buildSettingsScreenViewModel", () => {
     // Provider health comes from the shared cross-screen counts (A3), not the overview's own
     // "online" tally; without them Settings says so instead of showing a second number.
     expect(vm.systemSummary).toContain("provider health unavailable");
+  });
+
+  it("does not state unreported host counts as zero", () => {
+    const value = (vm: ReturnType<typeof buildSettingsScreenViewModel>, label: string) =>
+      vm.systemItems.find((item) => item.label === label)?.value;
+
+    const unreported = buildSettingsScreenViewModel(null, { ...overview, activeRuns: null, symbolsMonitored: null, activeBackfills: null });
+    expect(value(unreported, "Active runs")).toBe("Unavailable");
+    expect(value(unreported, "Symbols monitored")).toBe("Not available");
+    expect(value(unreported, "Active backfills")).toBe("Not available");
+    expect(unreported.systemSummary).toContain("active runs not reported");
+
+    const counted = buildSettingsScreenViewModel(null, { ...overview, activeRuns: 0, symbolsMonitored: 0, activeBackfills: 0 });
+    expect(value(counted, "Active runs")).toBe("0");
+    expect(value(counted, "Symbols monitored")).toBe("0");
+    expect(value(counted, "Active backfills")).toBe("0");
+    expect(counted.systemSummary).toContain("0 active runs");
   });
 
   it("states the same provider health as Data from the shared cross-screen counts", () => {

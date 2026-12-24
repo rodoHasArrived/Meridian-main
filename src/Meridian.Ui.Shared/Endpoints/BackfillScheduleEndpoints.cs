@@ -18,7 +18,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using BackfillResult = Meridian.Contracts.Backfill.BackfillResult;
-using UiBackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -70,7 +69,7 @@ public static class BackfillScheduleEndpoints
         group.MapGet(UiApiRoutes.BackfillHealth, (
             HttpContext context,
             [FromServices] BackfillScheduleManager? schedMgr,
-            [FromServices] UiBackfillCoordinator? backfill) =>
+            [FromServices] BackfillCoordinator? backfill) =>
         {
             if (schedMgr is null)
                 return ApiProblemDetails.ServiceUnavailable(context, "backfill schedule manager");
@@ -127,7 +126,7 @@ public static class BackfillScheduleEndpoints
         // Gap fill
         group.MapPost(UiApiRoutes.BackfillGapFill, async (
             HttpContext context,
-            [FromServices] UiBackfillCoordinator? backfill,
+            [FromServices] BackfillCoordinator? backfill,
             [FromServices] ILoggerFactory loggerFactory,
             GapFillRequest req,
             CancellationToken ct) =>
@@ -246,7 +245,7 @@ public static class BackfillScheduleEndpoints
             if (summary is null || !Sha256Digest.IsCanonical(revisionId))
                 return ApiProblemDetails.NotFound(context);
 
-            var coordinator = services.GetService<UiBackfillCoordinator>();
+            var coordinator = services.GetService<BackfillCoordinator>();
             if (coordinator is null)
                 return ApiProblemDetails.ServiceUnavailable(context, "backfill receipt storage");
 

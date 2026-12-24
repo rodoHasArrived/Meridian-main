@@ -53,20 +53,32 @@ public static partial class WorkstationEndpoints
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterSearch), async (
             string? query,
+            string? assetClass,
             int? take,
+            int? skip,
             bool? activeOnly,
             [FromServices] ContractSecurityMasterQueryService queryService,
             CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(query))
+            if (!SecurityMasterEndpoints.IsKnownAssetClassFilter(assetClass))
             {
-                return Results.BadRequest(new { error = "Query is required." });
+                return Results.BadRequest(new { error = "Asset class is not a Security Master asset class." });
             }
 
+            if (skip < 0)
+            {
+                return Results.BadRequest(new { error = "Skip must be non-negative." });
+            }
+
+            // A blank query browses every security that passes the filters, by display name.
             var request = new SecuritySearchRequest(
-                Query: query.Trim(),
+                Query: query?.Trim() ?? string.Empty,
                 Take: Math.Clamp(take ?? 25, 1, 100),
-                ActiveOnly: activeOnly ?? true);
+                Skip: skip ?? 0,
+                ActiveOnly: activeOnly ?? true)
+            {
+                AssetClass = assetClass
+            };
             var results = await queryService.SearchAsync(request, ct).ConfigureAwait(false);
             return Results.Json(results.Select(MapToWorkstationSecurity).ToArray(), jsonOptions);
         })

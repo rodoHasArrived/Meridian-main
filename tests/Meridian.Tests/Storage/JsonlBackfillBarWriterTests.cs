@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage.Backfill;
 using Meridian.Testing;
@@ -30,8 +31,12 @@ public sealed class JsonlBackfillBarWriterTests
         Assert.Equal(path, appendedPath);
         var lines = await File.ReadAllLinesAsync(path);
         Assert.Equal(2, lines.Length);
-        Assert.Equal(first, JsonSerializer.Deserialize(lines[0], MarketDataJsonContext.Default.HistoricalBar));
-        Assert.Equal(second, JsonSerializer.Deserialize(lines[1], MarketDataJsonContext.Default.HistoricalBar));
+        Assert.Equal(
+            MarketEvent.HistoricalBar(first.ToTimestampUtc(), "SPY", first, "alpaca", 1),
+            JsonSerializer.Deserialize(lines[0], MarketDataJsonContext.Default.MarketEvent));
+        Assert.Equal(
+            MarketEvent.HistoricalBar(second.ToTimestampUtc(), "SPY", second, "alpaca", 2),
+            JsonSerializer.Deserialize(lines[1], MarketDataJsonContext.Default.MarketEvent));
     }
 
     [Fact]

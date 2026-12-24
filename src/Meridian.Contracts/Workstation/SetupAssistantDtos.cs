@@ -54,7 +54,9 @@ public enum SetupConfigurationAuthority
     /// <summary>The host configuration file (appsettings); editable through Settings where supported.</summary>
     HostConfiguration,
     /// <summary>Governed by a separate approval or promotion workflow, never by setup.</summary>
-    Governed
+    Governed,
+    /// <summary>Data the host stores rather than a setting; an operator loads it through its own workflow.</summary>
+    HostData
 }
 
 public sealed record SetupRemediationDto(

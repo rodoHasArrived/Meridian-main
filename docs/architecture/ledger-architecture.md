@@ -811,6 +811,23 @@ event lineage, currency, period-slice dates, non-negative interest/fee/penalty a
 aggregate version, then summarizes valid entries by loan, reporting period, and normalized
 currency.
 
+### Accounting-period rules
+
+`PeriodRules` in `PeriodManagement.fs` decides whether an entry may post to a period, which close steps
+are allowed (open to soft-closed to hard-closed), and when a period can be reopened. A soft-closed
+period takes only closing entries and approved adjustments; a hard-closed period takes nothing.
+
+`LedgerPeriodPostingGuard` applies the decision when an entry is stored. The posting candidate service
+and loan accounting use the same rules for their earlier checks, but give closing entries no
+soft-close exception. Period close, governed reopen, and the daily accrual check use them too.
+Approval evidence, error messages, locking, and storage stay in C#.
+
+### Workflow transitions
+
+`WorkflowTransitions.fs` holds which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. An unknown state has no legal step. `WorkflowTransitionVocabularyTests` fails when a C# state is added or renamed without updating its table.
+
+The ledger and operator report-pack lifecycles are separate on purpose: only the ledger one can archive a pack at any stage or restate it more than once, and only the operator one has review, rejection and return to draft. Roles, evidence, stored-conflict checks and persistence stay in C#. Reconciliation cases use `ReconciliationCaseWorkflow.fs`.
+
 ### Reconciliation
 
 `Reconciliation.reconcilePayment` and `Reconciliation.reconcileEventStream` compare projected cash flows to actual `CashLedgerEvent` values:
@@ -829,6 +846,13 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 | `CurrencyMismatch` | Currencies differ |
 | `TimingMismatch` | Settlement outside the tolerance window |
 | `MissingActual` | Expected flow has no corresponding event |
+
+### Shared matching decisions (ReconciliationMatching)
+
+`ReconciliationMatchKernel` in `Meridian.FinancialOperations` calls the F# `ReconciliationMatching` for two decisions used by both matching engines, bank activity and book receipts:
+
+- `SelectAssignment` walks pairs ordered best-first and takes each one whose members are all still free.
+- `FindSplit` finds two or more same-sign amounts that add up to a target: smallest difference first, then fewest legs, then lowest ids. A unique search reports a second qualifying split, or too many candidates, as ambiguous.
 
 ### Matching rules (ReconciliationRules)
 

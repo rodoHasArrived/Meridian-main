@@ -50,7 +50,10 @@ public sealed record SetupAssistantEvidence(
     SetupBrokerageEvidence? Brokerage,
     SetupProviderEvidence? MarketDataProvider = null,
     SetupProviderEvidence? BrokerageProvider = null,
-    string EvaluatedBy = SetupAssistantPlanner.HostEvaluator)
+    string EvaluatedBy = SetupAssistantPlanner.HostEvaluator,
+    SetupPriceHistoryEvidence? PriceHistory = null,
+    bool MarketDataSourceChangePending = false,
+    SetupInstrumentIdentityEvidence? InstrumentIdentity = null)
 {
     /// <summary>
     /// True when the evidence was gathered by the offline command-line assessment rather than a
@@ -59,6 +62,14 @@ public sealed record SetupAssistantEvidence(
     /// </summary>
     public bool IsOffline => string.Equals(EvaluatedBy, SetupAssistantPlanner.OfflineEvaluator, StringComparison.Ordinal);
 }
+
+/// <summary>
+/// What the host's own Security Master validation gate decided for a few instruments that have
+/// stored bars. A backtest asks the same gate and is refused when any of its instruments fails.
+/// </summary>
+public sealed record SetupInstrumentIdentityEvidence(
+    IReadOnlyList<string> AcceptedSymbols,
+    IReadOnlyList<string> RefusedSymbols);
 
 /// <summary>Personal, secret-free setup progress for one operator.</summary>
 public sealed record SetupAssistantProgress(
@@ -81,6 +92,7 @@ public sealed record SetupAssistantProgress(
 public static class SetupAssistantPlanner
 {
     public const string DatabaseDocumentation = "docs/reference/environment-variables.md";
+    public const string SecurityMasterActivationDocumentation = "docs/operators/security-master-terms-contract-rollout.md";
     public const string LiveExecutionDocumentation = "docs/engineering/live-trading-engine.md";
     public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
 
@@ -143,6 +155,8 @@ public static class SetupAssistantPlanner
         new("schema-asset-operations", "Asset operations schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("reporting-durability", "Durable reporting components", SetupConfigurationAuthority.HostEnvironment),
         new("market-data-source", "Market data source", SetupConfigurationAuthority.HostConfiguration),
+        new("price-history", "Stored price history", SetupConfigurationAuthority.HostData),
+        new("instrument-identity", "Instruments accepted by Security Master", SetupConfigurationAuthority.HostData),
         new("brokerage-gateway", "Brokerage gateway", SetupConfigurationAuthority.HostConfiguration),
         new("live-execution-authority", "Live trading authority", SetupConfigurationAuthority.Governed)
     ];
@@ -150,16 +164,17 @@ public static class SetupAssistantPlanner
     // A prerequisite that cannot be acted on until another one is configured. When the
     // dependency is still unmet, the dependent step is folded into it instead of being listed
     // as separate work (a schema cannot be migrated before its database is configured).
-    private static readonly IReadOnlyDictionary<string, string> BlockedUntil = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly IReadOnlyDictionary<string, string[]> BlockedUntil = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["schema-ledger"] = "persistence-ledger",
-        ["schema-fund-accounts"] = "persistence-fund-accounts",
-        ["schema-fund-structure"] = "persistence-fund-structure",
-        ["schema-direct-lending"] = "persistence-direct-lending",
-        ["schema-banking"] = "persistence-banking",
-        ["schema-money-market"] = "persistence-money-market",
-        ["schema-asset-operations"] = "persistence-asset-operations",
-        ["reporting-durability"] = "persistence-ledger"
+        ["schema-ledger"] = ["persistence-ledger"],
+        ["schema-fund-accounts"] = ["persistence-fund-accounts"],
+        ["schema-fund-structure"] = ["persistence-fund-structure"],
+        ["schema-direct-lending"] = ["persistence-direct-lending"],
+        ["schema-banking"] = ["persistence-banking"],
+        ["schema-money-market"] = ["persistence-money-market"],
+        ["schema-asset-operations"] = ["persistence-asset-operations"],
+        ["reporting-durability"] = ["persistence-ledger"],
+        ["instrument-identity"] = ["persistence-security-master", "price-history"]
     };
 
     private static readonly CapabilityDefinition[] CapabilityCatalog =
@@ -167,7 +182,7 @@ public static class SetupAssistantPlanner
         new("local-workspace", "Local workstation", "Open Meridian and keep local workspace data.",
             ["configuration-file", "data-root", "workstation-assets"], [], "Open the workstation", "/"),
         new("historical-research", "Historical research and backtesting", "Backtest a strategy against stored price history.",
-            ["data-root", "market-data-source"], ["persistence-security-master"], "Open Strategy", "/strategy"),
+            ["data-root", "persistence-security-master", "price-history", "instrument-identity"], [], "Backtest a strategy", "/strategy/builder"),
         new("market-data-collection", "Market data collection", "Collect, store, and compare market data.",
             ["data-root", "market-data-source"], ["persistence-security-master"], "Open Data", "/data"),
         new("security-master", "Security Master", "Keep durable instrument identities and terms.",
@@ -196,8 +211,8 @@ public static class SetupAssistantPlanner
     private static readonly SetupProfileDto[] ProfileCatalog =
     [
         new("minimal-offline", "Minimal or offline",
-            "Local workspace and backtesting on bundled synthetic data. No database, provider, or internet connection required.",
-            ["local-workspace", "historical-research"]),
+            "Local workspace and market data on this machine, including generated synthetic prices. No database, provider account, or internet connection required. Backtesting also needs the Security Master database; add it when you want it.",
+            ["local-workspace", "market-data-collection"]),
         new("market-data", "Market data workstation",
             "Collect, store, and compare market data from configured providers.",
             ["local-workspace", "market-data-collection", "security-master"]),
@@ -410,6 +425,8 @@ public static class SetupAssistantPlanner
                 Remediate("Durable reporting uses the ledger database. Configure the ledger connection (or MERIDIAN_REPORTING_CONNECTION_STRING) and restart; the host applies the bundled reporting migrations at startup.",
                     null, null, ["MERIDIAN_DATABASE_URL", "MERIDIAN_REPORTING_CONNECTION_STRING"], requiresRestart: true, DatabaseDocumentation)),
             "market-data-source" => EvaluateMarketDataSource(evidence),
+            "price-history" => EvaluatePriceHistory(evidence),
+            "instrument-identity" => EvaluateInstrumentIdentity(evidence),
             "brokerage-gateway" => EvaluateBrokerageGateway(evidence),
             "live-execution-authority" => EvaluateLiveAuthority(evidence),
             _ => (SetupPrerequisiteStatus.Unverified, "No evaluation is defined for this prerequisite.", null)
@@ -532,9 +549,20 @@ public static class SetupAssistantPlanner
         return (SetupPrerequisiteStatus.NotConfigured,
             $"No {domain} database connection is configured. {DescribeUnconfiguredStore(domain)}",
             Remediate(
-                $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database.",
-                null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true, DatabaseDocumentation));
+                $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database. {NewSecurityMasterDatabase(domain)}",
+                null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true,
+                domain == "security-master" ? SecurityMasterActivationDocumentation : DatabaseDocumentation));
     }
+
+    /// <summary>
+    /// The host refuses to start on a Security Master database whose terms capability floor was
+    /// never activated (<c>SecurityMasterTermsCapabilityVerifier</c>), and migrations only create the
+    /// empty table. MERIDIAN_DATABASE_URL configures Security Master too, so every step that names it
+    /// says so before the restart rather than after the host fails to come back.
+    /// </summary>
+    private static string NewSecurityMasterDatabase(string domain) => domain == "security-master"
+        ? "On a new database the host then stops until an authorized operator activates the Security Master terms capability floor; plan that before you restart."
+        : $"MERIDIAN_DATABASE_URL also configures Security Master: on a new database the host then stops until an authorized operator activates its terms capability floor ({SecurityMasterActivationDocumentation}).";
 
     /// <summary>
     /// What the host does without each database, as <c>StorageFeatureRegistration</c> and
@@ -606,6 +634,16 @@ public static class SetupAssistantPlanner
                     "Open Settings", "/settings", ["DataSource"], requiresRestart: false, null));
         }
 
+        // Everything below describes the saved source. Until the host restarts it still runs the
+        // source it started with, so evidence about the saved one is not evidence of what is running.
+        if (evidence.MarketDataSourceChangePending)
+        {
+            return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"Market data source '{source}' is saved, but the running host has not confirmed it and may still use the source it started with.",
+                Remediate("Restart the Meridian host to use the saved market data source, then recheck readiness.",
+                    "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: true, ProviderDocumentation));
+        }
+
         if (source.Equals("synthetic", StringComparison.OrdinalIgnoreCase))
         {
             return (SetupPrerequisiteStatus.Satisfied,
@@ -618,6 +656,132 @@ public static class SetupAssistantPlanner
             "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation);
         return FromProviderEvidence(evidence.MarketDataProvider, $"Market data source '{source}'", remediation,
             "A verified connection does not establish entitlement to every feed, exchange, or instrument the provider offers; entitlement shows only when data arrives.");
+    }
+
+    private const string BackfillRoute = "/data/backfills";
+
+    /// <summary>
+    /// A backtest replays bars already stored under the data directory, so a configured market
+    /// data source is no substitute for them.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePriceHistory(SetupAssistantEvidence evidence)
+    {
+        var history = evidence.PriceHistory;
+        switch (history?.State)
+        {
+            case SetupPriceHistoryState.DailyBarsStored:
+                var count = $"{(history.IsPartial ? "at least " : string.Empty)}{history.SymbolCount} {(history.SymbolCount == 1 ? "instrument" : "instruments")}";
+                var more = history.SymbolCount > history.ExampleSymbols.Count ? ", …" : string.Empty;
+                var origin = history.BarSources.Count == 0
+                    ? "Where the bars came from was not determined."
+                    : $"Sources seen: {string.Join(", ", history.BarSources)}.";
+                var refused = history.UnreplayableSymbols is { Count: > 0 } mixed
+                    ? $" A backtest over {string.Join(", ", mixed)} finds no bars: it reads only the instrument's own folder, and those bars are stored elsewhere."
+                    : string.Empty;
+                return (SetupPrerequisiteStatus.Satisfied,
+                    $"Daily bars are stored for {count} ({string.Join(", ", history.ExampleSymbols)}{more}). {origin}{refused} A backtest is still refused when no stored bars cover its own instruments and dates.",
+                    null);
+
+            case SetupPriceHistoryState.OtherMarketDataOnly:
+                return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                    history.UnreplayableSymbols is { Count: > 0 } unreadable
+                        ? $"Daily bars are stored for {string.Join(", ", unreadable)}, but a backtest finds none: it reads only the instrument's own folder, and those bars are stored elsewhere."
+                        : "Market data files are stored, but no daily bars. Strategy Builder backtests read daily bars.",
+                    PriceHistoryRemediation(history));
+
+            case SetupPriceHistoryState.Empty:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    "No price history is stored in the data directory, so a backtest has nothing to replay. Choosing a market data source does not load any.",
+                    PriceHistoryRemediation(history));
+
+            default:
+                return (SetupPrerequisiteStatus.Unverified,
+                    "Stored price history could not be inspected completely, so whether any daily bars exist is unknown.",
+                    PriceHistoryRemediation(history));
+        }
+    }
+
+    /// <summary>
+    /// Every host checks a backtest's instruments with the Security Master validation gate before it
+    /// starts. Only that gate's own answer satisfies this; a configured database does not.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateInstrumentIdentity(SetupAssistantEvidence evidence)
+    {
+        if (!evidence.PersistenceConfiguredDomains.Contains("security-master", StringComparer.OrdinalIgnoreCase))
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                "Requires the Security Master database connection first. A backtest is refused when Security Master does not know its instruments.", null);
+        }
+
+        if (evidence.PriceHistory?.State == SetupPriceHistoryState.Empty)
+            return (SetupPrerequisiteStatus.NotConfigured, "Requires stored price history first.", null);
+
+        if (evidence.InstrumentIdentity is not { } identity)
+        {
+            return (SetupPrerequisiteStatus.Unverified,
+                evidence.IsOffline
+                    ? "Only the running host can ask Security Master whether it accepts the stored instruments."
+                    : "Security Master did not answer whether it accepts the stored instruments.",
+                null);
+        }
+
+        var remediation = Remediate(
+            "Create or correct the Security Master record for each instrument you want to backtest. Setup never creates instrument records.",
+            "Open Security Master", "/data/security-master", [], requiresRestart: false, null);
+        if (identity.AcceptedSymbols.Count == 0)
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"Security Master refuses every instrument checked ({string.Join(", ", identity.RefusedSymbols)}), so a backtest over them is refused.",
+                remediation);
+        }
+
+        var refused = identity.RefusedSymbols.Count == 0
+            ? string.Empty
+            : $" It refuses {string.Join(", ", identity.RefusedSymbols)}.";
+        return (SetupPrerequisiteStatus.Satisfied,
+            $"Security Master accepts {string.Join(", ", identity.AcceptedSymbols)}.{refused} Only a few instruments with stored bars are checked here; a backtest checks all of its own.",
+            identity.RefusedSymbols.Count == 0 ? null : remediation);
+    }
+
+    private static SetupRemediationDto PriceHistoryRemediation(SetupPriceHistoryEvidence? history)
+    {
+        const string import = "You can also import a CSV on the host with --import-bars-csv.";
+        const string enableSynthetic = "To work offline with generated prices, set Backfill:Providers:Synthetic:Enabled to true in the host configuration and restart.";
+        var sources = history?.HistoricalSources;
+
+        if (sources is null)
+        {
+            return Remediate($"Start the host and load daily bars from Backfills. {import}",
+                "Open Backfills", BackfillRoute, [], requiresRestart: false, null);
+        }
+
+        if (sources.Count == 0)
+        {
+            return Remediate($"No historical source is active on this host. Connect one in Provider Connections. {enableSynthetic} {import}",
+                "Open Provider Connections", "/settings/providers", ["Backfill:Providers:Synthetic:Enabled"], requiresRestart: true, ProviderDocumentation);
+        }
+
+        var simulated = sources.FirstOrDefault(source => source.IsSimulated);
+        var real = sources.Where(source => !source.IsSimulated).Select(source => source.DisplayName).ToArray();
+
+        // The link fills in the backfill form only when generated prices are the only choice. With a
+        // real source available the operator picks, so demonstration bars never land in a store of
+        // real ones by default.
+        if (simulated is not null && real.Length == 0)
+        {
+            return Remediate(
+                $"Load daily bars from Backfills. {simulated.DisplayName} needs no account or internet connection; its prices are generated for demonstration and are never real prices. No source of real prices is active. {import}",
+                "Load generated prices",
+                $"{BackfillRoute}?load=history&provider={Uri.EscapeDataString(simulated.ProviderId)}&symbols=SPY",
+                [], requiresRestart: false, null);
+        }
+
+        var offline = simulated is null
+            ? enableSynthetic
+            : $"{simulated.DisplayName} works offline but generates demonstration prices.";
+        return Remediate(
+            $"Load daily bars from Backfills. Sources of real prices: {string.Join(", ", real)}. {offline} {import}",
+            "Load price history", $"{BackfillRoute}?load=history", [], requiresRestart: false, null);
     }
 
     /// <summary>
@@ -751,6 +915,12 @@ public static class SetupAssistantPlanner
             limitations.Add("Results use synthetic demonstration data until a market-data provider is connected.");
         }
 
+        if (definition.Required.Contains("price-history") && evidence.PriceHistory?.HasSimulatedBars == true)
+        {
+            usesSynthetic = true;
+            limitations.Add("Some stored bars are synthetic demonstration prices. Results over them are not evidence about a real market.");
+        }
+
         progress.LastVerifiedAtUtc.TryGetValue(definition.Id, out var lastVerified);
         var wasVerified = lastVerified != default;
 
@@ -815,15 +985,15 @@ public static class SetupAssistantPlanner
             if (prerequisite.Status is SetupPrerequisiteStatus.Satisfied or SetupPrerequisiteStatus.Restricted)
                 continue;
 
-            if (BlockedUntil.TryGetValue(prerequisite.Id, out var dependency)
-                && prerequisites.Any(item => item.Id.Equals(dependency, StringComparison.OrdinalIgnoreCase)
+            if (BlockedUntil.TryGetValue(prerequisite.Id, out var dependencies)
+                && prerequisites.Any(item => dependencies.Contains(item.Id, StringComparer.OrdinalIgnoreCase)
                     && item.Status == SetupPrerequisiteStatus.NotConfigured))
                 continue;
 
             var unblocks = selectedCapabilities
                 .Where(capability => capability.RequiredPrerequisiteIds.Any(id =>
                     id.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase)
-                    || (BlockedUntil.TryGetValue(id, out var blocker) && blocker.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase))))
+                    || (BlockedUntil.TryGetValue(id, out var blockers) && blockers.Contains(prerequisite.Id, StringComparer.OrdinalIgnoreCase))))
                 .Select(capability => capability.Id)
                 .ToArray();
             if (unblocks.Length == 0)

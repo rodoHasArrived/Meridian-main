@@ -69,10 +69,12 @@ public sealed partial class ProviderLedgerReconciliationService
         };
 
         var prerequisitesSatisfied = summary.Status != ProviderLedgerReconciliationStatusDto.Blocked;
-        var state = !prerequisitesSatisfied || casework.IsBlocked
-            ? OperationTerminalState.Blocked
-            : !casework.IsSatisfied
-                ? OperationTerminalState.Failed
+        // Casework that could not be retained but may be retried outranks blocked evidence. Settling it
+        // as Blocked would return a result whose breaks have no cases for every later attempt.
+        var state = !casework.IsSatisfied && !casework.IsBlocked
+            ? OperationTerminalState.Failed
+            : !prerequisitesSatisfied || casework.IsBlocked
+                ? OperationTerminalState.Blocked
                 : summary.Status == ProviderLedgerReconciliationStatusDto.Breaks || warnings.Count > 0
                     ? OperationTerminalState.CompletedWithWarnings
                     : OperationTerminalState.Succeeded;
@@ -910,10 +912,14 @@ public sealed partial class ProviderLedgerReconciliationService
         try
         {
             await PersistAsync(intent.AccountId, detail, ct).ConfigureAwait(false);
+            // Only evidence this attempt actually evaluated may bind the operation. The outcome of an
+            // earlier failure carries the request hash, which no later evaluation could ever match.
+            var boundInputHash = intent.InputHashSha256
+                ?? (await ReadRunIntentAsync(intent.AccountId, intent.OperationId, ct).ConfigureAwait(false))?.InputHashSha256;
             await TryPersistRunIntentAsync(
                     intent with
                     {
-                        InputHashSha256 = detail.Outcome?.InputHashSha256 ?? intent.InputHashSha256,
+                        InputHashSha256 = boundInputHash,
                         UpdatedAtUtc = detail.Outcome?.CompletedAtUtc ?? DateTimeOffset.UtcNow,
                         State = detail.Outcome?.State.ToString() ?? "Failed",
                         TerminalState = detail.Outcome?.State ?? OperationTerminalState.Failed,
@@ -958,6 +964,11 @@ public sealed partial class ProviderLedgerReconciliationService
             .ConfigureAwait(false);
         await AtomicFileWriter.WriteAsync(BuildRunDetailPath(accountId, detail.Summary.ReconciliationRunId), json, ct)
             .ConfigureAwait(false);
+        if (detail.Checks.Count > 0)
+        {
+            await AtomicFileWriter.WriteAsync(BuildLatestEvaluatedDetailPath(accountId), json, ct)
+                .ConfigureAwait(false);
+        }
         await AtomicFileWriter.WriteAsync(BuildLatestDetailPath(accountId), json, ct)
             .ConfigureAwait(false);
     }

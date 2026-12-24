@@ -77,7 +77,6 @@ These must have the adapter dependency moved down before the file can leave Ui.S
 - `src/Meridian.Ui.Shared/Services/AuditTrailHttpAuthority.cs`: EndpointAuthorization, FundAccountEndpoints, HttpContextWorkstationTenantContextAccessor
 - `src/Meridian.Ui.Shared/Services/AutomatedJournalDraftIntakeService.cs`: PeriodAdjustmentJsonContext
 - `src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs`: AutomatedJournalScheduleJsonContext
-- `src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs`: ValidateRequest
 - `src/Meridian.Ui.Shared/Services/CollateralExposureService.cs`: HttpContextWorkstationTenantContextAccessor
 - `src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs`: ValidateRequest
 - `src/Meridian.Ui.Shared/Services/EntityLifecycleExternalReviewEvidenceAuthority.cs`: HttpContextWorkstationTenantContextAccessor
