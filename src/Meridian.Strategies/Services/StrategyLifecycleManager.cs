@@ -134,7 +134,8 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
 
             RequireReplaceableRegistration(strategy);
             _registered[strategy.StrategyId] = (strategy, run);
-            _sessions[strategy.StrategyId] = new SessionBinding(run.RunId, stop, true, controlGate, canControl);
+            _sessions[strategy.StrategyId] = new SessionBinding(run.RunId, stop, true, controlGate, canControl,
+                run.PaperFillPricing);
             _runBoundStrategies.GetValue(strategy, static _ => new object());
         }
     }
@@ -260,9 +261,10 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         var (strategy, priorRun) = boundEntry ?? await GetRegisteredEntryWithHistoryAsync(strategyId, ct)
             .ConfigureAwait(false);
         bool hasSession;
+        SessionBinding? session;
         lock (_lock)
         {
-            hasSession = _sessions.ContainsKey(strategyId);
+            hasSession = _sessions.TryGetValue(strategyId, out session);
         }
 
         var resumesPausedRun = strategy.Status == StrategyStatus.Paused;
@@ -292,6 +294,12 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                     $"Strategy '{strategyId}' must resume its retained {priorRun.RunType} run. " +
                     "Use the promotion workflow to approve a different run type.");
             }
+
+            // Restoring a paused run retains nothing, so the entry read back above can predate how
+            // this host prices the fills made after the resume. The session's value already combines
+            // both.
+            if (session is { PaperFillPricing: { } pricing } && session.RunId == priorRun.RunId)
+                priorRun = priorRun with { PaperFillPricing = pricing };
         }
 
         var startTransition = StrategyLifecycleInterop.EvaluateStart(
@@ -956,7 +964,8 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         Func<CancellationToken, Task<VerifiedOperationOutcome>> Stop,
         bool Active,
         SemaphoreSlim? ControlGate,
-        Func<bool>? CanControl);
+        Func<bool>? CanControl,
+        PaperFillPricing? PaperFillPricing);
 
     private async Task<(ILiveStrategy Strategy, StrategyRunEntry? CurrentRun)>
         GetRegisteredEntryWithHistoryAsync(string strategyId, CancellationToken ct)
