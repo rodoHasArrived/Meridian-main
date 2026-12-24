@@ -113,4 +113,19 @@ public sealed record FinancialAccount(
 public static class BacktestDefaults
 {
     public const string DefaultBrokerageAccountId = "primary-brokerage";
+
+    /// <summary>
+    /// Default share of a bar's traded volume that all orders on the bar may fill together (10 %).
+    /// Zero removes the cap; the run's bias disclosure then flags it.
+    /// </summary>
+    public const decimal MaxParticipationRate = 0.10m;
+
+    /// <summary>
+    /// Participation above which the bias disclosure counts a bar as heavily traded, whatever cap
+    /// the run used.
+    /// </summary>
+    public const decimal ParticipationDisclosureThreshold = 0.10m;
+
+    /// <summary>Seed of <see cref="IBacktestContext.Random"/> when a request sets none.</summary>
+    public const int RandomSeed = 20_240_117;
 }

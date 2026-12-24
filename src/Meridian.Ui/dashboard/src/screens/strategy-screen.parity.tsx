@@ -43,6 +43,11 @@ interface ParityCostComparison {
   status: "no-observed-cost" | "within-assumption" | "above-assumption" | string;
   /** False when a decision-measured order reports no separate slippage charge, so none is added. */
   explicitSlippageIncluded?: boolean;
+  /** What the observed cost is set against: the parent backtest's own decision cost, or the flat slippage. */
+  benchmark?: "backtest-decision-cost" | "flat-slippage" | string;
+  /** The parent backtest's own fills against its decision prices; null when they carry none. */
+  backtestFromDecisionBasisPoints?: number | null;
+  backtestMeasuredFills?: number;
 }
 const basisPoints = (value: number | null | undefined, signed = false) =>
   value == null ? VALUE_STATE_LABELS.unavailable : `${formatDecimal(value, 2, { signed })} bp`;
@@ -50,6 +55,11 @@ const COST_STATUS_LABELS: Record<string, string> = {
   "no-observed-cost": "No order is measured from a decision price, so nothing is compared",
   "within-assumption": "Observed cost is at or below the assumption",
   "above-assumption": "Observed cost is above the assumption"
+};
+const BACKTEST_COST_STATUS_LABELS: Record<string, string> = {
+  ...COST_STATUS_LABELS,
+  "within-assumption": "Observed cost is at or below the backtest's own cost from its decision prices",
+  "above-assumption": "Observed cost is above the backtest's own cost from its decision prices"
 };
 export function StrategyRunParityPanel({ accountId, runId }: { accountId?: string | null; runId: string }) {
   const [report, setReport] = useState<ParityReport | null>(null); const [error, setError] = useState<string | null>(null);
@@ -74,14 +84,17 @@ export function StrategyRunParityPanel({ accountId, runId }: { accountId?: strin
       <dl className="grid grid-cols-2 gap-1"><dt>Parent / observed net P&amp;L</dt><dd>{runMoney(report.baselineNetPnlValue).text} / {runMoney(report.observedNetPnlValue).text}</dd><dt>Parent / observed fills</dt><dd>{report.baselineFills ?? "Unknown"} / {report.observedFills ?? "Unknown"}</dd></dl>
       {report.cost ? <div className="space-y-1 border-t border-border pt-2" data-testid="parity-cost">
         <p className="font-semibold">Assumed and observed slippage</p>
-        <p>{COST_STATUS_LABELS[report.cost.status] ?? report.cost.status}.</p>
+        <p>{(report.cost.benchmark === "backtest-decision-cost" ? BACKTEST_COST_STATUS_LABELS : COST_STATUS_LABELS)[report.cost.status] ?? report.cost.status}.</p>
         <dl className="grid grid-cols-2 gap-1 tabular-nums">
           <dt>Assumed slippage ({report.cost.assumptionSource === "parent-run" ? "parent run" : "this run"})</dt><dd>{basisPoints(report.cost.assumedSlippageBasisPoints)}</dd>
+          {report.cost.benchmark === "backtest-decision-cost" ? <>
+            <dt>Backtest against decision prices</dt><dd>{basisPoints(report.cost.backtestFromDecisionBasisPoints)} · {report.cost.backtestMeasuredFills ?? 0} fills</dd>
+          </> : null}
           <dt>Observed against decision prices</dt><dd>{basisPoints(report.cost.fromDecisionBasisPoints)} · {report.cost.decisionMeasuredOrders} of {report.cost.filledOrders} filled orders</dd>
-          <dt>Observed less assumed</dt><dd>{basisPoints(report.cost.fromDecisionLessAssumedBasisPoints, true)}</dd>
+          <dt>{report.cost.benchmark === "backtest-decision-cost" ? "Observed less backtest" : "Observed less assumed"}</dt><dd>{basisPoints(report.cost.fromDecisionLessAssumedBasisPoints, true)}</dd>
           <dt>Against dispatch quotes only (not compared)</dt><dd>{basisPoints(report.cost.dispatchToFillBasisPoints)} · {report.cost.measuredOrders} of {report.cost.filledOrders} filled orders</dd>
         </dl>
-        <p className="text-muted-foreground">Price cost{report.cost.explicitSlippageIncluded ? " plus slippage charged as separate cash" : report.cost.decisionMeasuredOrders > 0 ? "; not every order reports a separate slippage charge, so none is added" : ""}. Commissions and fees are excluded.{report.cost.assumedMarketImpactCoefficient !== 0 ? " The retained assumptions also model size-dependent impact, which the flat figure leaves out." : ""} This changes no assumption, limit or approval.</p>
+        <p className="text-muted-foreground">Price cost{report.cost.explicitSlippageIncluded ? " plus slippage charged as separate cash" : report.cost.decisionMeasuredOrders > 0 ? "; not every order reports a separate slippage charge, so none is added" : ""}. Commissions and fees are excluded.{report.cost.assumedMarketImpactCoefficient !== 0 && report.cost.benchmark !== "backtest-decision-cost" ? " The retained assumptions also model size-dependent impact, which the flat figure leaves out." : ""} This changes no assumption, limit or approval.</p>
       </div> : null}
       {report.fills && report.fills.status !== "unassessed" ? <div className="space-y-1 border-t border-border pt-2" data-testid="parity-fills">
         <p className="font-semibold">Fill timing and prices</p>

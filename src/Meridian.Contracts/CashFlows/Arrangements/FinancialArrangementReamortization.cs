@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Calendars;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -84,7 +85,7 @@ internal static class FinancialArrangementReamortization
                 var paying = remaining.Skip(interestOnlyLeft).ToArray();
                 if (paying.Length == 0)
                     return Refuse("InterestOnlyPeriodsExceedTerm", "No payment date remains after the interest-only periods.");
-                var regular = decimal.Round(outstanding / paying.Length, 2, MidpointRounding.AwayFromZero);
+                var regular = decimal.Round(outstanding / paying.Length, CurrencyMinorUnits.GetPrecision(original.Currency), MidpointRounding.AwayFromZero);
                 future = paying.Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == paying.Length - 1 ? outstanding - regular * (paying.Length - 1) : regular)).ToArray();
                 if (future[^1].Amount <= 0)
                     return Refuse("InstallmentsInvalid", "The outstanding principal is too small to spread over the remaining payment dates.");
