@@ -106,7 +106,7 @@ public sealed partial class AlpacaBrokerageGateway
             ? await VerifyCancellationAgainstBrokerAsync(client, brokerOrderId, ct).ConfigureAwait(false)
             : (
                 existing,
-                MapAlpacaStatus(existing.Status),
+                MapAlpacaReportStatus(existing.Status),
                 $"Cancel request failed with HTTP {(int)deleteResponse.StatusCode}.");
 
         // A 204 acknowledges only the cancel request. The re-read is the authoritative transition:
@@ -293,7 +293,7 @@ public sealed partial class AlpacaBrokerageGateway
                 "Alpaca accepted the cancellation, but broker-order verification returned no matching order state.");
         }
 
-        var verifiedStatus = MapAlpacaStatus(verifiedOrder.Status);
+        var verifiedStatus = MapAlpacaReportStatus(verifiedOrder.Status);
         if (verifiedStatus is OrderStatus.Cancelled)
         {
             return (verifiedOrder, OrderStatus.Cancelled, null);

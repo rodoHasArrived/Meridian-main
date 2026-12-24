@@ -267,8 +267,27 @@ public sealed partial class ExecutionAuditTrailService : IRiskControlAuditWriter
     /// </summary>
     async Task IRiskControlAuditWriter.RecordCircuitBreakerSweepAsync(string outcome, string? actor,
         string? message, string? reason, CancellationToken ct) =>
-        await RecordAsync("controls", "CircuitBreakerCancelAll", outcome, actor: actor,
+        await RecordAsync("controls", CircuitBreakerSweepAction, outcome, actor: actor,
             message: message, reason: reason, ct: ct).ConfigureAwait(false);
+
+    async Task IRiskControlAuditWriter.RecordCircuitBreakerSweepAsync(string outcome, string? actor,
+        string? message, string? reason, bool requiresOperatorAction, CancellationToken ct) =>
+        await RecordAsync("controls", CircuitBreakerSweepAction, outcome, actor: actor,
+            message: message, reason: reason,
+            metadata: CircuitBreakerSweepMetadata(requiresOperatorAction), ct: ct).ConfigureAwait(false);
+
+    /// <summary>The audit action every kill-switch sweep outcome is recorded under.</summary>
+    public const string CircuitBreakerSweepAction = "CircuitBreakerCancelAll";
+
+    /// <summary>Metadata key saying whether a recorded sweep still needs an operator to act.</summary>
+    public const string RequiresOperatorActionKey = "requiresOperatorAction";
+
+    /// <summary>The metadata a sweep outcome entry carries.</summary>
+    public static IReadOnlyDictionary<string, string> CircuitBreakerSweepMetadata(bool requiresOperatorAction) =>
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [RequiresOperatorActionKey] = requiresOperatorAction ? "true" : "false"
+        };
 
     public async Task<ExecutionAuditEntry> RecordAsync(
         string category,

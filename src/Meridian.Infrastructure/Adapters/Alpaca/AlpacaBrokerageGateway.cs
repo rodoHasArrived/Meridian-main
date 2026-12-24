@@ -334,7 +334,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var acknowledgedAverage = ParseNullableDecimal(order.FilledAvgPrice);
         if (acknowledgedFilled < 0m || acknowledgedFilled > 0m && acknowledgedAverage is not > 0m)
             throw new InvalidDataException("Alpaca submission acknowledgement is missing fill economics; recover the retained client order identity.");
-        var acknowledgedStatus = MapAlpacaStatus(order.Status);
+        var acknowledgedStatus = MapAlpacaReportStatus(order.Status);
 
         var report = new ExecutionReport
         {
@@ -838,7 +838,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 continue;
             }
 
-            var status = MapAlpacaStatus(order.Status);
+            var status = MapAlpacaReportStatus(order.Status);
             if (ordersWithExactFills.Contains(order.Id!) &&
                 status is OrderStatus.Filled or OrderStatus.PartiallyFilled)
             {
@@ -1434,21 +1434,6 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
     private static string? FormatDecimal(decimal? value) =>
         value?.ToString("G", CultureInfo.InvariantCulture);
-
-    private static OrderStatus MapAlpacaStatus(string? status) => status switch
-    {
-        "new" => OrderStatus.Accepted,
-        "accepted" => OrderStatus.Accepted,
-        "pending_new" => OrderStatus.PendingNew,
-        "pending_replace" => OrderStatus.Accepted,
-        "partially_filled" => OrderStatus.PartiallyFilled,
-        "filled" => OrderStatus.Filled,
-        "pending_cancel" => OrderStatus.PendingCancel,
-        "canceled" => OrderStatus.Cancelled,
-        "expired" => OrderStatus.Expired,
-        "rejected" => OrderStatus.Rejected,
-        _ => OrderStatus.PendingNew
-    };
 
     private static OrderType ParseOrderType(string? type) => type switch
     {

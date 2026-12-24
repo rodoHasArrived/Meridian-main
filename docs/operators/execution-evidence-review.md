@@ -233,8 +233,29 @@ Opening it:
 3. checks the broker's order book again after cancelling;
 4. records the sweep in the audit trail and returns its outcome.
 
+The open and the sweep finish even if the request is dropped (a closed tab or a proxy timeout).
+If the open state cannot be saved, the breaker stays open in this process and a pending-trip
+marker is written so a restart comes up halted. The sweep still runs. The response then has
+`haltPersisted: false`, and the audit trail has a `CircuitBreakerOpenNotPersisted` entry. Each
+pull reports its own save: pulling the switch again over a store that still cannot be written
+reports the halt as unsaved again and rewrites the marker. The desktop **Stop** receipt shows an
+unsaved halt as not confirmed. If
+`haltPendingTripMarkerWritten` is also false, a restart would resume routing: fix the controls
+store and open the breaker again.
+
 A Critical risk rule runs the same sweep automatically. `GET /api/execution/controls` shows the
-current state. Closing the breaker (`isOpen: false`) does not resubmit anything.
+current state.
+
+Closing the breaker (`isOpen: false`) does not resubmit anything. It needs a `reason`. It is
+refused with `409` when the sweep that followed the open did not establish an empty broker book:
+the outcome was not `Completed`, the broker view was unavailable or uncertified, no sweep
+was recorded (for example after a restart into a pending trip), or the sweep record predates
+this check. It is also refused while a pending-trip marker is on disk, even if the breaker reads
+closed: a demanded halt was never saved, and a reset would delete the marker. Verify the broker
+book, then close again with `acknowledgeUnresolvedSweep: true`. That close is recorded as
+`CircuitBreakerClosedOverUnresolvedSweep`. The browser offers this second confirmation after a
+`409`. A different `409` says the breaker changed while the reset was being checked (a newer halt
+opened); review the current halt before resetting it.
 
 Read the sweep's result before you assume exposure is flat. `Outcome` is `Completed` only when
 every order found was cancelled. `Partial` means some orders are still working and can still
@@ -245,6 +266,11 @@ incidents are at `GET /api/execution/cancel-incidents?fundAccountId=` and
 `GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=`. These are observations at
 the time of the sweep and do not establish current exposure. Follow
 [Cancel-all incident review](operator-runbook.md#cancel-all-incident-review) to resolve them.
+
+A broker that reports more executed on an order than the order authorised has over-filled it.
+Meridian books only the authorised quantity and records a `BrokerOverfillNotBooked` audit entry
+(`AttentionRequired`) with the reported, authorised and excess quantities. The broker position is
+then larger than Meridian's: reconcile it at the broker.
 
 ## In the desktop app
 
