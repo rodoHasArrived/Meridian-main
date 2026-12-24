@@ -214,7 +214,10 @@ before replay. Fund definitions retain `Units` and equities retain `Shares`, bot
 percentage of par, so cash, market value and P&L divide by 100 once (100,000 face at 101.25 moves
 $101,250). Backtests do not model accrued interest. Definitions requiring notional, commitment,
 currency, or contract pricing, or a face multiplier other than 1, are refused until a compatible
-pricing model exists; replay cannot silently apply equity calculations to them. Legacy runs without a resolved security definition explicitly retain the symbol-only
+pricing model exists; replay cannot silently apply equity calculations to them. That rule lives in
+`Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
+Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
+engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
 equity assumption. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal

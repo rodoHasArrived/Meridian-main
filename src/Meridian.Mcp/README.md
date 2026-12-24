@@ -215,6 +215,7 @@ same rules below.
 | Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
 | Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
 | Whether streaming, backfill, symbol search, corporate actions or an options chain for an instrument type works in this installation now (Available, Impaired, NotConfigured, Unsupported), which providers implement it and the next step for the closest one; flags workflows served only by synthetic data | `get_instrument_capability_availability` | none (`instrumentType` optional) |
+| Whether a symbol or asset class can be backtested, by a coded strategy, a Strategy Builder definition or canonical corporate-action replay, and what limits the result | `get_backtest_support` | none (`symbols` optional) |
 | Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
 
 #### Portfolio tool routing

@@ -10,6 +10,7 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.Tests;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Identity.Auth;
@@ -49,6 +50,30 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     {
         if (Directory.Exists(_dataRoot))
             Directory.Delete(_dataRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task BacktestSupport_AnswersPerSymbol_AndBoundsTheRequest()
+    {
+        var master = new FakeSecurityMaster();
+        master.Add("AAPL");
+        master.Add("ESZ6", assetClass: "Future");
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies, securityMaster: master);
+        var client = app.GetTestClient();
+        const string route = "/api/workstation/strategy/backtest-support";
+
+        var report = await client.GetFromJsonAsync<BacktestInstrumentSupportReportDto>($"{route}?symbols=aapl,ESZ6", Json);
+        var classesOnly = await client.GetFromJsonAsync<BacktestInstrumentSupportReportDto>(route, Json);
+        var tooMany = await client.GetAsync($"{route}?symbols={string.Join(',', Enumerable.Range(0, 51).Select(i => $"S{i}"))}");
+
+        report!.Symbols.Select(row => (row.Symbol, row.Paths.For(BacktestPaths.NativeReplay).State)).Should().Equal(
+            ("AAPL", BacktestSupportState.Supported), ("ESZ6", BacktestSupportState.Unsupported));
+        classesOnly!.Symbols.Should().BeEmpty();
+        classesOnly.AssetClasses.Should().NotBeEmpty();
+        tooMany.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        await using var restricted = await CreateAppAsync(UserPermission.ViewTrades, securityMaster: master);
+        (await restricted.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -1520,6 +1545,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(new StrategyDefinitionStore(_dataRoot));
+        builder.Services.AddSingleton(new BacktestInstrumentSupportService(securityMaster: securityMaster));
         builder.Services.AddSingleton(new StrategyBuilderBacktestService(
             _ => securityMaster is null
                 ? new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()))

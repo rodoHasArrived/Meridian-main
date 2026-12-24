@@ -37,6 +37,7 @@ public static class BacktestingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
         services.TryAddSingleton<Func<BacktestRequest, BacktestEngine>>(static sp =>
         {
