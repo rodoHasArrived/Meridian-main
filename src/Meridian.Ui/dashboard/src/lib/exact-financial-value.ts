@@ -18,7 +18,7 @@ export function currencyMinorUnits(currency?: string): number {
   const code = currency?.toUpperCase();
   if (["CLF", "UYW"].includes(code ?? "")) return 4;
   if (["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].includes(code ?? "")) return 3;
-  if (["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"].includes(code ?? "")) return 0;
+  if (["BIF", "BYR", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"].includes(code ?? "")) return 0;
   return 2;
 }
 

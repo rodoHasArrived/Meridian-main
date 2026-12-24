@@ -56,16 +56,29 @@ public sealed class CapabilityTools(LedgerApiClient api)
     [McpServerTool(Name = "get_multi_asset_coverage")]
     [Description("Read Meridian's operational coverage by asset class, the same coverage the Portfolio workspace shows: for each asset class its status, the evidence each workflow needs (quotes, corporate actions, accruals, valuation), the blockers that keep it from being ready, its ledger classification and reconciliation signals; and for each asset pack its lifecycle-event coverage, valuation methods, accounting rules, whether admission is enforced, and plannedAssetClasses the Security Master cannot represent yet. Optionally narrowed to one fund account, legal entity or asset class. A class with blockers is not ready for the blocked workflow, so do not present its positions as priced, valued or accounted for. Planned classes are not supported. Reading it changes nothing.")]
     public Task<string> GetMultiAssetCoverageAsync(
-        [Description("Optional fund account identifier")] string? fundAccountId = null,
+        [Description("Optional fund account identifier (GUID)")] string? fundAccountId = null,
         [Description("Optional legal entity")] string? entity = null,
         [Description("Optional asset class, for example Equity, Bond or Loan")] string? assetClass = null,
         CancellationToken ct = default) =>
         WorkstationReads.ReadAsync(api, "Multi-asset coverage", MultiAssetCoverageRoute, null, new Dictionary<string, string?>
         {
-            ["fundAccountId"] = BoundedFilter(fundAccountId, nameof(fundAccountId)),
+            ["fundAccountId"] = OptionalGuid(fundAccountId, nameof(fundAccountId)),
             ["entity"] = BoundedFilter(entity, nameof(entity)),
             ["assetClass"] = BoundedFilter(assetClass, nameof(assetClass)),
         }, ct);
+
+    /// <summary>
+    /// The host answers 200 with no account evidence when the fund account is not a GUID, which
+    /// reads as account-scoped coverage. Refuse it here so the caller learns the scope was wrong.
+    /// </summary>
+    private static string? OptionalGuid(string? value, string parameter)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (!Guid.TryParse(value.Trim(), out var parsed) || parsed == Guid.Empty)
+            throw new ArgumentException("A non-empty GUID identifier is required.", parameter);
+        return parsed.ToString("D");
+    }
 
     private static string? BoundedFilter(string? value, string parameter, int maximumLength = 256)
     {

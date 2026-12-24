@@ -870,11 +870,11 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     private static SolidColorBrush BuildProgressStatusBackground(string? status) =>
         status?.ToLowerInvariant() switch
         {
-            "completed" => new SolidColorBrush(Color.FromArgb(40, 63, 185, 80)),
-            "failed" => new SolidColorBrush(Color.FromArgb(40, 244, 67, 54)),
-            "running" or "downloading" or "requesting" => new SolidColorBrush(Color.FromArgb(40, 33, 150, 243)),
-            "skipped" => new SolidColorBrush(Color.FromArgb(40, 255, 193, 7)),
-            _ => new SolidColorBrush(Color.FromArgb(40, 139, 148, 158))
+            "completed" => BrushRegistry.SuccessBackground,
+            "failed" => BrushRegistry.ErrorBackground,
+            "running" or "downloading" or "requesting" => BrushRegistry.InfoBackground,
+            "skipped" => BrushRegistry.WarningBackground,
+            _ => BrushRegistry.NeutralBackground
         };
 
     // ── Backfill control ────────────────────────────────────────────────────
@@ -886,8 +886,8 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         EmptyStatusVisibility = Visibility.Collapsed;
         var passed = BackfillResultEvidence.HasPassedHostChecks(status);
         LastRunStatusText = !status.Success ? "Failed" : passed ? "Host checks passed" : "Review coverage";
-        LastRunStatusBrush = !status.Success ? new SolidColorBrush(Color.FromRgb(244, 67, 54))
-            : passed ? new SolidColorBrush(Color.FromRgb(63, 185, 80)) : new SolidColorBrush(Color.FromRgb(255, 193, 7));
+        LastRunStatusBrush = !status.Success ? BrushRegistry.Error
+            : passed ? BrushRegistry.Success : BrushRegistry.Warning;
         LastRunProviderText = status.Provider ?? "Unknown";
         LastRunSymbolsText = status.Symbols is { Length: > 0 }
             ? string.Join(", ", status.Symbols)

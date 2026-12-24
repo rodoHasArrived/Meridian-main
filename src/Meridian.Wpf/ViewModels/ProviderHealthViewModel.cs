@@ -18,6 +18,7 @@ using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
 using Meridian.Wpf.Workstation.ViewModels;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -28,14 +29,14 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivationLifetime, IDisposable, IPageActionBarProvider, IPageRefreshTarget
 {
-    private static readonly Brush ReadyPostureBrush = CreateFrozenBrush(63, 185, 80);
-    private static readonly Brush WarningPostureBrush = CreateFrozenBrush(255, 193, 7);
-    private static readonly Brush CriticalPostureBrush = CreateFrozenBrush(244, 67, 54);
-    private static readonly Brush NeutralPostureBrush = CreateFrozenBrush(139, 148, 158);
-    private static readonly Brush ReadyPostureBackgroundBrush = CreateFrozenBrush(63, 185, 80, 31);
-    private static readonly Brush WarningPostureBackgroundBrush = CreateFrozenBrush(255, 193, 7, 31);
-    private static readonly Brush CriticalPostureBackgroundBrush = CreateFrozenBrush(244, 67, 54, 31);
-    private static readonly Brush NeutralPostureBackgroundBrush = CreateFrozenBrush(139, 148, 158, 31);
+    private static readonly Brush ReadyPostureBrush = BrushRegistry.Success;
+    private static readonly Brush WarningPostureBrush = BrushRegistry.Warning;
+    private static readonly Brush CriticalPostureBrush = BrushRegistry.Error;
+    private static readonly Brush NeutralPostureBrush = BrushRegistry.MutedText;
+    private static readonly Brush ReadyPostureBackgroundBrush = BrushRegistry.SuccessBackground;
+    private static readonly Brush WarningPostureBackgroundBrush = BrushRegistry.WarningBackground;
+    private static readonly Brush CriticalPostureBackgroundBrush = BrushRegistry.ErrorBackground;
+    private static readonly Brush NeutralPostureBackgroundBrush = BrushRegistry.NeutralBackground;
 
     private readonly WpfServices.StatusService _statusService;
     private readonly WpfServices.ConnectionService _connectionService;
@@ -584,9 +585,9 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                              isReconnecting ? "Reconnecting..." :
                              isActive ? "Disconnected" : "Not Active",
                 StatusColor = new SolidColorBrush(
-                    isConnected ? Color.FromRgb(63, 185, 80) :
-                    isReconnecting ? Color.FromRgb(255, 193, 7) :
-                    Color.FromRgb(139, 148, 158)),
+                    isConnected ? BrushRegistry.Success.Color :
+                    isReconnecting ? BrushRegistry.Warning.Color :
+                    BrushRegistry.MutedText.Color),
                 LatencyText = isConnected ? $"Latency: {latency:F0}ms" : "Latency: --",
                 UptimeText = isConnected && uptime.HasValue ?
                     $"Uptime: {FormatUptime(uptime.Value)}" : "Uptime: --",
@@ -609,7 +610,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
         ProviderId = id,
         Name = name,
         StatusText = "Not Configured",
-        StatusColor = new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+        StatusColor = BrushRegistry.MutedText,
         LatencyText = "Latency: --",
         UptimeText = "Uptime: --",
         ActionText = "Configure",
@@ -635,7 +636,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                 Name = provider.DisplayName,
                 StatusText = hasCredentials ? "Available" : "Not Configured",
                 StatusColor = new SolidColorBrush(
-                    hasCredentials ? Color.FromRgb(63, 185, 80) : Color.FromRgb(139, 148, 158)),
+                    hasCredentials ? BrushRegistry.Success.Color : BrushRegistry.MutedText.Color),
                 RateLimitText = GetRateLimitText(provider.ProviderId),
                 LastUsedText = "Last used: --"
             });
@@ -648,7 +649,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                 ProviderId = "stooq",
                 Name = "Stooq",
                 StatusText = "Available",
-                StatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+                StatusColor = BrushRegistry.Success,
                 RateLimitText = "30 req/min",
                 LastUsedText = "Last used: --"
             });
@@ -657,7 +658,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                 ProviderId = "yahoo",
                 Name = "Yahoo Finance",
                 StatusText = "Available",
-                StatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+                StatusColor = BrushRegistry.Success,
                 RateLimitText = "100 req/min",
                 LastUsedText = "Last used: --"
             });
@@ -934,7 +935,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                 Label = "Connection Health",
                 Value = "No provider",
                 Detail = "Configure a provider before routing Data workspace workflows.",
-                AccentBrush = CreateModelBrush(139, 148, 158)
+                AccentBrush = BrushRegistry.MutedText
             });
             ProviderManagementStatusText =
                 "No provider selected. Add or select a provider before diagnostics and routing actions are enabled.";
@@ -970,14 +971,14 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             Label = "Latency / Last Response",
             Value = selected.LastSuccessfulConnectionText,
             Detail = selected.LastVerifiedText,
-            AccentBrush = CreateModelBrush(31, 111, 235)
+            AccentBrush = BrushRegistry.Info
         });
         ProviderManagementSummaryCards.Add(new ProviderManagementSummaryCardModel
         {
             Label = "Affected Workflows",
             Value = selected.AffectedWorkflowsText,
             Detail = selected.FallbackText,
-            AccentBrush = CreateModelBrush(139, 148, 158)
+            AccentBrush = BrushRegistry.MutedText
         });
         ProviderManagementSummaryCards.Add(new ProviderManagementSummaryCardModel
         {
@@ -1195,7 +1196,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             Label = "Credential presence",
             StatusText = row.CredentialStateText is "Missing" or "Invalid" ? "Fail" : "Pass",
             Detail = row.CredentialStateText,
-            StatusBrush = row.CredentialStateText is "Missing" or "Invalid" ? CreateModelBrush(244, 67, 54) : CreateModelBrush(63, 185, 80)
+            StatusBrush = row.CredentialStateText is "Missing" or "Invalid" ? BrushRegistry.Error : BrushRegistry.Success
         };
         yield return new ProviderManagementDiagnosticModel
         {
@@ -1203,31 +1204,31 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             StatusText = row.VerificationStateText is "Failed" ? "Fail" : row.VerificationStateText is "Not Verified" ? "Review" : "Pass",
             Detail = row.VerificationStateText,
             StatusBrush = row.VerificationStateText is "Failed"
-                ? CreateModelBrush(244, 67, 54)
+                ? BrushRegistry.Error
                 : row.VerificationStateText is "Not Verified"
-                    ? CreateModelBrush(255, 193, 7)
-                    : CreateModelBrush(63, 185, 80)
+                    ? BrushRegistry.Warning
+                    : BrushRegistry.Success
         };
         yield return new ProviderManagementDiagnosticModel
         {
             Label = "Endpoint reachable",
             StatusText = "Placeholder",
             Detail = "Provider-specific reachability checks are a follow-up phase for the desktop provider workflow.",
-            StatusBrush = CreateModelBrush(139, 148, 158)
+            StatusBrush = BrushRegistry.MutedText
         };
         yield return new ProviderManagementDiagnosticModel
         {
             Label = "Sample quote test",
             StatusText = "Placeholder",
             Detail = "Quote diagnostics will use provider-specific checks when shared diagnostics are wired here.",
-            StatusBrush = CreateModelBrush(139, 148, 158)
+            StatusBrush = BrushRegistry.MutedText
         };
         yield return new ProviderManagementDiagnosticModel
         {
             Label = "Sample backfill test",
             StatusText = "Placeholder",
             Detail = "Backfill diagnostics will use provider-specific checks when shared diagnostics are wired here.",
-            StatusBrush = CreateModelBrush(139, 148, 158)
+            StatusBrush = BrushRegistry.MutedText
         };
     }
 
@@ -1389,35 +1390,28 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
     private static SolidColorBrush BrushForHealth(string health) =>
         health switch
         {
-            "Healthy" => CreateModelBrush(63, 185, 80),
-            "Warning" => CreateModelBrush(255, 193, 7),
-            "Degraded" => CreateModelBrush(255, 193, 7),
-            "Blocked" => CreateModelBrush(244, 67, 54),
-            _ => CreateModelBrush(139, 148, 158)
+            "Healthy" => BrushRegistry.Success,
+            "Warning" => BrushRegistry.Warning,
+            "Degraded" => BrushRegistry.Warning,
+            "Blocked" => BrushRegistry.Error,
+            _ => BrushRegistry.MutedText
         };
 
     private static SolidColorBrush BrushForCredentialState(string credentialState) =>
         credentialState switch
         {
-            "Configured" or "Verified" or "Not Required" => CreateModelBrush(63, 185, 80),
-            "Missing" or "Invalid" => CreateModelBrush(244, 67, 54),
-            _ => CreateModelBrush(255, 193, 7)
+            "Configured" or "Verified" or "Not Required" => BrushRegistry.Success,
+            "Missing" or "Invalid" => BrushRegistry.Error,
+            _ => BrushRegistry.Warning
         };
 
     private static SolidColorBrush BrushForVerificationState(string verificationState) =>
         verificationState switch
         {
-            "Verified" or "Not Required" => CreateModelBrush(63, 185, 80),
-            "Failed" => CreateModelBrush(244, 67, 54),
-            _ => CreateModelBrush(255, 193, 7)
+            "Verified" or "Not Required" => BrushRegistry.Success,
+            "Failed" => BrushRegistry.Error,
+            _ => BrushRegistry.Warning
         };
-
-    private static SolidColorBrush CreateModelBrush(byte red, byte green, byte blue)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
 
     private void UpdateProviderMetricTiles()
     {
@@ -1514,9 +1508,9 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             _ => WorkspaceTone.Neutral
         };
 
-    private static Brush InfoBrush() => CreateModelBrush(31, 111, 235);
+    private static Brush InfoBrush() => BrushRegistry.Info;
 
-    private static Brush ErrorBrush() => CreateModelBrush(244, 67, 54);
+    private static Brush ErrorBrush() => BrushRegistry.Error;
 
     private void AddConnectionEvent(string message, string provider, EventType eventType)
     {
@@ -1528,10 +1522,10 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             TimeText = "Just now",
             EventColor = new SolidColorBrush(eventType switch
             {
-                EventType.Success => Color.FromRgb(63, 185, 80),
-                EventType.Warning => Color.FromRgb(255, 193, 7),
-                EventType.Error => Color.FromRgb(244, 67, 54),
-                _ => Color.FromRgb(139, 148, 158)
+                EventType.Success => BrushRegistry.Success.Color,
+                EventType.Warning => BrushRegistry.Warning.Color,
+                EventType.Error => BrushRegistry.Error.Color,
+                _ => BrushRegistry.MutedText.Color
             })
         });
 
@@ -1697,13 +1691,6 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
             ProviderHealthPostureTone.Critical => CriticalPostureBackgroundBrush,
             _ => NeutralPostureBackgroundBrush
         };
-
-    private static SolidColorBrush CreateFrozenBrush(byte red, byte green, byte blue, byte alpha = 255)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(alpha, red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
 
     private void StartSparklineTimer()
     {

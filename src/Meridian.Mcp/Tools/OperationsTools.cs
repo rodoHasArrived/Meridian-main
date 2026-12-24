@@ -82,7 +82,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         [Description("Break identifier")] string breakId,
         CancellationToken ct = default) =>
         ReadAsync("Reconciliation break", "api/workstation/reconciliation/break-queue/{breakId}",
-            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+            new Dictionary<string, string> { ["breakId"] = RequireBreakId(breakId) }, null, ct);
 
     [McpServerTool(Name = "get_reconciliation_break_history")]
     [Description("Read the retained audit history of one reconciliation break: who assigned, reviewed, resolved, signed off or reopened it, when, and with what rationale.")]
@@ -90,7 +90,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         [Description("Break identifier")] string breakId,
         CancellationToken ct = default) =>
         ReadAsync("Reconciliation break history", "api/workstation/reconciliation/break-queue/{breakId}/audit",
-            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+            new Dictionary<string, string> { ["breakId"] = RequireBreakId(breakId) }, null, ct);
 
     [McpServerTool(Name = "get_close_readiness")]
     [Description("Explain whether a fund account can close: the server's evaluation with status, IsReadyToClose, the latest provider sync, ledger as-of date and reconciliation run, each component's reason and evidence link, the blockers and the next actions. The score is a weighted summary; explain readiness from the blockers, not the score. Requires maintenance or lending management permission. Readiness reflects retained evidence at evaluation time; reading it does not close anything.")]
@@ -175,6 +175,18 @@ public sealed class OperationsTools(LedgerApiClient api)
     private Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
         IReadOnlyDictionary<string, string?>? query, CancellationToken ct) =>
         WorkstationReads.ReadAsync(api, subject, route, routeValues, query, ct);
+
+    /// <summary>
+    /// The host serves the case taxonomy at <c>break-queue/taxonomy</c>, beside
+    /// <c>break-queue/{breakId}</c>. That word as an identifier would return the taxonomy
+    /// labelled as a break, so it is refused before any request is made.
+    /// </summary>
+    private static string RequireBreakId(string breakId)
+    {
+        if (string.Equals(breakId?.Trim(), "taxonomy", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("'taxonomy' is not a break identifier. Use an identifier returned by list_reconciliation_breaks or get_operator_inbox.", nameof(breakId));
+        return breakId!;
+    }
 
     private static Guid RequireGuid(string value, string parameter)
     {

@@ -1,49 +1,49 @@
 # Meridian AI Recent Changes
 
-> Auto-generated on 2026-12-19T22:44:06Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-24T04:45:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 Rolling source-file activity for the last 14 days.
 
 | File | Subsystem | Last modified | Commit | Summary | Touches |
 |---|---|---|---|---|---|
-| `src/Meridian.Ui/dashboard/README.md` | Desktop and UI Workflows | 2026-12-18T16:54:57+00:00 | `524c6c0b` | Enforce dashboard lint warning ceiling | 64 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | 2026-12-18T16:54:57+00:00 | `524c6c0b` | Enforce dashboard lint warning ceiling | 39 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.test.tsx` | Desktop and UI Workflows | 2026-12-18T15:29:25+00:00 | `6e5ee593` | Fix holdings migration screenshot copy | 2 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.tsx` | Desktop and UI Workflows | 2026-12-18T15:29:25+00:00 | `6e5ee593` | Fix holdings migration screenshot copy | 2 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs` | Desktop and UI Workflows | 2026-12-18T11:20:27-07:00 | `61a5bef5` | Refactor book scope resolution with error handling | 2 |
-| `src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs` | Desktop and UI Workflows | 2026-12-18T11:20:17-07:00 | `0f0c0516` | Refactor IsDividend method for better clarity | 4 |
-| `src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx` | Desktop and UI Workflows | 2026-12-18T11:20:07-07:00 | `77e43665` | Reset loaded state to null before fetching agenda | 3 |
-| `src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs` | Host and Composition | 2026-12-18T10:28:23-07:00 | `64e0f37c` | Allow null trimming for IndexName in FinancialArrangementRateShifts | 4 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-sensitivity-panel.tsx` | Desktop and UI Workflows | 2026-12-18T10:27:50-07:00 | `790df780` | Enhance input change handlers for discount rate and pins | 2 |
-| `src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs` | Desktop and UI Workflows | 2026-12-18T09:27:58-07:00 | `651a9fc8` | Potential fix for pull request finding 'CodeQL / Log entries created from user input' | 31 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/period-comparison-panel.test.tsx` | Desktop and UI Workflows | 2026-12-18T06:24:09+00:00 | `051e723a` | Expose historical run attribution comparisons | 29 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-screen.attribution-comparison.tsx` | Desktop and UI Workflows | 2026-12-18T06:24:09+00:00 | `051e723a` | Expose historical run attribution comparisons | 29 |
-| `src/Meridian.Ui/dashboard/scripts/e2e-attribution-history.mjs` | Desktop and UI Workflows | 2026-12-18T06:24:09+00:00 | `051e723a` | Expose historical run attribution comparisons | 1 |
-| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 38 |
-| `src/Meridian.Contracts/README.md` | Host and Composition | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 38 |
-| `src/Meridian.Ui/dashboard/src/types/strategy-lifecycle.ts` | Desktop and UI Workflows | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 31 |
-| `src/Meridian.Backtesting/Meridian.Backtesting.csproj` | Backtesting and Strategy Analytics | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 30 |
-| `src/Meridian.Platform/README.md` | Unmapped | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 29 |
-| `src/Meridian.Platform/Scheduling/TradingCalendar.cs` | Unmapped | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 29 |
-| `src/Meridian.Backtesting/RunStudies/StrategyRunPortfolioStudyService.cs` | Backtesting and Strategy Analytics | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 5 |
-| `src/Meridian.Contracts/Workstation/StrategyRunPortfolioStudyDtos.cs` | Host and Composition | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 3 |
-| `src/Meridian.Ui/dashboard/src/screens/strategy-screen.portfolio-study.test.tsx` | Desktop and UI Workflows | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 3 |
-| `src/Meridian.Ui/dashboard/src/screens/strategy-screen.portfolio-study.tsx` | Desktop and UI Workflows | 2026-12-17T23:55:53+00:00 | `c4c2f7de` | Add retained-run analytics and calendar verification | 3 |
-| `src/Meridian.FinancialOperations/README.md` | Accounting preparation, reconciliation, and close | 2026-12-17T22:50:56+00:00 | `84bdf280` | Reject misplaced OFX XML declarations | 33 |
-| `src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxStatementConnector.cs` | Accounting preparation, reconciliation, and close | 2026-12-17T22:50:56+00:00 | `84bdf280` | Reject misplaced OFX XML declarations | 30 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-market-inputs-panel.tsx` | Desktop and UI Workflows | 2026-12-17T21:08:35+00:00 | `cb3a92c7` | Format bond evidence timestamps for workstation | 30 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-opportunity-research.test.tsx` | Desktop and UI Workflows | 2026-12-17T21:08:35+00:00 | `cb3a92c7` | Format bond evidence timestamps for workstation | 22 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-market-inputs-panel.test.tsx` | Desktop and UI Workflows | 2026-12-17T20:53:21+00:00 | `eaaf2262` | Improve bond discovery quote evidence | 29 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-workflow-panel.test.tsx` | Desktop and UI Workflows | 2026-12-17T20:53:21+00:00 | `eaaf2262` | Improve bond discovery quote evidence | 29 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-workflow-panel.tsx` | Desktop and UI Workflows | 2026-12-17T20:53:21+00:00 | `eaaf2262` | Improve bond discovery quote evidence | 29 |
-| `src/Meridian.Ui/dashboard/src/types/bond-workflow.types.ts` | Desktop and UI Workflows | 2026-12-17T20:53:21+00:00 | `eaaf2262` | Improve bond discovery quote evidence | 29 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.configuration-panel.tsx` | Desktop and UI Workflows | 2026-12-16T10:24:13+00:00 | `33e0877c` | Use the shared unavailable label for blank component inputs | 30 |
-| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | 2026-12-16T10:03:41+00:00 | `29af9288` | Move the obligation agenda route helper into its own endpoints module | 36 |
-| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.obligation-agenda.ts` | Desktop and UI Workflows | 2026-12-16T10:03:41+00:00 | `29af9288` | Move the obligation agenda route helper into its own endpoints module | 1 |
-| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | 2026-12-16T09:59:25+00:00 | `1971a189` | Export obligation agenda types through the dashboard type barrel | 41 |
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | 2026-12-16T09:58:00+00:00 | `ea9bad52` | [Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop | 63 |
-| `src/Meridian.Ui/dashboard/src/app.tsx` | Desktop and UI Workflows | 2026-12-16T09:58:00+00:00 | `ea9bad52` | [Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop | 45 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | 2026-12-16T09:58:00+00:00 | `ea9bad52` | [Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop | 38 |
-| `src/Meridian.Ui/dashboard/src/lib/workspace.ts` | Desktop and UI Workflows | 2026-12-16T09:58:00+00:00 | `ea9bad52` | [Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop | 35 |
-| `src/Meridian.Ui/dashboard/src/lib/workspace.test.ts` | Desktop and UI Workflows | 2026-12-16T09:58:00+00:00 | `ea9bad52` | [Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop | 32 |
+| `src/Meridian.Application/ProviderRouting/ProviderConnectionEntitlementReportBuilder.cs` | Host and Composition | 2026-12-24T03:56:43+00:00 | `b04ac901` | fix(providers): say in the entitlement report when manifest connections cannot be read | 10 |
+| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | 2026-12-24T03:04:03+00:00 | `a6317cab` | Move the Security Master trust types into their own module | 61 |
+| `src/Meridian.Ui/dashboard/src/types/workstation-7.ts` | Desktop and UI Workflows | 2026-12-24T03:04:03+00:00 | `a6317cab` | Move the Security Master trust types into their own module | 50 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/security-record-header.tsx` | Desktop and UI Workflows | 2026-12-24T03:04:03+00:00 | `a6317cab` | Move the Security Master trust types into their own module | 2 |
+| `src/Meridian.Ui/dashboard/src/types/security-master-trust.ts` | Desktop and UI Workflows | 2026-12-24T03:04:03+00:00 | `a6317cab` | Move the Security Master trust types into their own module | 1 |
+| `src/Meridian.FSharp.Ledger/Meridian.FSharp.Ledger.fsproj` | Domain, Ledger, and F# | 2026-12-24T02:43:51+00:00 | `9d5a9d04` | Decide cross-source reconciliation matching in F# | 50 |
+| `src/Meridian.FSharp.Ledger/README.md` | Domain, Ledger, and F# | 2026-12-24T02:43:51+00:00 | `9d5a9d04` | Decide cross-source reconciliation matching in F# | 48 |
+| `src/Meridian.FinancialOperations/Reconciliation/ReconciliationMatchingEngine.cs` | Accounting preparation, reconciliation, and close | 2026-12-24T02:43:51+00:00 | `9d5a9d04` | Decide cross-source reconciliation matching in F# | 43 |
+| `src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfiles.cs` | Accounting preparation, reconciliation, and close | 2026-12-24T02:43:51+00:00 | `9d5a9d04` | Decide cross-source reconciliation matching in F# | 43 |
+| `src/Meridian.FSharp.Ledger/SnapshotMatching.fs` | Domain, Ledger, and F# | 2026-12-24T02:43:51+00:00 | `9d5a9d04` | Decide cross-source reconciliation matching in F# | 1 |
+| `src/Meridian.Wpf/Views/AccountingWorkspaceShellPage.xaml` | Desktop and UI Workflows | 2026-12-24T01:16:35+00:00 | `ef1a9676` | Wrap the last labels cut off in the smallest desktop window | 45 |
+| `src/Meridian.Wpf/Views/SettingsPage.xaml` | Desktop and UI Workflows | 2026-12-24T01:16:35+00:00 | `ef1a9676` | Wrap the last labels cut off in the smallest desktop window | 44 |
+| `src/Meridian.Wpf/Views/WorkspaceInspectorHostControl.xaml` | Desktop and UI Workflows | 2026-12-24T01:16:35+00:00 | `ef1a9676` | Wrap the last labels cut off in the smallest desktop window | 43 |
+| `src/Meridian.Wpf/Features/Trading/Shell/TradingWorkspaceShellPage.xaml` | Desktop and UI Workflows | 2026-12-24T00:40:30+00:00 | `ade22056` | Let desktop workspace pages scroll and use the light control theme | 46 |
+| `src/Meridian.Wpf/Views/ShellRailControl.xaml` | Desktop and UI Workflows | 2026-12-24T00:40:30+00:00 | `ade22056` | Let desktop workspace pages scroll and use the light control theme | 45 |
+| `src/Meridian.Wpf/App.xaml` | Desktop and UI Workflows | 2026-12-24T00:40:30+00:00 | `ade22056` | Let desktop workspace pages scroll and use the light control theme | 43 |
+| `src/Meridian.Wpf/Views/HomeWorkspacePage.xaml` | Desktop and UI Workflows | 2026-12-24T00:40:30+00:00 | `ade22056` | Let desktop workspace pages scroll and use the light control theme | 43 |
+| `src/Meridian.Wpf/Controls/WorkspacePageScroll.cs` | Desktop and UI Workflows | 2026-12-24T00:40:30+00:00 | `ade22056` | Let desktop workspace pages scroll and use the light control theme | 1 |
+| `src/Meridian.Wpf/Views/WorkspaceCommandSurfaceControl.xaml` | Desktop and UI Workflows | 2026-12-24T00:15:45+00:00 | `1da9ab25` | Stop desktop shell text and buttons being cut off | 43 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | 2026-12-23T23:19:14+00:00 | `c2b8be97` | Refuse a backtest whose instrument has no daily bars, only other granularities | 66 |
+| `src/Meridian.Backtesting/Engine/BacktestInputEvidence.cs` | Backtesting and Strategy Analytics | 2026-12-23T23:19:14+00:00 | `c2b8be97` | Refuse a backtest whose instrument has no daily bars, only other granularities | 45 |
+| `src/Meridian.Backtesting.Sdk/BacktestInputCoverage.cs` | Backtesting and Strategy Analytics | 2026-12-23T23:19:14+00:00 | `c2b8be97` | Refuse a backtest whose instrument has no daily bars, only other granularities | 43 |
+| `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderBacktestService.cs` | Backtesting and Strategy Analytics | 2026-12-23T23:19:14+00:00 | `c2b8be97` | Refuse a backtest whose instrument has no daily bars, only other granularities | 42 |
+| `src/Meridian.Backtesting/BacktestInstrumentSupportService.cs` | Backtesting and Strategy Analytics | 2026-12-23T23:13:34+00:00 | `7b9d34af` | Sanitize the symbol logged when a backtest support lookup fails | 2 |
+| `src/Meridian.Application/Setup/SetupAssistantPlanner.cs` | Host and Composition | 2026-12-23T22:57:34+00:00 | `a8940365` | Count scheduled-backfill bars in setup's price history check | 45 |
+| `src/Meridian.Application/Setup/SetupPriceHistoryInspector.cs` | Host and Composition | 2026-12-23T22:57:34+00:00 | `a8940365` | Count scheduled-backfill bars in setup's price history check | 2 |
+| `src/Meridian.Backtesting/Engine/BacktestEngine.cs` | Backtesting and Strategy Analytics | 2026-12-23T21:56:17+00:00 | `ca91cc61` | Price backtest positions from order-book snapshots | 60 |
+| `src/Meridian.Strategies/README.md` | Execution, Risk, and Strategies | 2026-12-23T21:56:17+00:00 | `be62e142` | Disclose ledger differences in promotion reviews | 52 |
+| `src/Meridian.Strategies/Services/PromotionService.Disclosures.cs` | Execution, Risk, and Strategies | 2026-12-23T21:56:17+00:00 | `be62e142` | Disclose ledger differences in promotion reviews | 11 |
+| `src/Meridian.Strategies/Services/PromotionReviewContracts.cs` | Execution, Risk, and Strategies | 2026-12-23T21:56:17+00:00 | `be62e142` | Disclose ledger differences in promotion reviews | 2 |
+| `src/Meridian.Backtesting/Engine/BacktestEngine.Streaming.cs` | Backtesting and Strategy Analytics | 2026-12-23T21:56:17+00:00 | `ca91cc61` | Price backtest positions from order-book snapshots | 2 |
+| `src/Meridian.FinancialOperations/Ledger/AccountingJournalDraftService.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 44 |
+| `src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Governed.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 42 |
+| `src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Matching.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 42 |
+| `src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Translation.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 42 |
+| `src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 42 |
+| `src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceScheduleService.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 42 |
+| `src/Meridian.FinancialOperations/Intercompany/ApprovedArrangementReads.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:44:08+00:00 | `71849453` | perf(close): build elimination drafts in linear time and read each arrangement once | 1 |
+| `src/Meridian.FinancialOperations/Reconciliation/Connectors/Bai2/Bai2StatementConnector.cs` | Accounting preparation, reconciliation, and close | 2026-12-23T21:42:53+00:00 | `7503ee82` | Read BYR amounts in BAI2 statements as whole rubles | 44 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/host-unreachable-gate.test.tsx` | Desktop and UI Workflows | 2026-12-23T21:36:53+00:00 | `88c4e96f` | Load the strategy builder before timing the offline drafts test | 2 |
 

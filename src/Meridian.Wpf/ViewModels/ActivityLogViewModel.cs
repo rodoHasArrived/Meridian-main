@@ -10,6 +10,7 @@ using Meridian.Ui.Services;
 using Meridian.Ui.Services.Services;
 using Meridian.Wpf.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -24,14 +25,14 @@ public sealed class ActivityLogViewModel : BindableBase, IDisposable
 {
     private const int MaxLogEntries = 1000;
 
-    private static readonly SolidColorBrush ErrorLevelBackground = CreateFrozenBrush(Color.FromArgb(40, 244, 67, 54));
-    private static readonly SolidColorBrush WarningLevelBackground = CreateFrozenBrush(Color.FromArgb(40, 255, 193, 7));
-    private static readonly SolidColorBrush InfoLevelBackground = CreateFrozenBrush(Color.FromArgb(40, 88, 166, 255));
-    private static readonly SolidColorBrush DebugLevelBackground = CreateFrozenBrush(Color.FromArgb(40, 139, 148, 158));
-    private static readonly SolidColorBrush ErrorLevelForeground = CreateFrozenBrush(Color.FromRgb(244, 67, 54));
-    private static readonly SolidColorBrush WarningLevelForeground = CreateFrozenBrush(Color.FromRgb(255, 193, 7));
-    private static readonly SolidColorBrush InfoLevelForeground = CreateFrozenBrush(Color.FromRgb(88, 166, 255));
-    private static readonly SolidColorBrush DebugLevelForeground = CreateFrozenBrush(Color.FromRgb(139, 148, 158));
+    private static readonly SolidColorBrush ErrorLevelBackground = BrushRegistry.ErrorBackground;
+    private static readonly SolidColorBrush WarningLevelBackground = BrushRegistry.WarningBackground;
+    private static readonly SolidColorBrush InfoLevelBackground = BrushRegistry.InfoBackground;
+    private static readonly SolidColorBrush DebugLevelBackground = BrushRegistry.NeutralBackground;
+    private static readonly SolidColorBrush ErrorLevelForeground = BrushRegistry.Error;
+    private static readonly SolidColorBrush WarningLevelForeground = BrushRegistry.Warning;
+    private static readonly SolidColorBrush InfoLevelForeground = BrushRegistry.Info;
+    private static readonly SolidColorBrush DebugLevelForeground = BrushRegistry.MutedText;
 
     private readonly WpfServices.LoggingService _loggingService;
     private readonly WpfServices.NotificationService _notificationService;
@@ -534,13 +535,6 @@ public sealed class ActivityLogViewModel : BindableBase, IDisposable
 
     private static bool IsLevel(string actual, string expected) =>
         string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
-
-    private static SolidColorBrush CreateFrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 
     public void Dispose()
     {

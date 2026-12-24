@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { currencyMinorUnits, equalExactDecimals, formatExactDecimal, parseExactDecimal, readLegacyFinancialText, subtractExactDecimals, sumExactDecimals } from "./exact-financial-value";
 
 describe("exact financial values", () => {
@@ -16,8 +18,20 @@ describe("exact financial values", () => {
     expect(subtractExactDecimals("0", "Not recorded")).toBeNull();
   });
 
-  it.each([["JPY", 0], ["KWD", 3], ["CLF", 4], ["USD", 2], ["jpy", 0]])("uses shared minor units for %s", (currency, digits) => {
+  it.each([["JPY", 0], ["KWD", 3], ["CLF", 4], ["UYW", 4], ["BYR", 0], ["BYN", 2], ["USD", 2], ["jpy", 0]])("uses shared minor units for %s", (currency, digits) => {
     expect(currencyMinorUnits(currency)).toBe(digits);
+  });
+
+  it("gives every currency code the precision in the shared C# table", () => {
+    const source = readFileSync(resolve(process.cwd(), "../../Meridian.Contracts/Ledger/CurrencyMinorUnits.cs"), "utf8");
+    const arms = [...source.matchAll(/((?:"[A-Z]{3}"(?:\s+or\s+)?)+)\s*=>\s*(\d)/g)];
+    const shared = new Map(arms.flatMap(([, codes, digits]) => [...codes.matchAll(/[A-Z]{3}/g)].map(([code]) => [code, Number(digits)] as const)));
+    expect(new Set(shared.values())).toEqual(new Set([0, 3, 4]));
+
+    // Try all 17,576 codes, so a currency listed on only one side fails too.
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const codes = letters.flatMap((a) => letters.flatMap((b) => letters.map((c) => a + b + c)));
+    expect(codes.filter((code) => currencyMinorUnits(code) !== (shared.get(code) ?? 2))).toEqual([]);
   });
 
   it("rounds display half away from zero, with carries and explicit signs", () => {
@@ -25,6 +39,8 @@ describe("exact financial values", () => {
     expect(formatExactDecimal("-1.005", { currency: "USD" })).toBe("−1.01");
     expect(formatExactDecimal("-0.001", { currency: "USD" })).toBe("0.00");
     expect(formatExactDecimal("1.5", { currency: "JPY", signed: true })).toBe("+2");
+    expect(formatExactDecimal("10000", { currency: "BYR" })).toBe("10,000");
+    expect(formatExactDecimal("-100.5", { currency: "BYR" })).toBe("−101");
     expect(formatExactDecimal("-5", { parens: true })).toBe("(5.00)");
   });
 

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Ui.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -11,9 +12,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class RetentionAssuranceViewModel : BindableBase
 {
-    private static readonly SolidColorBrush ErrorBrush = CreateBrush(Color.FromRgb(248, 81, 73));
-    private static readonly SolidColorBrush WarningBrush = CreateBrush(Color.FromRgb(210, 153, 34));
-    private static readonly SolidColorBrush SuccessBrush = CreateBrush(Color.FromRgb(63, 185, 80));
+    private static readonly SolidColorBrush ErrorBrush = BrushRegistry.Error;
+    private static readonly SolidColorBrush WarningBrush = BrushRegistry.Warning;
+    private static readonly SolidColorBrush SuccessBrush = BrushRegistry.Success;
 
     private readonly IRetentionAssuranceClient _client;
     private readonly AsyncRelayCommand _saveGuardrailsCommand;
@@ -732,13 +733,6 @@ public sealed class RetentionAssuranceViewModel : BindableBase
 
     private static string FormatDryRunScope(RetentionDryRunResult dryRun) =>
         $"{dryRun.FilesToDelete.Count:N0} file(s) staged | {FormatHelpers.FormatBytes(dryRun.TotalBytesToDelete)} | {dryRun.BySymbol.Count:N0} symbol(s)";
-
-    private static SolidColorBrush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }
 
 /// <summary>
