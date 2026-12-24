@@ -15310,6 +15310,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementIdentity"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementInstructionDto"
     },
     {
@@ -39221,6 +39227,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanySettlementIdentity"
     },
     {
       "kind": "contract-set-member",
@@ -107184,6 +107196,12 @@
       "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementEventDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanySettlementEventDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Ledger.IntercompanySettlementIdentity",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.IntercompanySettlementIdentity"
     },
     {
       "classification": "dto",

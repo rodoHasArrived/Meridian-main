@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 8 of 10
 
-Objects 561-640 of 739. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 740. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto["LedgerBookRolloutIssueSeverityDto"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBookSetupCandidateDto["LedgerBookSetupCandidateDto"] {
         +AccountingBasisKindDto AccountingBasis
         +string AccountingPolicyId
@@ -681,20 +683,6 @@ classDiagram
         +DateTimeOffset? PostedAtUtc
         +Guid? SourceEventId
     }
-    class Meridian_Contracts_Ledger_PostedPeriodComparisonDto["PostedPeriodComparisonDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +DateTimeOffset AsOf
-        +PostedPeriodComparisonRangeDto? Baseline
-        +IReadOnlyList~Guid~ BaselineJournalIds
-        +string BookName
-        +string Currency
-        +PostedPeriodComparisonRangeDto Current
-        +IReadOnlyList~Guid~ CurrentJournalIds
-        +LedgerDimensionSetDto? Dimensions
-        +PostedBalanceExplanationDto? Explanation
-    }
     Meridian_Contracts_Ledger_LedgerCrossPeriodPnlReportDto --> Meridian_Contracts_Ledger_LedgerPeriodPnlSummaryDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceLineDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceLineDto
@@ -762,7 +750,4 @@ classDiagram
     Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleComparisonDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
 ```

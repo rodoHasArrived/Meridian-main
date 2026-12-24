@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 10
 
-Objects 481-560 of 739. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 740. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -163,6 +163,8 @@ classDiagram
         +string? Reason
         +DateTimeOffset RecordedAt
         +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementIdentity["IntercompanySettlementIdentity"] {
     }
     class Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto["IntercompanySettlementInstructionDto"] {
         +Guid AccountingArrangementId
@@ -605,8 +607,6 @@ classDiagram
         +string? Scope
         +LedgerBookRolloutIssueSeverityDto Severity
     }
-    class Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto["LedgerBookRolloutIssueSeverityDto"] {
-    }
     Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewConfirmationsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewJournalCoverageSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
@@ -658,5 +658,4 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto
-    Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto
 ```
