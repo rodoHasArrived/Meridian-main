@@ -1,7 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.FundStructure;
@@ -364,8 +363,5 @@ public sealed class EntityMasterLinkService
     private static bool Same(string a, string? b) => b is not null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private static Guid DeterministicId(string value)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+        => new(Sha256Digest.ComputeBytesUtf8(value).AsSpan(0, 16));
 }
