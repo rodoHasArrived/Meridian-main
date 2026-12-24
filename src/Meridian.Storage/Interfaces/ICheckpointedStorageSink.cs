@@ -7,7 +7,7 @@ namespace Meridian.Storage.Interfaces;
 /// checkpoint. That lets the pipeline flush and commit many batches at once: the write-ahead log keeps
 /// every event of the open window, and recovery replays only those the sink does not hold.
 /// </summary>
-public interface ICheckpointedStorageSink : IStorageSink
+public interface ICheckpointedStorageSink : IRecoveredEventSink
 {
     /// <summary>
     /// Captures where each file ends, for <see cref="SaveCheckpointAsync"/>. Call it only when every
@@ -21,11 +21,17 @@ public interface ICheckpointedStorageSink : IStorageSink
     /// one makes recovery read more of a file and never changes its answer.
     /// </summary>
     Task SaveCheckpointAsync(SinkCheckpoint checkpoint, CancellationToken ct = default);
+}
 
+/// <summary>A sink that can tell startup recovery which events it already stored before a crash.</summary>
+public interface IRecoveredEventSink : IStorageSink
+{
     /// <summary>
     /// Whether the file that <paramref name="evt"/> belongs to already holds an event with the same
     /// <paramref name="identity"/> after the last checkpoint. When it does, the file is flushed to disk
     /// by the next <see cref="IStorageSink.FlushAsync"/>. Startup recovery only.
+    /// When it does not, append the same event instance: a sink that fans out then writes it only to
+    /// the children that lack it.
     /// </summary>
     ValueTask<bool> HoldsSinceCheckpointAsync(
         MarketEvent evt, Func<MarketEvent, string?> identity, CancellationToken ct = default);

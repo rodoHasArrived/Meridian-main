@@ -183,6 +183,14 @@ days when setting it.
 Several writers may append to one plain file, for example the live sink and a backfill. Each append holds
 the file's `.append-lock` and starts at the file's current end.
 
+The live sink keeps the current file open. Replays, backtests and alignment reads normally lease a file
+exclusively and refuse a writer they do not know. A file the live sink holds is instead read as it stood
+when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
+range includes today sees the events stored so far.
+
+Going back to a version that gzips live files needs a conversion step first; see
+[Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.

@@ -64,8 +64,8 @@ public sealed partial class EventPipeline
         var skipped = 0;
         var unrecoverable = 0;
         var alreadyStored = 0;
-        var checkpointed = _sink as ICheckpointedStorageSink;
-        Func<MarketEvent, string?>? identityOf = checkpointed is not null && _dedupLedger is not null ? _dedupLedger.GetIdentity : null;
+        var recoveredSink = _sink as IRecoveredEventSink;
+        Func<MarketEvent, string?>? identityOf = recoveredSink is not null && _dedupLedger is not null ? _dedupLedger.GetIdentity : null;
         long maxRecoveredSequence = 0;
         var chunkAppended = 0;
         var chunkProcessed = 0;
@@ -246,7 +246,7 @@ public sealed partial class EventPipeline
 
                 // The previous run may have stored this event without committing it. Then only its
                 // flush and commit are outstanding; appending it again would duplicate it.
-                if (identityOf is not null && await checkpointed!.HoldsSinceCheckpointAsync(evt, identityOf, ct).ConfigureAwait(false))
+                if (identityOf is not null && await recoveredSink!.HoldsSinceCheckpointAsync(evt, identityOf, ct).ConfigureAwait(false))
                 {
                     alreadyStored++;
                 }
@@ -320,7 +320,7 @@ public sealed partial class EventPipeline
         }
         finally
         {
-            checkpointed?.EndRecovery();
+            recoveredSink?.EndRecovery();
         }
 
         // No emission here: every committed chunk already added its own count as it crossed the

@@ -334,6 +334,53 @@ idempotency keys are later than the backup boundary, reconcile ledger/evidence t
 lifecycle configuration to the restored target. Do not attempt an ad-hoc reverse migration when it
 would discard data.
 
+### Return to a version that gzips live market data
+
+Versions with `_wal/{workload}/sink-files.json` write an open day as plain `x.jsonl` and gzip it after it
+closes. Older versions write `x.jsonl.gz` from the first event. If an older version starts while a plain
+file is present, it creates the archive beside it, and every strict reader then refuses that day with
+"Conflicting JSONL archive representations". Convert the plain files first. No data is lost if this was
+missed: the same steps join the two files.
+
+1. Stop every Meridian process on the data root with a normal shutdown, so nothing is left to replay. The
+   older version cannot tell which events of an interrupted checkpoint window are already stored and would
+   store them twice.
+2. Back up the data root.
+3. Skip this step if the older version runs with a profile or setting that stores plain files (for example
+   `LowLatency`). Otherwise run the script below. It turns each listed file into an archive, keeps the
+   originals under `ASIDE`, and can be run again after an interruption.
+4. Start the older version and replay the current day once. Delete `ASIDE` only after that succeeds.
+
+```bash
+#!/usr/bin/env bash
+# Linux, needs jq. DATA_ROOT: absolute path of the data root. ASIDE: a new folder outside it.
+set -euo pipefail
+: "${DATA_ROOT:?}" "${ASIDE:?}"
+jq -r '.[]' "$DATA_ROOT"/_wal/*/sink-files.json | sort -u | while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  new="$f.gz.rollback"
+  if [ ! -e "$f.gz" ]; then
+    gzip -c "$f" > "$new"
+  elif ! cmp -s "$f" <(gzip -dc "$f.gz" | head -c "$(stat -c %s "$f")"); then
+    { gzip -c "$f"; cat "$f.gz"; } > "$new"   # the older version already started its own archive
+  else
+    cp "$f.gz" "$new"                          # the archive already holds this file
+  fi
+  gzip -t "$new"
+  sync "$new"
+  mv "$new" "$f.gz"
+  mkdir -p "$ASIDE$(dirname "$f")"
+  mv "$f" "$ASIDE$f"
+  for sum in "$f.sha256" "$f.gz.sha256"; do
+    [ ! -e "$sum" ] || mv "$sum" "$ASIDE$sum"
+  done
+done
+```
+
+On Windows, gzip each file listed in `sink-files.json` to the same name plus `.gz`, check that the archive
+opens, and move the original out of the data root. If an archive already exists beside a listed file, join
+the two on a Linux copy with the script.
+
 ## Recovery Posture
 
 - Escalate only when evidence confirms impact on operator-facing production workflows.
@@ -352,6 +399,9 @@ loss.
   gap in WAL-flushed data as an incident. Events a crash catches in the in-memory queue,
   accepted but not yet WAL-flushed, are lost by design (see the producer-acceptance bullet
   below) and are not a replay defect.
+- A checkpoint window that a crash left open is checked against the JSONL files, so events already there
+  are not stored again. This also holds when another sink was added to the configuration before the
+  restart: that sink receives the whole window, JSONL only what it lacks.
 - Deduplication entries are versioned. Version-2 entries mean "sink durability confirmed" and
   suppress replay; legacy version-1 entries (written before this versioning existed) only
   suppress live ingress and are deliberately replayed during recovery, then upgraded. After

@@ -1021,7 +1021,20 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
                 }
             }
 
-            await using var append = await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false);
+            JsonlSourceAppendLease append;
+            try
+            {
+                append = await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Without a stream nothing else would release them, and compression would stay refused.
+                if (_stream is null)
+                    ReleaseWriteLeases();
+                throw;
+            }
+
+            await using var held = append;
             var stream = await PositionAtEndAsync().ConfigureAwait(false);
             var startPosition = stream.Position;
             try

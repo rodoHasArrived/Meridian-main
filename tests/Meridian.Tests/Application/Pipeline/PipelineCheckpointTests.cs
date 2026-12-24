@@ -116,6 +116,27 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(FailurePolicy.ContinueOnPartialFailure)]
+    [InlineData(FailurePolicy.FailOnAnyFailure)]
+    public async Task SecondSinkConfiguredAfterACrash_StoresTheWindowOnceInEachSink(FailurePolicy policy)
+    {
+        await using var run = await Run.StartAsync(Path.Combine(_root, "live"), Never);
+        await run.PublishAsync(1, 150);
+        await run.Sink.FlushAsync();
+        await run.PublishAsync(151, 50);
+
+        var copy = CopyRoot(run.Root);
+        var added = new CollectingSink();
+        await using (await Run.StartAsync(copy, Never, wrap: sink => new CompositeSink([sink, added], failurePolicy: policy,
+            backlogDirectory: Path.Combine(copy, "_wal", "undelivered"))))
+        {
+        }
+
+        ReadSequences(copy).Should().Equal(Enumerable.Range(1, 200).Select(i => (long)i));
+        added.Sequences.Should().BeEquivalentTo(Enumerable.Range(1, 200).Select(i => (long)i));
+    }
+
     [Fact]
     public async Task RowsAnotherWriterAppendedAfterTheCheckpoint_SurviveRecovery()
     {
@@ -257,6 +278,21 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
             source: "TEST", seq: sequence);
     }
 
+    private sealed class CollectingSink : IStorageSink
+    {
+        public List<long> Sequences { get; } = [];
+
+        public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
+        {
+            Sequences.Add(evt.Sequence);
+            return ValueTask.CompletedTask;
+        }
+
+        public Task FlushAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class Run : IAsyncDisposable
     {
         private readonly PersistentDedupLedger _ledger;
@@ -274,7 +310,8 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
         public static string CheckpointPath(string root) => Path.Combine(root, "_wal", "sink-checkpoint.json");
 
         public static async Task<Run> StartAsync(string root, TimeSpan interval, int symbols = 5,
-            Func<string, IReadOnlyList<MarketEvent>, CancellationToken, Task>? write = null)
+            Func<string, IReadOnlyList<MarketEvent>, CancellationToken, Task>? write = null,
+            Func<IStorageSink, IStorageSink>? wrap = null)
         {
             var options = new StorageOptions { RootPath = root };
             // Nothing reaches a file on its own timer, so each test decides what the crash leaves behind.
@@ -284,7 +321,7 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
                 : new JsonlStorageSink(options, new JsonlStoragePolicy(options), batching, write);
             var ledger = new PersistentDedupLedger(Path.Combine(root, "_dedup"));
             await ledger.InitializeAsync();
-            var pipeline = new EventPipeline(sink, EventPipelinePolicy.DurableStreaming, enablePeriodicFlush: false,
+            var pipeline = new EventPipeline(wrap is null ? sink : wrap(sink), EventPipelinePolicy.DurableStreaming, enablePeriodicFlush: false,
                 wal: new WriteAheadLog(Path.Combine(root, "_wal")), dedupLedger: ledger, checkpointInterval: interval);
             await pipeline.RecoverAsync();
             return new Run(root, sink, pipeline, ledger, symbols);
