@@ -125,6 +125,9 @@ public static class ProviderConnectionEntitlementReportBuilder
             .ToArray();
 
         var notes = new List<string> { ScopeNote, AuthorityNote };
+        // The other notes describe configuration; this one says connections are missing from the list itself.
+        if (report.Notes.Contains(ManifestConnectionReports.UnreadableNote))
+            notes.Add(ManifestConnectionReports.UnreadableNote);
         if (accounts.Count == 0)
             notes.Add(NoAccountNote);
         var limitMinutes = Math.Max(1, (int)Math.Ceiling(staleAfter.TotalMinutes));

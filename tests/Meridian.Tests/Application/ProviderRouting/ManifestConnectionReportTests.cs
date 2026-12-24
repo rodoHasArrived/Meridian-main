@@ -163,7 +163,9 @@ public sealed class ManifestConnectionReportTests : IDisposable
         await File.WriteAllTextAsync(file, "{ not json");
         var store = await ConfigAsync(Broker("desk", "Broker One"));
 
-        (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle()
+        var reports = await Capabilities(store).GetReportsForTenantAsync(Tenant);
+        reports.Should().ContainSingle().Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
+        ProviderConnectionEntitlementReportBuilder.Build(reports, [], DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1)).Should().ContainSingle()
             .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
         (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle()
             .Which.Notes.Should().Contain(ManifestConnectionReports.UnreadableNote);
