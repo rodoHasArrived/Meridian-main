@@ -83,7 +83,6 @@ The storage layer currently delivers:
   `execution/`, `ledger/`, `strategies/`, `portfolios/`, `reconciliation/` and `workstation/` are never swept
 - 3 built-in storage profiles: **Research**, **LowLatency**, **Archival** (via `StorageProfilePresets`)
 - Tiered storage with hot/warm/cold/archive tiers (`TieringOptions` + `TierMigrationService`)
-- Per-source, per-symbol, and per-event-type quota management (`QuotaOptions`)
 - Per-event-type lifecycle policies with archive support (`StoragePolicyConfig`)
 - Write-Ahead Log for crash-safe durability (`WriteAheadLog`)
 - Dual-sink fan-out: JSONL + Parquet simultaneously (`CompositeSink` with circuit breaker)
@@ -107,7 +106,7 @@ The storage layer currently delivers:
 | JSONL identity/path safety | ✅ Implemented | `StoragePathSegmentCodec`, `JsonlStoragePolicy`, `JsonlMarketDataStore` |
 | Multi-dimensional partitioning | ✅ Implemented | `PartitionStrategy`, `PartitionDimension` |
 | Tier-based lifecycle policies | ✅ Implemented | `StoragePolicyConfig`, `TierMigrationService` |
-| Per-source/symbol quotas | ✅ Implemented | `QuotaOptions`, `QuotaEnforcementService` |
+| Per-source/symbol quotas | ⚠️ Not active | `QuotaOptions` and `QuotaEnforcementService` exist and are tested, but no host runs them and no configuration key sets them |
 | Archive tier with cold storage | ✅ Implemented | `ArchivePolicyConfig`, `ArchivalStorageService` |
 | Source registries | ✅ Implemented | `SourceRegistry`, `ISourceRegistry` |
 | File health checks | ✅ Implemented | `FileMaintenanceService` |
@@ -167,7 +166,7 @@ Events emitted by each provider travel through a deterministic event pipeline th
 
 ## Storage services
 
-Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` enforces retention/quotas, and `TierMigrationService` coordinates hot/warm/cold transitions.
+Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` checks and repairs file health, and `TierMigrationService` coordinates hot/warm/cold transitions.
 
 ## Storage sinks
 
@@ -868,6 +867,11 @@ record IntegrityPolicy(
 ---
 
 ## Capacity Limits & Quotas
+
+> **Status:** design only. No host runs `QuotaEnforcementService`, and a `Quotas` section in
+> `appsettings.json` has no effect. To limit disk use today, set market-data retention
+> (`Storage.RetentionDays`, `Storage.MaxTotalMegabytes`). Connecting quotas needs an owner decision,
+> because `HardLimit` refuses new market data and `DropOldest` calls for deleting stored data.
 
 ### 1. Hierarchical Quota System
 
@@ -3407,7 +3411,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
 - [x] Implement source registry configuration
 - [x] Add hierarchical naming convention option
 - [x] Create file manifest generation
-- [x] Implement per-source quota tracking
+- [ ] Connect per-source quota tracking (`QuotaEnforcementService` exists; no host runs it)
 - [x] Build basic file health check service
 
 **Exit criteria:**
@@ -3567,12 +3571,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
     "Compress": true,
     "CompressionCodec": "gzip",
     "RetentionDays": 90,
-    "MaxTotalBytes": 107374182400,
-    "Quotas": {
-      "PerSource": {
-        "alpaca": { "MaxBytes": 53687091200 }
-      }
-    },
+    "MaxTotalMegabytes": 102400,
     "Policies": {
       "Trade": {
         "Classification": "Critical",
@@ -3635,7 +3634,7 @@ This design provides a comprehensive framework for storage organization that sup
 3. **Ensures** data integrity through checksums, validation, and reconciliation
 4. **Supports** perpetual data retention for regulatory compliance
 5. **Enables** flexible querying across multiple sources and time ranges
-6. **Manages** capacity proactively through quotas and forecasting
+6. **Manages** capacity proactively through retention limits and forecasting
 7. **Maintains** file health with automated checks, self-healing, and defragmentation
 8. **Guarantees** data robustness through quality scoring and best-of-breed selection
 9. **Discovers** data efficiently with multi-level indexes and faceted search
