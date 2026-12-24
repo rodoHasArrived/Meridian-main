@@ -12,7 +12,9 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// Lets a statement row and a book record match when they name one security by different identifiers.
 /// Identifiers are resolved through the Security Master at each record's own date, then both sides are
 /// given one shared label per security before the matcher runs. An identifier that is ambiguous or
-/// unknown keeps its text, so it is compared exactly as before.
+/// could not be read keeps its text and matches only the same text, never a security it named on
+/// another date. An unknown identifier is compared as text too, including with the same text that
+/// was resolved on another date.
 /// </summary>
 internal static class StatementSecurityIdentity
 {
@@ -78,11 +80,13 @@ internal static class StatementSecurityIdentity
         var owners = resolutions.Where(item => item.SecurityId.HasValue)
             .GroupBy(item => item.Identifier, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Select(item => item.SecurityId!.Value).Distinct().ToArray(), StringComparer.Ordinal);
+        // Text kept as stated may not double as a security's label, or it would match that security.
+        var keptAsText = resolutions.Where(IsUnsettled).Select(item => item.Identifier).ToHashSet(StringComparer.Ordinal);
         // Prefer the book's own identifier as the label. A ticker that named two securities on
         // different dates cannot label either of them.
         var labels = resolutions.Where(item => item.SecurityId.HasValue).GroupBy(item => item.SecurityId!.Value)
             .ToDictionary(group => group.Key, group => group.Select(item => item.Identifier)
-                .Where(identifier => owners[identifier].Length == 1)
+                .Where(identifier => owners[identifier].Length == 1 && !keptAsText.Contains(identifier))
                 .OrderBy(identifier => bookText.Contains(identifier) ? 0 : 1).ThenBy(identifier => identifier, StringComparer.Ordinal)
                 .FirstOrDefault() ?? group.Key.ToString("D"));
 
@@ -99,9 +103,16 @@ internal static class StatementSecurityIdentity
         string Label(string text, DateOnly asOf)
         {
             var key = Key(text, asOf);
-            if (byKey.TryGetValue(key, out var item) && item.SecurityId is { } id)
-                return labels[id];
-            // Unresolved text still matches the same text on the other side, as it did before.
+            if (byKey.TryGetValue(key, out var item))
+            {
+                if (item.SecurityId is { } id)
+                    return labels[id];
+                if (IsUnsettled(item))
+                    return text;
+            }
+
+            // Unknown text still matches the same text on the other side, which may have been
+            // resolved on its own date and relabelled.
             return owners.TryGetValue(key.Identifier, out var known) && known.Length == 1 ? labels[known[0]] : text;
         }
     }
@@ -233,6 +244,10 @@ internal static class StatementSecurityIdentity
     private static Dictionary<(string Identifier, DateOnly AsOf), StatementSecurityResolution> Index(
         IReadOnlyList<StatementSecurityResolution> resolutions)
         => resolutions.ToDictionary(item => (item.Identifier, item.AsOf));
+
+    /// <summary>The Security Master named several securities or could not answer, so none may be assumed.</summary>
+    private static bool IsUnsettled(StatementSecurityResolution item)
+        => item.SecurityId is null && item.Status is (Statuses.Ambiguous or Statuses.Unavailable);
 
     private static bool IsCash(CanonicalStatementRow row)
         => row.ActivityType.Trim().ToLowerInvariant() is "cash" or "cashbalance";

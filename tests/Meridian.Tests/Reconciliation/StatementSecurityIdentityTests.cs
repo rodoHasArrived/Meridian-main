@@ -104,6 +104,56 @@ public sealed class StatementSecurityIdentityTests : IDisposable
         (await ArtifactAsync(result)).SecurityResolutions.Should().OnlyContain(item => item.Status == "Unavailable");
     }
 
+    private static readonly DateOnly DayBefore = MonthEnd.AddDays(-1);
+
+    [Theory]
+    [InlineData("Ambiguous")]
+    [InlineData("Unavailable")]
+    public void UnsettledIdentifier_DoesNotTakeTheSecurityItNamedOnAnotherDate(string status)
+    {
+        // The ticker names Apple on the day before and nothing certain at month end.
+        var (rows, book) = Apply([("AAPL", MonthEnd)], [("AAPL", DayBefore), ("037833100", DayBefore)],
+            Resolved("AAPL", DayBefore), Resolved("037833100", DayBefore), new("AAPL", MonthEnd, status, null, null, []));
+
+        rows.Should().Equal("AAPL");
+        book.Distinct().Should().ContainSingle("both book records are Apple").Which.Should().NotBe("AAPL");
+    }
+
+    [Fact]
+    public void UnsettledIdentifier_StillMatchesTheSameUnsettledText()
+    {
+        var (rows, book) = Apply([("AAPL", MonthEnd)], [("AAPL", MonthEnd), ("AAPL", DayBefore)],
+            Resolved("AAPL", DayBefore), new("AAPL", MonthEnd, "Ambiguous", "Ticker", null, [Apple, MetaPlatforms]));
+
+        book[0].Should().Be(rows[0]);
+        book[1].Should().Be(Apple.ToString("D"), "no identifier of Apple is left that is not also kept as text");
+    }
+
+    [Fact]
+    public void UnknownIdentifier_FollowsTheSameTextThatWasRelabelled()
+    {
+        // The book's AAPL is relabelled to the CUSIP. The statement's AAPL is unknown on its own date
+        // and matched the book by its text before identifiers were resolved.
+        var (rows, book) = Apply([("AAPL", MonthEnd)], [("AAPL", DayBefore), ("037833100", DayBefore)],
+            Resolved("AAPL", DayBefore), Resolved("037833100", DayBefore), new("AAPL", MonthEnd, "NotFound", null, null, []));
+
+        book.Should().Equal("037833100", "037833100");
+        rows.Should().Equal("037833100");
+    }
+
+    private static StatementSecurityResolution Resolved(string identifier, DateOnly asOf)
+        => new(identifier, asOf, "Resolved", "Ticker", Apple, []);
+
+    private static (string[] Rows, string[] Book) Apply((string Text, DateOnly AsOf)[] rows, (string Text, DateOnly AsOf)[] book,
+        params StatementSecurityResolution[] resolutions)
+    {
+        var applied = StatementSecurityIdentity.Apply(
+            rows.Select((row, index) => new CanonicalStatementRow("run", index + 1, "EXT-1", row.Text, 100m, 195m, 19_500m, "position", row.AsOf, "hash")).ToArray(),
+            new(book.Select((item, index) => new InternalPortfolioPosition($"i-{index}", "EXT-1", item.Text, item.AsOf, 100m, 19_500m, $"internal:{index}")).ToArray(), [], []),
+            resolutions);
+        return (applied.Rows.Select(row => row.Symbol).ToArray(), applied.Populations.Positions.Select(position => position.SecurityId).ToArray());
+    }
+
     [Fact]
     public async Task InterruptedRun_ReplaysWithTheAnswersItRetained()
     {
