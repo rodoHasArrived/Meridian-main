@@ -97,17 +97,154 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
     }
 
     [Fact]
-    public async Task KnownOwnerWithoutTermsOnTheDate_IsRefused_NotAssumedToBeShares()
+    public async Task ImportedEquity_WithAnApprovedHistoricalTicker_UsesItsEarliestRecordedTerms_AndSaysSo()
+    {
+        // The import dates the security from its load; the steward's approved window dates only the ticker.
+        WriteBars("XYZ", 100.13m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("XYZ");
+        master.RecordedOn(id, Loaded, (Loaded, "Equity", new { }, 0.05m)).TickerDated(id, new DateOnly(2015, 1, 1));
+
+        var result = await RunAsync(master, "XYZ", 10);
+
+        result.BiasDisclosure!.SymbolsMissingFromSecurityMaster.Should().BeEmpty();
+        var input = result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single();
+        input.SecurityId.Should().Be(id);
+        (input.TermsRecordedLater!.Basis.ToString(), input.TermsRecordedLater.AppliesFrom, input.TermsRecordedLater.RecordedAt)
+            .Should().Be(("EarliestRecorded", Utc(Loaded), Utc(Loaded)));
+        (result.Fills.Single().FillPrice % 0.05m).Should().Be(0m, "the grid comes from the same definition");
+        result.BiasDisclosure.Items.Single(item => item.Code == "security-terms-recorded-later")
+            .Detail.Should().Contain("earliest recorded definition").And.Contain("XYZ (terms from 2026-03-02)").And.NotContain("terms that applied on that date as known");
+        (await PreflightAsync(master, "XYZ")).Status.Should().Be(BacktestPreflightCheckStatusDto.Passed);
+
+        await FluentActions.Awaiting(() => RunAsync(master, "XYZ", 1, strict: true)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*not recorded by 2020-08-31*");
+        (await PreflightAsync(master, "XYZ", strict: true)).Status.Should().Be(BacktestPreflightCheckStatusDto.Failed);
+    }
+
+    [Fact]
+    public async Task ImportedBond_WhoseTickerIsDatedFromTheLoad_StillCostsPercentOfPar()
+    {
+        WriteBars("BOND", 98m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("BOND", "Bond");
+        master.RecordedOn(id, Loaded, (Loaded, "Bond", new { par = 1000m }, null)).TickerDated(id, Loaded);
+
+        var result = await RunAsync(master, "BOND", 10_000);
+
+        (2_000_000m - result.Snapshots[^1].Cash).Should().Be(10_000m * result.Fills.Single().FillPrice / 100m);
+        result.BiasDisclosure!.SymbolsMissingFromSecurityMaster.Should().BeEmpty("the security is recorded");
+        result.BiasDisclosure.Items.Single(item => item.Code == "security-terms-recorded-later")
+            .Detail.Should().Contain("only security recorded with the ticker").And.Contain("BOND (ticker from 2026-03-02)");
+        var input = result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single();
+        input.WindowOwnerId.Should().BeNull("nothing recorded says who held the ticker then");
+        input.LotUnit.Should().Be(SecurityLotUnitKind.FaceValue);
+        var check = await PreflightAsync(master, "BOND");
+        check.Details.Should().Contain("termsRecordedLaterSymbols", "BOND").And.NotContainKey("assumedShareSymbols");
+        await FluentActions.Awaiting(() => RunAsync(master, "BOND", 1, strict: true)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*not recorded by 2020-08-31*");
+        (await PreflightAsync(master, "BOND", strict: true)).Status.Should().Be(BacktestPreflightCheckStatusDto.Failed);
+    }
+
+    [Fact]
+    public async Task ImportedSplit_IsApplied()
+    {
+        WriteBars("SPLT", 400m, splitOn: new DateOnly(2020, 8, 31), after: 100m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("SPLT");
+        master.WithAction(id, CorporateActionEventTypes.StockSplit, new DateOnly(2020, 8, 31), splitRatio: 4m)
+            .RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(id, Loaded);
+
+        (await RunAsync(master, "SPLT", 10)).Snapshots[^1].Positions["SPLT"].Quantity.Should().Be(40);
+    }
+
+    [Theory]
+    [InlineData("Equity", true)]
+    [InlineData("Bond", false)]
+    public async Task TickerClaimedBySeveralImportedSecurities_IsNeverSharesWhenOneIsNotAShare(string other, bool runs)
+    {
+        WriteBars("DUAL", 98m);
+        var master = new FakeSecurityMaster();
+        var first = master.Add("DUAL");
+        var second = master.AddClaimant("DUAL", other);
+        master.RecordedOn(first, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(first, Loaded)
+            .RecordedOn(second, Loaded, (Loaded, other, new { }, null)).TickerDated(second, Loaded);
+
+        var preflight = await PreflightAsync(master, "DUAL");
+        if (!runs)
+        {
+            await FluentActions.Awaiting(() => RunAsync(master, "DUAL", 10)).Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*2 securities*Bond*not assumed to be shares*");
+            preflight.Status.Should().Be(BacktestPreflightCheckStatusDto.Failed);
+            return;
+        }
+
+        var result = await RunAsync(master, "DUAL", 10);
+        result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single().SecurityId.Should().BeNull();
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "security-owner-unknown")
+            .Which.Detail.Should().Contain("DUAL").And.Contain("2 securities").And.Contain("plain shares");
+        result.BiasDisclosure.Items.Where(item => item.Code == "security-master-missing").Should().BeEmpty("both are recorded");
+        preflight.Status.Should().Be(BacktestPreflightCheckStatusDto.Passed);
+        preflight.Details.Should().Contain("assumedShareSymbols", "DUAL");
+    }
+
+    [Theory]
+    [InlineData("Equity", true)]
+    [InlineData("Bond", false)]
+    public async Task TickerTakenByARename_IsNotGivenToTheSecurityBeforeIt(string assetClass, bool runs)
+    {
+        // The security carried another ticker first, so the bars under this one were somebody else's.
+        WriteBars("META", 98m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("META", assetClass);
+        master.AddEarlierTicker(id, "FB", new DateOnly(2012, 5, 18));
+        master.RecordedOn(id, Loaded, (new DateOnly(2012, 5, 18), assetClass, new { }, null)).TickerDated(id, new DateOnly(2022, 6, 9));
+
+        if (!runs)
+        {
+            await FluentActions.Awaiting(() => RunAsync(master, "META", 1)).Should().ThrowAsync<InvalidOperationException>();
+            return;
+        }
+
+        var result = await RunAsync(master, "META", 1);
+        result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single().SecurityId.Should().BeNull();
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "security-owner-unknown")
+            .Which.Detail.Should().Contain("META");
+    }
+
+    [Fact]
+    public async Task OwnerRecordedInTime_IsNotReportedAsRecordedLater_WhenTheTickerWasReusedAfterwards()
+    {
+        WriteBars("FB", 98m);
+        var master = new FakeSecurityMaster();
+        var owner = master.Add("FB", "Bond");
+        master.TickerDated(owner, Issued, to: new DateOnly(2020, 8, 29));
+        var later = master.AddClaimant("FB");
+        master.TickerDated(later, new DateOnly(2025, 1, 1));
+
+        var result = await RunAsync(master, "FB", 10_000, strict: true);
+
+        var input = result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single();
+        input.SecurityId.Should().Be(owner);
+        input.TermsRecordedLater.Should().BeNull("its terms were recorded before the run's last day");
+        result.BiasDisclosure!.Items.Should().NotContain(item => item.Code == "security-terms-recorded-later");
+        var check = await PreflightAsync(master, "FB", strict: true);
+        check.Status.Should().Be(BacktestPreflightCheckStatusDto.Passed);
+        check.Details.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task KnownOwnerWithoutAnyTerms_IsRefused_NotAssumedToBeShares()
     {
         WriteBars("LATE", 98m);
         var master = new FakeSecurityMaster();
-        master.RecordedOn(master.Add("LATE", "Bond"), Loaded, (Loaded, "Bond", new { }, null));
+        master.RecordedOn(master.Add("LATE", "Bond"), Loaded);
 
         await FluentActions.Awaiting(() => RunAsync(master, "LATE", 1)).Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*LATE belongs to security*no terms for it on 2020-08-31*not assumed to be shares*");
+            .WithMessage("*LATE belongs to security*no terms*not assumed to be shares*");
         var check = await PreflightAsync(master, "LATE");
         check.Status.Should().Be(BacktestPreflightCheckStatusDto.Failed);
-        check.Message.Should().Contain("not assumed to be shares").And.NotContain("()");
+        check.Message.Should().Contain("not assumed to be shares").And.NotContain("()").And.NotContain("effective date");
     }
 
     [Fact]
@@ -209,6 +346,25 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
         result.Diagnostics.Should().Contain(row => row.Message.Contains("recorded in the Security Master after 2020-08-31"));
     }
 
+    [Fact]
+    public async Task StrategyBuilder_DescribesAnImportedSecurity_AndRefusesATickerSeveralClaim()
+    {
+        var master = new FakeSecurityMaster();
+        var id = master.Add("BOND", "Bond");
+        master.RecordedOn(id, Loaded, (Loaded, "Bond", new { }, 0.125m)).TickerDated(id, Loaded);
+        var definition = new Meridian.Backtesting.Sdk.Strategies.Composed.StrategyDefinition { Name = "n", Instruments = [new() { Alias = "B", Symbol = "BOND" }] };
+
+        var alone = await new StrategyBuilderReferenceService(master).ResolveAsync(definition, To);
+
+        alone.Instruments.Single().AssetClass.Should().Be("Bond");
+        alone.Diagnostics.Should().Contain(row => row.Message.Contains("earliest recorded definition"));
+
+        var other = master.AddClaimant("BOND");
+        master.RecordedOn(other, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(other, Loaded);
+        (await new StrategyBuilderReferenceService(master).ResolveAsync(definition, To)).Diagnostics
+            .Should().Contain(row => row.Severity == Meridian.Backtesting.Sdk.Strategies.Composed.StrategyDiagnosticSeverity.Error && row.Message.Contains("not assumed to be shares"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -267,12 +423,14 @@ public sealed class ReplayTermsRecordedLaterTests : IDisposable
         (compared.Series?.SingleOrDefault()?.Error ?? compared.Error ?? "").Should().NotContain("more than one security");
     }
 
+    private BacktestEngine Engine(FakeSecurityMaster master) =>
+        new(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master);
+
     private Task<BacktestResult> RunAsync(FakeSecurityMaster master, string symbol, long quantity, bool strict = false) =>
-        new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master)
-            .RunAsync(new BacktestRequest(From, To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)
-            {
-                RequireTermsRecordedByEnd = strict
-            }, new BuyOnce(symbol, quantity));
+        Engine(master).RunAsync(new BacktestRequest(From, To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)
+        {
+            RequireTermsRecordedByEnd = strict
+        }, new BuyOnce(symbol, quantity));
 
     private async Task<BacktestPreflightCheckResultDto> PreflightAsync(FakeSecurityMaster master, string symbol, bool strict = false) =>
         (await new BacktestPreflightService(instrumentSupport: new BacktestInstrumentSupportService(master, master))

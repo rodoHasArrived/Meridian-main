@@ -168,7 +168,12 @@ window names those terms in `otherTermsRestated`; it does not correct them.
    known now. Corporate actions, tick sizes, session schedules, preflight and the Strategy Builder follow the
    same rule (`SecurityReplayTerms`).
    - The run records which symbols used later-recorded terms, and discloses it.
-   - A known owner without terms on that day refuses the run. An unknown symbol is still replayed as shares.
+   - Imports and feeds date a security and its identifiers from the load, so usually no recorded term or
+     ticker window reaches the replay. The run then uses the earliest recorded definition (`EarliestRecorded`),
+     and assumes the only security ever recorded with the ticker to be its owner, unless a rename brought the
+     ticker or it was given up before. Both are disclosed.
+   - A symbol is replayed as plain shares only when no security recorded with the ticker is anything but a
+     share or fund. Otherwise the run is refused.
    - `BacktestRequest.RequireTermsRecordedByEnd` refuses instead. It is off by default.
    - A correction recorded after the run's last day is not used when the security had already been recorded by
      then. Only the case with no recorded terms changed.

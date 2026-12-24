@@ -275,8 +275,10 @@ Use this module when a backtesting contract must be shared across runtime and st
   window coverage. Window ownership detects multiple owners but permits gaps. These lookups use
   the current historical record, so later corrections can change a rerun.
 - `ReplaySecurityInput.TermsRecordedLater` is set only when nothing about the security had been recorded by
-  the run's last day, so the run used the terms that applied then as known when it ran. It gives the basis,
-  when the terms applied from and when they were recorded. It joins the digest only when set, so other runs
+  the run's last day, so the run used terms recorded later: those that applied then as known when it ran, or
+  the earliest recorded definition when all of them start later (`EarliestRecorded`). It gives the basis,
+  when the terms applied from and when they were recorded. `TickerRecordedFrom` is also set when the security
+  was assumed to own the ticker because no other was ever recorded with it. It joins the digest only when set, so other runs
   keep their hash. `BacktestRequest.RequireTermsRecordedByEnd` (default `false`) refuses such a run.
 - Completed-run realism includes `SecurityInputsHash`. Compare it together with the price and
   action evidence. An absent hash on an older run means the inputs cannot be compared. If the

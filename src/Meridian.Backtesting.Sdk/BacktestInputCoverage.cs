@@ -84,6 +84,11 @@ public sealed record BacktestInputCoverage(
                     Add(later.Basis);
                     Add(later.AppliesFrom);
                     Add(later.RecordedAt);
+                    if (later.TickerRecordedFrom is { } tickerFrom)
+                    {
+                        Add("ticker-recorded-from");
+                        Add(tickerFrom);
+                    }
                 }
             }
             return Sha256Digest.ComputeUtf8(canonical.ToString());

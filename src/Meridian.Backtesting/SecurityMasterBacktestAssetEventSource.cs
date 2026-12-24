@@ -28,12 +28,19 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         if (detail is not null)
             return detail.SecurityId;
 
-        // Nothing was recorded by the opening date. The owner is still known, so its stored actions
-        // apply: the opening owner first, else the only one the engine would bind for the window.
+        // Nothing was recorded by the opening date. The owner is still known, so its stored actions apply:
+        // the opening owner first, else the only one the engine would bind for the window.
         var start = new AppliedOn(at);
-        return (await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start, start, ct).ConfigureAwait(false)
-            ?? await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start,
-                new(new DateTimeOffset(through, TimeOnly.MaxValue, TimeSpan.Zero)), ct).ConfigureAwait(false))?.SecurityId;
+        var end = new AppliedOn(new DateTimeOffset(through, TimeOnly.MaxValue, TimeSpan.Zero));
+        if (await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start, start, ct).ConfigureAwait(false) is { } opening)
+            return opening.SecurityId;
+        var owners = await identityQuery.FindTickerOwnersAsync(symbol, start.Instant, end.Instant, ct).ConfigureAwait(false);
+        return owners switch
+        {
+            [var only] => only.SecurityId,
+            { Count: 0 } => (await SecurityReplayTerms.FindAssumedOwnerAsync(identityQuery, symbol, end, ct).ConfigureAwait(false))?.Owner.SecurityId,
+            _ => null
+        };
     }
 
     // Bind the initial holding once. A later owner of the ticker must never supply
@@ -171,12 +178,13 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                 var targetId = SuccessorId(action);
                 if (targetId is null || master is null)
                     throw InvalidTerms(action, "a resolvable successor security is required");
-                var target = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false)
+                var inTime = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false);
+                var target = inTime
                     ?? (await SecurityReplayTerms.ReadAsync(master, targetId.Value, new(at), KnownOn.Now(), ct).ConfigureAwait(false))
                         .LastOrDefault()?.Security;
                 if (target?.SecurityId != targetId.Value)
                     throw InvalidTerms(action, "successor details are unavailable or belong to another security");
-                var targetSymbol = SuccessorTicker(action, target, at);
+                var targetSymbol = SuccessorTicker(action, target, at, recordedLater: inTime is null);
                 if (type == CorporateActionEventTypes.SymbolChange && targetSymbol == symbol)
                     throw InvalidTerms(action, "the successor ticker is unchanged at the effective date");
                 var ratio = type == CorporateActionEventTypes.SymbolChange ? 1m : action.ExchangeRatio;
@@ -200,10 +208,17 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         action.AcquirerSecurityId ?? action.NewSecurityId ??
         (CorporateActionEventTypes.Normalize(action.EventType) == CorporateActionEventTypes.SymbolChange ? action.SecurityId : null);
 
-    private static string SuccessorTicker(CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at)
+    private static string SuccessorTicker(CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at, bool recordedLater)
     {
-        var active = target.Identifiers.Where(id => id.Kind == SecurityIdentifierKind.Ticker &&
-            id.ValidFrom <= at && (id.ValidTo is null || id.ValidTo > at)).ToArray();
+        var tickers = target.Identifiers.Where(static id => id.Kind == SecurityIdentifierKind.Ticker).ToArray();
+        var active = tickers.Where(id => id.ValidFrom <= at && (id.ValidTo is null || id.ValidTo > at)).ToArray();
+        // A successor loaded after the action has its ticker dated from the load, so its first one is used.
+        if (active.Length == 0 && recordedLater && tickers.Length > 0 && tickers.All(id => id.ValidFrom > at))
+        {
+            var first = tickers.Min(static id => id.ValidFrom);
+            active = [.. tickers.Where(id => id.ValidFrom == first)];
+        }
+
         var hasPrimary = active.Any(id => id.IsPrimary);
         var symbols = active.Where(id => !hasPrimary || id.IsPrimary)
             .Select(id => id.Value.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();

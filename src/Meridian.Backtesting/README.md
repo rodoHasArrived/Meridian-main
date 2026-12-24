@@ -221,10 +221,13 @@ pricing model exists; replay cannot silently apply equity calculations to them. 
 `Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
 Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
 engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
-equity assumption. That applies only when no security owned the ticker. When exactly one did and it was
+equity assumption. That applies only when no security is known to have owned the ticker and none that was ever
+recorded with it is anything but a share or fund (`security-owner-unknown`). When exactly one owned it and was
 recorded after the run's last day, the run uses the terms that applied on that day as known now, applies its
-stored corporate actions, and discloses `security-terms-recorded-later`. When that owner had no terms yet the
-run is refused. `Meridian.Contracts.SecurityMaster.SecurityReplayTerms` is the one rule; the engine, action
+stored corporate actions, and discloses `security-terms-recorded-later`. Imports and feeds date a security and
+its ticker from the load, so the run then uses the earliest recorded definition (`EarliestRecorded`), also when
+the security is only assumed to be the owner because no other was ever recorded with the ticker.
+`Meridian.Contracts.SecurityMaster.SecurityReplayTerms` is the one rule; the engine, action
 source, preflight, session schedule and Strategy Builder all call it. `RequireTermsRecordedByEnd` refuses
 later-recorded terms instead.
 Discovery refuses a figure whose bars span a change of the ticker's owner; a shorter window after the change

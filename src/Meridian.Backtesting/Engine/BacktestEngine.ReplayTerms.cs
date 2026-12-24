@@ -12,27 +12,30 @@ public sealed partial class BacktestEngine
     /// <see cref="BacktestRequest.FailOnUnknownSymbols"/> is <see langword="true"/>, throws
     /// so the caller gets a clear error before wasting time on a long replay.
     /// When <see langword="false"/> (default), logs a warning and continues.
-    /// A security whose owner is known but whose terms were recorded later is replayed on the terms that
-    /// applied, and is reported in <paramref name="recordedLater"/>.
-    /// Returns the lists of missing and Inactive symbols for the bias-disclosure report.
+    /// A security recorded only after the window is replayed on its later-recorded terms, and is reported in
+    /// <paramref name="recordedLater"/> (<see cref="SecurityReplayTerms"/>).
+    /// Returns the lists of missing and Inactive symbols for the bias-disclosure report, and why each recorded
+    /// ticker without a certain owner was replayed as plain shares.
     /// </summary>
     private async Task<(IReadOnlyList<string> Missing, IReadOnlyList<string> Inactive,
+        IReadOnlyList<string> OwnerUnknown,
         IReadOnlyDictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)> LotConventions)> PreResolveUniverseAsync(
         IReadOnlySet<string> universe,
         BacktestRequest request,
         DateTimeOffset universeAsOf,
         Dictionary<string, SecurityDetailDto?> resolvedIdentities,
         Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)> ownership,
-        Dictionary<string, IReadOnlyList<SecurityAppliedTerms>> recordedLater,
+        Dictionary<string, ReplaySecurityResolution> recordedLater,
         KnownOn knownOn,
         CancellationToken ct)
     {
         var definitions = new Dictionary<string, SecurityDetailDto>(StringComparer.OrdinalIgnoreCase);
         if (_securityIdentity is null || universe.Count == 0)
-            return ([], [], ResolveLotConventions(definitions));
+            return ([], [], [], ResolveLotConventions(definitions));
 
         var missing = new List<string>();
         var inactive = new List<string>();
+        var ownerUnknown = new List<string>();
 
         var from = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
@@ -61,32 +64,31 @@ public sealed partial class BacktestEngine
                 detail = null;
             }
 
-            if (owners is not null && detail is not null && (owners.Count == 0 || owners[0].SecurityId != detail.SecurityId))
-                throw new InvalidOperationException(
-                    $"Backtest aborted: ticker {symbol} resolved to {detail.SecurityId} without a matching ownership claim in the replay window. Check identifier validity dates.");
-
-            // The owner is known but nothing had been recorded about it by the last day: the usual case
-            // for a replay of years before the load. Unknown terms are never assumed to be shares.
-            if (detail is null && owners is [var owner])
+            // Later-recorded terms, a contested ticker and a missing one are told apart in one place.
+            // Unknown terms are never assumed to be shares while a record says otherwise.
+            var resolution = await SecurityReplayTerms.ResolveAsync(_securityIdentity,
+                securityMasterQueryService as ISecurityMasterQueryService, symbol, new(from), new(through), new(universeAsOf), knownOn,
+                owners, detail, request.RequireTermsRecordedByEnd, ct).ConfigureAwait(false);
+            if (resolution.Refusal is { } refusal)
+                throw new InvalidOperationException($"Backtest aborted: {refusal}");
+            detail = resolution.Security;
+            if (resolution.Evidence is { } evidence)
             {
-                var appliedOn = new AppliedOn(universeAsOf);
-                if (request.RequireTermsRecordedByEnd)
-                    throw new InvalidOperationException($"Backtest aborted: {SecurityReplayTerms.NotRecordedReason(symbol, owner.SecurityId, appliedOn)}");
-                var applied = await SecurityReplayTerms.ReadAsync(_securityIdentity, owner.SecurityId, appliedOn, knownOn, ct,
-                    securityMasterQueryService as ISecurityMasterQueryService).ConfigureAwait(false);
-                if (applied.Count == 0)
-                    throw new InvalidOperationException($"Backtest aborted: {SecurityReplayTerms.NoTermsReason(symbol, owner.SecurityId, appliedOn)}");
-                recordedLater[symbol] = applied;
-                detail = applied[^1].Security;
+                recordedLater[symbol] = resolution;
                 logger.LogInformation(
                     "Backtest symbol {Symbol} (SecurityId={SecurityId}) uses terms recorded after the replay ended, on basis {Basis}",
-                    symbol, owner.SecurityId, applied[^1].Basis);
+                    symbol, detail!.SecurityId, evidence.Basis);
             }
 
             // Coverage, lot conventions, positions and trading rules share one resolution.
             ownership[symbol] = (lookup, owners?.SingleOrDefault());
             resolvedIdentities[symbol] = detail;
-            if (detail is null)
+            if (resolution.OwnerUnknown is { } unknown)
+            {
+                ownerUnknown.Add(unknown);
+                logger.LogWarning("Backtest symbol {Symbol} has no certain owner: {Reason}", symbol, unknown);
+            }
+            else if (detail is null)
             {
                 missing.Add(symbol);
                 logger.LogWarning(
@@ -108,6 +110,9 @@ public sealed partial class BacktestEngine
             }
         }
 
+        if (ownerUnknown.Count > 0 && request.FailOnUnknownSymbols)
+            throw new InvalidOperationException($"Backtest aborted: FailOnUnknownSymbols=true. {string.Join(" ", ownerUnknown)}");
+
         if (missing.Count > 0 && request.FailOnUnknownSymbols)
         {
             throw new InvalidOperationException(
@@ -116,34 +121,40 @@ public sealed partial class BacktestEngine
                 "Import the securities via POST /api/security-master/import or set FailOnUnknownSymbols=false to warn and continue.");
         }
 
-        return (missing, inactive, ResolveLotConventions(definitions));
+        return (missing, inactive, ownerUnknown, ResolveLotConventions(definitions));
     }
-
-    /// <summary>Evidence that a symbol's terms were recorded after the replay, or null when they were recorded in time.</summary>
-    private static ReplayTermsRecordedLater? RecordedLaterEvidence(IReadOnlyList<SecurityAppliedTerms>? applied) =>
-        applied is [.., var terms] ? new(terms.Basis, terms.AppliesFrom, terms.RecordedAt) : null;
 
     private static BiasDisclosureItem? BuildRecordedLaterDisclosure(IReadOnlyList<ReplaySecurityInput> inputs)
     {
         var rows = inputs.Where(static row => row.TermsRecordedLater is not null).ToArray();
         if (rows.Length == 0)
             return null;
-        static string Names(IReadOnlyCollection<ReplaySecurityInput> items) =>
-            string.Join(", ", items.Take(10).Select(static row => row.TermsRecordedLater!.RecordedAt is { } at
-                ? FormattableString.Invariant($"{row.Symbol} (recorded {at.UtcDateTime:yyyy-MM-dd})") : row.Symbol)) + (items.Count > 10 ? ", …" : string.Empty);
+        static string List(IReadOnlyCollection<ReplaySecurityInput> items, Func<ReplayTermsRecordedLater, string?> note) =>
+            string.Join(", ", items.Take(10).Select(row => note(row.TermsRecordedLater!) is { } text ? $"{row.Symbol} ({text})" : row.Symbol))
+            + (items.Count > 10 ? ", …" : string.Empty);
+        static string Day(DateTimeOffset at) => FormattableString.Invariant($"{at.UtcDateTime:yyyy-MM-dd}");
+        ReplaySecurityInput[] On(SecurityAppliedTermsBasis basis) => [.. rows.Where(row => row.TermsRecordedLater!.Basis == basis)];
 
-        var text = FormattableString.Invariant(
-            $"The Security Master had recorded nothing about these by {rows[0].IdentityAsOf.UtcDateTime:yyyy-MM-dd}: {Names(rows)}. The run used the terms that applied on that date as known when it ran, so later corrections are included. Set RequireTermsRecordedByEnd to refuse instead.");
-        var current = rows.Where(static row => row.TermsRecordedLater!.Basis == SecurityAppliedTermsBasis.CurrentDefinition).ToArray();
+        var lastDay = Day(rows[0].IdentityAsOf);
+        var dated = On(SecurityAppliedTermsBasis.EarliestRecorded);
+        var assumed = rows.Where(static row => row.TermsRecordedLater!.TickerRecordedFrom is not null).ToArray();
+        var current = On(SecurityAppliedTermsBasis.CurrentDefinition);
+        var text = $"The Security Master had recorded nothing about these by {lastDay}: {List(rows, static later => later.RecordedAt is { } at ? $"recorded {Day(at)}" : null)}. ";
+        if (dated.Length < rows.Length)
+            text += "The run used the terms that applied on that date as known when it ran, so later corrections are included. ";
+        if (dated.Length > 0)
+            text += $"No recorded terms reach back that far for {List(dated, static later => $"terms from {Day(later.AppliesFrom)}")}, so the earliest recorded definition was used; a term that changed before then would not show. ";
+        if (assumed.Length > 0)
+            text += $"Nobody is recorded as the holder of {List(assumed, static later => $"ticker from {Day(later.TickerRecordedFrom!.Value)}")} during the run; the only security recorded with the ticker was assumed. If another one held it then, the terms and corporate actions are wrong. ";
         if (current.Length > 0)
-            text += $" No dated history could be read for {Names(current)}, so today's definition was used; a term changed since then would not show.";
+            text += $"No dated history could be read for {List(current, static _ => null)}, so today's definition was used; a term changed since then would not show. ";
         return new BiasDisclosureItem("security-terms-recorded-later", BiasSeverity.Caution,
-            $"{rows.Length} symbol(s) use terms recorded after the replay ended", text);
+            $"{rows.Length} symbol(s) use terms recorded after the replay ended", text + "Set RequireTermsRecordedByEnd to refuse instead.");
     }
 
     private async Task<ReplayTickHistory> ResolveTickSizesAsync(
-        IReadOnlyDictionary<string, SecurityDetailDto?> identities, DateTimeOffset asOfOffset, DateOnly to,
-        IReadOnlyDictionary<string, IReadOnlyList<SecurityAppliedTerms>> recordedLater, CancellationToken ct)
+        IReadOnlyDictionary<string, SecurityDetailDto?> identities, DateTimeOffset asOfOffset, DateOnly from, DateOnly to,
+        IReadOnlyDictionary<string, ReplaySecurityResolution> recordedLater, CancellationToken ct)
     {
         var result = new ReplayTickHistory();
         if (securityMasterQueryService is null || identities.Count == 0)
@@ -156,9 +167,9 @@ public sealed partial class BacktestEngine
             if (detail is null)
                 continue;
             // The recorded history is empty by definition here; take the grids that applied instead.
-            if (recordedLater.TryGetValue(symbol, out var applied) && applied.All(static terms => terms.TradingParameters is not null))
+            if (recordedLater.GetValueOrDefault(symbol)?.RecordedLater is { } applied && applied.All(static terms => terms.TradingParameters is not null))
             {
-                result.AddApplied(symbol, applied);
+                result.AddApplied(symbol, applied, AppliedOn.StartOf(from));
                 continue;
             }
             try

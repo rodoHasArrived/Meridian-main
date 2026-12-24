@@ -75,32 +75,24 @@ public sealed class BacktestInstrumentSupportService(
             return Unreadable(symbol);
 
         SecurityDetailDto? detail;
-        ReplayTermsRecordedLater? recordedLater = null;
+        ReplaySecurityResolution resolution;
         try
         {
             detail = await _identities!
                 .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOf)
                 .ConfigureAwait(false);
-            // The engine's order: who carried the ticker, then what the only owner was on the date.
+            // The engine's order: who carried the ticker, then what that security was on the date.
+            var (from, through) = (new AppliedOn(window?.From ?? asOf), new AppliedOn(window?.Through ?? asOf));
             var owners = window is not null || detail is null
-                ? await _identities.FindTickerOwnersAsync(symbol, window?.From ?? asOf, window?.Through ?? asOf, ct).ConfigureAwait(false)
+                ? await _identities.FindTickerOwnersAsync(symbol, from.Instant, through.Instant, ct).ConfigureAwait(false)
                 : null;
             if (window is not null && owners is { Count: > 1 })
                 return Refused(symbol, null, "The ticker belonged to more than one security in this period. Split the replay by security.");
-            if (window is not null && owners is not null && detail is not null && !owners.Any(owner => owner.SecurityId == detail.SecurityId))
-                return Refused(symbol, detail.SecurityId, "The security it names now did not carry the ticker in this period. Check the identifier dates.");
-            if (detail is null && owners is [var sole])
-            {
-                var appliedOn = new AppliedOn(asOf);
-                if (window is { RequireTermsRecordedByEnd: true })
-                    return Refused(symbol, sole.SecurityId, SecurityReplayTerms.NotRecordedReason(symbol, sole.SecurityId, appliedOn));
-                var applied = await SecurityReplayTerms.ReadAsync(_identities, sole.SecurityId, appliedOn, KnownOn.Now(timeProvider), ct, securityMaster)
-                    .ConfigureAwait(false);
-                if (applied is not [.., var terms])
-                    return Refused(symbol, sole.SecurityId, SecurityReplayTerms.NoTermsReason(symbol, sole.SecurityId, appliedOn));
-                detail = terms.Security;
-                recordedLater = new(terms.Basis, terms.AppliesFrom, terms.RecordedAt);
-            }
+            resolution = await SecurityReplayTerms.ResolveAsync(_identities, securityMaster, symbol, from, through, new(asOf), KnownOn.Now(timeProvider),
+                owners, detail, window is { RequireTermsRecordedByEnd: true }, ct).ConfigureAwait(false);
+            if (resolution.Refusal is { } refusal)
+                return Refused(symbol, resolution.RefusedSecurityId, refusal);
+            detail = resolution.Security;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -109,7 +101,7 @@ public sealed class BacktestInstrumentSupportService(
         }
 
         if (detail is null)
-            return new BacktestSymbolSupportDto(symbol, BacktestSymbolResolution.NotFound, BacktestInstrumentSupport.ForUnregisteredSymbol());
+            return new BacktestSymbolSupportDto(symbol, BacktestSymbolResolution.NotFound, BacktestInstrumentSupport.ForUnregisteredSymbol(resolution.OwnerUnknown));
 
         var active = detail.Status == SecurityStatusDto.Active;
         return new BacktestSymbolSupportDto(
@@ -122,7 +114,7 @@ public sealed class BacktestInstrumentSupportService(
             detail.Currency,
             IsInactive: !active)
         {
-            TermsRecordedLater = recordedLater
+            TermsRecordedLater = resolution.Evidence
         };
     }
 

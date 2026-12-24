@@ -54,7 +54,7 @@ public enum BacktestSymbolResolution
 {
     Resolved,
 
-    /// <summary>No security carries the ticker; the engine replays it as plain shares.</summary>
+    /// <summary>No security is known to have carried the ticker; the engine replays it as plain shares.</summary>
     NotFound,
 
     /// <summary>The Security Master is absent, or did not answer for this symbol.</summary>
@@ -74,7 +74,7 @@ public sealed record BacktestSymbolSupportDto(
 {
     /// <summary>
     /// Set when nothing about the security had been recorded by the assessed date, so the answer reads
-    /// the terms that applied then as known now, exactly as the engine does.
+    /// later-recorded terms, exactly as the engine does.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReplayTermsRecordedLater? TermsRecordedLater { get; init; }
@@ -176,10 +176,13 @@ public static class BacktestInstrumentSupport
         ];
     }
 
-    /// <summary>Support for a symbol no security carries.</summary>
-    public static IReadOnlyList<BacktestPathSupportDto> ForUnregisteredSymbol()
+    /// <summary>
+    /// Support for a symbol no security carries. <paramref name="ownerUnknown"/> says why when the ticker is
+    /// recorded but no security held it for certain.
+    /// </summary>
+    public static IReadOnlyList<BacktestPathSupportDto> ForUnregisteredSymbol(string? ownerUnknown = null)
     {
-        const string assumed = "Not in the Security Master, so the replay assumes plain USD shares. If it is anything else, the results are wrong.";
+        var assumed = ownerUnknown ?? "Not in the Security Master, so the replay assumes plain USD shares. If it is anything else, the results are wrong.";
         return
         [
             new(BacktestPaths.NativeReplay, BacktestSupportState.SupportedWithLimits, assumed),

@@ -239,21 +239,21 @@ public sealed partial class BacktestEngine(
             }
         }
 
-        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
-            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
-            : ([], null);
-
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
         //     symbols feed the bias-disclosure report attached to the result.
         var ownership = new Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)>(StringComparer.OrdinalIgnoreCase);
-        var recordedLater = new Dictionary<string, IReadOnlyList<SecurityAppliedTerms>>(StringComparer.OrdinalIgnoreCase);
-        var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, lotConventions) =
+        var recordedLater = new Dictionary<string, ReplaySecurityResolution>(StringComparer.OrdinalIgnoreCase);
+        var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, tickersWithoutOwner, lotConventions) =
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, recordedLater,
                 new KnownOn(startedUtc), ct).ConfigureAwait(false);
 
+        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
+            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
+            : ([], null);
+
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
-        var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.To, recordedLater, ct)
+        var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.From, request.To, recordedLater, ct)
             .ConfigureAwait(false);
 
         var canonicalQueries = CanonicalCorporateActionQueries ?? securityMasterQueryService as ISecurityCorporateActionsQueryService;
@@ -283,7 +283,7 @@ public sealed partial class BacktestEngine(
             {
                 CanonicalSecurityId = canonical?.SecurityId,
                 CanonicalStreamVersion = canonical?.Version,
-                TermsRecordedLater = RecordedLaterEvidence(recordedLater.GetValueOrDefault(symbol))
+                TermsRecordedLater = recordedLater.GetValueOrDefault(symbol)?.Evidence
             };
         }).ToArray();
 
@@ -575,7 +575,8 @@ public sealed partial class BacktestEngine(
             storedCorporateActionsApplied: portfolioActionAccounting,
             snapshots: allSnapshots,
             participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
-            warmup: warmup);
+            warmup: warmup,
+            tickersWithoutOwner: tickersWithoutOwner);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -1427,7 +1428,8 @@ public sealed partial class BacktestEngine(
         bool storedCorporateActionsApplied = false,
         IReadOnlyList<PortfolioSnapshot>? snapshots = null,
         BarParticipationSummary? participation = null,
-        WarmupReplay? warmup = null)
+        WarmupReplay? warmup = null,
+        IReadOnlyList<string>? tickersWithoutOwner = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1499,6 +1501,13 @@ public sealed partial class BacktestEngine(
             items.Add(new BiasDisclosureItem(
                 "security-master-missing", BiasSeverity.Caution, $"{missingSecurityMasterSymbols.Count} symbol(s) missing from Security Master",
                 $"No Security Master record for: {string.Join(", ", missingSecurityMasterSymbols.Take(10))}{(missingSecurityMasterSymbols.Count > 10 ? ", …" : string.Empty)}. Corporate-action adjustment and tick-size resolution were unavailable for these symbols."));
+        }
+
+        if (tickersWithoutOwner is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "security-owner-unknown", BiasSeverity.Caution, $"{tickersWithoutOwner.Count} ticker(s) without a certain owner",
+                string.Join(" ", tickersWithoutOwner.Take(10)) + (tickersWithoutOwner.Count > 10 ? " …" : string.Empty)));
         }
 
         if (inactiveSecurityMasterSymbols.Count > 0)
