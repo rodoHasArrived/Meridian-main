@@ -131,7 +131,7 @@ function SchedulesSection({ book, today, onChanged }: { book: FundFeeWorkbench; 
             <article key={schedule.scheduleId} aria-label={`${name}, ${scheduleText(schedule)}`} className="flex flex-col gap-3 rounded-md border border-border p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="font-semibold">{name} <StatusBadge status={ended ? "info" : "ready"} label={ended ? "Ended" : "Active"} /></p>
+                  <p className="font-semibold">{name} <StatusBadge status={ended ? "info" : "ready"} label={ended ? "Ended" : schedule.lastRunOn ? "Ending" : "Active"} /></p>
                   <p>{termsText(schedule, book.currency)}</p>
                   <p className="text-xs text-muted-foreground">{scheduleText(schedule)}{schedule.accrueFrom ? `, accruing from ${schedule.accrueFrom}` : ""}. Retained by {schedule.createdBy}.</p>
                   {schedule.endedBy && schedule.endedAtUtc ? <p className="text-xs text-muted-foreground">{`Ended by ${schedule.endedBy} at ${formatTimestamp(schedule.endedAtUtc)}: ${schedule.endReason}`}</p> : null}
@@ -139,8 +139,8 @@ function SchedulesSection({ book, today, onChanged }: { book: FundFeeWorkbench; 
                 {book.canManage ? (
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" aria-label={`Draft due runs for ${name} from ${schedule.firstRunOn}`} busy={busy === schedule.scheduleId} busyLabel="Drafting…" disabled={busy !== null} disabledReason="Another action is running." onClick={() => run(schedule)}>Draft due runs</Button>
-                    {ended ? <Button size="sm" variant="ghost" aria-label={`Continue ${name} with new terms`} onClick={() => open(continueForm(schedule))}>Continue with new terms</Button>
-                      : <Button size="sm" variant="ghost" aria-label={`End ${name}`} aria-expanded={endingId === schedule.scheduleId} onClick={() => { setMessage(null); setEndingId(endingId === schedule.scheduleId ? null : schedule.scheduleId); }}>End schedule</Button>}
+                    {schedule.lastRunOn ? <Button size="sm" variant="ghost" aria-label={`Continue ${name} with new terms`} onClick={() => open(continueForm(schedule))}>Continue with new terms</Button> : null}
+                    {ended ? null : <Button size="sm" variant="ghost" aria-label={`End ${name}`} aria-expanded={endingId === schedule.scheduleId} onClick={() => { setMessage(null); setEndingId(endingId === schedule.scheduleId ? null : schedule.scheduleId); }}>End schedule</Button>}
                   </div>
                 ) : null}
               </div>
@@ -178,7 +178,7 @@ function EndForm({ schedule, name, book, busy, onCancel, onEnd }: {
   const problem = !last ? "Choose the last run to keep." : reason.trim() ? null : "Say why the schedule ends.";
   return (
     <form aria-label={`End ${name}`} className="flex flex-col gap-3 border-t border-border pt-3" onSubmit={(event) => { event.preventDefault(); onEnd(last === BEFORE_ANY ? null : last, reason.trim()); }}>
-      <p className="text-xs text-muted-foreground">Journals already drafted or posted are not changed, and this cannot be undone. A later run that never produced a journal is recorded as not needed.</p>
+      <p className="text-xs text-muted-foreground">Journals already drafted or posted are not changed. The end can be brought forward later, but not extended. A later run that never produced a journal is recorded as not needed.</p>
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <legend className="sr-only">End schedule</legend>
         <div className="flex flex-col gap-1.5">

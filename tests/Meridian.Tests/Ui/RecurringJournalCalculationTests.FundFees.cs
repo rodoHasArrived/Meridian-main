@@ -102,6 +102,43 @@ public sealed partial class RecurringJournalCalculationTests
     }
 
     [Fact]
+    public async Task FundFees_ContinuationIsAnEstimateUntilTheEarlierRunIsPosted_ThenExact()
+    {
+        Capitalize(10_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var old = await RetainAsync(service, FeeInput());
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "Renegotiated", "controller", Tenant, Company, CancellationToken.None);
+        var next = FeeInput(firstRun: FebruaryEnd) with { RatePercent = 1m };
+        (await service.PreviewAsync(next, Tenant, Company, CancellationToken.None)).Runs[0].Certainty.Should().Be("Estimate");
+
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Single();
+        await fixture.Drafts.SaveAsync(january with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+
+        var settled = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        settled.Runs[0].Certainty.Should().Be("Exact");
+        settled.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FundFees_QuarterlyContinuation_AccruesTheWholeQuarterInAMonthlyBook()
+    {
+        var (service, _) = await CreateFeesAsync(Due(JanuaryEnd));
+        var input = FeeInput(FundFeeScheduleService.FundExpense, new(2026, 3, 31)) with
+        { Cadence = RecurringJournalCadence.Quarterly, AnnualAmount = 36_500m, ExpenseId = "audit", EndsOn = new(2026, 6, 30) };
+        (await RetainAsync(service, input)).LastRunOn.Should().Be(new DateOnly(2026, 6, 30));
+
+        var next = input with { FirstRunOn = new(2026, 9, 30), EndsOn = null, AccrueFrom = new(2026, 7, 1) };
+        var preview = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 9_200m, Blocker = (string?)null }, "July to September is 92 days");
+        preview.Warnings.Should().BeEmpty();
+        // Leaving the field empty charges only September, so the uncharged days are named.
+        (await service.PreviewAsync(next with { AccrueFrom = null }, Tenant, Company, CancellationToken.None)).Warnings
+            .Should().ContainSingle().Which.Should().Contain("from 2026-07-01 to 2026-08-31");
+    }
+
+    [Fact]
     public async Task FundFees_StatedFirstAccrualDay_LimitsTheFirstRun_AndCannotLeaveItsPeriod()
     {
         var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));
@@ -112,7 +149,7 @@ public sealed partial class RecurringJournalCalculationTests
 
         (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Which.TotalDebits.Should().Be(2_100m, "21 days at 100 a day");
         var early = await service.PreviewAsync(input with { ExpenseId = "legal", AccrueFrom = new(2025, 12, 31) }, Tenant, Company, CancellationToken.None);
-        early.Runs[0].Blocker.Should().Contain("before the accounting period starts");
+        early.Runs[0].Blocker.Should().Contain("cannot be before 2026-01-01");
         var second = await service.PreviewAsync(input with { ExpenseId = "legal" }, Tenant, Company, CancellationToken.None);
         second.Runs.Should().OnlyContain(static run => run.Amount > 0m && run.Certainty == "Exact", "an expense does not depend on the ledger");
     }
@@ -132,6 +169,22 @@ public sealed partial class RecurringJournalCalculationTests
     }
 
     [Fact]
+    public async Task FundFees_PerformanceFeeContinuation_WarnsThatAnUnpaidFeeIsDeducted_EvenWhenTheRunIsPositive()
+    {
+        Capitalize(20_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var input = FeeInput(FundFeeScheduleService.PerformanceFee);
+        var old = await RetainAsync(service, input);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "Crystallized", "controller", Tenant, Company, CancellationToken.None);
+
+        var preview = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd, HighWaterMark = 15_000_000m }, Tenant, Company, CancellationToken.None);
+
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 1_000_000m, Reduces = false });
+        preview.Warnings.Should().Contain(static warning => warning.Contains("post its payment first"));
+    }
+
+    [Fact]
     public async Task FundFees_RefuseTermsThatCannotBeCharged()
     {
         var (service, _) = await CreateFeesAsync(Due(JanuaryEnd));
@@ -146,6 +199,7 @@ public sealed partial class RecurringJournalCalculationTests
             (FeeInput() with { Kind = "fx-revaluation" }, "Choose a management fee"),
             (FeeInput(firstRun: new(2026, 1, 30)), "last day of a month"),
             (FeeInput() with { EndsOn = new(2026, 2, 27) }, "month end"),
+            (FeeInput() with { Cadence = RecurringJournalCadence.Quarterly, EndsOn = new(2026, 6, 30) }, "own run dates"),
             (FeeInput() with { Evidence = [] }, "evidence"),
             (FeeInput() with { LedgerBookId = Guid.NewGuid() }, "not found for this fund")
         })

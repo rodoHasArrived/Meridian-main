@@ -87,8 +87,11 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
     public RecurringDefinitionActivation? GetStop(string scheduleId)
     {
         RequireUsable();
-        return _document.Activations.LastOrDefault(item => item.ScheduleId is not null && Same(item.ScheduleId, scheduleId))
-            is { StoppedAfter: not null } stop ? stop : null;
+        var history = _document.Activations.Where(item => item.ScheduleId is not null && Same(item.ScheduleId, scheduleId)).ToArray();
+        if (history.LastOrDefault()?.StoppedAfter is not { } end)
+            return null;
+        // Restoring definitions carries the end forward; who ended it, when and why stays with the original record.
+        return history[(Array.FindLastIndex(history, item => item.StoppedAfter != end) + 1)..][0];
     }
 
     public async Task StopScheduleAsync(string scheduleId, int expectedScheduleVersion, DateOnly? lastRunOn, string actor,
@@ -103,11 +106,11 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         if (lastRunOn is { } last)
             RequireOccurrenceDate(definition.Schedule.ToSchedule(), last);
         var stop = lastRunOn ?? definition.Schedule.AnchorDate.AddDays(-1);
-        if (GetStop(scheduleId) is { StoppedAfter: { } earlier })
+        if (GetStop(scheduleId) is { StoppedAfter: { } earlier } && earlier <= stop)
         {
             if (earlier == stop)
                 return;
-            throw new InvalidOperationException("The recurring schedule has already ended.");
+            throw new InvalidOperationException($"The recurring schedule already ends on {earlier:yyyy-MM-dd} and cannot be extended.");
         }
 
         var later = _document.Occurrences.Where(item => Same(item.ScheduleDefinition.ScheduleId, scheduleId) && item.EffectiveDate > stop).ToArray();
@@ -249,6 +252,9 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         var original = _document.Schedules.FirstOrDefault(item => Same(item.ScheduleId, schedule.ScheduleId));
         if (original is not null && original.Scope != scope)
             throw new InvalidOperationException("A recurring schedule's accounting ownership scope cannot be replaced; register a new schedule identity.");
+        // Another schedule may already continue from the end, so a new version must not run past it.
+        if (original is not null && GetStop(schedule.ScheduleId) is not null)
+            throw new InvalidOperationException("This recurring schedule was ended. Register a new schedule identity to continue.");
         var currentVersion = original is null ? 0 : GetCurrentSchedule(schedule.ScheduleId).Version;
         if (expectedVersion != currentVersion)
             throw new RecurringJournalDefinitionChangedException("The recurring schedule version is stale.");

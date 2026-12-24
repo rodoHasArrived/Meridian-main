@@ -58,18 +58,31 @@ public sealed class FundFeeScheduleService(
 
     /// <summary>
     /// The first accrual day of a schedule's first run: the stated day, or the start of the covering period. A stated
-    /// day outside the period is refused, because the run would post days that belong to another period.
+    /// day may reach back over one cadence interval, as every later run does, but no further.
     /// </summary>
-    public static DateOnly? FirstWindowStart(JournalTemplateCalculation calculation, RecurringJournalPeriodState period, DateOnly firstRun)
+    public static DateOnly? FirstWindowStart(RecurringJournalSchedule schedule, JournalTemplateCalculation calculation, RecurringJournalPeriodState period)
     {
         if (!calculation.Inputs.TryGetValue(AccrueFromInput, out var text))
             return period.StartDate;
         if (!DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from))
             throw new InvalidOperationException("The first accrual day must be a yyyy-MM-dd date.");
+        var firstRun = schedule.AnchorDate;
         if (from > firstRun)
             throw new InvalidOperationException("The first accrual day cannot be after the first run.");
-        return from < period.StartDate
-            ? throw new InvalidOperationException($"The first accrual day is before the accounting period starts on {period.StartDate:yyyy-MM-dd}.")
+        var previous = schedule.Cadence switch
+        {
+            RecurringJournalCadence.Daily => firstRun.AddDays(-1),
+            RecurringJournalCadence.Weekly => firstRun.AddDays(-7),
+            RecurringJournalCadence.Monthly => firstRun.AddMonths(-1),
+            RecurringJournalCadence.Quarterly => firstRun.AddMonths(-3),
+            RecurringJournalCadence.SemiAnnually => firstRun.AddMonths(-6),
+            _ => firstRun.AddMonths(-12)
+        };
+        if (schedule.MonthEnd)
+            previous = new DateOnly(previous.Year, previous.Month, DateTime.DaysInMonth(previous.Year, previous.Month));
+        var earliest = period.StartDate < previous.AddDays(1) ? period.StartDate.Value : previous.AddDays(1);
+        return from < earliest
+            ? throw new InvalidOperationException($"The first accrual day cannot be before {earliest:yyyy-MM-dd}, because the first run would cover more than one interval.")
             : from;
     }
 
@@ -125,9 +138,9 @@ public sealed class FundFeeScheduleService(
     public async Task<FundFeePreviewDto> PreviewAsync(FundFeeScheduleInput input, string tenant, string company, CancellationToken ct)
     {
         var prepared = await PrepareAsync(input, tenant, company, ct).ConfigureAwait(false);
-        (FundFeeScheduleDto Schedule, DateOnly? LastRun)[] others;
+        IReadOnlyList<Earlier> others;
         await using (var session = await store.OpenSessionAsync(ct).ConfigureAwait(false))
-            others = SameFee(session, prepared);
+            others = await SameFeeAsync(session, prepared, ct).ConfigureAwait(false);
         return await PreviewAsync(prepared, input, others, ct).ConfigureAwait(false);
     }
 
@@ -147,7 +160,7 @@ public sealed class FundFeeScheduleService(
         if (retained is not null)
             return Dto(session, retained);
 
-        var current = await PreviewAsync(prepared, input, SameFee(session, prepared), ct).ConfigureAwait(false);
+        var current = await PreviewAsync(prepared, input, await SameFeeAsync(session, prepared, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         if (!Sha256Digest.FixedEquals(fingerprint, current.Fingerprint))
             throw new FundFeePreviewStaleException("The periods, the ledger or another schedule changed after the preview. Preview again.");
         if (current.Runs.FirstOrDefault(static run => run.Blocker is not null && !run.PeriodMissing) is { } blocked)
@@ -197,12 +210,13 @@ public sealed class FundFeeScheduleService(
     /// only: later ones depend on what the runs before them post, so no figure is offered for them.
     /// </summary>
     private async Task<FundFeePreviewDto> PreviewAsync(Prepared prepared, FundFeeScheduleInput input,
-        IReadOnlyList<(FundFeeScheduleDto Schedule, DateOnly? LastRun)> others, CancellationToken ct)
+        IReadOnlyList<Earlier> others, CancellationToken ct)
     {
         var (schedule, _) = Build(prepared, input, "fund-fee:preview", "server-preview", DateTimeOffset.UnixEpoch);
         var kind = prepared.Calculation.Kind;
         var today = DateOnly.FromDateTime(Now().UtcDateTime);
         var warnings = new List<string>();
+        var measurable = true;
         var rows = new List<FundFeePreviewRunDto>();
         for (int index = 0, future = 0; future < FutureRuns; index++)
         {
@@ -221,7 +235,7 @@ public sealed class FundFeeScheduleService(
             {
                 var period = await periods.ResolveAsync(prepared.Scope, date, ct).ConfigureAwait(false);
                 periodId = period.PeriodId;
-                start ??= FirstWindowStart(prepared.Calculation, period, date);
+                start ??= FirstWindowStart(schedule, prepared.Calculation, period);
                 blocker = period.IsOpen ? null : period.Blocker ?? "The accounting period is closed.";
             }
             catch (InvalidOperationException ex)
@@ -232,9 +246,10 @@ public sealed class FundFeeScheduleService(
             }
 
             if (index == 0 && start is { } first)
-                RequireContinuation(kind, first, date, others, warnings);
-            // The runner measures the ledger once the run date has ended; until then a posting can still change it.
-            var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today ? "Exact" : "Estimate";
+                measurable = RequireContinuation(kind, first, date, others, warnings);
+            // The runner measures the ledger once the run date has ended and any earlier schedule's last run is
+            // posted; until then a posting can still change the amount.
+            var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today && measurable ? "Exact" : "Estimate";
             FundFeeAmount? amount = null;
             if (start is { } from && certainty != "AfterPreviousRun" && (blocker is null || periodMissing))
             {
@@ -261,30 +276,41 @@ public sealed class FundFeeScheduleService(
         return new(fingerprint, prepared.Scope.Currency, warnings, rows);
     }
 
-    /// <summary>One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.</summary>
-    private static void RequireContinuation(string kind, DateOnly start, DateOnly firstRun,
-        IReadOnlyList<(FundFeeScheduleDto Schedule, DateOnly? LastRun)> others, List<string> warnings)
+    /// <param name="LastRun">Its real last run date, or null while it has no end.</param>
+    /// <param name="Settled">Whether that run's journal is final, so the ledger already holds it.</param>
+    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, bool Settled);
+
+    /// <summary>
+    /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.
+    /// Returns false while the balance the first run is measured from still misses an earlier schedule's journal.
+    /// </summary>
+    private static bool RequireContinuation(string kind, DateOnly start, DateOnly firstRun, IReadOnlyList<Earlier> others, List<string> warnings)
     {
         DateOnly? covered = null;
-        foreach (var (other, lastRun) in others)
+        var settled = true;
+        foreach (var (otherFirstRun, lastRun, isSettled) in others)
         {
             if (lastRun is not { } last)
-                throw new ArgumentException($"This book already has this fee scheduled from {other.FirstRunOn:yyyy-MM-dd} with no last run. End that schedule first.");
-            if (last < other.FirstRunOn)
+                throw new ArgumentException($"This book already has this fee scheduled from {otherFirstRun:yyyy-MM-dd} with no last run. End that schedule first.");
+            if (last < otherFirstRun)
                 continue;
             if (kind == PerformanceFee ? firstRun <= last : start <= last)
                 throw new ArgumentException(kind == PerformanceFee
                     ? $"An earlier schedule already covers this fee through {last:yyyy-MM-dd}. Choose a later first run."
                     : $"The first run would accrue from {start:yyyy-MM-dd}, but an earlier schedule already covers this fee through {last:yyyy-MM-dd}. Accrue from {last.AddDays(1):yyyy-MM-dd} or later.");
             covered = covered > last ? covered : last;
+            settled &= isSettled;
         }
 
         if (covered is not { } through)
-            return;
-        if (kind != FundExpense)
+            return true;
+        if (kind != FundExpense && !settled)
             warnings.Add($"The first run waits until the earlier schedule's {through:yyyy-MM-dd} run is posted, because it is measured from that balance.");
+        if (kind == PerformanceFee)
+            warnings.Add("Any performance fee still payable when the first run is calculated is deducted from it. If the earlier fee was crystallized, post its payment first; otherwise the new fee is understated.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
+        return settled;
     }
 
     private sealed record Prepared(RecurringJournalScope Scope, JournalTemplateCalculation Calculation, IReadOnlyDictionary<string, decimal> Terms);
@@ -299,6 +325,8 @@ public sealed class FundFeeScheduleService(
             throw new ArgumentException("The first run must fall on the last day of a month.");
         if (input.EndsOn is { } end && (end < input.FirstRunOn || end.AddDays(1).Day != 1))
             throw new ArgumentException("The last run must be a month end on or after the first run.");
+        if (input.EndsOn is { } last && ((last.Year - input.FirstRunOn.Year) * 12 + last.Month - input.FirstRunOn.Month) % MonthsBetweenRuns(input.Cadence) != 0)
+            throw new ArgumentException("The last run must be one of the schedule's own run dates, so that no day after it is left out.");
         if (RecurringJournalEvidenceGuard.ValidateSources(input.Evidence ?? []) is { } evidenceIssue)
             throw new ArgumentException(evidenceIssue);
         var inputs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -368,6 +396,14 @@ public sealed class FundFeeScheduleService(
             : throw new ArgumentException("The ledger book was not found for this fund.");
     }
 
+    private static int MonthsBetweenRuns(RecurringJournalCadence cadence) => cadence switch
+    {
+        RecurringJournalCadence.Quarterly => 3,
+        RecurringJournalCadence.SemiAnnually => 6,
+        RecurringJournalCadence.Annually => 12,
+        _ => 1
+    };
+
     private static decimal Rate(decimal? percent) => percent is > 0m and <= 100m and var value ? value / 100m
         : throw new ArgumentException("Enter the rate as a percentage above 0 and at most 100.");
 
@@ -379,11 +415,30 @@ public sealed class FundFeeScheduleService(
     private static RecurringScheduleDefinition[] FeeSchedules(IRecurringJournalSession session, RecurringJournalScope scope)
         => session.CurrentSchedules.Where(item => SameBook(item.Scope, scope) && IsFee(session.GetCurrentTemplate(item.Schedule.TemplateId).Template)).ToArray();
 
-    private static (FundFeeScheduleDto Schedule, DateOnly? LastRun)[] SameFee(IRecurringJournalSession session, Prepared prepared)
-        => FeeSchedules(session, prepared.Scope).Where(item => session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation is { } other
-                && other.Kind == prepared.Calculation.Kind
-                && Same(other.Inputs.GetValueOrDefault(ExpenseIdInput), prepared.Calculation.Inputs.GetValueOrDefault(ExpenseIdInput)))
-            .Select(item => (Dto(session, item), session.LastRunLimit(item))).ToArray();
+    /// <summary>
+    /// The date of the last run a schedule will make, or null while it has no end. An end date can fall between two
+    /// runs; the days after the last run are then not charged by it. The day before the first run means it never runs.
+    /// </summary>
+    private static DateOnly? ActualLastRun(IRecurringJournalSession session, RecurringScheduleDefinition item)
+        => session.LastRunLimit(item) is not { } limit ? null
+            : LastRunBefore(item.Schedule.ToSchedule(), limit, DateOnly.MaxValue) ?? item.Schedule.AnchorDate.AddDays(-1);
+
+    private async Task<IReadOnlyList<Earlier>> SameFeeAsync(IRecurringJournalSession session, Prepared prepared, CancellationToken ct)
+    {
+        var found = new List<Earlier>();
+        foreach (var item in FeeSchedules(session, prepared.Scope).Where(item => session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation is { } other
+                     && other.Kind == prepared.Calculation.Kind
+                     && Same(other.Inputs.GetValueOrDefault(ExpenseIdInput), prepared.Calculation.Inputs.GetValueOrDefault(ExpenseIdInput))))
+        {
+            var last = ActualLastRun(session, item);
+            var run = session.Occurrences.FirstOrDefault(run => Same(run.ScheduleDefinition.ScheduleId, item.ScheduleId) && run.EffectiveDate == last);
+            var draft = run is null ? null : await drafts.GetAsync(item.Scope.FundProfileId, run.DraftId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
+            found.Add(new(item.Schedule.AnchorDate, last, run?.State == RecurringOccurrenceState.NoDraftRequired
+                || draft?.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked or ManualJournalEntryStatusDto.Rejected));
+        }
+
+        return found;
+    }
 
     private static RecurringScheduleDefinition? Find(IRecurringJournalSession session, string scheduleId, string tenant, string company,
         string fundProfileId, Guid ledgerBookId)
@@ -396,8 +451,8 @@ public sealed class FundFeeScheduleService(
         var stop = session.GetStop(item.ScheduleId);
         decimal? Term(string name) => item.Schedule.Parameters.TryGetValue(name, out var value) ? value : null;
         DateOnly? accrueFrom = DateOnly.TryParseExact(calculation.Inputs.GetValueOrDefault(AccrueFromInput), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ? from : null;
-        return new(item.ScheduleId, item.Version, calculation.Kind, item.Scope.EntityId, item.Schedule.Cadence.ToString(), item.Schedule.AnchorDate,
-            session.LastRunLimit(item), accrueFrom,
+        return new(item.ScheduleId, item.Version, calculation.Kind, item.Scope.EntityId, item.Schedule.Cadence.ToString(), item.Schedule.MonthEnd, item.Schedule.AnchorDate,
+            ActualLastRun(session, item), accrueFrom,
             new(Term(calculation.Kind == PerformanceFee ? "performanceFeeRate" : "annualRate") * 100m, Term("yearBasisDays"), Term("highWaterMark"),
                 Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)),
             item.Schedule.CreatedBy, item.Schedule.CreatedAtUtc, stop?.Actor, stop?.ActivatedAtUtc, stop?.Reason);

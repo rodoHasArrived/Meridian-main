@@ -24,6 +24,7 @@ public sealed record FundFeeTermsDto(
     string? ExpenseId);
 
 /// <param name="Kind">The posting calculation: management-fee-accrual, performance-fee-accrual or fund-expense-accrual.</param>
+/// <param name="MonthEnd">Runs fall on month ends. False only for schedules created through the general recurring-journal API.</param>
 /// <param name="LastRunOn">The last date it may run, or null while it continues. Before <paramref name="FirstRunOn"/> when it was ended before any run.</param>
 /// <param name="AccrueFrom">The stated first accrual day; null means the start of the period covering the first run.</param>
 public sealed record FundFeeScheduleDto(
@@ -32,6 +33,7 @@ public sealed record FundFeeScheduleDto(
     string Kind,
     string EntityId,
     string Cadence,
+    bool MonthEnd,
     DateOnly FirstRunOn,
     DateOnly? LastRunOn,
     DateOnly? AccrueFrom,

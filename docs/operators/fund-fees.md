@@ -44,7 +44,7 @@ post, so later runs read **Not known yet**. An amount marked as an estimate uses
 calculated again when the run is due.
 
 The first run accrues from the start of its accounting period. If the fund or the charge started later, enter
-**Accrue from**.
+**Accrue from**. It can reach back over one interval, for example three months for a quarterly charge.
 
 **Draft due runs** creates the drafts now. The scheduled worker does the same when it is enabled. Running
 again never creates a second draft. Post or reject each fee journal before the next run is due.
@@ -53,14 +53,15 @@ again never creates a second draft. Post or reject each fee journal before the n
 
 Terms cannot be edited, because a posted fee keeps the terms it was calculated with.
 
-1. **End schedule**, choose the last run to keep and give the reason. This cannot be undone.
+1. **End schedule**, choose the last run to keep and give the reason. It can be brought forward later, but not
+   extended.
 2. **Continue with new terms**. The form starts the day after the ended schedule, so no day is charged twice
    or missed. Change what is different and preview it.
 
 A schedule entered by mistake can end before any run, as long as no run has a journal.
 
 **After a performance fee is crystallized**, post its payment before the first run under the new high-water
-mark. Otherwise that run takes the unpaid fee back; the preview warns when it would.
+mark. An unpaid fee is deducted from the new one, so that run would charge too little or take fee back.
 
 ## Follow a run
 

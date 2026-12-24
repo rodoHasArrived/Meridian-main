@@ -14,6 +14,8 @@ describe("fund fee decisions", () => {
     expect(feeFormProblem({ ...management, ratePercent: "101" })).toMatch(/percentage above 0/);
     expect(feeFormProblem({ ...management, firstRunOn: "2026-10-30" })).toMatch(/last day of a month/);
     expect(feeFormProblem({ ...management, endsOn: "2026-12-30" })).toMatch(/month end/);
+    expect(feeFormProblem({ ...management, cadence: "Quarterly", endsOn: "2027-03-31" })).toMatch(/own run dates/);
+    expect(feeFormProblem({ ...management, cadence: "Quarterly", endsOn: "2027-01-31" })).toBeNull();
     expect(feeFormProblem({ ...management, accrueFrom: "2026-11-01" })).toMatch(/first accrual day/);
     const performance: FeeForm = { ...management, kind: "performance-fee-accrual", yearBasisDays: "" };
     expect(feeFormProblem(performance)).toMatch(/high-water mark/);
@@ -46,6 +48,17 @@ describe("fund fee decisions", () => {
     expect(continueForm(feeSchedule({ kind: "performance-fee-accrual", lastRunOn: "2026-12-31" })).accrueFrom).toBe("");
   });
 
+  it("ends and continues schedules the API created on another rhythm", () => {
+    const daily = feeSchedule({ cadence: "Daily", monthEnd: false, firstRunOn: "2026-10-30" });
+    expect(endOptions(daily, []).dates.slice(0, 3)).toEqual(["2026-10-30", "2026-10-31", "2026-11-01"]);
+    expect(scheduleText(daily)).toBe("Every day from 2026-10-30");
+    expect(continueForm({ ...daily, lastRunOn: "2026-11-10" })).toMatchObject({ cadence: "Monthly", accrueFrom: "2026-11-11", firstRunOn: "2026-11-30" });
+    const midMonth = feeSchedule({ monthEnd: false, firstRunOn: "2026-10-31" });
+    expect(endOptions(midMonth, []).dates.slice(0, 5)).toEqual(["2026-10-31", "2026-11-30", "2026-12-31", "2027-01-31", "2027-02-28"]);
+    expect(endOptions({ ...midMonth, firstRunOn: "2026-10-15" }, []).dates.slice(0, 2)).toEqual(["2026-10-15", "2026-11-15"]);
+    expect(continueForm({ ...midMonth, firstRunOn: "2026-10-15", lastRunOn: "2026-11-15" })).toMatchObject({ accrueFrom: "2026-11-16", firstRunOn: "2026-11-30" });
+  });
+
   it("says what a figure is, and never shows an unknown one as zero", () => {
     const [exact, later] = feePreview().runs as [ReturnType<typeof feePreview>["runs"][number], ReturnType<typeof feePreview>["runs"][number]];
     expect(readableBasis("Management fee accrual for fund-a period 7c059a4d-19fc-479b-9613-8e405875296d (16438.36 on 30/365 days); rate 0.02"))
@@ -57,6 +70,7 @@ describe("fund fee decisions", () => {
     expect(termsText(feeSchedule(), "USD")).toBe("2% a year of opening net assets, 365-day year");
     expect(scheduleText(feeSchedule({ lastRunOn: "2026-10-30" }))).toBe("Ended before any run");
     expect(hasEnded(feeSchedule({ lastRunOn: "2026-12-31" }), "2026-12-24")).toBe(false);
-    expect(hasEnded(feeSchedule({ lastRunOn: "2026-12-31", endedBy: "controller" }), "2026-12-24")).toBe(true);
+    expect(hasEnded(feeSchedule({ lastRunOn: "2026-12-31", endedBy: "controller" }), "2026-12-24")).toBe(false);
+    expect(hasEnded(feeSchedule({ lastRunOn: "2026-10-30", endedBy: "controller" }), "2026-10-01")).toBe(true);
   });
 });

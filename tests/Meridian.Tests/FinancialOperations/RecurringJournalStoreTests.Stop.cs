@@ -32,8 +32,14 @@ public sealed partial class RecurringJournalStoreTests
         reopened.Occurrences[1].History.Should().Contain(static step => step.Reason == "Terms are wrong.");
         await FluentActions.Awaiting(() => reopened.ClaimAsync("schedule-a", Date.AddMonths(2), 1, 1, At)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*ended*");
 
+        await FluentActions.Awaiting(() => reopened.RegisterScheduleAsync(Schedule(50m), Scope, [Evidence()], "controller", 1, At))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*was ended*", "a new version would run past the schedule that continues it");
+        await FluentActions.Awaiting(() => reopened.StopScheduleAsync("schedule-a", 1, Date.AddMonths(1), "controller", "Extend", At))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*cannot be extended*");
+
         // Restoring definitions, which corrects an old journal, does not restart the schedule.
         await reopened.ActivateDefinitionsAsync("schedule-a", 1, 1, "controller", "Correct October", At.AddDays(50));
+        reopened.GetStop("schedule-a").Should().BeEquivalentTo(new { Reason = "Fee renegotiated", ActivatedAtUtc = At.AddDays(40) }, "the restore did not end it");
         reopened.LastRunLimit(reopened.GetCurrentSchedule("schedule-a")).Should().Be(Date);
     }
 

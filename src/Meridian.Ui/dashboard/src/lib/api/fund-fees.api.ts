@@ -24,7 +24,9 @@ export interface FundFeeSchedule {
   version: number;
   kind: FundFeeKind;
   entityId: string;
-  cadence: DepreciationCadence;
+  /** Daily and Weekly exist only on schedules created through the API; this page does not offer them. */
+  cadence: DepreciationCadence | "Daily" | "Weekly";
+  monthEnd: boolean;
   firstRunOn: string;
   /** The last date it may run; before firstRunOn when it was ended before any run. */
   lastRunOn: string | null;

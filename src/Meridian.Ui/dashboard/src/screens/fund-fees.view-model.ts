@@ -14,7 +14,7 @@ const MONTHS = { Monthly: 1, Quarterly: 3, SemiAnnually: 6, Annually: 12 } as co
 export interface FeeForm {
   kind: FundFeeKind;
   entityId: string;
-  cadence: FundFeeSchedule["cadence"];
+  cadence: FundFeeScheduleInput["cadence"];
   firstRunOn: string;
   endsOn: string;
   accrueFrom: string;
@@ -33,6 +33,8 @@ export const EMPTY_FEE_FORM: FeeForm = {
   highWaterMark: "", hurdleAmount: "", crystallize: false, annualAmount: "", expenseId: "", fundAccountId: ""
 };
 
+const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+
 const MONEY = /^\d{1,13}(\.\d{1,2})?$/;
 const RATE = /^\d{1,3}(\.\d{1,6})?$/;
 
@@ -48,6 +50,7 @@ export function feeFormProblem(form: FeeForm): string | null {
   } else if (!form.yearBasisDays) return "Choose the year basis stated in the agreement.";
   if (!isMonthEnd(form.firstRunOn)) return "Enter the first run as the last day of a month.";
   if (form.endsOn && (!isMonthEnd(form.endsOn) || form.endsOn < form.firstRunOn)) return "The last run must be a month end on or after the first.";
+  if (form.endsOn && monthsBetween(form.firstRunOn, form.endsOn) % MONTHS[form.cadence] !== 0) return "The last run must be one of the schedule's own run dates.";
   return form.kind !== "performance-fee-accrual" && form.accrueFrom > form.firstRunOn ? "The first accrual day cannot be after the first run." : null;
 }
 
@@ -70,26 +73,45 @@ function monthEndAfter(date: string, months: number): string {
   return new Date(Date.UTC(year, month + months, 0)).toISOString().slice(0, 10);
 }
 
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The schedule's run at an index, stepped from its first run exactly as the server steps it. */
+function runDate({ cadence, monthEnd, firstRunOn }: FundFeeSchedule, index: number): string {
+  if (cadence === "Daily" || cadence === "Weekly") return addDays(firstRunOn, index * (cadence === "Daily" ? 1 : 7));
+  const last = monthEndAfter(firstRunOn, index * MONTHS[cadence]);
+  const day = firstRunOn.slice(8);
+  return monthEnd || day > last.slice(8) ? last : `${last.slice(0, 8)}${day}`;
+}
+
 export const neverRuns = (schedule: FundFeeSchedule) => schedule.lastRunOn !== null && schedule.lastRunOn < schedule.firstRunOn;
-export const hasEnded = (schedule: FundFeeSchedule, today: string) => schedule.endedBy !== null || (schedule.lastRunOn !== null && schedule.lastRunOn < today);
+/** A schedule ended ahead of time keeps running until its last run, so it is not "ended" before then. */
+export const hasEnded = (schedule: FundFeeSchedule, today: string) => schedule.lastRunOn !== null && (neverRuns(schedule) || schedule.lastRunOn < today);
 
 /** The runs a schedule can end after: from the latest one that has a journal, then the following twelve. */
 export function endOptions(schedule: FundFeeSchedule, runs: readonly FundFeeRun[]): { beforeAny: boolean; dates: string[] } {
   const drafted = runs.filter((run) => run.scheduleId === schedule.scheduleId && run.journalEntryId).map((run) => run.effectiveDate).sort().at(-1);
   const dates: string[] = [];
-  for (let date = drafted ?? schedule.firstRunOn; dates.length < 13 && (!schedule.lastRunOn || date <= schedule.lastRunOn); date = monthEndAfter(date, MONTHS[schedule.cadence])) dates.push(date);
+  for (let index = 0; dates.length < 13; index++) {
+    const date = runDate(schedule, index);
+    if (schedule.lastRunOn && date > schedule.lastRunOn) break;
+    if (!drafted || date >= drafted) dates.push(date);
+  }
   return { beforeAny: !drafted, dates };
 }
 
 /** New terms for the same fee, starting the day after the ended schedule's last run. */
 export function continueForm(schedule: FundFeeSchedule): FeeForm {
   const fresh = neverRuns(schedule) || !schedule.lastRunOn;
+  const from = fresh ? schedule.accrueFrom ?? "" : addDays(schedule.lastRunOn!, 1);
+  // This page schedules month ends only, so another rhythm moves to the first month end that closes one interval.
+  const cadence = schedule.cadence === "Daily" || schedule.cadence === "Weekly" ? "Monthly" : schedule.cadence;
+  const next = fresh ? monthEndAfter(schedule.firstRunOn, 0) : isMonthEnd(schedule.lastRunOn!)
+    ? monthEndAfter(schedule.lastRunOn!, MONTHS[cadence]) : monthEndAfter(schedule.lastRunOn!, MONTHS[cadence] - 1);
   const text = (value: number | null) => value === null ? "" : String(value);
   return {
-    kind: schedule.kind, entityId: schedule.entityId, cadence: schedule.cadence, endsOn: "", fundAccountId: "",
-    firstRunOn: fresh ? schedule.firstRunOn : monthEndAfter(schedule.lastRunOn!, MONTHS[schedule.cadence]),
-    accrueFrom: schedule.kind === "performance-fee-accrual" ? "" : fresh ? schedule.accrueFrom ?? ""
-      : new Date(Date.parse(`${schedule.lastRunOn}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10),
+    kind: schedule.kind, entityId: schedule.entityId, cadence, endsOn: "", fundAccountId: "",
+    firstRunOn: next,
+    accrueFrom: schedule.kind === "performance-fee-accrual" ? "" : from,
     ratePercent: text(schedule.terms.ratePercent), yearBasisDays: text(schedule.terms.yearBasisDays), highWaterMark: text(schedule.terms.highWaterMark),
     hurdleAmount: text(schedule.terms.hurdleAmount), crystallize: schedule.terms.crystallize, annualAmount: text(schedule.terms.annualAmount), expenseId: schedule.terms.expenseId ?? ""
   };
@@ -109,7 +131,8 @@ export function termsText(schedule: FundFeeSchedule, currency: string): string {
 
 export function scheduleText(schedule: FundFeeSchedule): string {
   if (neverRuns(schedule)) return "Ended before any run";
-  return `${CADENCE_LABELS[schedule.cadence]} from ${schedule.firstRunOn}${schedule.lastRunOn ? ` to ${schedule.lastRunOn}` : ""}`;
+  const often = schedule.cadence === "Daily" ? "Every day" : schedule.cadence === "Weekly" ? "Every week" : CADENCE_LABELS[schedule.cadence];
+  return `${often} from ${schedule.firstRunOn}${schedule.lastRunOn ? ` to ${schedule.lastRunOn}` : ""}`;
 }
 
 export function feePreviewStatus(run: FundFeePreviewRun, today: string): { label: string; severity: Severity } {

@@ -115,7 +115,7 @@ public sealed class RecurringJournalRunner(
                         if (index == 0)
                             await RequireEarlierFeeScheduleSettledAsync(session, definition, calculation, date, ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
-                            index == 0 ? FundFeeScheduleService.FirstWindowStart(calculation, period, date) : schedule.EffectiveDateFor(index - 1).AddDays(1),
+                            index == 0 ? FundFeeScheduleService.FirstWindowStart(schedule, calculation, period) : schedule.EffectiveDateFor(index - 1).AddDays(1),
                             FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
                                 ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
                             ct).ConfigureAwait(false);

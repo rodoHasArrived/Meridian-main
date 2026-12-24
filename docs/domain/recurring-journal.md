@@ -89,7 +89,7 @@ Rules that keep an amount from being drafted twice:
   takes the schedule's cost center, strategy and other dimensions for anything left unset.
 - **One accrual window per occurrence.** The window ends on the effective date and starts the day
   after the previous occurrence; the first window starts at the covering period's start date, or on the
-  template's `accrueFrom` day, which must fall inside that period and not after the first occurrence.
+  template's `accrueFrom` day, which can reach back over at most one cadence interval.
 - **A fee continues after an ended schedule.** The first occurrence of a management or performance fee
   schedule also waits until the last occurrence of any earlier schedule of the same fee and book is
   settled. The [fund fees page](../operators/fund-fees.md) refuses two schedules that charge the same day.
@@ -246,7 +246,7 @@ intakes that admit approval drafts the same way:
 activation with a `StoppedAfter` date, actor and reason. The definition and its version do not change, so
 occurrences already drafted or posted stay current: their periods can close and their journals can be
 corrected. A later occurrence that never became a draft is recorded as `NoDraftRequired`; one that did
-refuses the change. Restoring definitions keeps the end date. Prefer ending a schedule and starting
+refuses the change. Restoring definitions keeps the end date, and a new version of an ended schedule is refused. Prefer ending a schedule and starting
 another over registering a new version, which marks every earlier occurrence `DefinitionChanged`.
 
 `StoppedAfter` is omitted from retained content until a schedule is ended. After that, a build that
