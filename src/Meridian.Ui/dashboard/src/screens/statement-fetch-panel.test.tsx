@@ -160,6 +160,7 @@ const validDraft: StatementFetchDraft = {
   fundAccountId: "FUND-ALPHA-BROKERAGE",
   mappingProfileId: "alpaca-activity-v1",
   periodEnd: "2026-07-31",
+  rollForward: false,
   scheduleId: "alpaca-daily",
   sinceDate: "2026-07-17",
   sourceInstitution: "Alpaca",
