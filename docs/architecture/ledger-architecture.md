@@ -854,6 +854,15 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 - `SelectAssignment` walks pairs ordered best-first and takes each one whose members are all still free.
 - `FindSplit` finds two or more same-sign amounts that add up to a target: smallest difference first, then fewest legs, then lowest ids. A unique search reports a second qualifying split, or too many candidates, as ambiguous.
 
+### Cross-source matching (SnapshotMatching)
+
+`ReconciliationMatchingEngine` compares positions and cash from several sources. The F# `SnapshotMatching` decides which rows match, in this order: exact, scored pairs within tolerance, splits, then (cash only) shared references as a hint. Rows of one source never match each other, and the first tolerance that allows a pair governs it.
+
+- Position score: quantity 50%, market value 30%, price 20%, each as a share of its tolerance. Lower is better.
+- Cash score: amount 70%, posting time 30%, less 0.2 when the rows share a reference. A settlement window of a day or longer also counts business days.
+
+`ReconciliationMatchingEngine` supplies the rows and the calendar, and records matches, breaks and evidence. `PositionTolerance` and `CashTolerance` also back the tolerance rules used by `StatementMatchingEngine`.
+
 ### Matching rules (ReconciliationRules)
 
 `ReconciliationRules.apply` evaluates a single `MatchingRule` against a `MatchCandidate`:
