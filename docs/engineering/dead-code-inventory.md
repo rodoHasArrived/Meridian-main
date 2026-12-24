@@ -627,7 +627,7 @@ Candidates found, not acted on:
 
 | Area | Finding |
 | --- | --- |
-| `Meridian.Core.Currency.CurrencyMinorUnits` and the private minor-unit tables | The Core type wraps the Contracts one. Private tables in `AccountCashForecastEngine` and `Bai2StatementConnector` disagree with it: the forecast lacks CLF, UYW and BYR, and the BAI2 parser lacks BYR. Correct those rounding rules first, with worked amounts, then keep one table. |
+| `Meridian.Core.Currency.CurrencyMinorUnits` | It wraps the Contracts type of the same name and adds `OneMinorUnit`. The private tables listed here with it, in `AccountCashForecastEngine` and `Bai2StatementConnector`, were removed in December 2026. |
 | `BatchOperationsService`, `SchedulingService`, `SymbolImportExportService`, `IndexSubscriptionService`, `TemplateService` in `Meridian.Application/Subscriptions` | Registered and never resolved. Schedules and templates have no other implementation, so removing them drops a capability: an owner decision. |
 | Structured reporting export helpers in the fund-structure and workstation endpoints | Two identical renderers and two copies of `BuildReportAccessQueryContext`. The read-service payload helpers beside them format decimals differently, which changes exported amounts and row hashes, so only the identical parts can merge. |
 | `CredentialTestingService` | Registered and never resolved. Possibly missing wiring rather than dead code. `OAuthTokenRefreshService`, listed here with it, was removed in the third pass below. |
