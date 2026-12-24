@@ -25,7 +25,14 @@ public sealed record ProviderConnectionOutcome(
     ProviderConnectionCheck Check,
     bool Succeeded,
     DateTimeOffset ObservedAt,
-    string? FailureKind = null);
+    string? FailureKind = null)
+{
+    /// <summary>
+    /// The vault's random id for the saved credentials this check signed in with, never a secret. Null
+    /// when the caller could not tell, as for the host's shared adapter.
+    /// </summary>
+    public string? CredentialGeneration { get; init; }
+}
 
 /// <summary>
 /// Keeps the last discovery and sync outcome of each connection, so health can be reported for exactly
@@ -43,7 +50,10 @@ public sealed class ProviderConnectionOutcomeStore
         _config = config ?? throw new ArgumentNullException(nameof(config));
     }
 
-    /// <summary>Replaces the retained outcome of the same check, unless the retained one is newer.</summary>
+    /// <summary>
+    /// Replaces the retained outcome of the same check, unless the retained one is newer. Throws when the
+    /// file exists but cannot be read, because writing then would drop every other connection's outcomes.
+    /// </summary>
     public async Task RecordAsync(ProviderCredentialScope scope, ProviderConnectionOutcome outcome, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -83,6 +93,10 @@ public sealed class ProviderConnectionOutcomeStore
             return (await LoadAsync(GetPath(), ct).ConfigureAwait(false))
                 .Where(entry => entry.Matches(scope)).Select(static entry => entry.Outcome).ToArray();
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
         finally
         {
             _gate.Release();
@@ -95,15 +109,17 @@ public sealed class ProviderConnectionOutcomeStore
     {
         try
         {
-            if (!File.Exists(path))
-                return [];
             var entries = JsonSerializer.Deserialize(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false),
                 ProviderConnectionOutcomeJsonContext.Default.ProviderConnectionOutcomeEntryArray);
             return entries?.Where(static entry => entry?.Outcome is not null).ToArray() ?? [];
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Each sync or discovery writes a fresh outcome, so a damaged file repairs itself.
+            return [];
+        }
+        catch (JsonException)
+        {
+            // Its content is already lost. Each sync or discovery writes a fresh outcome, so it repairs itself.
             return [];
         }
     }

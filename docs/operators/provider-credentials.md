@@ -444,7 +444,10 @@ router skips what the provider does not declare.
 
 The provider list in Settings ends with **Connections set up through an integration manifest**. It
 lists your organization's manifest connections, whether each import is active, and what it imports,
-in the same capability words as other connections. It is read-only. These connections import records
+in the same capability words as other connections. If one is the same relationship as a connection
+above, choose that connection under **Same relationship as**; reports then group both under one
+institution. The link changes nothing else, and needs credential, provider and configuration
+administration. These connections import records
 on their own path: provider routing never selects them, and they cannot be backups. A connection
 saved without an organization has no owner and is not listed.
 
@@ -504,7 +507,9 @@ refused this login three hours ago.
 
 - A failure stays until the same check, or a deeper one, succeeds: a sync clears a failed sync,
   discovery or test, but a passing test does not clear a failed sync. Fix the cause, then sync again.
-- **unknown** means nothing has been read with this login yet. It is not a failure.
+- **unknown** means nothing has been read with the saved credentials yet. It is not a failure. A healthy
+  connection returns to unknown when you replace or delete its credentials: test or sync it again.
+- A problem with Meridian's own saved activity files does not change health. The sync's warnings report it.
 - Health does not expire. Read the age before relying on an old success.
 - While a connection is impaired, tenant routing prefers a healthy backup where the policy allows
   one, and refuses the connection where the policy forbids failover. Syncing it still works.

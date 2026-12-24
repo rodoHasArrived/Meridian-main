@@ -334,6 +334,8 @@ public sealed partial class PromotionServiceTests
     [InlineData("default", false, "Same-bar fills: no. Commission: charged. Slippage: 5 bp.")]
     [InlineData("same-bar", true, "Same-bar fills: yes")]
     [InlineData("free", true, "Commission: none charged")]
+    [InlineData("free-schedule", true, "Commission: none charged")]
+    [InlineData("charging-schedule", false, "Commission: charged")]
     [InlineData("no-slippage", true, "Slippage: none")]
     [InlineData("order-book", false, "Slippage: from the order book")]
     [InlineData("optimistic", true, "Same-bar fills: no")]
@@ -350,6 +352,12 @@ public sealed partial class PromotionServiceTests
         {
             "same-bar" => metrics with { Request = request with { FillTiming = FillTiming.SameBar } },
             "free" => metrics with { Request = request with { CommissionKind = BacktestCommissionKind.Free } },
+            "free-schedule" or "charging-schedule" => metrics with
+            {
+                Request = request with { CommissionKind = BacktestCommissionKind.BrokerSchedule },
+                Fills = [new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10, 100m, 0m, DateTimeOffset.UnixEpoch)],
+                Metrics = metrics.Metrics with { TotalCommissions = scenario == "free-schedule" ? 0m : 5m }
+            },
             "no-slippage" => metrics with { Request = request with { SlippageBasisPoints = 0m } },
             "order-book" => metrics with
             {

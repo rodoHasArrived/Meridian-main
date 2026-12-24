@@ -241,7 +241,8 @@ Read this block with the following in mind:
   `scripts/dev/run-wave1-provider-validation.ps1` and `scripts/dev/prepare-dk1-operator-signoff.ps1`.
 - **Do not enable canonical fill accounting with this gateway.** The host refuses to start when
   `Execution:TradeFillLedgerPosting:CanonicalAccounting` is set and the gateway is not the built-in
-  paper simulator. Leave fill posting off or use the journal-only scope.
+  paper simulator. Leave fill posting off or use the journal-only scope, which needs the account's
+  [opening lots](execution-evidence-review.md#post-broker-fills) before Alpaca fills can post.
 - **One gateway per host.** `Gateway` is a single value. A second broker needs its own host process
   and its own data root.
 

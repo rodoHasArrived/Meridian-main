@@ -367,7 +367,7 @@ export interface AccountingConfigurationIssueViewModel {
   message: string;
   detail: string;
   tone: "default" | "warning" | "danger";
-  targetId?: string | null; severity?: "Critical" | "Warning" | "Info";
+  targetId?: string | null; targetLabel?: string; severity?: "Critical" | "Warning" | "Info";
 }
 
 export interface AccountingConfigurationAuditViewModel {
@@ -2119,6 +2119,7 @@ export interface AccountingCloseCalendarMilestoneViewModel {
 }
 
 export interface AccountingLateAdjustmentRowViewModel {
+  name: string;
   requestId: string;
   journalEntryId: string;
   amountLabel: string;
@@ -2314,6 +2315,7 @@ export interface AccountingCloseSetupDraftViewModel {
 }
 
 export interface AccountingReportPackageRowViewModel {
+  name: string;
   packageId: string;
   periodLabel: string;
   certificationLabel: string;
