@@ -1,4 +1,5 @@
 using Meridian.Application.SecurityMaster;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -138,6 +139,30 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
             static sp => sp.GetRequiredService<SecurityMasterGovernanceProfileGuard>());
         services.AddSingleton<IHostedService>(
             static sp => sp.GetRequiredService<SecurityMasterGovernanceProfileGuard>());
+        return services;
+    }
+
+    /// <summary>
+    /// Gives a command-line host the <c>GovernanceProfile</c> the web host reads: the configuration file,
+    /// then environment variables. Without it a one-shot host reads the code default (Standard) and could
+    /// create securities directly in an Institutional deployment. Only the profile is read, so nothing
+    /// else changes under the Standard profile. A value that cannot be read refuses the host start.
+    /// </summary>
+    internal static IServiceCollection DeclareSecurityMasterGovernanceProfile(this IServiceCollection services, string configPath)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
+        const string key = SecurityMasterGovernanceRequirements.GovernanceProfileKey;
+        var declared = new ConfigurationBuilder()
+            .AddJsonFile(Path.GetFullPath(configPath), optional: true, reloadOnChange: false)
+            .AddEnvironmentVariables()
+            .Build()[key];
+        if (declared is not null)
+        {
+            var profileOnly = new ConfigurationBuilder().AddInMemoryCollection([new(key, declared)]).Build();
+            services.Configure<SecurityMasterWorkbenchOptions>(profileOnly.GetSection(SecurityMasterWorkbenchOptions.SectionName));
+        }
+
         return services;
     }
 }
