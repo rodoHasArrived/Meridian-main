@@ -31,6 +31,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { ScopeBarAccountPicker } from "@/components/meridian/scope-bar-account-picker";
@@ -117,6 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
+import { addInvestigationPage, getActiveInvestigation, useInvestigations } from "@/lib/investigations";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -444,6 +446,7 @@ function AppShell({
   const signedInUsername = operator.username;
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
+  const [investigationsOpen, setInvestigationsOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
@@ -1000,6 +1003,37 @@ function AppShell({
     } : null,
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
+  const investigations = useInvestigations();
+  const activeInvestigation = getActiveInvestigation(investigations);
+  const investigationActionItems = useMemo<CommandPaletteActionItem[]>(() => {
+    const items: CommandPaletteActionItem[] = [{
+      id: "investigations-open",
+      verbLabel: activeInvestigation ? `Open investigation: ${activeInvestigation.question}` : "Open investigations",
+      description: "Start or return to a question, with the pages you gathered to answer it.",
+      keywords: ["investigation", "question", "case", "notes", "resume"],
+      run: async () => {
+        setInvestigationsOpen(true);
+      }
+    }];
+    if (activeInvestigation && typeof currentPageLabel === "string") {
+      const present = activeInvestigation.pages.some((page) => page.route === currentPageRoute);
+      items.push({
+        id: "investigations-add-page",
+        verbLabel: `Add ${currentPageLabel} to investigation`,
+        description: `Keep this page, with its scope and filters, under "${activeInvestigation.question}".`,
+        keywords: ["investigation", "add", "evidence", "collect"],
+        disabled: present,
+        disabledReason: present ? "This page is already in the investigation." : null,
+        run: async () => {
+          const outcome = addInvestigationPage(activeInvestigation.id, { route: currentPageRoute, label: currentPageLabel });
+          return outcome === "added"
+            ? { title: `Added ${currentPageLabel} to the investigation.`, tone: "success" as const }
+            : { title: "The page was not added.", detail: outcome === "full" ? "The investigation is full. Remove a page first." : undefined, tone: "warning" as const };
+        }
+      });
+    }
+    return items;
+  }, [activeInvestigation, currentPageLabel, currentPageRoute]);
   const headerWorkspace = useMemo(
     () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
     [shell.routePresentation, shell.activeWorkspace]
@@ -1370,6 +1404,11 @@ function AppShell({
       />
 
       <KeyboardShortcutsSheet open={keyboardHelpOpen} onOpenChange={setKeyboardHelpOpen} />
+      <InvestigationsDialog
+        open={investigationsOpen}
+        onOpenChange={setInvestigationsOpen}
+        currentPage={typeof currentPageLabel === "string" ? { route: currentPageRoute, label: currentPageLabel } : null}
+      />
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
@@ -1377,7 +1416,7 @@ function AppShell({
         workflowPresets={workflowPresets}
         workflowError={workflowError}
         operatorFocusItems={shell.workflowContinuity.operatorFocusCommandItems}
-        actionItems={pinPageActionItem ? [pinPageActionItem, ...paletteActionItems] : paletteActionItems}
+        actionItems={[...(pinPageActionItem ? [pinPageActionItem] : []), ...investigationActionItems, ...paletteActionItems]}
         operatingContextSymbol={operatingContextSymbol}
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
