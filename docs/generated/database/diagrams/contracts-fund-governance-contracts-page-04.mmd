@@ -1,5 +1,125 @@
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_PositionReconciliationBreakDto["PositionReconciliationBreakDto"] {
+        +Guid AccountId
+        +decimal ActualQuantity
+        +DateOnly AsOfDate
+        +Guid BreakId
+        +decimal ExpectedQuantity
+        +decimal QuantityVariance
+        +string Reason
+        +string Symbol
+    }
+    class Meridian_Contracts_FundStructure_ProposeIntercompanyRateFixingRequest["ProposeIntercompanyRateFixingRequest"] {
+        +long ExpectedVersion
+        +DateOnly FixingDate
+        +string IndexReference
+        +string Justification
+        +decimal RateFraction
+        +Guid RequestId
+        +string SourceReference
+    }
+    class Meridian_Contracts_FundStructure_ReconcileAccountRequest["ReconcileAccountRequest"] {
+        +Guid AccountId
+        +DateOnly AsOfDate
+        +string RequestedBy
+    }
+    class Meridian_Contracts_FundStructure_RecordAccountBalanceSnapshotRequest["RecordAccountBalanceSnapshotRequest"] {
+        +Guid AccountId
+        +decimal? AccruedInterest
+        +DateOnly AsOfDate
+        +decimal CashBalance
+        +string Currency
+        +string? ExternalReference
+        +bool IsBackfill
+        +decimal? PendingSettlement
+        +decimal? RealizedPnl
+        +string? RecordedBy
+        +decimal? SecuritiesMarketValue
+        +string Source
+    }
+    class Meridian_Contracts_FundStructure_RecordAccountSyncHistoryRequest["RecordAccountSyncHistoryRequest"] {
+        +Guid AccountId
+        +DateTimeOffset? AttemptedAt
+        +string Capability
+        +DateTimeOffset? CompletedAt
+        +string? CorrelationId
+        +string? ExternalAccountId
+        +AccountSyncFailureKindDto FailureKind
+        +string? FailureMessage
+        +DateTimeOffset? FreshUntil
+        +string? ProjectionEvidencePath
+        +string? ProviderId
+        +AccountProviderLinkStatusDto ProviderLinkStatus
+    }
+    class Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest["RecordMarginSnapshotRequest"] {
+        +Guid AccountId
+        +string? AgreementEvidencePath
+        +bool ApprovedForLiveMargin
+        +decimal? BuyingPower
+        +decimal? CollateralValue
+        +int ConcentrationLimitBreachCount
+        +string? CorrelationId
+        +decimal? CreditBalance
+        +string Currency
+        +decimal? DebitBalance
+        +DateTimeOffset EffectiveAt
+        +decimal? ExcessLiquidity
+    }
+    class Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest["ReplaceOwnershipLinkRequest"] {
+        +Guid ChildNodeId
+        +DateTimeOffset EffectiveFrom
+        +bool IsPrimary
+        +string? Notes
+        +Guid OwnershipLinkId
+        +decimal? OwnershipPercent
+        +Guid ParentNodeId
+        +OwnershipRelationshipTypeDto RelationshipType
+        +string ReplacedBy
+        +DateTimeOffset? ReplacedEffectiveTo
+        +Guid ReplacementOwnershipLinkId
+    }
+    class Meridian_Contracts_FundStructure_ResolvedIntercompanyAccountingArrangementDto["ResolvedIntercompanyAccountingArrangementDto"] {
+        +IntercompanyAccountingArrangementDto Arrangement
+        +IntercompanyAgreementRevisionDto LegalRevision
+    }
+    class Meridian_Contracts_FundStructure_ReviseIntercompanyAccountingArrangementRequest["ReviseIntercompanyAccountingArrangementRequest"] {
+        +string ArrangementReference
+        +int CanonicalAgreementVersion
+        +string CanonicalPayloadHash
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +long ExpectedVersion
+        +IReadOnlyList~IntercompanyPartyMappingDto~ PartyMappings
+        +string Reason
+        +Guid RequestId
+        +IntercompanyAccountingTemplateKindDto TemplateKind
+    }
+    class Meridian_Contracts_FundStructure_SecurityMasterAccessSummaryDto["SecurityMasterAccessSummaryDto"] {
+        +string AvailabilityDescription
+        +bool EconomicDefinitionsAccessible
+        +bool InstrumentDefinitionsAccessible
+        +bool IsAvailable
+        +bool TradingParametersAccessible
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalBudget["SleeveCapitalBudget"] {
+        +decimal BudgetAmount
+        +string SleeveId
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalPlanDiagnostic["SleeveCapitalPlanDiagnostic"] {
+        +string Code
+        +string Message
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalPosition["SleeveCapitalPosition"] {
+        +decimal Budget
+        +decimal OpeningBudget
+        +decimal Reserved
+        +string SleeveId
+        +decimal TransfersIn
+        +decimal TransfersOut
+        +decimal Unreserved
+        +decimal? Utilization
+    }
     class Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision["SleeveCapitalReservationDecision"] {
         +decimal Amount
         +SleeveCapitalReservationOutcome Outcome
@@ -244,7 +364,10 @@ classDiagram
         +Guid VehicleId
     }
     Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision --> Meridian_Contracts_FundStructure_SleeveCapitalReservationOutcome
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalPlanDiagnostic
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalPosition
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalBudget
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalReservationRequest
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalTransfer
     Meridian_Contracts_FundStructure_SleeveRebalanceFunding --> Meridian_Contracts_FundStructure_SleeveRebalanceFundingStatus

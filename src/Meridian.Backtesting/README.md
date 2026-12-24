@@ -41,6 +41,11 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 `/walk-forward-training/<window index>` for the training batch and
 `/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
 
+The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
+sees the bars as the study first read them, and the next study reads the files again. Folders that
+also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
+and never keep it longer. Each run on a sealed working set still verifies the stored files itself.
+
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
 position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.

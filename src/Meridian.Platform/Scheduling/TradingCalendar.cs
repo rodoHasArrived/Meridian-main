@@ -9,6 +9,13 @@ namespace Meridian.Platform.Scheduling;
 /// - Regular, pre-market, and after-hours session times
 /// - Timezone-aware market status queries
 /// </summary>
+/// <remarks>
+/// Recurring holidays come from rules; one-off closures and early closes are listed by date. Trading
+/// days match two independent sources, LEAN's exchange-hours database (1998 onward) and
+/// exchange_calendars XNYS (1981 onward); early closes match from 1993, except 1999-12-31, on which
+/// the sources disagree and Meridian keeps the regular close. Earlier years follow the modern rules
+/// and are approximate. <see cref="ExchangeHoursCheck"/> repeats the LEAN comparison.
+/// </remarks>
 public sealed class TradingCalendar : IOperationalTradingCalendar
 {
     private readonly TimeZoneInfo _easternTimeZone;
@@ -47,6 +54,36 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
     /// After-hours session end time (8:00 PM ET).
     /// </summary>
     public static readonly TimeOnly AfterHoursClose = new(20, 0);
+
+    /// <summary>
+    /// The first year the exchange closed for Martin Luther King Jr. Day.
+    /// </summary>
+    private const int FirstMartinLutherKingYear = 1998;
+
+    /// <summary>
+    /// The first year July 3 rather than July 5 was the early close when July 4 is a Thursday.
+    /// </summary>
+    private const int FirstJulyThirdBeforeThursdayYear = 2013;
+
+    /// <summary>Full-day closures that no recurring rule produces.</summary>
+    private static readonly Dictionary<DateOnly, string> UnscheduledClosures = new()
+    {
+        [new(1985, 9, 27)] = "Hurricane Gloria",
+        [new(1994, 4, 27)] = "National Day of Mourning for President Nixon",
+        [new(2001, 9, 11)] = "September 11 attacks",
+        [new(2001, 9, 12)] = "September 11 attacks",
+        [new(2001, 9, 13)] = "September 11 attacks",
+        [new(2001, 9, 14)] = "September 11 attacks",
+        [new(2004, 6, 11)] = "National Day of Mourning for President Reagan",
+        [new(2007, 1, 2)] = "National Day of Mourning for President Ford",
+        [new(2012, 10, 29)] = "Hurricane Sandy",
+        [new(2012, 10, 30)] = "Hurricane Sandy",
+        [new(2018, 12, 5)] = "National Day of Mourning for President George H. W. Bush",
+        [new(2025, 1, 9)] = "National Day of Mourning for President Carter",
+    };
+
+    /// <summary>1:00 PM closes that no recurring rule produces: Fridays after a Thursday Christmas.</summary>
+    private static readonly DateOnly[] UnscheduledHalfDays = [new(1997, 12, 26), new(2003, 12, 26)];
 
     /// <summary>
     /// Creates a new trading calendar with US market holidays.
@@ -456,11 +493,10 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
             }
 
             // Martin Luther King Jr. Day (3rd Monday of January)
-            holidays.Add(GetNthWeekdayOfMonth(year, 1, DayOfWeek.Monday, 3));
+            if (year >= FirstMartinLutherKingYear)
+                holidays.Add(GetNthWeekdayOfMonth(year, 1, DayOfWeek.Monday, 3));
 
-            // NYSE national day of mourning for President Carter.
-            if (year == 2025)
-                holidays.Add(new DateOnly(2025, 1, 9));
+            holidays.UnionWith(UnscheduledClosures.Keys.Where(date => date.Year == year));
 
             // Presidents' Day (3rd Monday of February)
             holidays.Add(GetNthWeekdayOfMonth(year, 2, DayOfWeek.Monday, 3));
@@ -512,12 +548,19 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
             var christmasEve = new DateOnly(year, 12, 24);
             AddHalfDayIfOpen(christmasEve);
 
-            // July 3rd - if July 4th falls on a weekday (excluding Monday)
+            // July 3rd - if July 4th falls on a weekday (excluding Monday). Before 2013 a Thursday
+            // July 4th was followed by an early close on the Friday instead.
             var july4 = new DateOnly(year, 7, 4);
-            if (july4.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday or DayOfWeek.Friday)
+            if (july4.DayOfWeek == DayOfWeek.Thursday && year < FirstJulyThirdBeforeThursdayYear)
+            {
+                AddHalfDayIfOpen(new DateOnly(year, 7, 5));
+            }
+            else if (july4.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday or DayOfWeek.Friday)
             {
                 AddHalfDayIfOpen(new DateOnly(year, 7, 3));
             }
+
+            halfDays.UnionWith(UnscheduledHalfDays.Where(date => date.Year == year));
         }
 
         return halfDays;
@@ -614,8 +657,8 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
         var month = date.Month;
         var day = date.Day;
 
-        if (date == new DateOnly(2025, 1, 9))
-            return "National Day of Mourning for President Carter";
+        if (UnscheduledClosures.TryGetValue(date, out var closure))
+            return closure;
 
         // Check specific dates first
         if (month == 1 && day <= 2)

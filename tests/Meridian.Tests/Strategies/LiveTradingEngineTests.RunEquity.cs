@@ -131,10 +131,14 @@ public sealed partial class LiveTradingEngineTests
         public override string StrategyId => "enter-when-flat";
         public override string Name => "Enter when flat";
         public int TradesSeen => Volatile.Read(ref _tradesSeen);
+        public long HeldAtFirstTrade { get; private set; }
 
         public override void OnTrade(Meridian.Contracts.Domain.Models.Trade trade, Meridian.Backtesting.Sdk.IBacktestContext ctx)
         {
-            if (!ctx.Positions.TryGetValue(trade.Symbol, out var held) || held.Quantity == 0)
+            var holds = ctx.Positions.TryGetValue(trade.Symbol, out var held) && held.Quantity != 0;
+            if (TradesSeen == 0)
+                HeldAtFirstTrade = held?.Quantity ?? 0;
+            if (!holds)
                 ctx.PlaceMarketOrder(trade.Symbol, 10);
             Interlocked.Increment(ref _tradesSeen);
         }
