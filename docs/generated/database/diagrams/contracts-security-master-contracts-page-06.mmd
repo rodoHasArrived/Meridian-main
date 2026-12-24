@@ -1,5 +1,8 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassModules["SecurityAssetClassModules"] {
+        +IReadOnlyList~SecurityAssetClassModule~ All
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetClassNames["SecurityAssetClassNames"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry["SecurityAssetClassRegistry"] {
@@ -345,6 +348,7 @@ classDiagram
         +decimal? ClosePrice
         +IReadOnlyList~SecurityRawPriceDto~ Observations
         +SecurityClosePriceOverrideDto? Override
+        +string? SecurityCurrency
         +Guid SecurityId
         +SecurityPriceGoldenCopyDto? Selection
         +SecurityPriceUnit Unit
@@ -421,6 +425,10 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityCouponRateUnit["SecurityCouponRateUnit"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityCouponStructureEdit["SecurityCouponStructureEdit"] {
+        +IReadOnlyList~string~ CompanionKeys
+        +IReadOnlyList~_string_Nested__string_Flat_~ LegacyNestedMembers
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto["SecurityCurveDefinitionDto"] {
         +DateTimeOffset CreatedAt
         +string CreatedBy
@@ -448,27 +456,6 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityCurveRatePolicy["SecurityCurveRatePolicy"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCurveRules["SecurityCurveRules"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityCurveVersionDto["SecurityCurveVersionDto"] {
-        +DateOnly AsOf
-        +string ContentSha256
-        +Guid CurveId
-        +string CurveKey
-        +Guid CurveVersionId
-        +IReadOnlyList~SecurityCurvePointDto~ Points
-        +string PublishedBy
-        +DateTimeOffset RecordedAt
-        +string Source
-        +DateTimeOffset? SourcedAt
-        +long Version
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityCurveVersionHeaderDto["SecurityCurveVersionHeaderDto"] {
-        +DateOnly AsOf
-        +string ContentSha256
-        +Guid CurveId
-        +Guid CurveVersionId
-        +DateTimeOffset RecordedAt
-        +long Version
     }
     Meridian_Contracts_SecurityMaster_SecurityAssetElementShape --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto
@@ -516,4 +503,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveInterpolation
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveKind
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveRatePolicy
-    Meridian_Contracts_SecurityMaster_SecurityCurveVersionDto --> Meridian_Contracts_SecurityMaster_SecurityCurvePointDto

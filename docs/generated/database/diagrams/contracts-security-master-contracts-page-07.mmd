@@ -1,5 +1,26 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityCurveVersionDto["SecurityCurveVersionDto"] {
+        +DateOnly AsOf
+        +string ContentSha256
+        +Guid CurveId
+        +string CurveKey
+        +Guid CurveVersionId
+        +IReadOnlyList~SecurityCurvePointDto~ Points
+        +string PublishedBy
+        +DateTimeOffset RecordedAt
+        +string Source
+        +DateTimeOffset? SourcedAt
+        +long Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCurveVersionHeaderDto["SecurityCurveVersionHeaderDto"] {
+        +DateOnly AsOf
+        +string ContentSha256
+        +Guid CurveId
+        +Guid CurveVersionId
+        +DateTimeOffset RecordedAt
+        +long Version
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCurvesJsonContext["SecurityCurvesJsonContext"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsRead["SecurityDeclaredConventionsRead"] {
@@ -194,6 +215,17 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityIdentityClaim["SecurityIdentityClaim"] {
         +bool IsActive
         +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaimWindow["SecurityIdentityClaimWindow"] {
+        +bool FollowsAnotherValue
+        +bool IsActive
+        +SecurityIdentityClaim? MergedInto
+        +DateTimeOffset? SecurityEndedAt
+        +Guid SecurityId
+        +DateTimeOffset? ValidFrom
+        +DateTimeOffset? ValidTo
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaims["SecurityIdentityClaims"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow["SecurityIncomeCashFlow"] {
         +decimal AmountPerUnit
@@ -406,23 +438,6 @@ classDiagram
         +string Currency
         +string Status
     }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison["SecurityMasterExchangeControlTotalComparison"] {
-        +string AssetClass
-        +string Currency
-        +int DestinationCount
-        +int SourceCount
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission["SecurityMasterExchangeOmission"] {
-        +bool CarriedInCrosswalk
-        +string Code
-        +string Detail
-        +string Field
-        +Guid SecurityId
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmissionCodes["SecurityMasterExchangeOmissionCodes"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome["SecurityMasterExchangeOutcome"] {
-    }
     Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsRead --> Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsStatus
     Meridian_Contracts_SecurityMaster_SecurityDetailDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
@@ -440,6 +455,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorLineage
     Meridian_Contracts_SecurityMaster_SecurityForwardCurve --> Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint
     Meridian_Contracts_SecurityMaster_SecurityIdentifierDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierKind
+    Meridian_Contracts_SecurityMaster_SecurityIdentityClaimWindow --> Meridian_Contracts_SecurityMaster_SecurityIdentityClaim
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeComponent
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow

@@ -7390,6 +7390,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.ListingMarketDay"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.MarketDataSources"
     },
     {
@@ -20464,6 +20470,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityResolution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTermsRecordedLater"
     },
     {
@@ -21172,6 +21184,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveDefinitionDto"
     },
     {
@@ -21437,6 +21455,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaimWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaims"
     },
     {
       "kind": "contract-set-member",
@@ -23993,6 +24023,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationExclusionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationHoldingConfirmationDto"
     },
     {
       "kind": "contract-set-member",
@@ -43132,6 +43180,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityResolution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTermsRecordedLater"
     },
     {
@@ -43840,6 +43894,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveDefinitionDto"
     },
     {
@@ -44105,6 +44165,18 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaimWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaims"
     },
     {
       "kind": "contract-set-member",
@@ -66405,6 +66477,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityResolution",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAppliedTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityResolution",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityDetailDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.ReplayTermsRecordedLater",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAppliedTermsBasis"
     },
@@ -67355,6 +67439,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaimWindow",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaim"
     },
     {
       "kind": "contract-reference",
@@ -69130,7 +69220,31 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.DailyValuationBatchLifecycleRequestDto",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationHoldingConfirmationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DailyValuationBatchLifecycleRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationHoldingConfirmationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DailyValuationScheduleStatusDto",
+      "target": "contract:Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto"
     },
     {
       "kind": "contract-reference",
@@ -87652,12 +87766,6 @@
       "target": "database:security_master.security_master_redirects.survivor_security_id"
     },
     {
-      "kind": "normal",
-      "label": "",
-      "source": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
-      "target": "database:security_master.security_raw_prices.quote_currency"
-    },
-    {
       "constraint": "commitment_guarantee_covenant_projection_security_id_fkey",
       "kind": "foreign-key",
       "label": "security_id",
@@ -92022,18 +92130,6 @@
       "label": "",
       "source": "schema:security_master",
       "target": "database:security_master.security_cashflow_source_assignments"
-    },
-    {
-      "kind": "contains",
-      "label": "",
-      "source": "schema:security_master",
-      "target": "database:security_master.security_cashflow_source_history"
-    },
-    {
-      "kind": "contains",
-      "label": "",
-      "source": "schema:security_master",
-      "target": "database:security_master.security_cashflow_source_history_history_id_seq"
     },
     {
       "kind": "contains",
@@ -99810,6 +99906,12 @@
       "id": "contract:Meridian.Contracts.Domain.ListingId",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.ListingId"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Domain.ListingMarketDay",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.ListingMarketDay"
     },
     {
       "classification": "class",
@@ -112887,6 +112989,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityResolution",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ReplaySecurityResolution"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.SecurityMaster.ReplayTermsRecordedLater",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ReplayTermsRecordedLater"
@@ -113594,6 +113702,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityCouponRateUnit"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveDefinitionDto",
       "kind": "contract-type",
@@ -113862,6 +113976,18 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaim",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityIdentityClaim"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaimWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityIdentityClaimWindow"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentityClaims",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityIdentityClaims"
     },
     {
       "classification": "record",
@@ -116418,6 +116544,24 @@
       "id": "contract:Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DailyValuationExcludedHoldingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.DailyValuationExclusionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DailyValuationExclusionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.DailyValuationHoldingConfirmationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DailyValuationHoldingConfirmationDto"
     },
     {
       "classification": "enum",
@@ -132973,11 +133117,6 @@
       "label": "security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects"
     },
     {
-      "id": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
-      "kind": "database-object",
-      "label": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices"
-    },
-    {
       "id": "database:security_master.commercial_paper_projection",
       "kind": "database-table",
       "label": "security_master.commercial_paper_projection",
@@ -134758,18 +134897,6 @@
       "label": "security_master.security_cashflow_source_assignments_security_id_fkey on security_master.security_cashflow_source_assignments"
     },
     {
-      "id": "database:security_master.security_cashflow_source_history",
-      "kind": "database-table",
-      "label": "security_master.security_cashflow_source_history",
-      "schema": "security_master"
-    },
-    {
-      "id": "database:security_master.security_cashflow_source_history_history_id_seq",
-      "kind": "database-sequence",
-      "label": "security_master.security_cashflow_source_history_history_id_seq",
-      "schema": "security_master"
-    },
-    {
       "id": "database:security_master.security_close_price_approvals",
       "kind": "database-table",
       "label": "security_master.security_close_price_approvals",
@@ -135346,11 +135473,6 @@
       "id": "database:security_master.security_raw_prices.price_unit",
       "kind": "database-object",
       "label": "security_master.security_raw_prices.price_unit"
-    },
-    {
-      "id": "database:security_master.security_raw_prices.quote_currency",
-      "kind": "database-object",
-      "label": "security_master.security_raw_prices.quote_currency"
     },
     {
       "id": "database:security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices",

@@ -229,7 +229,7 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
-| `asset_accounting_event_projections` | table | 23 | `event_id`, `event_version`, `spine_version` | 1 | 6 | - |
+| `asset_accounting_event_projections` | table | 23 | `event_id`, `event_version`, `spine_version` | 1 | 5 | - |
 | `asset_actual_activity` | table | 6 | `id` | 0 | 2 | - |
 | `asset_cash_flow_projection_runs` | table | 6 | `id` | 0 | 2 | - |
 | `asset_ledger_projections` | table | 6 | `id` | 0 | 2 | - |

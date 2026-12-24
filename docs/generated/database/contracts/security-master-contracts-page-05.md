@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 5 of 10
 
-Objects 321-400 of 722. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 726. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -208,10 +208,19 @@ classDiagram
         +string Symbol
         +ReplayTermsRecordedLater? TermsRecordedLater
     }
+    class Meridian_Contracts_SecurityMaster_ReplaySecurityResolution["ReplaySecurityResolution"] {
+        +string? OwnerUnknown
+        +IReadOnlyList~SecurityAppliedTerms~ RecordedLater
+        +string? Refusal
+        +Guid? RefusedSecurityId
+        +SecurityDetailDto? Security
+        +DateTimeOffset? TickerRecordedFrom
+    }
     class Meridian_Contracts_SecurityMaster_ReplayTermsRecordedLater["ReplayTermsRecordedLater"] {
         +DateTimeOffset AppliesFrom
         +SecurityAppliedTermsBasis Basis
         +DateTimeOffset? RecordedAt
+        +DateTimeOffset? TickerRecordedFrom
     }
     class Meridian_Contracts_SecurityMaster_ReplayTickChange["ReplayTickChange"] {
         +DateTimeOffset EffectiveAt
@@ -461,9 +470,6 @@ classDiagram
         +int SchemaOrder
         +bool UsesOpaqueProfileCodec
     }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetClassModules["SecurityAssetClassModules"] {
-        +IReadOnlyList~SecurityAssetClassModule~ All
-    }
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
@@ -482,6 +488,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTermsRecordedLater
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTickChange
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTickLookup
+    Meridian_Contracts_SecurityMaster_ReplaySecurityResolution --> Meridian_Contracts_SecurityMaster_SecurityAppliedTerms
     Meridian_Contracts_SecurityMaster_ReplayTermsRecordedLater --> Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarUsage --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarPurpose
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnostic --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnosticCode
@@ -503,5 +510,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAppliedTerms --> Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassModules --> Meridian_Contracts_SecurityMaster_SecurityAssetClassModule
 ```

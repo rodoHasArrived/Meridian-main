@@ -5,7 +5,7 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `security_master`.
-Catalogued objects: 722.
+Catalogued objects: 726.
 
 The catalog is split into 10 reviewable diagrams; no objects are omitted.
 
@@ -18,4 +18,4 @@ The catalog is split into 10 reviewable diagrams; no objects are omitted.
 - [Page 7: objects 481-560](security-master-contracts-page-07.md)
 - [Page 8: objects 561-640](security-master-contracts-page-08.md)
 - [Page 9: objects 641-720](security-master-contracts-page-09.md)
-- [Page 10: objects 721-722](security-master-contracts-page-10.md)
+- [Page 10: objects 721-726](security-master-contracts-page-10.md)
