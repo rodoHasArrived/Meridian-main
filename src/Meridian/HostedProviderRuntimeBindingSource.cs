@@ -1,6 +1,7 @@
 using Meridian.Application.ProviderRouting;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -29,12 +30,12 @@ internal sealed class HostedProviderRuntimeBindingSource(
             return new ProviderBrokerageRuntimeFacts(
                 SyncAdapterRegistered: sync is not null,
                 SyncEnvironment: (sync as IBrokerageSyncEnvironment)?.SyncEnvironment,
-                SyncAccount: Match(sync, externalAccountId),
+                SyncAccount: ConfiguredOrderConnectionAuthority.MatchAccount(sync, externalAccountId),
                 OrderRoute: route,
                 OrderGatewayId: gatewayId,
                 OrderGatewayRegistered: registered,
                 OrderEnvironment: (gateway as IBrokerageSyncEnvironment)?.SyncEnvironment,
-                OrderAccount: Match(gateway, externalAccountId))
+                OrderAccount: ConfiguredOrderConnectionAuthority.MatchAccount(gateway, externalAccountId))
             {
                 SyncOpensPerConnection = services.GetService<IConnectionBrokerageSyncSource>()?.Supports(family) == true
             };
@@ -64,19 +65,6 @@ internal sealed class HostedProviderRuntimeBindingSource(
             ? services.GetKeyedService<IBrokerageGateway>(gatewayId)
             : null;
         return (ProviderRuntimeOrderRoute.BrokerGateway, gatewayId, registered, gateway);
-    }
-
-    private static ProviderRuntimeAccountMatch Match(object? adapter, string? externalAccountId)
-    {
-        if (string.IsNullOrWhiteSpace(externalAccountId)
-            || adapter is not IBrokerageConnectionState { ScopeIdentity: not null, VerifiedDispatchAccountId: { Length: > 0 } connected })
-            return ProviderRuntimeAccountMatch.Unknown;
-        var requested = externalAccountId.Trim();
-        // A broker may give one account two names; only the adapter knows them both.
-        return string.Equals(connected, requested, StringComparison.OrdinalIgnoreCase)
-            || (adapter as IBrokerageAccountIdentity)?.IdentifiesConnectedAccount(requested) == true
-                ? ProviderRuntimeAccountMatch.Same
-                : ProviderRuntimeAccountMatch.Different;
     }
 
     private static bool IsFamily(string providerId, string family)

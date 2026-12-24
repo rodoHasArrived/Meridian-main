@@ -108,7 +108,7 @@ public sealed class ProviderConnectionRuntimeService(
             else if (source.ReadBrokerage(family, connection.ExternalAccountId) is { } facts)
             {
                 paths.Add(DescribeAccountSync(config, connection, family, facts));
-                paths.Add(DescribeOrderRouting(connection, family, facts));
+                paths.Add(DescribeOrderRouting(config, connection, family, facts));
             }
             else
             {
@@ -306,11 +306,12 @@ public sealed class ProviderConnectionRuntimeService(
         => string.Equals(family, "alpaca", StringComparison.OrdinalIgnoreCase)
             || string.Equals(family, "robinhood", StringComparison.OrdinalIgnoreCase);
 
-    // Order routing does not check the selected connection or whether it is enabled. A gateway may
-    // have been started with the selected keys, but the selection can change afterwards, so the
-    // account it is connected to is the only evidence of which connection it acts for.
-    private static ProviderConnectionRuntimePathDto DescribeOrderRouting(
-        ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
+    // Order routing does not check the selected connection. A gateway may have been started with the
+    // selected keys, but the selection can change afterwards, so the account it is connected to is
+    // the only evidence of which connection it acts for. New orders do check whether an enabled
+    // connection names that account; OrderConnectionRules decides it for them and for this report.
+    private ProviderConnectionRuntimePathDto DescribeOrderRouting(
+        AppConfig config, ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
     {
         if (facts.OrderRoute is ProviderRuntimeOrderRoute.NotComposed)
             return new(OrderRouting, NotApplicable, "This host does not route orders.");
@@ -325,26 +326,47 @@ public sealed class ProviderConnectionRuntimeService(
         if (!string.Equals(ProviderCredentialCatalog.NormalizeProviderId(facts.OrderGatewayId ?? string.Empty), family, StringComparison.OrdinalIgnoreCase))
             return new(OrderRouting, NotServed, $"Orders go to gateway '{facts.OrderGatewayId}', a different provider.");
 
-        if (!string.IsNullOrWhiteSpace(facts.OrderEnvironment) && !string.IsNullOrWhiteSpace(connection.CredentialEnvironment)
-            && !string.Equals(facts.OrderEnvironment, connection.CredentialEnvironment, StringComparison.OrdinalIgnoreCase))
+        if (!OrderConnectionRules.EnvironmentsAgree(facts.OrderEnvironment, connection.CredentialEnvironment))
         {
             return new(OrderRouting, NotServed,
                 $"The running order gateway uses '{facts.OrderEnvironment}', and this connection is for '{connection.CredentialEnvironment}'.",
                 facts.OrderEnvironment);
         }
 
+        var disabledNote = string.Empty;
+        if (!connection.Enabled && facts.OrderAccount is not ProviderRuntimeAccountMatch.Different)
+        {
+            switch (OrderConnectionRules.Evaluate(config.ProviderConnections, family, facts.OrderEnvironment,
+                account => source?.ReadBrokerage(family, account)?.OrderAccount ?? ProviderRuntimeAccountMatch.Unknown))
+            {
+                case OrderConnectionState.Disabled when facts.OrderAccount is ProviderRuntimeAccountMatch.Same:
+                    return new(OrderRouting, NotServed,
+                        "The running order gateway is connected to this connection's account, but the connection is disabled, so new orders are refused. Working orders can still be cancelled.",
+                        facts.OrderEnvironment);
+                case OrderConnectionState.DisabledAccountUnconfirmed when !string.IsNullOrWhiteSpace(connection.ExternalAccountId):
+                    return new(OrderRouting, NotServed,
+                        "The connection is disabled and the running order gateway has not confirmed which account it reaches, so new orders are refused. Working orders can still be cancelled.",
+                        facts.OrderEnvironment);
+            }
+
+            disabledNote = string.IsNullOrWhiteSpace(connection.ExternalAccountId)
+                ? " This connection names no external account, so disabling it does not stop orders."
+                : " This connection is disabled, but another enabled connection still allows new orders.";
+        }
+
         return facts.OrderAccount switch
         {
             ProviderRuntimeAccountMatch.Same => new(OrderRouting, Serving, connection.Enabled
                     ? "The running order gateway is connected to this connection's account. Order approvals and limits still apply."
-                    : "The running order gateway is connected to this connection's account. Disabling the connection does not stop it.",
+                    : "The running order gateway is connected to this connection's account." + disabledNote,
                 facts.OrderEnvironment),
             ProviderRuntimeAccountMatch.Different => new(OrderRouting, NotServed,
                 "The running order gateway is connected to a different account.", facts.OrderEnvironment),
             _ => new(OrderRouting, NotConfirmed,
-                UsesSelectedCredentials(family)
+                (UsesSelectedCredentials(family)
                     ? "Orders go to this provider's one gateway. It takes its keys from the connection selected for this provider when the host starts, but which account they reach is not known until it connects."
-                    : "Orders go to this provider's one gateway. It does not take its access from the selected connection, so which account it reaches is not known until it connects.",
+                    : "Orders go to this provider's one gateway. It does not take its access from the selected connection, so which account it reaches is not known until it connects.")
+                    + disabledNote,
                 facts.OrderEnvironment)
         };
     }

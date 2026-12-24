@@ -99,7 +99,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderAuthorityOptions? authorityOptions = null,
         IOperationalCaseHistoryStore? orderIntentHistory = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
-        IOrderAccountPermissionSource? accountPermissions = null)
+        IOrderAccountPermissionSource? accountPermissions = null,
+        IOrderConnectionAuthority? orderConnections = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _intentJournal = orderIntentHistory is null ? null : new OrderIntentJournal(orderIntentHistory);
@@ -141,7 +142,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             operatorControls, liveOrderReadinessGate, portfolioState, sessionPolicy, marketReferences, instrumentCoverage,
             runAuthority: strategyRunAuthority, authorityOptions: authorityOptions,
             liveStrategyAuthorization: liveStrategyAuthorization,
-            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies, accountPermissions: accountPermissions);
+            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies, accountPermissions: accountPermissions,
+            orderConnections: orderConnections);
         _executionFailureState = new ExecutionFailureState(logger);
         _executionReportHub = new ExecutionReportHub(_options, () => gateway.GatewayId, auditTrail, logger, _executionFailureState);
         _executionAudit = new OrderExecutionAudit(auditTrail, () => gateway.GatewayId, logger);
@@ -689,6 +691,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             !string.Equals(current.Reason, approved.Reason, StringComparison.Ordinal)))
                         throw new BrokerageRequestNotSentException("Account permission evidence changed after operator approval.");
                 }
+                // Last, so a connection turned off at any earlier point still stops this order.
+                if (_admissionPolicy.EvaluateOrderConnection() is { } connectionRefusal)
+                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? "The broker connection does not allow new orders.");
                 dispatchAttempted = true;
                 submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }
