@@ -427,7 +427,8 @@ public static partial class LedgerEndpoints
                     // control that exists to require a human (#2673).
                     ActionOrigin: EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin),
                     TenantId: tenantContext.TenantId,
-                    CompanyId: tenantContext.CompanyId), context.RequestAborted).ConfigureAwait(false);
+                    CompanyId: tenantContext.CompanyId)
+                { HoldingConfirmations = request.HoldingConfirmations ?? [] }, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
             catch (UnauthorizedAccessException)

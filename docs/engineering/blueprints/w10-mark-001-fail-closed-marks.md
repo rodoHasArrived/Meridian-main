@@ -31,7 +31,8 @@ is `in_progress` and `RISK-STALE-MARK-001` is still open.
 Behavior that matters to operators: one rejected mark blocks the whole daily mark-to-market batch,
 so no draft journal is created for any position in that run. The only holdings a batch may leave out are
 instruments the daily mark cannot value and that the schedule excludes with a rationale and evidence; the
-batch then says it is partial, and the close stays open for them. The operator summary is in
+batch then says it is partial, and the close stays open until another person confirms a value and evidence
+for each of them. The operator summary is in
 [Common Workflows: Check marks before valuation](../../start/common-workflows.md#10-check-marks-before-valuation).
 
 ---

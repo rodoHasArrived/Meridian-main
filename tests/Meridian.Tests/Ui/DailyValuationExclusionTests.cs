@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.Catalog;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.PrivateCapital;
@@ -81,6 +82,109 @@ public sealed class DailyValuationExclusionTests
         lane.Summary.Should().Contain(Partial);
         lane.RequiredActions.Should().Contain(static action => action.Contains("1 holding(s) valued elsewhere"));
         cockpit.IsReadyToClose.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AConfirmedValue_LetsTheCloseLaneBecomeReadyAndStillSaysTheBatchIsPartial()
+    {
+        var fixture = await CreateAsync(Exclude(OptionId));
+        await fixture.Worker.RunDueAsync(DueAt);
+        await PostDraftAsync(fixture);
+
+        var result = await ApproveAsync(fixture, Confirm());
+
+        result.IsComplete.Should().BeTrue(string.Join(" ", result.Blockers));
+        var confirmation = result.ExcludedHoldings.Should().ContainSingle().Which.Confirmation!;
+        confirmation.Should().BeEquivalentTo(new { MarketValue = 1_500m, Currency = "USD", EvidenceReference = "evidence://broker/option-value", ConfirmedBy = "approver-a" });
+        confirmation.ConfirmedAtUtc.Should().NotBeNull();
+        var status = await StatusAsync(fixture);
+        status.Summary.Should().Contain(Partial).And.Contain("1 of 1 value(s) confirmed");
+        status.EvidenceLinks.Should().Contain(static link => link.Route == "evidence://broker/option-value" && link.Label.Contains("USD 1500") && link.Label.Contains("approver-a"));
+        var lane = await LaneAsync(fixture);
+        lane.IsReady.Should().BeTrue(lane.Summary);
+        lane.Summary.Should().Contain(Partial).And.Contain("1 of 1 value(s) confirmed");
+        var audit = (await fixture.Audits.ListAsync("fund-a", BookId, default, "tenant-a", "company-a"))
+            .Should().ContainSingle(static entry => entry.Action == "daily-valuation.confirm-excluded-holdings").Subject;
+        audit.Actor.Should().Be("approver-a");
+        audit.EvidenceLinks.Should().Equal("evidence://broker/option-value");
+        audit.BeforeHash.Should().NotBe(audit.AfterHash);
+    }
+
+    [Fact]
+    public async Task AValueConfirmedAfterPosting_AlsoOpensTheLane()
+    {
+        var fixture = await CreateAsync(Exclude(OptionId));
+        await fixture.Worker.RunDueAsync(DueAt);
+        await PostDraftAsync(fixture);
+        (await ApproveAsync(fixture)).IsComplete.Should().BeTrue();
+        (await LaneAsync(fixture)).IsReady.Should().BeFalse();
+
+        await ApproveAsync(fixture, Confirm());
+
+        (await LaneAsync(fixture)).IsReady.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task WhenEveryHoldingIsExcluded_AValueCanBeConfirmedWithoutADraft()
+    {
+        var fixture = await CreateAsync(sharesHeld: 0m, Exclude(OptionId));
+        await fixture.Worker.RunDueAsync(DueAt);
+        (await LaneAsync(fixture)).IsReady.Should().BeFalse();
+
+        (await ApproveAsync(fixture, Confirm())).JournalEntryIds.Should().BeEmpty();
+
+        var lane = await LaneAsync(fixture);
+        lane.IsReady.Should().BeTrue(lane.Summary);
+        lane.Summary.Should().Contain("marked nothing").And.Contain("1 of 1 value(s) confirmed");
+    }
+
+    [Fact]
+    public async Task EachExcludedHolding_NeedsItsOwnValue()
+    {
+        var fixture = await CreateAsync(10m, Exclude(OptionId), optionAccounts: ["account-a", "account-b"]);
+        await fixture.Worker.RunDueAsync(DueAt);
+        await PostDraftAsync(fixture);
+
+        await ApproveAsync(fixture, Confirm());
+
+        var lane = await LaneAsync(fixture);
+        lane.IsReady.Should().BeFalse("the option in account-b has no value");
+        lane.Summary.Should().Contain("1 of 2 value(s) confirmed");
+        lane.RequiredActions.Should().ContainSingle().Which.Should().Contain("the 1 holding(s) valued elsewhere");
+    }
+
+    [Fact]
+    public async Task ANewRun_NeedsANewValue()
+    {
+        var fixture = await CreateAsync(Exclude(OptionId));
+        await fixture.Worker.RunDueAsync(DueAt);
+        await ApproveAsync(fixture, Confirm());
+        var posted = (await fixture.Schedules.GetAsync("daily-a"))!;
+        await fixture.Schedules.SaveAsync(posted with { StaticPositionsAsOfUtc = DueAt.AddDays(1) });
+
+        await fixture.Worker.RunDueAsync(DueAt.AddDays(1));
+
+        (await StatusAsync(fixture)).ExcludedHoldings.Should().ContainSingle().Which.Confirmation.Should().BeNull();
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, Confirm())).Should().ThrowAsync<ArgumentException>().WithMessage("*2026-07-15*2026-07-16*");
+    }
+
+    [Fact]
+    public async Task AConfirmationThatCannotBeAccepted_IsRefusedBeforeAnythingPosts()
+    {
+        var fixture = await CreateAsync(Exclude(OptionId));
+        await fixture.Worker.RunDueAsync(DueAt);
+
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, Confirm() with { SecurityId = SharesId })).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, Confirm() with { FinancialAccountId = null })).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, Confirm() with { Currency = "dollars" })).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, Confirm() with { EvidenceReference = " " })).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, "controller", OperationsActionOriginDto.HumanOperator, Confirm()))
+            .Should().ThrowAsync<InvalidOperationException>("the person who excluded the option cannot confirm it").WithMessage("*another person*");
+        await FluentActions.Awaiting(() => ApproveAsync(fixture, "approver-a", OperationsActionOriginDto.AutomationAssistant, Confirm()))
+            .Should().ThrowAsync<HumanOperatorRequiredException>();
+
+        (await fixture.Drafts.ListAsync("fund-a", BookId, default, "tenant-a", "company-a")).Single().Status.Should().Be(ManualJournalEntryStatusDto.Draft);
+        (await StatusAsync(fixture)).ExcludedHoldings.Single().Confirmation.Should().BeNull();
     }
 
     [Fact]
@@ -173,10 +277,18 @@ public sealed class DailyValuationExclusionTests
         await fixture.Drafts.SaveAsync(draft with { Status = ManualJournalEntryStatusDto.Posted });
     }
 
-    private static Task<DailyValuationBatchLifecycleResultDto> ApproveAsync(Fixture fixture)
-        => new DailyValuationBatchLifecycleService(fixture.Schedules, fixture.Drafts, fixture.Workbench).ApproveAndPostAsync(
-            new DailyValuationBatchLifecycleRequestDto("daily-a", "fund-a", "approver-a", "Reviewed the marks", ["evidence://operator/approval"],
-                "tenant-a", "company-a", OperationsActionOriginDto.HumanOperator));
+    private static Task<DailyValuationBatchLifecycleResultDto> ApproveAsync(Fixture fixture, params DailyValuationHoldingConfirmationDto[] confirmations)
+        => ApproveAsync(fixture, "approver-a", OperationsActionOriginDto.HumanOperator, confirmations);
+
+    private static Task<DailyValuationBatchLifecycleResultDto> ApproveAsync(
+        Fixture fixture, string actor, OperationsActionOriginDto origin, params DailyValuationHoldingConfirmationDto[] confirmations)
+        => new DailyValuationBatchLifecycleService(fixture.Schedules, fixture.Drafts, fixture.Workbench, fixture.Audits).ApproveAndPostAsync(
+            new DailyValuationBatchLifecycleRequestDto("daily-a", "fund-a", actor, "Reviewed the marks", ["evidence://operator/approval"],
+                "tenant-a", "company-a", origin)
+            { HoldingConfirmations = confirmations });
+
+    private static DailyValuationHoldingConfirmationDto Confirm()
+        => new(OptionId, "account-a", new DateOnly(2026, 7, 15), 1_500m, "usd", "evidence://broker/option-value", "someone-else");
 
     private static async Task<PrivateCapitalCloseCockpitLaneDto> LaneAsync(Fixture fixture)
         => (await new PrivateCapitalCloseCockpitService(fixture.Workbench, null, fixture.Schedules)
@@ -191,7 +303,13 @@ public sealed class DailyValuationExclusionTests
 
     private static Task<Fixture> CreateAsync(params DailyValuationExclusionDto[] exclusions) => CreateAsync(10m, exclusions);
 
-    private static async Task<Fixture> CreateAsync(decimal sharesHeld, params DailyValuationExclusionDto[] exclusions)
+    private static Task<Fixture> CreateAsync(decimal sharesHeld, params DailyValuationExclusionDto[] exclusions)
+        => CreateAsync(sharesHeld, exclusions, ["account-a"]);
+
+    private static Task<Fixture> CreateAsync(decimal sharesHeld, DailyValuationExclusionDto exclusion, string[] optionAccounts)
+        => CreateAsync(sharesHeld, [exclusion], optionAccounts);
+
+    private static async Task<Fixture> CreateAsync(decimal sharesHeld, DailyValuationExclusionDto[] exclusions, string[] optionAccounts)
     {
         var configurationStore = new InMemoryAccountingConfigurationStore();
         await configurationStore.SaveAsync(new AccountingConfigurationWorkspaceDto(
@@ -226,7 +344,8 @@ public sealed class DailyValuationExclusionTests
             securityMaster.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(security);
         }
 
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore(),
+        var audits = new InMemoryAccountingActionAuditStore();
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, audits,
             securityMasterQueryService: securityMaster);
 
         var prices = Substitute.For<IMarkPriceSource>();
@@ -239,7 +358,7 @@ public sealed class DailyValuationExclusionTests
         MarkToMarketPosition[] held =
         [
             new("SHR", sharesHeld, 150m, "account-a", SecurityId: SharesId),
-            new("OPT1", 5m, 3m, "account-a", SecurityId: OptionId)
+            .. optionAccounts.Select(static account => new MarkToMarketPosition("OPT1", 5m, 3m, account, SecurityId: OptionId))
         ];
         var schedules = new InMemoryDailyValuationPortfolioSource();
         await schedules.SaveAsync(new DailyValuationScheduleWorkItem(
@@ -248,10 +367,10 @@ public sealed class DailyValuationExclusionTests
             EntityId: "entity-a", TenantId: "tenant-a", CompanyId: "company-a", UseStaticPositionOverride: true, StaticPositionsAsOfUtc: DueAt)
         { Exclusions = exclusions });
         var worker = new DailyValuationScheduledWorker(schedules, runner, NullLogger<DailyValuationScheduledWorker>.Instance, positions);
-        return new Fixture(worker, runner, schedules, drafts, workbench);
+        return new Fixture(worker, runner, schedules, drafts, workbench, audits);
     }
 
     private sealed record Fixture(
         DailyValuationScheduledWorker Worker, AutomatedJournalIntakeRunner Runner, InMemoryDailyValuationPortfolioSource Schedules,
-        InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench);
+        InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench, InMemoryAccountingActionAuditStore Audits);
 }

@@ -1,3 +1,4 @@
+import type { DailyValuationExcludedHolding, DailyValuationExclusion, DailyValuationHoldingConfirmation } from "./daily-valuation-exclusions";
 import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
@@ -540,25 +541,6 @@ export interface DailyValuationPositionSnapshotScope {
   accountId: string;
 }
 
-/** An audited decision that another method values one held security, so the daily mark skips it. */
-export interface DailyValuationExclusion {
-  securityId: string;
-  financialAccountId?: string | null;
-  rationale: string;
-  evidenceReference: string;
-  /** Stamped by the server. */
-  authorizedBy?: string | null;
-  authorizedAtUtc?: string | null;
-}
-
-/** A holding the latest run left unmarked under an exclusion; while any exist the batch is partial. */
-export interface DailyValuationExcludedHolding extends DailyValuationExclusion {
-  symbol: string;
-  assetClass?: string | null;
-  quantity: number;
-  reason: string;
-}
-
 export interface DailyValuationScheduleWorkItem {
   scheduleId: string;
   fundProfileId: string;
@@ -626,6 +608,7 @@ export interface DailyValuationBatchLifecycleRequest {
   evidenceLinks?: string[];
   tenantId?: string | null;
   companyId?: string | null;
+  holdingConfirmations?: DailyValuationHoldingConfirmation[];
 }
 
 export interface DailyValuationBatchLifecycleResult {
@@ -635,6 +618,7 @@ export interface DailyValuationBatchLifecycleResult {
   journalEntryIds: string[];
   postedJournalEntryIds: string[];
   blockers: string[];
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface PrivateCapitalCloseCockpit {

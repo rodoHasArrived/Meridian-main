@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Operations;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Contracts.Integrity;
@@ -9,19 +12,23 @@ namespace Meridian.Ui.Shared.Services;
 /// Applies one governed operator decision to every retained draft in the current daily-valuation
 /// batch. Batch membership is read from the server-owned schedule, validation runs for every
 /// member before posting begins, and a retry resumes already submitted/approved/posted members.
+/// The same decision can confirm the values of holdings that the batch leaves out.
 /// </summary>
 public sealed class DailyValuationBatchLifecycleService
 {
     private readonly IDailyValuationPortfolioSource _scheduleSource;
     private readonly IManualJournalEntryDraftStore _draftStore;
     private readonly IManualJournalEntryLifecycleService _lifecycle;
+    private readonly IAccountingActionAuditStore? _auditStore;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public DailyValuationBatchLifecycleService(
         IDailyValuationPortfolioSource scheduleSource,
         IManualJournalEntryDraftStore draftStore,
-        IManualJournalEntryLifecycleService lifecycle)
+        IManualJournalEntryLifecycleService lifecycle,
+        IAccountingActionAuditStore? auditStore = null)
     {
+        _auditStore = auditStore;
         _scheduleSource = scheduleSource ?? throw new ArgumentNullException(nameof(scheduleSource));
         _draftStore = draftStore ?? throw new ArgumentNullException(nameof(draftStore));
         _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
@@ -57,6 +64,17 @@ public sealed class DailyValuationBatchLifecycleService
                 .Distinct()
                 .OrderBy(static id => id)
                 .ToArray();
+            // Refused before anything posts: a wrong confirmation must not leave a half-applied decision.
+            var excludedHoldings = ConfirmExcludedHoldings(schedule, request, actor, DateTimeOffset.UtcNow);
+            if (memberIds.Length == 0 && request.HoldingConfirmations.Count > 0 && schedule.State == DailyValuationScheduleStateDto.NoAdjustment)
+            {
+                var confirmed = await RetainConfirmationsAsync(schedule, excludedHoldings, request, actor, ct).ConfigureAwait(false);
+                await _scheduleSource.SaveAsync(confirmed, ct).ConfigureAwait(false);
+                return new DailyValuationBatchLifecycleResultDto(
+                    schedule.ScheduleId, confirmed.BatchCorrelationId ?? "", IsComplete: true, JournalEntryIds: [], PostedJournalEntryIds: [])
+                { ExcludedHoldings = excludedHoldings };
+            }
+
             if (memberIds.Length == 0)
             {
                 throw new InvalidOperationException(
@@ -203,6 +221,8 @@ public sealed class DailyValuationBatchLifecycleService
                     companyId),
                 "manual-journal-workbench",
                 nowUtc);
+            schedule = await RetainConfirmationsAsync(
+                schedule with { BatchCorrelationId = batchCorrelationId }, excludedHoldings, request, actor, ct).ConfigureAwait(false);
             await _scheduleSource.SaveAsync(schedule with
             {
                 State = isComplete ? DailyValuationScheduleStateDto.Posted : DailyValuationScheduleStateDto.Blocked,
@@ -226,12 +246,87 @@ public sealed class DailyValuationBatchLifecycleService
                 isComplete,
                 memberIds,
                 postedIds,
-                blockers);
+                blockers)
+            { ExcludedHoldings = excludedHoldings };
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private static IReadOnlyList<DailyValuationExcludedHoldingDto> ConfirmExcludedHoldings(
+        DailyValuationScheduleWorkItem schedule, DailyValuationBatchLifecycleRequestDto request, string actor, DateTimeOffset nowUtc)
+    {
+        if (request.HoldingConfirmations.Count == 0)
+            return schedule.ExcludedHoldings;
+        OperationsOriginGuard.RequireHumanOperator(request.ActionOrigin, "confirm the value of a holding valued elsewhere");
+        var holdings = schedule.ExcludedHoldings.ToArray();
+        foreach (var confirmation in request.HoldingConfirmations)
+        {
+            var accountId = NormalizeOptional(confirmation.FinancialAccountId);
+            var matches = Enumerable.Range(0, holdings.Length)
+                .Where(index => holdings[index].SecurityId == confirmation.SecurityId
+                    && string.Equals(NormalizeOptional(holdings[index].FinancialAccountId), accountId, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (matches.Length == 0)
+                throw new ArgumentException($"Security '{confirmation.SecurityId:D}' in account '{accountId ?? "none"}' is not a holding that the latest valuation run left out.");
+            var symbol = holdings[matches[0]].Symbol;
+            var valuationDate = schedule.LastScheduledForUtc is { } scheduledFor ? DateOnly.FromDateTime(scheduledFor.UtcDateTime) : (DateOnly?)null;
+            if (confirmation.ValuationDate != valuationDate)
+                throw new ArgumentException($"The value of {symbol} is for {confirmation.ValuationDate:yyyy-MM-dd}, but the latest valuation run is for {valuationDate:yyyy-MM-dd}.");
+            var currency = NormalizeOptional(confirmation.Currency)?.ToUpperInvariant();
+            if (!Iso4217Currencies.IsRecognized(currency))
+                throw new ArgumentException($"The value of {symbol} needs a recognized currency code.");
+            if (matches.Any(index => string.Equals(holdings[index].AuthorizedBy, actor, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"{symbol} was excluded by '{actor}'; another person must confirm its value.");
+
+            var stamped = confirmation with
+            {
+                FinancialAccountId = accountId,
+                Currency = currency!,
+                EvidenceReference = RequireText(confirmation.EvidenceReference, nameof(confirmation.EvidenceReference)),
+                ConfirmedBy = actor,
+                ConfirmedAtUtc = nowUtc
+            };
+            foreach (var index in matches)
+                holdings[index] = holdings[index] with { Confirmation = stamped };
+        }
+
+        return holdings;
+    }
+
+    /// <summary>Writes the audit event and returns the schedule with the confirmations; the caller saves it.</summary>
+    private async Task<DailyValuationScheduleWorkItem> RetainConfirmationsAsync(
+        DailyValuationScheduleWorkItem schedule, IReadOnlyList<DailyValuationExcludedHoldingDto> excludedHoldings,
+        DailyValuationBatchLifecycleRequestDto request, string actor, CancellationToken ct)
+    {
+        if (request.HoldingConfirmations.Count == 0)
+            return schedule;
+        var added = excludedHoldings.Where(holding => holding.Confirmation is not null && !schedule.ExcludedHoldings.Contains(holding)).ToArray();
+        if (_auditStore is not null)
+        {
+            await _auditStore.AppendAsync(new AccountingActionAuditEventDto(
+                Guid.NewGuid(), DateTimeOffset.UtcNow, actor, "daily-valuation.confirm-excluded-holdings", schedule.FundProfileId, schedule.LedgerBookId,
+                schedule.BatchCorrelationId, Hash(schedule.ExcludedHoldings), Hash(excludedHoldings), [],
+                added.Select(static holding => holding.Confirmation!.EvidenceReference).Distinct(StringComparer.Ordinal).ToArray(),
+                schedule.CompanyId, TenantId: schedule.TenantId), ct).ConfigureAwait(false);
+        }
+
+        return schedule with
+        {
+            ExcludedHoldings = excludedHoldings,
+            LastSummary = schedule.LastSummary?.Replace(
+                DailyValuationExcludedHoldingDto.DescribePartialCoverage(schedule.ExcludedHoldings),
+                DailyValuationExcludedHoldingDto.DescribePartialCoverage(excludedHoldings), StringComparison.Ordinal),
+            EvidenceLinks = [.. schedule.EvidenceLinks, .. added.Select(holding => new OperationsEvidenceLinkDto(
+                FormattableString.Invariant($"daily-valuation-confirmed:{schedule.ScheduleId}:{holding.SecurityId:D}:{holding.FinancialAccountId}:{holding.Confirmation!.ConfirmedAtUtc:O}"),
+                FormattableString.Invariant($"{holding.Symbol} is worth {holding.Confirmation.Currency} {holding.Confirmation.MarketValue} on {holding.Confirmation.ValuationDate:yyyy-MM-dd}, confirmed by {actor}"),
+                holding.Confirmation.EvidenceReference, "daily-valuation-approval", holding.Confirmation.ConfirmedAtUtc))]
+        };
+
+        static string Hash(IReadOnlyList<DailyValuationExcludedHoldingDto> holdings)
+            => Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(holdings));
     }
 
     private async Task<ManualJournalEntryDraftDto> AdvanceToPostedAsync(

@@ -90,7 +90,7 @@ reason. Use this bond position valuation instead, and exclude the bond on the da
 that the other holdings are marked. In the schedule's `exclusions`, give the security, a rationale and an
 evidence reference such as the retained valuation; the server records who added it. Each run then names the
 bond as valued elsewhere, and the close keeps the daily-valuation step under review until its value is
-confirmed.
+[confirmed for that run](../start/common-workflows.md#confirm-a-holding-valued-elsewhere).
 
 The first compatible carrying adapter is narrower than market valuation. It requires:
 

@@ -775,8 +775,8 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
     }
 
     /// <summary>
-    /// A batch with excluded holdings never makes this lane ready on its own: posted marks say nothing
-    /// about the holdings valued elsewhere, so the lane stays under review and names them.
+    /// Posted marks say nothing about the holdings valued elsewhere, so the lane stays under review until
+    /// each has a confirmed value for the run. The summary names them even then.
     /// </summary>
     private static PrivateCapitalCloseCockpitLaneDto BuildDailyValuationLane(
         DailyValuationScheduleStatusDto schedule,
@@ -786,13 +786,17 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
         if (schedule.ExcludedHoldings.Count == 0)
             return lane;
         var partial = DailyValuationExcludedHoldingDto.DescribePartialCoverage(schedule.ExcludedHoldings);
+        if (!lane.Summary.Contains(partial, StringComparison.Ordinal))
+            lane = lane with { Summary = $"{lane.Summary} {partial}" };
+        var unconfirmed = schedule.ExcludedHoldings.Count(static holding => holding.Confirmation is null);
+        if (unconfirmed == 0)
+            return lane;
         return lane with
         {
             Status = lane.IsReady ? EvidenceStatusDto.ReviewRequired : lane.Status,
             IsReady = false,
-            Summary = lane.Summary.Contains(partial, StringComparison.Ordinal) ? lane.Summary : $"{lane.Summary} {partial}",
             RequiredActions = [.. lane.IsReady ? [] : lane.RequiredActions,
-                $"Confirm the period-end value of the {schedule.ExcludedHoldings.Count} holding(s) valued elsewhere before close"]
+                $"Confirm the value of the {unconfirmed} holding(s) valued elsewhere with the daily valuation batch approval (holdingConfirmations)"]
         };
     }
 
