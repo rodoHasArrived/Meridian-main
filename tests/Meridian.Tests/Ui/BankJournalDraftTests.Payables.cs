@@ -51,6 +51,9 @@ public sealed partial class BankJournalDraftTests
     [InlineData("later", "No posted fee or expense accrual")]
     [InlineData("redemption", "No posted fee or expense accrual")]
     [InlineData("no account", "one account for each payable")]
+    [InlineData("other entity", "another legal entity")]
+    [InlineData("other entity's book", "another legal entity")]
+    [InlineData("paid by hand earlier", "may already record this payment")]
     public async Task Payment_ThatNoOpenAccrualExplains_StaysBlockedWithTheReason(string problem, string reason)
     {
         var s = await StartPaymentAsync();
@@ -69,6 +72,25 @@ public sealed partial class BankJournalDraftTests
             case "redemption":
                 Accrue(s, 100m, account: LedgerAccounts.RedemptionPayableFor("investor"));
                 break;
+            case "other entity":
+                s.H.Entities[s.H.Bank.AccountId] = Guid.NewGuid();
+                Accrue(s, 100m, entity: Guid.NewGuid());
+                break;
+            case "other entity's book":
+                s.H.Entities[s.H.Bank.AccountId] = Guid.NewGuid();
+                s.H.Chart = s.H.Chart with
+                {
+                    LedgerBooks = [s.H.Chart.LedgerBooks[0] with
+                    { FundStructureNodeId = Guid.NewGuid(), FundStructureNodeKind = Meridian.Contracts.FundStructure.FundStructureNodeKindDto.Entity }]
+                };
+                Accrue(s, 100m);
+                break;
+            case "paid by hand earlier":
+                // Two equal invoices. A check written for one of them clears eleven days later.
+                Accrue(s, 40m);
+                Accrue(s, 40m, daysBefore: 30);
+                PayByHand(s, 40m, daysBefore: 11);
+                break;
             case "no account":
                 Accrue(s, 100m, account: LedgerAccounts.ManagementFeePayableFor("fund"));
                 break;
@@ -78,6 +100,68 @@ public sealed partial class BankJournalDraftTests
 
         review.Proposal.Should().BeNull();
         review.BlockedReason.Should().Contain(reason);
+    }
+
+    [Fact]
+    public async Task Payment_WithHandEntriesThatAreDifferentCash_IsStillOffered()
+    {
+        var s = await StartPaymentAsync();
+        var entity = Guid.NewGuid();
+        s.H.Entities[s.H.Bank.AccountId] = entity;
+        Accrue(s, 40m, daysBefore: 60);
+        Accrue(s, 40m, daysBefore: 50);
+        var open = Accrue(s, 40m, daysBefore: 20, entity: entity);
+        Accrue(s, 40m, account: LedgerAccounts.ManagementFeePayableFor("fund"));
+        PayByHand(s, 40m, daysBefore: 31);
+        PayByHand(s, 40m, daysBefore: 3, transactionId: "another-bank-line");
+
+        var option = (await DepositProposalAsync(s)).Settlements!.Should().ContainSingle("the fee has no chart account, which does not hold up the rest").Subject;
+        option.Id.Should().Contain(open.ToString("D"));
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, await PaymentRequestAsync(s, option.Id), "preparer")).Draft;
+        draft.EntityId.Should().Be(entity.ToString("D"));
+        draft.ValidationIssues.Should().BeEmpty();
+
+        PayByHand(s, 40m, daysBefore: -2);
+        var validated = await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId));
+        validated.ValidationIssues.Should().Contain(issue => issue.Message.Contains("may already record this payment"));
+    }
+
+    [Fact]
+    public async Task PaymentDraft_WhenTheBankAccountMovesToAnotherEntity_CannotBeSubmitted()
+    {
+        var s = await StartPaymentAsync();
+        var entity = Guid.NewGuid();
+        s.H.Entities[s.H.Bank.AccountId] = entity;
+        Accrue(s, 100m, entity: entity);
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope,
+            await PaymentRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
+        s.H.Entities[s.H.Bank.AccountId] = Guid.NewGuid();
+
+        (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
+            .Should().Contain(issue => issue.Code == "manual-je.bank-payable-entity");
+    }
+
+    [Fact]
+    public async Task Payment_LinkedToTheWrongAccrual_IsLinkedAgainOnlyAfterThatJournalIsRejected()
+    {
+        var s = await StartPaymentAsync();
+        var (wrong, right) = (Accrue(s, 100m), Accrue(s, 70m, daysBefore: 20));
+        var options = (await DepositProposalAsync(s)).Settlements!;
+        var request = await PaymentRequestAsync(s, options[0].Id);
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, request, "preparer")).Draft;
+        draft.BankMovement!.Payable!.AccrualJournalEntryId.Should().Be(wrong);
+        request = request with { SettlementId = options[1].Id };
+        await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, request, "preparer"))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already links this case to another open item*");
+        await s.RejectAsync(draft);
+
+        var again = (await s.Adjustments.PrepareAsync(s.Scope, request with { ExpectedVersion = (await CaseAsync(s, "case")).Version }, "preparer")).Draft;
+
+        (again.JournalEntryId, again.Status).Should().Be((draft.JournalEntryId, ManualJournalEntryStatusDto.Draft));
+        again.BankMovement!.Payable!.AccrualJournalEntryId.Should().Be(right);
+        again.ValidationIssues.Should().BeEmpty();
+        await s.PostAsync(again);
+        PayableSettlements.FindOpen(s.Posted).Select(payable => payable.OpenAmount).Should().Equal(100m, 30m);
     }
 
     [Fact]
@@ -127,7 +211,7 @@ public sealed partial class BankJournalDraftTests
     }
 
     /// <summary>Posts an accrual, or with a negative amount a payment that names none.</summary>
-    private static Guid Accrue(Scenario s, decimal amount, int daysBefore = 40, LedgerAccount? account = null)
+    private static Guid Accrue(Scenario s, decimal amount, int daysBefore = 40, LedgerAccount? account = null, Guid? entity = null)
     {
         var id = Guid.NewGuid();
         var date = s.H.Booking.AddDays(-daysBefore);
@@ -135,9 +219,23 @@ public sealed partial class BankJournalDraftTests
         s.Posted.Add(new(new JournalEntry(id, at, "Audit fee April",
         [
             new LedgerEntry(Guid.NewGuid(), id, at, LedgerAccounts.FundOperatingExpenseFor("fund"), Math.Max(amount, 0m), Math.Max(-amount, 0m), "Audit fee April"),
-            new LedgerEntry(Guid.NewGuid(), id, at, account ?? LedgerAccounts.AccruedExpensesPayableFor("fund"), Math.Max(-amount, 0m), Math.Max(amount, 0m), "Audit fee April")
+            new LedgerEntry(Guid.NewGuid(), id, at, account ?? LedgerAccounts.AccruedExpensesPayableFor("fund"), Math.Max(-amount, 0m), Math.Max(amount, 0m), "Audit fee April",
+                entity is { } id2 ? new LedgerLineDimensionSet(EntityId: id2.ToString("D")) : null)
         ], new JournalEntryMetadata(EffectiveDate: date)), s.H.Item.LedgerBookId!.Value, Guid.NewGuid(), Guid.NewGuid(), null, 1, at));
         return id;
+    }
+
+    /// <summary>Posts a cash payment the way a person enters it: no accrual, no bank account and no fund on the payable.</summary>
+    private static void PayByHand(Scenario s, decimal amount, int daysBefore, string? transactionId = null)
+    {
+        var id = Guid.NewGuid();
+        var date = s.H.Booking.AddDays(-daysBefore);
+        var at = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        s.Posted.Add(new(new JournalEntry(id, at, "Check",
+        [
+            new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Accrued Expenses Payable", LedgerAccountType.Liability), amount, 0m, "Check"),
+            new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset), 0m, amount, "Check")
+        ], new JournalEntryMetadata(EffectiveDate: date, SettlementReference: transactionId)), s.H.Item.LedgerBookId!.Value, Guid.NewGuid(), Guid.NewGuid(), null, 1, at));
     }
 
     private static async Task<PrepareReconciliationBreakAdjustmentRequest> PaymentRequestAsync(Scenario s, string settlementId) =>

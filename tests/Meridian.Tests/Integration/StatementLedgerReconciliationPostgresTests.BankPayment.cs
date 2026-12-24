@@ -101,7 +101,13 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             error is Npgsql.PostgresException && ((Npgsql.PostgresException)error).SqlState == Npgsql.PostgresErrorCodes.SerializationFailure);
         await services.Journals.Awaiting(store => store.AppendAsync(Payment(100m), ct)).Should().ThrowAsync<LedgerValidationException>();
         (await OpenAsync()).Should().Be(50m);
-        await services.Journals.AppendAsync(Rewrite(db.Journal(-50m), null, payable), ct);
+        // Entered by hand, the payable carries no fund. It still pays the same accrual, and may be the same cash.
+        await services.Journals.AppendAsync(Rewrite(db.Journal(-30m), null, new LedgerAccount(payable.Name, LedgerAccountType.Liability)), ct);
+        (await OpenAsync()).Should().Be(20m);
+        await services.Journals.AppendAsync(Rewrite(db.Journal(-10m), null, new LedgerAccount(payable.Name, LedgerAccountType.Liability)), ct);
+        await services.Journals.Awaiting(store => store.AppendAsync(Payment(10m), ct)).Should().ThrowAsync<LedgerValidationException>()
+            .WithMessage("*may already record this payment*");
+        await services.Journals.AppendAsync(Rewrite(db.Journal(-10m), null, payable), ct);
         await services.Journals.Awaiting(store => store.AppendAsync(Payment(1m), ct)).Should().ThrowAsync<LedgerValidationException>();
 
         async Task<decimal> OpenAsync() => (await BankJournalReviewAdapter.ReadOpenPayablesAsync(services.Journals, db.Book.LedgerBookId, ct))

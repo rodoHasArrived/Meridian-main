@@ -51,18 +51,62 @@ public sealed class PayableSettlementsTests
         Open(expense, fee, Post(Fees, -20m, day: 2, accrual: expense)).Should().Equal((expense.Entry.JournalEntryId, 100m));
     }
 
+    [Fact]
+    public void Open_WithEntriesThatLeaveTheFundOffTheAccount_CountsThemAgainstTheSamePayable()
+    {
+        var shared = new LedgerAccount(Expenses.Name, LedgerAccountType.Liability);
+        var automated = Post(Expenses, 100m, day: 1);
+        // The payable that a person debits by hand has no ID, whichever way round the two were entered.
+        Open(automated, Post(shared, -100m, day: 3)).Should().BeEmpty();
+        var manual = Post(shared, 50m, day: 2);
+        Open(manual, Post(Expenses, -20m, day: 3)).Should().Equal((manual.Entry.JournalEntryId, 30m));
+        // An account's own accruals come first, then the oldest of the others.
+        Open(automated, manual, Post(shared, -60m, day: 3)).Should().Equal((automated.Entry.JournalEntryId, 90m));
+        var other = Post(LedgerAccounts.AccruedExpensesPayableFor("other"), 30m, day: 1);
+        Open(other, Post(Expenses, -30m, day: 3)).Should().Equal((other.Entry.JournalEntryId, 30m));
+    }
+
+    [Fact]
+    public void Open_AfterAnAccrualIsRebooked_KeepsItsIdentityAndUsesTheCorrectedDescription()
+    {
+        var accrual = Post(Expenses, 100m, day: 1);
+        var reversed = Post(Expenses, -100m, day: 2, source: accrual);
+        var rebooked = Post(Expenses, 90m, day: 2, source: accrual, description: "Corrected");
+
+        var open = PayableSettlements.FindOpen([accrual, reversed, rebooked]).Should().ContainSingle().Subject;
+
+        (open.JournalEntryId, open.OpenAmount, open.Description, open.AccruedOn)
+            .Should().Be((accrual.Entry.JournalEntryId, 90m, "Corrected", new DateOnly(2026, 5, 1)));
+    }
+
+    [Fact]
+    public void PossiblePayment_IsAStandingCashPaymentOfTheSameAmountNearTheBookingDate()
+    {
+        var paid = Post(Expenses, -40m, day: 2, other: LedgerAccountType.Asset);
+        Guid? Find(decimal amount, int day, params LedgerJournalEntryRecord[] posted) =>
+            PayableSettlements.FindPossiblePayment(posted, amount, new DateOnly(2026, 5, day), "bank-1")?.Entry.JournalEntryId;
+
+        Find(40m, 13, paid).Should().Be(paid.Entry.JournalEntryId);
+        Find(40m, 28, paid).Should().BeNull("last month's equal fee is another payment");
+        Find(41m, 13, paid).Should().BeNull();
+        Find(40m, 13, paid, Post(Expenses, 40m, day: 3, source: paid)).Should().BeNull("it was reversed");
+        Find(40m, 13, Post(Expenses, -40m, day: 2)).Should().BeNull("a write-off moves no cash");
+        var accrual = Post(Expenses, 40m, day: 1);
+        Find(40m, 13, accrual, Post(Expenses, -40m, day: 2, accrual: accrual, other: LedgerAccountType.Asset)).Should().BeNull("it names its accrual");
+    }
+
     private static (Guid, decimal)[] Open(params LedgerJournalEntryRecord[] posted) =>
         PayableSettlements.FindOpen(posted).Select(payable => (payable.JournalEntryId, payable.OpenAmount)).ToArray();
 
     private LedgerJournalEntryRecord Post(LedgerAccount account, decimal credit, int day, LedgerJournalEntryRecord? accrual = null,
-        LedgerJournalEntryRecord? source = null)
+        LedgerJournalEntryRecord? source = null, string description = "Entry", LedgerAccountType other = LedgerAccountType.Expense)
     {
         var (id, at) = (Guid.NewGuid(), new DateTimeOffset(2026, 5, day, 0, 0, 0, TimeSpan.Zero));
-        var other = new LedgerAccount("Other", LedgerAccountType.Expense);
-        var entry = new JournalEntry(id, at, "Entry",
+        var offset = new LedgerAccount("Other", other);
+        var entry = new JournalEntry(id, at, description,
         [
-            new(Guid.NewGuid(), id, at, other, Math.Max(credit, 0m), Math.Max(-credit, 0m), "Entry"),
-            new(Guid.NewGuid(), id, at, account, Math.Max(-credit, 0m), Math.Max(credit, 0m), "Entry")
+            new(Guid.NewGuid(), id, at, offset, Math.Max(credit, 0m), Math.Max(-credit, 0m), description),
+            new(Guid.NewGuid(), id, at, account, Math.Max(-credit, 0m), Math.Max(credit, 0m), description)
         ], new JournalEntryMetadata(Tags: accrual is null ? null
             : new Dictionary<string, string> { [PayableSettlements.AccrualTag] = accrual.Entry.JournalEntryId.ToString("D") }));
         return new(entry, Guid.NewGuid(), Guid.NewGuid(), null, null, ++_sequence, at, SourceJournalEntryId: source?.Entry.JournalEntryId);

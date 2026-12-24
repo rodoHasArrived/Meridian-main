@@ -461,7 +461,9 @@ The proposal lists each accrual when all of these are true:
   to **Accrued Expenses Payable**, **Management Fee Payable** or **Performance Fee
   Payable**. It can be in an earlier accounting period.
 - At least the payment amount is still unpaid.
-- The chart has one cash account and one account for each payable listed.
+- The accrual belongs to the same legal entity as the bank account. If neither
+  the accrual nor its ledger book names an entity, it is listed, so check it.
+- The chart has one cash account and one account for that payable.
 
 Compare the payee and reference on the statement with the accrual. Select it under
 **Accrued payable**, even if only one is listed, enter an **Adjustment rationale**
@@ -469,9 +471,24 @@ and select **Save linked draft**. A smaller payment leaves the rest open.
 
 The unpaid amount comes from posted journals: the accrual, its linked payments and
 any reversals. A payment journal that names no accrual, such as one entered by
-hand, reduces the oldest accrual on that account first. Posting checks the unpaid
+hand, reduces the oldest accrual on that account first. A hand entry often leaves
+the fund off the payable account. It then counts against any accrual with the
+same account name. Posting checks the unpaid
 amount again and refuses to pay more than is owed. If a draft can no longer be
 posted for that reason, reject it and review the case.
+
+If a posted cash payment of the same amount names no accrual and is dated within
+25 days of the bank booking date, the case is blocked because it may be the same
+cash, such as a check that cleared late. If it is the same payment, do not record
+it again. If the hand entry carries another bank transaction ID as its settlement
+reference, it is treated as a different payment. Otherwise record the second
+payment by hand. Only equal amounts are compared.
+
+If you linked the wrong accrual, submit the draft and have it rejected. The case
+then lists the open accruals again.
+
+If you reverse an accrual that was already paid, the overpayment reduces the
+other accruals on that account until you record its refund or correct the payment.
 
 Record a payment by hand if it covers several accruals, has no accrual, or pays a
 loan, tax, commission, distribution or redemption.

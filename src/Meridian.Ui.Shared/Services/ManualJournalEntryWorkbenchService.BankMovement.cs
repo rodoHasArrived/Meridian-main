@@ -54,13 +54,24 @@ public sealed partial class ManualJournalEntryWorkbenchService
         if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
             return;
-        var open = (await BankJournalReviewAdapter.ReadOpenPayablesAsync(_journalStore, bookId, ct, draft.JournalEntryId).ConfigureAwait(false))
-            .SingleOrDefault(row => row.JournalEntryId == payable.AccrualJournalEntryId && row.Account.Name == accountName &&
+        var posted = await BankJournalReviewAdapter.ReadPayableJournalsAsync(_journalStore, bookId, ct, draft.JournalEntryId).ConfigureAwait(false);
+        if (PayableSettlements.FindPossiblePayment(posted, -signed, movement.BookingDate, movement.ExternalTransactionId) is { } recorded)
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
+                BankJournalProposalPolicy.PossiblePaymentReason(recorded),
+                "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
+        var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        var open = PayableSettlements.FindOpen(posted).SingleOrDefault(row => row.JournalEntryId == payable.AccrualJournalEntryId && row.Account.Name == accountName &&
                 row.Account.FinancialAccountId == payable.FinancialAccountId);
         if (open is null || open.OpenAmount < -signed)
             issues.Add(Issue("manual-je.bank-payable-changed", AccountingConfigurationValidationSeverityDto.Critical,
                 $"Accrual {payable.AccrualJournalEntryId:D} has {open?.OpenAmount ?? 0m:0.##########} left to pay, which does not cover this payment.",
                 "bankMovement", "Review the accrual and its other payments, or reject this draft and review the case."));
+        else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.SharesEntity(open,
+                     BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
+                     (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
+            issues.Add(Issue("manual-je.bank-payable-entity", AccountingConfigurationValidationSeverityDto.Critical,
+                $"Accrual {payable.AccrualJournalEntryId:D} and the bank account that paid it could not be confirmed as the same legal entity.",
+                "bankMovement", "Check the legal entity of the bank account and the accrual, or reject this draft and record the payment by hand."));
     }
 
     // The cash can also reach the ledger outside this workbench, or as an ordinary journal, after the

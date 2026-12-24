@@ -310,8 +310,8 @@ public sealed partial class BankJournalDraftTests : IDisposable
             h.UseQueue(queue, journals);
             var drafts = new InMemoryManualJournalEntryDraftStore();
             var accounts = Substitute.For<IAccountQueryService>();
-            accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(new AccountSummaryDto(h.Bank.AccountId,
-                AccountTypeDto.Bank, null, null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
+            accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(_ => new AccountSummaryDto(h.Bank.AccountId,
+                AccountTypeDto.Bank, h.Entities.GetValueOrDefault(h.Bank.AccountId), null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
                 null, null, LedgerReference, null, null));
             var workbench = new ManualJournalEntryWorkbenchService(drafts, h.Configuration,
                 new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts,
