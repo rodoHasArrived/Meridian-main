@@ -646,6 +646,9 @@ public sealed class ProviderReadinessEndpointTests
         public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
             => Task.CompletedTask;
 
+        public Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default)
+            => Task.CompletedTask;
+
         public Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default)
             => throw new NotSupportedException();
 
