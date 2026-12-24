@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 
@@ -43,7 +44,12 @@ public sealed record ValuationMarkCorrectionFinding(
     string? CurrentEvidenceReference,
     string? CurrentSource,
     decimal? PriceDifference,
-    string Detail);
+    string Detail)
+{
+    /// <summary>The posted journal the mark was read from, for callers in this process. Not part of the wire contract.</summary>
+    [JsonIgnore]
+    public ManualJournalEntryDraftDto? PostedJournal { get; init; }
+}
 
 /// <summary>Result of re-checking posted valuation marks against their source.</summary>
 public sealed record ValuationMarkCorrectionReport(
@@ -210,5 +216,6 @@ public sealed class ValuationMarkCorrectionService
             quote?.EvidenceReference,
             quote?.Source,
             quote is null ? null : quote.Price - mark.Price,
-            detail);
+            detail)
+        { PostedJournal = draft };
 }

@@ -885,6 +885,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
         services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
             new FileSecurityMasterImpactPreviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "security-master", "impact-previews")));
+        services.TryAddSingleton<Meridian.Application.Accounting.IPostedPriceReviewStore>(sp =>
+            new Meridian.Application.Accounting.FilePostedPriceReviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "posted-price-reviews")));
         services.TryAddScoped<ISecurityMasterImpactPreviewService>(sp =>
             sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } securityStore
                 ? new SecurityMasterImpactPreviewService(sp.GetRequiredService<ISecurityMasterRevisionStore>(), securityStore,
