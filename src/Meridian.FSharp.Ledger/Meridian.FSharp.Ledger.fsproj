@@ -33,6 +33,7 @@
     <Compile Include="ReconciliationRules.fs" />
     <Compile Include="ReconciliationMatching.fs" />
     <Compile Include="SnapshotMatching.fs" />
+    <Compile Include="StatementMatching.fs" />
     <Compile Include="ReconciliationCaseWorkflow.fs" />
     <Compile Include="WorkflowTransitions.fs" />
     <Compile Include="LedgerReadModels.fs" />
