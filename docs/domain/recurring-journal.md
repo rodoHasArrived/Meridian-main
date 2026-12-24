@@ -174,6 +174,26 @@ ledger postings has no production caller and is not marked
 waiting for: the corporate-action ledger bridge, the short-lot tuple reversal, and the
 whole-coupon ledger-postings builder.
 
+### Performance fee marks
+
+The schedule's `highWaterMark` and `highWaterMarkDate` apply until a posted journal crystallizes a
+fee. No mark is stored: each occurrence reads it from the posted ledger.
+
+- A crystallization is a posted journal whose recurring provenance names a `performance-fee-accrual`
+  schedule of the fund with `crystallize` 1. A journal posted outside the runner counts when it carries
+  the tag `performanceFee.crystallized` with the fund profile ID.
+- It sets the mark only when the performance fee expense booked since the previous mark is above zero
+  at the close of its effective date. A year-end journal that only takes earlier accruals back
+  crystallized no fee, so the mark stays where it was. For example, with a 10,000,000 mark and
+  200,000 accrued by November, a year end at 9,000,000 reverses the 200,000 and keeps the 10,000,000
+  mark. Recovering to 10,000,000 then earns no fee.
+- The new mark is ledger net assets at the close of that date, after the fee.
+- A reversed crystallization sets no mark. A reversal is recognised by `reversal.of` or
+  `reversalOfJournalEntryId`, or by `sourceJournalEntryId` (which a workbench correction carries) when
+  its lines cancel the source on every account. Reversing the reversal brings the mark back.
+- A correction never sets a mark itself, including a rebook. The original's date stays the mark date.
+- Subscriptions and redemptions after a mark do not scale the mark or the hurdle.
+
 ## Declared CertificateOfDeposit accrual profile
 
 Class admission selects a registered, tested recurring profile instead of a class-wide boolean.

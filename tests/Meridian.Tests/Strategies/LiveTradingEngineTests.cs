@@ -1337,7 +1337,8 @@ public sealed partial class LiveTradingEngineTests
         ExecutionAuditTrailService? auditTrail = null,
         Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null,
         StrategyArtifactRegistry? artifacts = null,
-        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null)
+        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
+        Func<PaperFillPricing?>? paperFillPricing = null)
     {
         // The engine reads only the gateway's name and mode; a host hands it this read-only view
         // over the paper IExecutionGateway.
@@ -1360,7 +1361,8 @@ public sealed partial class LiveTradingEngineTests
             auditTrail: auditTrail,
             artifacts: artifacts,
             lifecycleManager: lifecycleManager,
-            ledgerJournals: ledgerJournals);
+            ledgerJournals: ledgerJournals,
+            paperFillPricing: paperFillPricing);
     }
 
     private static string BuildRunOrderPrefix(string runId) => $"mlt-{runId}-";
