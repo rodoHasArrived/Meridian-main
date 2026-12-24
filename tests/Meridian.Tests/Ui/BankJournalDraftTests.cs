@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -131,6 +132,73 @@ public sealed class BankJournalDraftTests : IDisposable
         await s.Awaiting(x => x.PostAsync(revived)).Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData("same id", true)]
+    [InlineData("same cash", true)]
+    [InlineData("no account", false)]
+    [InlineData("other amount", null)]
+    [InlineData("other day", null)]
+    [InlineData("other bank line", null)]
+    [InlineData("other account", null)]
+    public async Task CashPostedElsewhereAfterTheSave_IsRefusedOrShownAtEveryLaterStep(string kind, bool? refused)
+    {
+        var s = await StartAsync();
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, await s.RequestAsync("Expenses:Bank fees"), "preparer")).Draft;
+        var submitted = await s.SubmitAsync(draft, "preparer");
+        await s.AppendCashAsync(kind);
+
+        var codes = (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId)))
+            .ValidationIssues.Select(issue => issue.Code).ToArray();
+        codes.Contains("manual-je.bank-movement-duplicate").Should().Be(refused == true);
+        codes.Contains("manual-je.bank-movement-possible-duplicate").Should().Be(refused == false);
+
+        if (refused == true)
+            await s.Awaiting(x => x.ApproveAsync(submitted)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*critical validation*");
+        else
+            (await s.ApproveAsync(submitted)).Status.Should().Be(ManualJournalEntryStatusDto.Approved);
+    }
+
+    [Theory]
+    [InlineData(ManualJournalEntryStatusDto.Draft)]
+    [InlineData(ManualJournalEntryStatusDto.NeedsFix)]
+    [InlineData(ManualJournalEntryStatusDto.Approved)]
+    public async Task DraftOvertakenByAPosting_CanBeRejectedWhereItStandsAndFreesItsCase(ManualJournalEntryStatusDto from)
+    {
+        var s = await StartAsync();
+        var prepared = await s.Adjustments.PrepareAsync(s.Scope, await s.RequestAsync("Expenses:Bank fees"), "preparer");
+        var draft = prepared.Draft;
+        if (from != ManualJournalEntryStatusDto.Approved)
+            await s.Awaiting(x => x.RejectAsStandsAsync(draft)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*requires status 'Submitted'*");
+        if (from == ManualJournalEntryStatusDto.Approved)
+            draft = await s.ApproveAsync(await s.SubmitAsync(draft, "preparer"));
+        await s.AppendCashAsync("same id");
+        if (from == ManualJournalEntryStatusDto.NeedsFix)
+            draft = await s.SaveAsync(draft);
+        draft.Status.Should().Be(from);
+        await s.Awaiting(x => x.PostAsync(draft)).Should().ThrowAsync<InvalidOperationException>();
+        (await s.Adjustments.GetResolutionBlockerAsync(prepared.Break)).Should().NotBeNull();
+
+        (await s.RejectAsStandsAsync(draft)).Status.Should().Be(ManualJournalEntryStatusDto.Rejected);
+
+        (await s.Adjustments.GetResolutionBlockerAsync(prepared.Break)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PostedEntryLaterReversed_NoLongerBlocksAndAPostedDraftIsNotDemoted()
+    {
+        var s = await StartAsync();
+        var first = await s.PostAsync((await s.Adjustments.PrepareAsync(s.Scope, await s.RequestAsync("Expenses:Bank fees"), "preparer")).Draft);
+        await s.PostAsync(await s.ReverseAsync(first), preparer: "reviewer", reviewer: "second-reviewer");
+        (await s.Queue.CreateIfMissingAsync(s.Scope, s.H.Item with { BreakId = "later-case" })).Should().BeTrue();
+
+        var second = await s.PostAsync((await s.Adjustments.PrepareAsync(s.Scope,
+            await s.RequestAsync("Expenses:Bank fees", "later-case"), "preparer")).Draft);
+
+        await s.AppendCashAsync("same id");
+        (await s.Workbench.ValidateDraftAsync(new(second, "preparer", LedgerBookId: second.LedgerBookId)))
+            .ValidationIssues.Should().NotContain(issue => issue.Code == "manual-je.bank-movement-duplicate");
+    }
+
     [Fact]
     public async Task Resave_KeepsTheRetainedMovementAllowsOffsetSplitsAndBlocksChangedBankTerms()
     {
@@ -200,19 +268,20 @@ public sealed class BankJournalDraftTests : IDisposable
 
     private sealed record Scenario(BankProposalHarness H, ReconciliationBreakQueueScope Scope, FileReconciliationBreakQueueRepository Queue,
         InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench,
-        ReconciliationBreakAdjustmentService Adjustments, ILedgerJournalStore Journals)
+        ReconciliationBreakAdjustmentService Adjustments, ILedgerJournalStore Journals, List<LedgerJournalEntryRecord> Posted)
     {
         public static async Task<Scenario> CreateAsync(BankProposalHarness h, string root)
         {
             var scope = new ReconciliationBreakQueueScope("tenant", "company");
             var queue = new FileReconciliationBreakQueueRepository(root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
             (await queue.CreateIfMissingAsync(scope, h.Item)).Should().BeTrue();
-            var journals = JournalStore(h);
+            var posted = new List<LedgerJournalEntryRecord>();
+            var journals = JournalStore(h, posted);
             var drafts = new InMemoryManualJournalEntryDraftStore();
             var workbench = new ManualJournalEntryWorkbenchService(drafts, h.Configuration,
                 new InMemoryAccountingActionAuditStore(), journalStore: journals);
             return new(h, scope, queue, drafts, workbench, new ReconciliationBreakAdjustmentService(queue, drafts,
-                workbench.SaveAutomatedDraftAsync, reviewBank: h.Service.ReviewProposalAsync), journals);
+                workbench.SaveAutomatedDraftAsync, reviewBank: h.Service.ReviewProposalAsync), journals, posted);
         }
 
         public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string offset, string breakId = "case")
@@ -237,7 +306,31 @@ public sealed class BankJournalDraftTests : IDisposable
         public async Task<ManualJournalEntryDraftDto> RejectAsync(ManualJournalEntryDraftDto draft) =>
             (await Workbench.ApplyLifecycleActionAsync(Action(await SubmitAsync(draft, "preparer"), JournalEntryLifecycleActionDto.Reject, "reviewer"))).JournalEntry;
 
-        private Task<ManualJournalEntryDraftDto> SubmitAsync(ManualJournalEntryDraftDto draft, string preparer) =>
+        public async Task<ManualJournalEntryDraftDto> RejectAsStandsAsync(ManualJournalEntryDraftDto draft) =>
+            (await Workbench.ApplyLifecycleActionAsync(Action(draft, JournalEntryLifecycleActionDto.Reject, "reviewer"))).JournalEntry;
+
+        public async Task<ManualJournalEntryDraftDto> ApproveAsync(ManualJournalEntryDraftDto submitted) =>
+            (await Workbench.ApplyLifecycleActionAsync(Action(submitted, JournalEntryLifecycleActionDto.Approve, "reviewer"))).JournalEntry;
+
+        /// <summary>Posts cash the way another path would, without a workbench draft.</summary>
+        public Task AppendCashAsync(string kind)
+        {
+            var id = Guid.NewGuid();
+            var at = new DateTimeOffset(H.Booking.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var account = kind == "no account" ? null : (kind == "other account" ? Guid.NewGuid() : H.Bank.AccountId).ToString("D");
+            var amount = kind == "other amount" ? 21m : 20m;
+            var entry = new JournalEntry(id, at, "Posted elsewhere",
+            [
+                new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Bank fees", LedgerAccountType.Expense), amount, 0m, "Posted elsewhere"),
+                new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: account), 0m, amount, "Posted elsewhere")
+            ], new JournalEntryMetadata(EffectiveDate: kind == "other day" ? H.Booking.AddDays(-5) : H.Booking,
+                SettlementReference: kind == "same id" ? H.Match.SourceAllocations.Single().ExternalTransactionId : null,
+                Tags: kind == "other bank line" ? new Dictionary<string, string> { ["bankMovement.statementLineId"] = Guid.NewGuid().ToString("D") } : null));
+            Posted.Add(new(entry, H.Item.LedgerBookId!.Value, Guid.Parse(H.Item.AccountingPeriodId!), Guid.NewGuid(), null, 1, at));
+            return Task.CompletedTask;
+        }
+
+        public Task<ManualJournalEntryDraftDto> SubmitAsync(ManualJournalEntryDraftDto draft, string preparer) =>
             Workbench.SubmitApprovalAsync(new(draft.JournalEntryId, draft.FundProfileId, preparer, draft.Version,
                 Notes: "Bank movement for review.", LedgerBookId: draft.LedgerBookId, TenantId: "tenant", CompanyId: "company"));
 
@@ -255,12 +348,11 @@ public sealed class BankJournalDraftTests : IDisposable
                 EvidenceLinks: [$"/api/workstation/evidence/subjects/accounting-record/{(action == JournalEntryLifecycleActionDto.Post ? "posting" : "approval")}/tenant/tenant/company/company/ledger-book/{draft.LedgerBookId:D}/{draft.PeriodId}"],
                 LedgerBookId: draft.LedgerBookId, TenantId: "tenant", CompanyId: "company");
 
-        private static ILedgerJournalStore JournalStore(BankProposalHarness h)
+        private static ILedgerJournalStore JournalStore(BankProposalHarness h, List<LedgerJournalEntryRecord> records)
         {
             var bookId = h.Item.LedgerBookId!.Value;
             var periodId = Guid.Parse(h.Item.AccountingPeriodId!);
             var at = DateTimeOffset.UnixEpoch;
-            var records = new List<LedgerJournalEntryRecord>();
             var store = (ILedgerJournalStore)Substitute.For([typeof(ILedgerJournalStore), typeof(ILedgerPostingIdentityCollisionLookup)], []);
             store.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId, "fund", Guid.NewGuid(),
                 FundStructureNodeKindDto.Fund, "Main", "USD", at, at, AccountingPolicyId: "policy", AccountingPolicyVersion: "v1"));

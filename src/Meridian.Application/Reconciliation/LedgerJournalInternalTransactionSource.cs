@@ -246,6 +246,18 @@ public sealed class LedgerJournalInternalTransactionSource(
         return Project(records ?? [], query, aliases, periodStart);
     }
 
+    /// <summary>
+    /// Projects journals the caller already read, under the same attribution and exclusion rules a
+    /// comparison uses. Unlike <see cref="GetTransactionsAsync"/>, a failed read stays the caller's to handle.
+    /// </summary>
+    public static IReadOnlyList<InternalLedgerTransaction> ProjectPosted(
+        IReadOnlyList<LedgerJournalEntryRecord> records, InternalLedgerTransactionQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(query);
+        return Project(records, query, new HashSet<string>(query.AccountAliases, StringComparer.OrdinalIgnoreCase), query.PeriodStart);
+    }
+
     private static IReadOnlyList<InternalLedgerTransaction> Project(
         IReadOnlyList<LedgerJournalEntryRecord> records,
         InternalLedgerTransactionQuery query,

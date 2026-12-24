@@ -100,7 +100,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             journalStore: services.Journals);
         var adjustments = new ReconciliationBreakAdjustmentService(services.Queue, drafts, workbench.SaveAutomatedDraftAsync,
             reviewBank: reviews.ReviewProposalAsync);
-        await adjustments.PrepareAsync(AccessScope, await RequestAsync(item), "preparer", ct: ct);
+        var first = (await adjustments.PrepareAsync(AccessScope, await RequestAsync(item), "preparer", ct: ct)).Draft;
 
         // An unrelated posting changes the ledger evidence, so the next resume compares again.
         (await target.PostAsync(db.Journal(75m, "unrelated"), ct)).WasAppended.Should().BeTrue();
@@ -115,6 +115,14 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         await adjustments.Awaiting(a => a.PrepareAsync(AccessScope, request, "preparer", ct: ct))
             .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already records bank transaction fee-1*");
         (await drafts.ListAsync(db.Scope.FundProfileId, ct: ct)).Should().ContainSingle();
+
+        // The fee now reaches the ledger another way, so the saved draft must not book it twice.
+        (await target.PostAsync(db.Journal(-12.34m), ct)).WasAppended.Should().BeTrue();
+        (await workbench.ValidateDraftAsync(new(first, "preparer", LedgerBookId: first.LedgerBookId), ct))
+            .ValidationIssues.Should().Contain(issue => issue.Code == "manual-je.bank-movement-duplicate");
+        await workbench.Awaiting(w => w.SubmitApprovalAsync(new(first.JournalEntryId, first.FundProfileId, "preparer", first.Version,
+            Notes: "Bank fee for review.", LedgerBookId: first.LedgerBookId, TenantId: TenantId, CompanyId: CompanyId), ct))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*critical validation*");
 
         async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(ReconciliationBreakQueueItem @case)
         {

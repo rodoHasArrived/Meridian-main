@@ -814,7 +814,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 ct,
                 item => item with { ApprovedAtUtc = now, ApprovedBy = RequireText(request.Actor, nameof(request.Actor)) }).ConfigureAwait(false),
             JournalEntryLifecycleActionDto.Reject => await ApplyStatusTransitionAsync(
-                RequireStatus(validated, ManualJournalEntryStatusDto.Submitted, request.Action),
+                RequireRejectable(validated),
                 RequireApprovalLifecycleEvidence(RequireLifecycleDecisionNotes(request), validated),
                 ManualJournalEntryStatusDto.Rejected,
                 "manual-je.reject",

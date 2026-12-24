@@ -341,8 +341,19 @@ same draft.
 A resumed report opens a new case for a movement that is still missing. The save
 is refused while a journal from the earlier case is awaiting posting or already
 posted for the same bank transaction. Complete that journal, or submit and
-reject it, before drafting from the new case. The same check runs again on
-submission, approval and posting.
+reject it, before drafting from the new case.
+
+Submission, approval and posting repeat that check and also read the posted
+ledger. They are refused when a posted journal already uses the bank
+transaction ID, or moves the same amount on that bank account on the booking or
+value date. Reversed journals do not count. An unposted draft with this problem
+can be rejected without submitting it: select **Validate**, then **Reject**. Its
+case can then be resolved. If the posted journal is the wrong one, reverse it
+instead and submit the draft again.
+
+A posted journal with the same cash amount and date that names no bank account
+gives a warning, not a refusal. Check that it is a different movement before
+approving.
 
 The draft carries the bank transaction ID, booking date, value date and bank
 account. You can add dimensions, or split or re-code the offset side. Changing
