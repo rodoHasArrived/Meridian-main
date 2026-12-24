@@ -46,11 +46,17 @@ rounded all three to 2 decimals. Forecasts saved then are not rewritten; see
 `Bai2StatementConnector` also used a private table until then. It lacked only BYR, so BYR statement
 amounts were divided by 100. Statements imported earlier keep the amounts saved with them.
 
-One copy of the table remains: `currencyMinorUnits` in the dashboard's `exact-financial-value.ts`. It
-does not list BYR, so it formats BYR with 2 decimals.
+`currencyMinorUnits` in the dashboard's `exact-financial-value.ts` is the one remaining copy of the
+table, because the browser cannot call the C# rule. `exact-financial-value.test.ts` reads the C#
+source and fails if any currency code has a different precision in the dashboard.
 
-`ArrangementAmortizedCostPreview.CurrencyUnit` takes its precision from the shared table but has no
-4-decimal case, so its closing tolerance for CLF and UYW is 0.01 instead of 0.0001.
+The dashboard's `format.ts` does not use that table. It takes decimals from the browser's `Intl`
+data, which can differ from ISO 4217. For example, Node 22 reports 0 decimals for IQD, not 3.
+
+`ArrangementAmortizedCostPreview` refuses a schedule when the last period would have to absorb more
+than one minor unit for each period, plus one. It takes that unit from the shared rule. Until December
+2026 it used 0.01 for CLF and UYW instead of 0.0001, so it could show a schedule in those currencies
+that it would refuse in any other.
 
 ## Percentage-of-par quotation
 
