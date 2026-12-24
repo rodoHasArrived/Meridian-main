@@ -818,22 +818,23 @@ curves and PIK are exactly what a preview of the solved definition shows.
 Both arrangements must advance the same principal on the same start date in the same currency and
 from the same perspective; the discount rate and its unit are required. A rate or spread is
 searched between 0% and 100% by bisection and reported to sixteen decimal places of a fraction, in
-the alternative's own rate unit; an upfront fee is the start-date gap rounded to the cent. The solved
-definition is recalculated and its residual is reported against a bound of a cent per cash date; a
-residual above the bound is a blocking `BreakEvenResidualAboveTolerance` error, so the result is not
-solved and its terms cannot be added to the comparison. The request's `term` is required; an omitted
-term is refused with 400 rather than defaulting. The response writes decimals as exact strings so the
+the alternative's own rate unit; an upfront fee is the start-date gap rounded to the currency's minor
+unit (whole yen, for example). The solved definition is recalculated and its residual is reported
+against a bound of one minor unit per cash date; a residual above the bound is a blocking
+`BreakEvenResidualAboveTolerance` error, so the result is not solved and its terms cannot
+be added to the comparison. The request's `term` is required; an omitted term is refused with 400 rather than defaulting. The response writes decimals as exact strings so the
 solved definition round-trips through the browser unchanged.
-A dearer alternative has no nonnegative fee, an alternative dearer even at 0% or unable to reach
-the baseline at 100% (for example under a binding cap) has no break-even in range, and a fixed
+A dearer alternative has no nonnegative fee, unless it is dearer by less than half a minor unit; then
+the solved fee is zero and the gap is shown as the residual. An alternative
+dearer even at 0% or unable to reach the baseline at 100% (for example under a binding cap) has no break-even in range, and a fixed
 alternative with dated rate revisions is refused because the rate to solve is ambiguous.
 
 Worked examples, discounting at 6% over whole years: a 6% two-year bullet with a 1% upfront fee
 discounts to 101,000, so a fee-free alternative breaks even at
 6% + 1,000 / (100,000 × (1/1.06 + 1/1.06²)) = 6.5454369%; a 5.5% alternative needs an upfront fee of
-100,000 × 0.5% × (1/1.06 + 1/1.06²) = 916.70 against a fee-free 6%. The result is analytical: it is
-not a price, an offer, a recommendation or fair value, and the browser only adds the solved terms
-to the comparison when the analyst chooses to.
+100,000 × 0.5% × (1/1.06 + 1/1.06²) = 916.70 against a fee-free 6%, or 917 if the loan
+is in yen. The result is analytical: it is not a price, an offer, a recommendation or
+fair value, and the browser only adds the solved terms to the comparison when the analyst chooses to.
 
 ## Not supported
 
