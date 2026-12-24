@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Ledger;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Services.Services.Accounting;
 
@@ -63,7 +64,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
         var currency = row.Confirmation.PartyOne.TransactionCurrency;
         var key = $"settle|{row.ConfirmationId:D}|{row.Version}|{amount.ToString(CultureInfo.InvariantCulture)}|{date:yyyy-MM-dd}|{SettlementPartyOneOffset.Trim()}|{SettlementPartyTwoOffset.Trim()}";
         var request = new ProposeIntercompanySettlementRequest(Identity(key), row.ConfirmationId, row.Version, row.BalanceDigest, amount, currency, date,
-            Optional(SettlementPartyOneOffset), Optional(SettlementPartyTwoOffset), Optional(SettlementReason));
+            NormalizeOptional(SettlementPartyOneOffset), NormalizeOptional(SettlementPartyTwoOffset), NormalizeOptional(SettlementReason));
         var proposed = Require(await _client.ProposeSettlementAsync(request, token));
         RetireIdentity();
         SettlementAmount = "";
@@ -104,7 +105,6 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
             .Concat(result.Skipped));
     }
 
-    private static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private bool TrySettlementAmount(out decimal amount)
         => decimal.TryParse(SettlementAmount.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount);
