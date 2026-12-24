@@ -57,6 +57,8 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         usd.Alternative.ClosingLiquidity.Should().Be(192m);
         var effects = usd.Effects.ToDictionary(e => e.Measure);
         effects[AlmAlternativeMeasure.FundingShortfall].Should().Be(new AlmAlternativeEffectDto(AlmAlternativeMeasure.FundingShortfall, AlmEffectDirection.Worsened, 152m));
+        // Headroom moves from the 50 left after the first payment to 152 short.
+        effects[AlmAlternativeMeasure.FundingHeadroom].Should().Be(new AlmAlternativeEffectDto(AlmAlternativeMeasure.FundingHeadroom, AlmEffectDirection.Worsened, -202m));
         effects[AlmAlternativeMeasure.ParallelRateExposure].Direction.Should().Be(AlmEffectDirection.Improved);
         effects[AlmAlternativeMeasure.SurplusIncludingCash].Direction.Should().Be(AlmEffectDirection.Unchanged, "both trades are at the value of the bonds");
 
@@ -69,6 +71,27 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         // The retained base and accepted holdings are only read.
         JsonSerializer.Serialize(baseRun).Should().Be(original);
         f.Holdings.ReceivedCalls().Should().OnlyContain(call => call.GetMethodInfo().Name == nameof(IAccountBondHoldingsSource.GetHoldingsAsync));
+    }
+
+    [Fact]
+    public async Task PurchaseThatStaysFunded_StillReportsTheHeadroomItUses()
+    {
+        var f = new Fixture { AdditionalDiscounts = [new(FlatAnnualEffectiveRate: 0.03m, Currency: "EUR", AssumptionLabel: "Synthetic EUR rate")] };
+        f.Hold((f.Short, 1_000m, 100m));
+        var baseRun = await f.AnalyzeAsync(500m, ("near", Y1, 500m), ("far", Y4, 1_000m));
+        baseRun.Result.AdditionalLiabilityDiscounts!.Single().Currency.Should().Be("EUR");
+
+        // A run retained before headroom existed has no such block, but its retained measures still reproduce.
+        var earlier = baseRun with { Result = baseRun.Result with { FundingResilience = null } };
+        var usd = (await f.EvaluateAsync(earlier, new AlmPortfolioAlternativeDto("Buy a little", [new(f.Long, 40m, 100m)])))
+            .Alternatives.Single().Currencies.Single();
+
+        // Base: 500 + 50 - 500 = 50 after the first payment. Alternative: 460 + 50 + 1.60 - 500 = 11.60. Neither is short.
+        var effects = usd.Effects.ToDictionary(e => e.Measure);
+        effects[AlmAlternativeMeasure.FundingShortfall].Direction.Should().Be(AlmEffectDirection.Unchanged);
+        usd.Base.FundingHeadroom.Should().Be(50m);
+        usd.Alternative.FundingHeadroom.Should().Be(11.60m);
+        effects[AlmAlternativeMeasure.FundingHeadroom].Should().Be(new AlmAlternativeEffectDto(AlmAlternativeMeasure.FundingHeadroom, AlmEffectDirection.Worsened, -38.40m));
     }
 
     [Fact]
@@ -127,7 +150,7 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         usd.Alternative.ClosingLiquidity.Should().Be(-40m, "2 × 50 + 1,010 - 1,150");
         usd.Alternative.LargestShortfall.Should().Be(40m);
         usd.Effects.Single(e => e.Measure == AlmAlternativeMeasure.FundingShortfall).Direction.Should().Be(AlmEffectDirection.Worsened);
-        usd.Effects.Where(e => e.Measure != AlmAlternativeMeasure.FundingShortfall).Should().OnlyContain(e => e.Direction == AlmEffectDirection.Unavailable);
+        usd.Effects.Where(e => e.Measure is not (AlmAlternativeMeasure.FundingShortfall or AlmAlternativeMeasure.FundingHeadroom)).Should().OnlyContain(e => e.Direction == AlmEffectDirection.Unavailable);
         row.Ladders.Single().Buckets.Sum(b => b.AssetForecastReceipts).Should().Be(1_010m, "a contingent redemption is not a contractual receipt");
         row.Notes.Should().Contain(n => n.Contains("not confirmed", StringComparison.Ordinal));
     }
@@ -416,6 +439,8 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         /// <summary>A pinned discount curve applies to every bond of the run, so it blocks a bond in another currency.</summary>
         public bool PinCurve { get; set; } = true;
 
+        public IReadOnlyList<AlmLiabilityDiscountDto>? AdditionalDiscounts { get; init; }
+
         public void RemoveCurve() => _curves.GetVersionByIdAsync(_curveId, _versionId, Arg.Any<CancellationToken>()).Returns((SecurityCurveVersionDto?)null);
 
         public void Hold(params (Guid Security, decimal Face, decimal Price)[] rows)
@@ -450,7 +475,7 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
                 new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic obligations", "v1", "synthetic fixture", [],
                     liabilities.Select(l => new AlmLiabilityCashFlowDto(l.Id, l.Date, "USD", l.Amount, AlmLiabilityBasis.Contractual, "Scheduled payment")).ToArray()),
                 [new("USD", cash, "synthetic settled statement")], new AlmLiabilityDiscountDto(_curveId, _versionId), Y4, AlmBucketFrequency.Annual)
-            { RunId = "base-run", KeyRateTenorsYears = [1, 2, 4] };
+            { RunId = "base-run", KeyRateTenorsYears = [1, 2, 4], AdditionalLiabilityDiscounts = AdditionalDiscounts };
             var analysis = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(Holdings, _bonds, _reference), _bonds, _curves);
             return new(request, await analysis.AnalyzeAsync(Scope, request));
         }

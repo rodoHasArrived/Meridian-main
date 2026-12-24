@@ -147,6 +147,14 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 
     /// <summary>Asset spread widening carried by the assets' spread scenario; null skips it.</summary>
     public decimal? AssetSpreadWideningBps { get; init; }
+
+    /// <summary>Resolved bases for further liability currencies; no currency appears twice.</summary>
+    public IReadOnlyList<AlmResolvedDiscount> AdditionalDiscounts { get; init; } = [];
+
+    /// <summary>The basis for one liability currency; null when none was resolved.</summary>
+    public AlmResolvedDiscount? DiscountFor(string currency)
+        => (Discount is { } primary ? [primary, .. AdditionalDiscounts] : AdditionalDiscounts)
+            .FirstOrDefault(d => string.Equals(d.Basis.Currency, currency, StringComparison.Ordinal));
 }
 
 /// <summary>
@@ -254,7 +262,7 @@ public static class AssetLiabilityEngine
         {
             "Economic values are modeled present values; they are not book values, recognized accounting liabilities, statutory surplus or regulatory capital.",
             "Surplus, funding ratio, scenarios and duration measures count bond holdings only. Settled opening cash is added at face value, without rate sensitivity, only in the measures labelled as including cash.",
-            "Liability valuation uses only the selected discount basis; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
+            "Liability valuation uses only the basis selected for the payment currency; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
             "First-order surplus change is a DV01 approximation; scenario rows are full revaluations of both sides.",
             "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed. The funding ladder and its checks exclude reinvestment income.",
             "Reserve checks use end-of-day liquidity. Same-day receipts and payments are netted; intraday settlement order is unknown. Opening settled cash precedes start-date liability payments and includes any settled start-date asset receipts.",
@@ -271,6 +279,7 @@ public static class AssetLiabilityEngine
             limitations.Add("Reinvestment paths are hypothetical: positive balances grow at the declared annual-effective rate (ACT/365) and deficits are neither funded nor charged. The rate is an assumption, not an available yield.");
         if (inputs.FundingStresses.Count > 0)
             limitations.Add("Funding stresses re-run only the contractual ladder; they do not reprice assets or liabilities, apply reinvestment, assume recoveries on defaulted holdings, or convert between currencies. They are hypothetical and are not forecasts.");
+        limitations.Add("Funding headroom and tolerances describe the declared contractual ladder within the horizon. Each tolerance changes one input alone, so they cannot be used together; they are not probabilities, and they exclude payments after the horizon.");
         if (inputs.Profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected))
             limitations.Add($"Projected liability flows depend on the supplied assumptions of '{inputs.Profile.Source}' version {inputs.Profile.Version}; they are not confirmed obligations.");
 
@@ -282,7 +291,9 @@ public static class AssetLiabilityEngine
             HoldingsPopulationIncomplete = inputs.HoldingsPopulationIncomplete,
             FundingStresses = inputs.FundingStresses.Count == 0
                 ? null
-                : inputs.FundingStresses.Select(stress => FundingStress(inputs, stress, currencies, ladders)).ToArray()
+                : inputs.FundingStresses.Select(stress => FundingStress(inputs, stress, currencies, ladders)).ToArray(),
+            AdditionalLiabilityDiscounts = inputs.AdditionalDiscounts.Count == 0 ? null : inputs.AdditionalDiscounts.Select(d => d.Basis).ToArray(),
+            FundingResilience = AssetLiabilityFundingResilience.Build(inputs, ladders)
         };
     }
 
@@ -450,13 +461,16 @@ public static class AssetLiabilityEngine
         {
             string? issue = null;
             decimal? factor = null;
-            if (inputs.Discount is null)
-                issue = "No liability discount basis was selected; economic value is unavailable.";
-            else if (!string.Equals(inputs.Discount.Basis.Currency, flow.Currency, StringComparison.Ordinal))
-                issue = $"The selected discount basis is in {inputs.Discount.Basis.Currency}; no {flow.Currency} discount basis was selected.";
+            var discount = inputs.DiscountFor(flow.Currency);
+            if (discount is null)
+                issue = inputs.AdditionalDiscounts.Count > 0
+                    ? $"No {flow.Currency} liability discount basis is available; economic value is unavailable."
+                    : inputs.Discount is null
+                        ? "No liability discount basis was selected; economic value is unavailable."
+                        : $"The selected discount basis is in {inputs.Discount.Basis.Currency}; no {flow.Currency} discount basis was selected.";
             else if (flow.PaymentDate <= start)
                 factor = 1m;
-            else if (inputs.Discount.Factor(flow.PaymentDate) is not { } baseFactor || baseFactor <= 0m)
+            else if (discount.Factor(flow.PaymentDate) is not { } baseFactor || baseFactor <= 0m)
                 issue = "The payment date lies beyond the selected discount basis coverage.";
             else
             {
@@ -897,11 +911,15 @@ public static class AssetLiabilityRunHistory
             left.TryGetValue(currency, out var l);
             right.TryGetValue(currency, out var r);
             return new AlmCurrencyDeltaDto(currency, l?.Surplus, r?.Surplus, r?.Surplus - l?.Surplus, l?.FundingRatio, r?.FundingRatio,
-                l?.NetDv01, r?.NetDv01, l?.LargestShortfall, r?.LargestShortfall);
+                l?.NetDv01, r?.NetDv01, l?.LargestShortfall, r?.LargestShortfall)
+            { FundingHeadroomBase = l?.FundingHeadroom, FundingHeadroomCompare = r?.FundingHeadroom };
         }).ToArray();
         var holdingsChanged = baseline.HoldingsBatchId != compare.HoldingsBatchId || baseline.HoldingsContentHash != compare.HoldingsContentHash;
         var profileChanged = baseline.LiabilityProfileContentSha256 != compare.LiabilityProfileContentSha256;
-        var discountChanged = baseline.LiabilityDiscount != compare.LiabilityDiscount;
+        // Which basis was named first does not matter: each values only its own currency.
+        static IEnumerable<AlmDiscountBasisDto?> Bases(AssetLiabilityAnalysisResult run)
+            => (run.AdditionalLiabilityDiscounts ?? []).Prepend(run.LiabilityDiscount).OrderBy(b => b?.Currency, StringComparer.Ordinal);
+        var discountChanged = !Bases(baseline).SequenceEqual(Bases(compare));
         var dateChanged = baseline.AnalysisStart != compare.AnalysisStart || baseline.Context.AsOf != compare.Context.AsOf;
         var notes = new List<string>();
         if (baseline.MethodologyVersion != compare.MethodologyVersion)
@@ -919,6 +937,7 @@ public static class AssetLiabilityRunHistory
         => result.EconomicPositions.Select(p =>
         {
             var ladder = result.Ladders.FirstOrDefault(l => l.Currency == p.Currency);
-            return new AlmCurrencyHeadlineDto(p.Currency, p.Surplus, p.FundingRatio, p.NetDv01, ladder?.FirstShortfallBucketEnd, ladder?.LargestShortfall);
+            return new AlmCurrencyHeadlineDto(p.Currency, p.Surplus, p.FundingRatio, p.NetDv01, ladder?.FirstShortfallBucketEnd, ladder?.LargestShortfall)
+            { FundingHeadroom = result.FundingResilience?.FirstOrDefault(f => f.Currency == p.Currency)?.Headroom };
         }).ToArray();
 }

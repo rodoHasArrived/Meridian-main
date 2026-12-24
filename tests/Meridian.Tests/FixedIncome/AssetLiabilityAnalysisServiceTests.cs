@@ -405,6 +405,56 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*exactly one*");
     }
 
+    [Fact]
+    public async Task LiabilitiesInTwoCurrencies_AreValuedAndAttributedOnTheirOwnRetainedBases()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("two-currencies", "Synthetic", "v1", "synthetic", [],
+        [
+            new("usd", new DateOnly(2028, 1, 1), "USD", 900m, AlmLiabilityBasis.Contractual, "Scheduled payment"),
+            new("eur", new DateOnly(2027, 1, 1), "EUR", 103m, AlmLiabilityBasis.Contractual, "Scheduled payment")
+        ]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 50m, "statement"), new("EUR", 110m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2028, 1, 1), AlmBucketFrequency.Annual)
+        { AdditionalLiabilityDiscounts = [new(FlatAnnualEffectiveRate: 0.03m, Currency: "EUR", AssumptionLabel: "Synthetic EUR rate")] };
+        var first = await service.AnalyzeAsync(f.Scope, request);
+        var second = await service.AnalyzeAsync(f.Scope, request with
+        { Liabilities = profile with { Version = "v2", Flows = [profile.Flows[0], profile.Flows[1] with { Amount = 206m }] } });
+
+        first.EconomicPositions.Single(p => p.Currency == "EUR").LiabilityValue.Should().Be(100m);
+        first.EconomicPositions.Single(p => p.Currency == "USD").LiabilityValue.Should().Be(810m, "900 at the retained 0.90 factor");
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", first.RunId, new AssetLiabilityAnalysisSnapshotDto(request, first));
+        var reopened = (await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", first.RunId))!;
+        reopened.Result.Should().BeEquivalentTo(first);
+
+        var comparison = await service.CompareAsync(reopened.Result, second);
+
+        comparison.DiscountBasisChanged.Should().BeFalse();
+        comparison.SurplusAttribution.Should().OnlyContain(a => a.IsAvailable);
+        comparison.SurplusAttribution!.Single(a => a.Currency == "EUR").Effects
+            .Single(e => e.Effect == AlmSurplusEffect.LiabilityRevision).Amount.Should().Be(-100m, "another 103 in one year at 3%");
+    }
+
+    [Fact]
+    public async Task ConflictingAdditionalDiscountBases_AreRejected()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var dollars = new AlmLiabilityDiscountDto(FlatAnnualEffectiveRate: 0.03m, Currency: "USD", AssumptionLabel: "flat");
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2027, 6, 30))
+        { AdditionalLiabilityDiscounts = [dollars] };
+
+        var duplicate = () => service.AnalyzeAsync(f.Scope, request);
+        await duplicate.Should().ThrowAsync<ArgumentException>().WithMessage("*More than one*USD*");
+        var withoutFirst = () => service.AnalyzeAsync(f.Scope, request with { LiabilityDiscount = null });
+        await withoutFirst.Should().ThrowAsync<ArgumentException>().WithMessage("*first liability discount basis*");
+    }
+
     private sealed record Fixture(AccountCashForecastScopeDto Scope, BondCalculationContext Context, IAccountBondHoldingsSource Holdings,
         IBondWorkflowService Bonds, IBondReferenceService Reference, ISecurityCurveStore Curves, Guid CurveId, Guid VersionId,
         string CurveHash, string HoldingsHash, Guid LiabilityCurveId, Guid LiabilityVersionId)

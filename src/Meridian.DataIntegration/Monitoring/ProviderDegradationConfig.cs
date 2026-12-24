@@ -28,7 +28,7 @@ public sealed record ProviderDegradationConfig
     /// <summary>Reconnects per hour at which reconnect degradation is fully maxed out.</summary>
     public double MaxReconnectsPerHour { get; init; } = 10;
 
-    /// <summary>Number of missed heartbeats for full connection degradation score.</summary>
+    /// <summary>Number of missed heartbeats for full connection degradation score. At 0, one miss is enough.</summary>
     public int MaxMissedHeartbeatsForFullDegradation { get; init; } = 5;
 
     /// <summary>Weight for connection health component.</summary>

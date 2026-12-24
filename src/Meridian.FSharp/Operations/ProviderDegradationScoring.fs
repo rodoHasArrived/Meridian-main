@@ -67,6 +67,8 @@ type ProviderDegradationScoring private () =
                 let evidence = connection.Value
                 let score =
                     if not evidence.IsConnected then 1.0
+                    // The limit can be zero, so this must not divide.
+                    elif evidence.MissedHeartbeats = 0 then 0.0
                     else Math.Min(1.0, float evidence.MissedHeartbeats / float policy.MaxMissedHeartbeats)
                 let rate =
                     if evidence.ReconnectCount > 0L && evidence.UptimeHours > 0.0 then
