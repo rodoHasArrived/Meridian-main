@@ -69,6 +69,13 @@ public sealed record StrategyBuilderBacktestEvidence(
 {
     /// <summary>Exact supported Security Master fields evaluated by the primary strategy. Null for pre-capture records.</summary>
     public IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    /// <summary>
+    /// The engine's warnings and cautions about the run that could flatter its result; null when
+    /// there were none or the record predates them.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
 }
 
 /// <summary>Direct numeric projections supported for retained expression lineage.</summary>
