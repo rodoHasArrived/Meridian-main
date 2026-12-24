@@ -129,6 +129,8 @@ public static partial class WorkstationEndpoints
                 var routingConnection = SelectRepresentativeRoutingConnection(routingConnectionsForProvider);
                 var trustSnapshot = SelectRepresentativeTrustSnapshot(trustSnapshotsForProvider, routingConnection?.ConnectionId);
                 var bindings = ResolveRoutingBindings(bindingLookup, routingConnectionsForProvider);
+                var setupNotStarted = CrossScreenCountDefinitions.IsProviderSetupNotStarted(connection,
+                    hasMetrics: metrics is not null, hasRoutingConnection: routingConnection is not null, hasTrustSnapshot: trustSnapshot is not null);
                 var rationale = metrics is not null
                     ? BuildProviderTrustRationale(metrics)
                     : BuildProviderTrustRationaleFromConnection(connection, routingConnection, trustSnapshot);
@@ -189,7 +191,10 @@ public static partial class WorkstationEndpoints
                         bindings,
                         metrics,
                         rationale,
-                        readinessUnavailable: readinessRows is null));
+                        readinessUnavailable: readinessRows is null))
+                {
+                    SetupNotStarted = setupNotStarted
+                };
             })
             .OrderBy(static provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();

@@ -9,6 +9,13 @@
       "healthy": 2,
       "total": 5
     },
+    {
+      "name": "providers nobody has set up are not counted",
+      "statuses": ["Healthy", "Blocked", "Warning"],
+      "setupNotStarted": [false, true, true],
+      "healthy": 1,
+      "total": 1
+    },
     { "name": "status matching ignores case and surrounding space", "statuses": [" healthy ", "HEALTHY", "Unknown"], "healthy": 2, "total": 3 }
   ],
   "providerStatus": [
