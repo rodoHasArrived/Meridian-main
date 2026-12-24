@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -377,7 +378,7 @@ public static class FinancialArrangementBuilder
                 var amortizing = dates.Count - interestOnly;
                 // What is repaid is what was advanced: the principal, or the total drawn of a commitment.
                 var advanced = FinancialArrangementDelayedDraw.TotalAdvanced(d);
-                var regular = decimal.Round(advanced / amortizing, 2, MidpointRounding.AwayFromZero);
+                var regular = decimal.Round(advanced / amortizing, CurrencyMinorUnits.GetPrecision(d.Currency), MidpointRounding.AwayFromZero);
                 var schedule = dates.Skip(interestOnly)
                     .Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == amortizing - 1 ? advanced - regular * (amortizing - 1) : regular))
                     .ToArray();
