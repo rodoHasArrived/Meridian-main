@@ -75,6 +75,16 @@ Alerts are kept in memory (the latest 1,000) and the list starts empty after a r
 sent by email, chat or pager; use Alertmanager for that. The provider registry's own warnings, such as
 a provider being disabled, now arrive in the same list.
 
+## Scheduled Work
+
+Settings → Diagnostics → **Scheduled work** lists backfills, reports, statement collection, archive
+maintenance, recurring journals, daily valuations, bond studies, discovery screens and the daily
+broker-to-ledger comparison, with the last success, last result and next run. You see only the
+schedules you could open on their own pages. A source that cannot be read is named, because an empty
+list would look like nothing is scheduled. The rule for calling a run missed is listed under the table.
+The list is read-only (`GET /api/diagnostics/automation`). **Backup and recovery** on the same page
+shows the [last recorded backup and restore drill](failover-and-recovery.md) (`GET /api/diagnostics/recovery`).
+
 ## Recovery Objectives
 
 These apply to the supported local-workstation topology defined in

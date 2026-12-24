@@ -75,6 +75,12 @@ preflight above) writes no receipt. Every mode also needs a commit identity: wit
 `-SourceCommit`, `GITHUB_SHA` or a git checkout, the run fails (see
 [Recovery Drill And Objectives](#recovery-drill-and-objectives)).
 
+To show the last backup and restore drill under **Settings > Diagnostics**, add
+`-PublishReceiptSummary`. After the run it writes a short copy of the receipt, without paths or error
+text, to `<DataRoot>/_recovery-receipts`. The full receipt and the outcome of the run do not change.
+A drill's recovery objectives stay unproven there until you also save its evaluated receipt in that
+folder with the validator's `-OutputPath`. Without either, the card says "Never recorded".
+
 Restore and drill target checks (the last four rows below) run first, before any backup, archive
 verification, PostgreSQL call or file-system change; a refused run leaves only its failed receipt.
 The other checks run when their step starts, so a fresh drill can still publish a backup and apply
