@@ -5458,6 +5458,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.PendingExerciseNotices"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.RecordBondExerciseNoticeRequest"
     },
     {
@@ -50584,6 +50590,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ExerciseNoticeVerification",
+      "target": "contract:Meridian.Contracts.CashFlows.BondExerciseNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.PendingExerciseNotices",
       "target": "contract:Meridian.Contracts.CashFlows.BondExerciseNoticeDto"
     },
     {
@@ -96670,6 +96682,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.MakeWholeFormula",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.MakeWholeFormula"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.PendingExerciseNotices",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.PendingExerciseNotices"
     },
     {
       "classification": "request",

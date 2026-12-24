@@ -72,7 +72,12 @@ public sealed class StrategyBuilderBacktestService(
     }
 
     /// <summary>Runs <paramref name="request"/> and returns its result, or the reason it could not run.</summary>
-    public async Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default)
+    public Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default) =>
+        RunAsync(request, studyInputs: null, ct);
+
+    /// <summary>Runs one backtest of a study, sharing the study's stored bars.</summary>
+    internal async Task<StrategyBuilderBacktestResponse> RunAsync(
+        StrategyBuilderBacktestRequest request, StudyReplayInputs? studyInputs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Definition is null)
@@ -153,10 +158,13 @@ public sealed class StrategyBuilderBacktestService(
             WarmupFrom = request.WarmupFrom
         };
 
+        // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
+        if (request.Definition.Rules.Count > 0)
+            studyInputs ??= StudyReplayInputs.For(engineRequest);
         BacktestResult result;
         try
         {
-            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, ct: ct).ConfigureAwait(false);
+            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -248,7 +256,7 @@ public sealed class StrategyBuilderBacktestService(
             try
             {
                 var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
-                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, ct: ct).ConfigureAwait(false);
+                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(request.WorkingSetId)
                     && (string.IsNullOrWhiteSpace(result.ResearchWorkingSet?.DatasetIdentity)
                         || result.ResearchWorkingSet.DatasetIdentity != baseline.ResearchWorkingSet?.DatasetIdentity))
@@ -433,6 +441,13 @@ public sealed class StrategyBuilderBacktestService(
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
+    }
+
+    /// <summary>One reading of the stored bars for a study whose runs lie inside <paramref name="request"/>'s warm-up and window.</summary>
+    internal static StudyReplayInputs ShareStoredBars(StrategyBuilderBacktestRequest request, int warmupDays = 0)
+    {
+        var from = request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+        return new StudyReplayInputs(from.AddDays(-warmupDays), request.To);
     }
 
     /// <summary>
