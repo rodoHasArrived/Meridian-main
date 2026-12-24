@@ -6,6 +6,7 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Events;
 using Meridian.Execution.Services;
 using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
@@ -26,9 +27,14 @@ public sealed class ThreeWayReconciliationSourceReader(
     IFundProfileTenancyRegistry? tenancy = null,
     PaperTradingPortfolio? oms = null,
     ISecurityResolver? securities = null,
-    TimeProvider? timeProvider = null) : IThreeWayReconciliationSourceReader
+    TimeProvider? timeProvider = null,
+    IBrokerLotHoldingsSource? brokerLots = null) : IThreeWayReconciliationSourceReader
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    // Set for an account whose fills come from the broker. Its opening lots already include earlier activity.
+    private DateTimeOffset? BrokerLotsDeclaredAt(ThreeWayReconciliationScopeDto scope)
+        => brokerLots?.DeclaredAsOf(scope.LedgerBookId, scope.FinancialAccountId.ToString("D"));
 
     public async Task<ThreeWayReconciliationScopeDto> AuthorizeAsync(Guid accountId,
         ReconciliationBreakQueueScope accessScope, Guid ledgerBookId, Guid periodId, CancellationToken ct = default)
@@ -111,20 +117,28 @@ public sealed class ThreeWayReconciliationSourceReader(
                 || warning.Contains("no activity sync adapter", StringComparison.Ordinal));
             IReadOnlyList<ThreeWayFillDto> brokerFills = [];
             IReadOnlyList<ThreeWayCorporateActionDto>? brokerActions = null;
+            var declaredAt = BrokerLotsDeclaredAt(scope);
             if (period is not null)
             {
                 var history = await brokerage.GetFillHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
-                brokerFills = ThreeWayFillSources.FromBroker(history, provider.Orders, PeriodStartUtc(period),
+                brokerFills = ThreeWayFillSources.FromBroker(history, provider.Orders, FillsFromUtc(period, declaredAt),
                     observedAt.ToUniversalTime(), provider.RawSnapshotPath);
                 brokerActions = ThreeWayCorporateActionSources.FromBroker(
                     await brokerage.GetCorporateActionHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false),
-                    period.StartDate, DateOnly.FromDateTime(observedAt.UtcDateTime), scope.Currency, provider.RawSnapshotPath);
+                    declaredAt is { } declared && Meridian.Contracts.Domain.Models.UsEquityTradeDate.CalendarDate(declared).AddDays(1) is var firstAction && firstAction > period.StartDate
+                        ? firstAction : period.StartDate, DateOnly.FromDateTime(observedAt.UtcDateTime), scope.Currency, provider.RawSnapshotPath);
             }
+            // The projection holds only the latest sync's cash activity. Fees missing from the ledger can be
+            // older, so an account with a known opening reads every one since then.
+            var cashTransactions = declaredAt is { } openedAt
+                ? (await brokerage.GetCashTransactionHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false))
+                    .Where(activity => activity.PostedAt > openedAt && activity.PostedAt <= observedAt)
+                : provider.CashTransactions;
             await evidence.SaveSourceAsync(scope, new ThreeWaySourceSnapshotDto("broker", observedAt.ToUniversalTime(),
                 provider.RawSnapshotPath, provider.Balance.Cash, positions, options.BrokerCostBasisConvention, failures,
                     DataProvenanceExtensions.IsSimulatedOriginToken(scope.ProviderId) ? "simulated" : "real")
             {
-                CashActivities = provider.CashTransactions.Select(activity => new ThreeWayCashActivityDto(
+                CashActivities = cashTransactions.Select(activity => new ThreeWayCashActivityDto(
                     activity.TransactionId, activity.TransactionType, activity.Amount, activity.Currency,
                     activity.PostedAt.ToUniversalTime(), provider.RawSnapshotPath)).ToArray(),
                 Fills = brokerFills,
@@ -145,14 +159,22 @@ public sealed class ThreeWayReconciliationSourceReader(
         var result = new List<ThreeWaySourceSnapshotDto>();
         try
         {
-            result.Add(await ReadLedgerAsync(scope, cutoffUtc, PeriodStartUtc(period), ct).ConfigureAwait(false));
+            result.Add(await ReadLedgerAsync(scope, cutoffUtc, PeriodStartUtc(period), FillsFromUtc(period, BrokerLotsDeclaredAt(scope)), ct).ConfigureAwait(false));
         }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or LedgerValidationException or ArgumentException)
+        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or LedgerValidationException or ArgumentException or InvalidDataException or IOException)
         {
             result.Add(Unavailable("ledger", cutoffUtc, "The authoritative journal/lot cut is unavailable or incomplete."));
         }
         foreach (var source in new[] { "oms", "broker" })
         {
+            if (source == "oms" && BrokerLotsDeclaredAt(scope) is not null)
+            {
+                result.Add(new(source, cutoffUtc, "not-applicable", null, [], "Unknown", [])
+                {
+                    NotApplicableReason = "Orders for this account fill at the broker, so there is no separate trading book. The ledger is compared with the broker directly."
+                });
+                continue;
+            }
             try
             {
                 var snapshot = await evidence.ReadSourceAsync(scope, source, cutoffUtc, ct).ConfigureAwait(false);
@@ -169,8 +191,12 @@ public sealed class ThreeWayReconciliationSourceReader(
     private static DateTimeOffset PeriodStartUtc(LedgerAccountingPeriod period)
         => new(period.StartDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
 
+    // Fills up to the declaration are part of the opening lots, so neither side lists them.
+    private static DateTimeOffset FillsFromUtc(LedgerAccountingPeriod period, DateTimeOffset? declaredAt)
+        => declaredAt is { } declared && declared >= PeriodStartUtc(period) ? declared.ToUniversalTime().AddTicks(1) : PeriodStartUtc(period);
+
     private async Task<ThreeWaySourceSnapshotDto> ReadLedgerAsync(ThreeWayReconciliationScopeDto scope,
-        DateTimeOffset cutoff, DateTimeOffset periodStartUtc, CancellationToken ct)
+        DateTimeOffset cutoff, DateTimeOffset periodStartUtc, DateTimeOffset fillsFromUtc, CancellationToken ct)
     {
         var date = DateOnly.FromDateTime(cutoff.UtcDateTime);
         var query = new LedgerJournalEntryQuery(LedgerBookId: scope.LedgerBookId, EffectiveTo: date, OccurredTo: cutoff);
@@ -186,8 +212,12 @@ public sealed class ThreeWayReconciliationSourceReader(
             .Where(line => string.Equals(line.Account.FinancialAccountId ?? line.Dimensions?.AccountId
                 ?? journal.Entry.Metadata.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase))
             .Select(line => (Journal: journal, Line: line))).ToArray();
+        var usesBrokerLots = BrokerLotsDeclaredAt(scope) is not null;
         var failures = snapshot.OpenPositions.Blockers.Concat(snapshot.OpenPositions.CoverageBlockers
-            .Where(blocker => string.Equals(blocker.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase))
+            .Where(blocker => string.Equals(blocker.Account.FinancialAccountId, accountId, StringComparison.OrdinalIgnoreCase)
+                // The lot table is empty for these accounts by design. The retained broker lots are
+                // checked against the same carrying balance below instead.
+                && !(usesBrokerLots && blocker.Account.Name == LedgerAccounts.SecuritiesAccountName))
             .Select(blocker => blocker.Reason)).ToList();
         if (selected.Length == 0)
             failures.Add("No posted opening state or account activity establishes this account's ledger coverage.");
@@ -195,7 +225,8 @@ public sealed class ThreeWayReconciliationSourceReader(
         if (cashLines.Length == 0)
             failures.Add("No authoritative opening cash account is present.");
         foreach (var row in selected)
-            if (row.Line.Currency is not { TransactionCurrency: "USD", FunctionalCurrency: "USD", FxRateToFunctional: 1m })
+            if (row.Line.Currency is not { TransactionCurrency: "USD", FunctionalCurrency: "USD", FxRateToFunctional: 1m }
+                && !(usesBrokerLots && row.Line.Currency is null && IsBrokerFillJournal(row.Journal.Entry)))
                 failures.Add("An account journal line lacks explicit supported currency evidence.");
         var inventoryRows = selected.Where(row => !IsCash(row.Line.Account)).Select(row =>
             (row.Journal, row.Line, Role: LedgerInventoryAccountRoleClassifier.Classify(row.Line,
@@ -216,7 +247,10 @@ public sealed class ThreeWayReconciliationSourceReader(
             positions.Add(new(canonical.SecurityId, lot.Account.Symbol ?? string.Empty, canonical.OpenQuantity,
                 canonical.OpenFunctionalCostBasis));
         }
-        foreach (var row in carrying)
+        if (usesBrokerLots)
+            positions.AddRange(await ReadBrokerLotsAsync(accountId, cutoff, carrying.Select(row => (row.Journal.Entry, row.Line)).ToArray(),
+                ownedLots.Length, failures, ct).ConfigureAwait(false));
+        foreach (var row in usesBrokerLots ? [] : carrying)
         {
             var security = row.Line.Dimensions?.InstrumentId ?? row.Journal.Entry.Metadata.SecurityId;
             var position = row.Line.Dimensions?.PositionId;
@@ -225,7 +259,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             if (security is null || security == Guid.Empty || position is null || position == Guid.Empty)
                 failures.Add("An instrument carrying journal lacks canonical security/book-position identity.");
         }
-        foreach (var group in carrying.GroupBy(row => row.Line.Account))
+        foreach (var group in usesBrokerLots ? [] : carrying.GroupBy(row => row.Line.Account))
         {
             // Canonical lot basis must explain the historical cost-carrying balance. Merely
             // having instrument dimensions is not proof that legacy journal-only holdings are
@@ -242,7 +276,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             group.First().Symbol, group.Sum(position => position.Quantity), group.Sum(position => position.CostBasis))).ToArray();
         var proof = string.Join("\n", identity.Select(row => $"{row.JournalEntryId:D}:{row.GlobalSequence}")) +
             JsonSerializer.Serialize(grouped, ThreeWayReconciliationJsonContext.Default.ThreeWayPositionDtoArray);
-        var ledgerFills = ThreeWayFillSources.FromLedger(journals, accountId, periodStartUtc, cutoff,
+        var ledgerFills = ThreeWayFillSources.FromLedger(journals, accountId, fillsFromUtc, cutoff,
             "urn:sha256:" + Sha256Digest.ComputeUtf8(proof));
         return new("ledger", cutoff, "urn:sha256:" + Sha256Digest.ComputeUtf8(proof),
             cashLines.Length == 0 ? null : cashLines.Sum(row => row.Line.Debit - row.Line.Credit),
@@ -266,6 +300,48 @@ public sealed class ThreeWayReconciliationSourceReader(
                 .All(entry => ExternalIdentity(entry) is not null)
         };
     }
+
+    /// <summary>
+    /// The holdings the retained broker lots state, accepted only when the ledger carries the same cost
+    /// for each security. That proves the opening balance was journaled and every resolved fill posted.
+    /// </summary>
+    private async Task<IReadOnlyList<ThreeWayPositionDto>> ReadBrokerLotsAsync(string accountId, DateTimeOffset cutoff,
+        IReadOnlyList<(JournalEntry Entry, LedgerEntry Line)> carrying, int canonicalLots, List<string> failures, CancellationToken ct)
+    {
+        if (canonicalLots > 0)
+            failures.Add("The account has both canonical and broker lots, so its holdings have two authorities.");
+        var held = await brokerLots!.ReadHoldingsAsync(accountId, cutoff, ct).ConfigureAwait(false);
+        failures.AddRange(held.Failures);
+        var carried = new Dictionary<Guid, (string Symbol, decimal Cost)>();
+        foreach (var (entry, line) in carrying)
+        {
+            // A journal prepared by hand can name only the ticker.
+            var security = line.Account.SecurityId ?? line.Dimensions?.InstrumentId ?? entry.Metadata.SecurityId
+                ?? (string.IsNullOrWhiteSpace(line.Account.Symbol) ? null : await ResolveAsync(line.Account.Symbol, entry.Timestamp, ct).ConfigureAwait(false));
+            if (security is not { } id || id == Guid.Empty)
+            {
+                failures.Add("An instrument carrying journal does not identify its security.");
+                continue;
+            }
+            // Marks change carrying value, not cost.
+            var cost = entry.Metadata.ActivityType == "fair-value-mark" ? 0m : line.Debit - line.Credit;
+            var known = carried.GetValueOrDefault(id);
+            carried[id] = (line.Account.Symbol ?? known.Symbol ?? string.Empty, known.Cost + cost);
+        }
+        foreach (var id in carried.Keys.Union(held.Holdings.Select(holding => holding.SecurityId)))
+        {
+            var cost = held.Holdings.Where(holding => holding.SecurityId == id).Sum(holding => holding.CostBasis);
+            if (Math.Abs(carried.GetValueOrDefault(id).Cost - cost) > 0.01m)
+                failures.Add($"Ledger carrying cost for {(carried.TryGetValue(id, out var line) ? line.Symbol : id.ToString("D"))} does not equal its retained broker lots. Journal the declared opening balance, or wait for resolved fills to post.");
+        }
+        return held.Holdings.Select(holding => new ThreeWayPositionDto(holding.SecurityId,
+            carried.GetValueOrDefault(holding.SecurityId).Symbol ?? string.Empty, holding.Quantity, holding.CostBasis)).ToArray();
+    }
+
+    // Broker lots exist only for USD securities, so these journals are USD even though they carry no currency detail.
+    private static bool IsBrokerFillJournal(JournalEntry entry)
+        => entry.Metadata.ActivityType is "trade-fill" or "trade-commission"
+            && entry.Metadata.Tags is { } tags && tags.ContainsKey("tradeFill.accountingEvidenceVersion");
 
     internal static string? ExternalIdentity(JournalEntry entry)
     {

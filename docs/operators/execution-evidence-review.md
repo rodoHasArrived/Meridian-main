@@ -217,7 +217,8 @@ To clear any other hold in this list that concerns lots, tickers or merged secur
 
 The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
 regulatory and other fees are missing from the ledger. Trades placed outside Meridian and transfers are
-not seen either. Compare the account with the broker's statement regularly and book the differences.
+not seen either. Schedule the [ledger and broker comparison](./reconciliation-operations.md#accounts-that-trade-at-a-broker)
+to find these differences each day; it can draft the missing fees for review.
 
 ### 5. Use the kill switch and review cancel-all incidents
 

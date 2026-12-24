@@ -77,6 +77,11 @@ public sealed class BrokerFillLedgerPostingHostTests
                 return;
             }
 
+            // Reconciliation reads the same lots, for the ledger book they post to.
+            var holdings = app.Services.GetRequiredService<IBrokerLotHoldingsSource>();
+            holdings.Should().BeSameAs(source);
+            holdings.DeclaredAsOf(Guid.Parse("33333333-3333-3333-3333-333333333333"), Account).Should().NotBeNull();
+
             // Without the merge records a merged duplicate would hold every fill in the account.
             typeof(BrokerFillLotBook).GetField("_redirects", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(source).Should().NotBeNull();

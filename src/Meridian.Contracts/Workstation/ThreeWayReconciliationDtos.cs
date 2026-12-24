@@ -55,6 +55,13 @@ public sealed record ThreeWaySourceSnapshotDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ThreeWayCorporateActionDto>? CorporateActions { get; init; }
+
+    /// <summary>
+    /// Why this source does not exist for the account, so it is left out of the comparison instead of
+    /// blocking it. Null for a source that is expected, including one that could not be read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotApplicableReason { get; init; }
 }
 
 public sealed record ThreeWayReconciliationCheckDto(

@@ -525,13 +525,16 @@ public sealed class UiServer : IAsyncDisposable
                     // fills take their cost basis from a lot book Meridian keeps itself.
                     var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
                         Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
-                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => new BrokerFillLotBook(
+                    builder.Services.AddSingleton(sp => new BrokerFillLotBook(
                         brokerLotDirectory,
                         brokerLots,
                         sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                             ?? new Meridian.Platform.Scheduling.TradingCalendar(),
-                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>()));
+                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
+                    { LedgerBookId = tradeFillPostingOptions.LedgerBookId });
+                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
+                    builder.Services.AddSingleton<IBrokerLotHoldingsSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
                 }
                 else if (tradeFillPostingOptions.Enabled)
                 {

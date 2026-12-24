@@ -639,6 +639,67 @@ public sealed class BrokerFillLotBookTests
         => new() { Symbol = symbol, Quantity = quantity, CostBasis = cost, AcquiredAt = Start.AddYears(-1) };
 
     // What the order processor publishes for a live fill: evidence version one, no evidence.
+    [Fact]
+    public async Task Holdings_AreReadAsOfATimeAndSurviveARestart()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 900m)));
+        await host.PostAsync(Fill(OrderSide.Buy, 5m, 100m, 1), Fill(OrderSide.Sell, 8m, 110m, 2), Fill(OrderSide.Sell, 7m, 110m, 3));
+
+        await using var book = host.OpenBook();
+
+        (await book.ReadHoldingsAsync(Account, Start)).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 10m, 900m));
+        (await book.ReadHoldingsAsync(Account, Start.AddHours(1))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 15m, 1_400m));
+        (await book.ReadHoldingsAsync(Account, Start.AddHours(2))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 7m, 680m));
+        var closed = await book.ReadHoldingsAsync(Account, Start.AddHours(3));
+        closed.Holdings.Should().BeEmpty();
+        closed.Failures.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Holdings_ApplyASplitOnlyOnceItIsEffective()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 900m)));
+        host.Actions.Add(Action(CorporateActionEventTypes.StockSplit, Start.AddDays(2), splitRatio: 2m));
+        await using var book = host.OpenBook();
+
+        (await book.ReadHoldingsAsync(Account, Start.AddDays(1))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 10m, 900m));
+        (await book.ReadHoldingsAsync(Account, Start.AddDays(3))).Holdings.Should().Equal(new BrokerLotHolding(host.SecurityId, 20m, 900m));
+    }
+
+    [Fact]
+    public async Task Holdings_ThatCannotBeStated_AreNamedInsteadOfReadAsZero()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 900m)));
+        await using (var book = host.OpenBook())
+        {
+            (await book.ReadHoldingsAsync(Account, DateTimeOffset.MinValue)).Failures.Should().ContainSingle();
+            (await book.ReadHoldingsAsync("other", Start)).Failures.Should().ContainSingle();
+        }
+
+        host.Actions.Add(Action(CorporateActionEventTypes.SpinOff, Start.AddDays(1)));
+        await using (var book = host.OpenBook())
+            (await book.ReadHoldingsAsync(Account, Start.AddDays(2))).Failures.Should().ContainSingle().Which.Should().Contain("cannot be stated");
+
+        host.Tickers.Clear();
+        await using (var book = host.OpenBook())
+        {
+            var unknown = await book.ReadHoldingsAsync(Account, Start);
+            unknown.Holdings.Should().BeEmpty();
+            unknown.Failures.Should().ContainSingle().Which.Should().Contain("AAPL");
+        }
+    }
+
+    [Fact]
+    public async Task Declaration_AppliesOnlyToItsOwnLedgerBook()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare());
+        await using var book = host.OpenBook();
+
+        book.DeclaredAsOf(host.LedgerBookId, Account).Should().Be(host.Options.Accounts.Single().AsOf);
+        book.DeclaredAsOf(Guid.NewGuid(), Account).Should().BeNull();
+        book.DeclaredAsOf(host.LedgerBookId, "other").Should().BeNull();
+    }
+
     private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m, string symbol = "AAPL")
         => new(Guid.NewGuid(), $"order-{hours}", symbol, side, quantity, price, commission, 0m, 0m, Start.AddHours(hours), Account)
         {
@@ -710,7 +771,10 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
             Payload: JsonSerializer.SerializeToElement(new { sourceSymbol = from, successorSymbol = to }));
 
     public BrokerFillLotBook OpenBook()
-        => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects);
+        => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects)
+        { LedgerBookId = _context.LedgerBookId };
+
+    public Guid LedgerBookId => _context.LedgerBookId;
 
     /// <summary>Simulates losing the acknowledgement while the ledger and lot book survive.</summary>
     public void ForgetHandoff() => _handoff = Guid.NewGuid().ToString("N");

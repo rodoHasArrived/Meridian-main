@@ -1050,6 +1050,37 @@ broker linkage. Request bodies cannot supply source balances or snapshots. Retri
 completed result using `GET /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`
 with both `ledgerBookId` and `accountingPeriodId` query parameters.
 
+### Accounts that trade at a broker
+
+An account declared under [Post broker fills](./execution-evidence-review.md#post-broker-fills) has no
+separate trading book, because its orders fill at the broker. For that account and ledger book the
+comparison is ledger against broker only, and the OMS source says why it was left out. Every other
+account still needs all three sources.
+
+| Compared | How |
+|---|---|
+| Cash | Posted cash against the broker's cash. |
+| Shares | The lots Meridian keeps for the account against the broker's positions. The ledger must carry the same cost as those lots, to USD 0.01; otherwise the run is `Blocked`. |
+| Cost | `NotCompared` unless `BrokerCostBasisConvention` declares the broker's cost comparable. Meridian relieves the oldest lots first; a broker's average cost usually differs after a partial sale. |
+| Fills and corporate actions | As below, but only those after the declaration's `AsOf`. Corporate actions start the next day. |
+
+To set up an Alpaca account:
+
+1. Turn on broker fill posting with `Store` set to `Postgres`, and declare the account's opening lots.
+   This comparison cannot read the file ledger.
+2. Post the opening cash and the cost of the opening securities to the ledger as of the same time,
+   through the journal workbench. Without them the run stays `Blocked`. Lines need USD currency detail.
+3. Link the fund account to the broker account and run one sync.
+4. Add the account under `Reconciliation:ThreeWay:Schedules`, and set `BrokerRefreshInterval` so the
+   schedule also syncs the broker.
+5. Set `CashAccountPath` and `FeeExpenseAccountPath` so that missing fees can be drafted.
+
+Only long USD equities without a margin debit are supported. A run is also `Blocked` while a fill has its
+lots but has not posted, or when a split, merger or ticker leaves a holding uncertain; the ledger source
+gives the reason.
+
+### Runs and tolerances
+
 Every run retains independent operands, their source times, evidence references, comparison results
 and a recovery receipt. Quantity tolerance is zero and cash and cost-basis tolerance are USD 0.01 by
 default; set `QuantityTolerance`, `CashTolerance` and `CostBasisTolerance` under
@@ -1161,11 +1192,12 @@ the daily comparison runs.
 
 ### Evidence-backed missing-fee draft
 
-The initial correction treatment supports one negative USD `FEE` activity with a stable broker
-transaction ID. Its independently retained amount must exactly explain the ledger-versus-broker
-cash difference, and all fee-like posted cash activity must have transaction identity coverage.
-Duplicate IDs, unknown coverage, multiple possible fees, unsupported currency or an unexplained
-residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
+The correction supports negative USD `FEE` activities with stable broker transaction IDs. Together, the
+retained fees that are not yet posted must exactly explain the ledger-versus-broker cash difference, and
+all fee-like posted cash activity must have transaction identity coverage. When there are several, the
+oldest is offered first. Post its draft and compare again for the next one. For an account that trades at
+a broker, fees from every retained sync since the declaration are considered, not only the latest.
+Duplicate IDs, unknown coverage, unsupported currency or an unexplained residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
 
 Configure `Reconciliation:ThreeWay:CashAccountPath` and `FeeExpenseAccountPath` with active chart
 paths in the selected tenant/company/book. Cash and expense mappings must have the correct types,
