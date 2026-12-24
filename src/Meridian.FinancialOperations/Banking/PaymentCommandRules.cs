@@ -51,7 +51,7 @@ internal static class PaymentCommandRules
             : request.ExternalBankAccountId.Trim();
         if (request.Direction is { } direction && !Enum.IsDefined(direction))
             throw new BankingException("Payment direction must be Debit or Credit.");
-        if (request.Direction is null != accountId is null)
+        if ((request.Direction is null) != (accountId is null))
         {
             throw new BankingException(
                 "Payment direction and external bank account must be supplied together, so the approval covers both.");

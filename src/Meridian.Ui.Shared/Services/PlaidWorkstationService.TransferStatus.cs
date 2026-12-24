@@ -1,6 +1,7 @@
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Plaid;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
 
