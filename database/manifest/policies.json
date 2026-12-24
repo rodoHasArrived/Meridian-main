@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 335,
-    "warning": 335
+    "total": 334,
+    "warning": 334
   },
   "failed": false,
   "findings": [
@@ -2329,20 +2329,6 @@
         "columns": [
           "batch_id"
         ],
-        "constraint": "bank_statement_line_batch_id_fkey",
-        "schema": "fund_accounts",
-        "table": "bank_statement_line"
-      },
-      "message": "Foreign key fund_accounts.bank_statement_line.bank_statement_line_batch_id_fkey is not covered by a left-prefix index.",
-      "object": "fund_accounts.bank_statement_line.bank_statement_line_batch_id_fkey",
-      "rule_id": "foreign-key-must-be-indexed",
-      "severity": "warning"
-    },
-    {
-      "details": {
-        "columns": [
-          "batch_id"
-        ],
         "constraint": "custodian_position_line_batch_id_fkey",
         "schema": "fund_accounts",
         "table": "custodian_position_line"
@@ -3722,5 +3708,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "f00af382616cb492ead6b3d0e39ce729cca7652da0ead011e1ecd33a2ac85909"
+  "fingerprint": "b8885e58c597bf1f19b7c4708f9759b06d4af4b96464ad1e26cbc7a3f9d9dfde"
 }
