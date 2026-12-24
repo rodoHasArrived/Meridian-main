@@ -18,11 +18,13 @@ public readonly struct StreamTopic : IEquatable<StreamTopic>
 
     private readonly string? _key;
     private readonly string? _argument;
+    private readonly string? _detailSymbol;
 
-    private StreamTopic(string key, string argument)
+    private StreamTopic(string key, string argument, string? detailSymbol = null)
     {
         _key = key;
         _argument = argument;
+        _detailSymbol = detailSymbol;
     }
 
     /// <summary>
@@ -39,6 +41,12 @@ public readonly struct StreamTopic : IEquatable<StreamTopic>
 
     /// <summary>Back-compat alias for quote consumers: the symbol filter for a quotes topic.</summary>
     public string SymbolFilter => Argument;
+
+    /// <summary>
+    /// The symbol whose trades and order book travel with each quote snapshot, or null for a
+    /// quotes-only topic.
+    /// </summary>
+    public string? DetailSymbol => _detailSymbol;
 
     /// <summary>Topic covering every tracked symbol.</summary>
     public static StreamTopic AllQuotes { get; } = new(AllQuotesKey, string.Empty);
@@ -70,6 +78,22 @@ public readonly struct StreamTopic : IEquatable<StreamTopic>
 
         var canonical = string.Join(',', symbols);
         return new StreamTopic($"quotes:{canonical}", canonical);
+    }
+
+    /// <summary>
+    /// Build a quotes topic that also carries one selected symbol's trades and order book. A blank
+    /// <paramref name="detailSymbol"/> yields the plain <see cref="Quotes(string?)"/> topic.
+    /// </summary>
+    public static StreamTopic Quotes(string? symbolFilter, string? detailSymbol)
+    {
+        var quotes = Quotes(symbolFilter);
+        if (string.IsNullOrWhiteSpace(detailSymbol))
+        {
+            return quotes;
+        }
+
+        var detail = detailSymbol.Trim().ToUpperInvariant();
+        return new StreamTopic($"{quotes.Key}|detail:{detail}", quotes.Argument, detail);
     }
 
     /// <summary>

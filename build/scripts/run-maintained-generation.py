@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,9 @@ class Step:
     name: str
     command: tuple[str, ...]
     optional: bool = False
+    # Repository paths this step reads or owns, when that set is known to be complete. A later pass
+    # skips the step if nothing under them changed since it last ran; empty means always rerun.
+    inputs: tuple[str, ...] = ()
 
 
 POLICY = "build/scripts/maintained-generation-outputs.json"
@@ -47,14 +51,17 @@ BROWSER_STEPS = (
     Step("Generate UI API routes", ("python3", "build/scripts/generate-ui-api-routes-ts.py")),
     Step("Generate workspace catalog", ("python3", "build/scripts/generate-workspace-catalog-ts.py")),
     Step("Generate panel workspace registry", ("python3", "build/scripts/generate-panel-workspace-catalog-ts.py")),
-    Step("Build browser workstation", ("npm", "--prefix", "src/Meridian.Ui/dashboard", "run", "build")),
+    # Traced with strace: the build opens nothing under docs/ or database/, where the later steps write.
+    Step("Build browser workstation", ("npm", "--prefix", "src/Meridian.Ui/dashboard", "run", "build"),
+         inputs=("src/", "Meridian Design System/", "build/", "scripts/", "tools/", "config/", "package")),
 )
 
 # Add producers here, not as extra workflow commands. All callers then share the
 # same required steps, ordering, bounded convergence, and write protection.
 # The core profile includes generate-workflow-manifest; do not run it twice.
 DOCS_STEPS = (
-    Step("Render public type reference", ("python3", "build/scripts/docs/render-public-type-reference.py")),
+    Step("Render public type reference", ("python3", "build/scripts/docs/render-public-type-reference.py"),
+         inputs=("src/", "build/", "tools/", "docs/reference/source-api/")),
     Step("Render HTTP declaration reference", ("python3", "build/scripts/docs/render-endpoint-reference.py")),
     Step("Render route authorization reference", ("python3", "build/scripts/docs/render-route-authorization-reference.py")),
     Step("Render configuration reference", ("python3", "build/scripts/docs/generate-configuration-reference.py")),
@@ -115,18 +122,20 @@ def visible_paths(root: Path, policy: dict | None = None, *, reject_symlinks: bo
 
 
 def snapshot(root: Path, policy: dict | None = None, *,
-             reuse: dict[str, bytes] | None = None) -> dict[str, bytes]:
+             reuse: dict[str, bytes] | None = None, names: list[str] | None = None) -> dict[str, bytes]:
     """Capture content, including nonignored new files and materialized deletions.
 
     Git status alone is insufficient: already-dirty files can change again.
     Ignored dependency caches and artifacts are deliberately outside this view.
     Every visible file is read again. Exactly equal immutable bytes may be shared
     with the prior snapshot; path membership and changed content remain independent.
+    Pass names when they were just listed and checked for symlinks.
     """
-    names = visible_paths(root, policy)
-    for name in names:
-        if (root / name).is_symlink():
-            raise ValueError(f"Symlinks are not supported in generation snapshots: {name}")
+    if names is None:
+        names = visible_paths(root, policy)
+        for name in names:
+            if (root / name).is_symlink():
+                raise ValueError(f"Symlinks are not supported in generation snapshots: {name}")
     result = {}
     for name in names:
         path = root / name
@@ -266,6 +275,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
     previous = before
     latest = before
     optional_done = set()
+    completed: dict[str, dict[str, bytes]] = {}  # tree right after each step's last successful run
     for number in range(1, max_passes + 1):
         iteration = {"number": number, "steps": [], "changed_outputs": {}}
         report["passes"].append(iteration)
@@ -273,7 +283,16 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             # Freshness-excluded UML binaries are advisory and need only one attempt.
             if step.optional and step.name in optional_done:
                 continue
+            if step.inputs and step.name in completed:
+                changed = {path for paths in changes(completed[step.name], latest).values() for path in paths}
+                if not any(path.startswith(step.inputs) for path in changed):
+                    print(f"Pass {number}: {step.name} skipped; its inputs have not changed since it ran", flush=True)
+                    iteration["steps"].append({"name": step.name, "command": list(step.command), "return_code": 0,
+                                               "optional": step.optional, "status": "skipped",
+                                               "log": log_path(root, step).relative_to(root).as_posix()})
+                    continue
             print(f"Pass {number}: {step.name}", flush=True)
+            started = time.monotonic()
             try:
                 code = runner(root, step)
             except OSError as exc:
@@ -281,6 +300,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                 code = 127
             result = {"name": step.name, "command": list(step.command), "return_code": code,
                       "optional": step.optional, "status": "failed" if code else "success",
+                      "seconds": round(time.monotonic() - started, 1),
                       "log": log_path(root, step).relative_to(root).as_posix()}
             iteration["steps"].append(result)
             if step.optional:
@@ -288,11 +308,14 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             if code:
                 report["failed_steps"].append({**result, "pass": number})
                 print(f"  {'Advisory' if step.optional else 'Required'} step failed ({code}); see {result['log']}")
-            links = [path for path in visible_paths(root, policy, reject_symlinks=False) if (root / path).is_symlink()]
+            names = visible_paths(root, policy, reject_symlinks=False)
+            links = [path for path in names if os.path.islink(root / path)]
             if links:
                 restore_paths(root, before, links)
-            after = snapshot(root, policy, reuse=latest)
+            after = snapshot(root, policy, reuse=latest, names=None if links else names)
             latest = after
+            if not code:
+                completed[step.name] = after
             violations = validate_changes(before, after, policy)
             mode_changes = [
                 path for path in after
@@ -308,7 +331,8 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                     (root / path).chmod(before_modes[path])
                 report["protection_violations"] = sorted(set(violations + links))
                 break
-        current = snapshot(root, policy, reuse=latest)
+        # The last step's snapshot is still current unless unauthorized changes were rolled back after it.
+        current = snapshot(root, policy, reuse=latest) if report["protection_violations"] else latest
         latest = current
         iteration["changed_outputs"] = changes(previous, current)
         report["changed_outputs"] = changes(before, current)
@@ -369,6 +393,10 @@ def main() -> int:
         for kind, paths in report["changed_outputs"].items():
             for path in paths:
                 print(f"{kind}: {path}")
+        timed = [step for number in report["passes"] for step in number["steps"] if step.get("seconds")]
+        slowest = sorted(timed, key=lambda step: -step["seconds"])[:3]
+        print(f"Passes: {len(report['passes'])}; slowest steps: "
+              + ", ".join(f"{step['name']} {step['seconds']} s" for step in slowest))
         print(f"Converged: {report['converged']}; failed steps: {len(report['failed_steps'])}")
         if report.get("error"):
             print(report["error"], file=sys.stderr)

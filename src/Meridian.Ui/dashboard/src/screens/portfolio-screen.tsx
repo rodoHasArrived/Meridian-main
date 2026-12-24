@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
 import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWholeUnitsPanel } from "@/screens/portfolio-whole-units";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
@@ -1561,6 +1562,7 @@ function PortfolioScreenContent({
                     <div className="min-w-0">
                       <div className={eyebrowClassName(vm.runDrillInSummary.title)}>{vm.runDrillInSummary.title}</div>
                       <p role="status" className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
+                      <CashForecastGuide current="run" />
                     </div>
                     <Button
                       size="sm"

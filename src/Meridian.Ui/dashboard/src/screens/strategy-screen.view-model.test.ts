@@ -476,7 +476,7 @@ describe("strategy-screen view model", () => {
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
-      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
+      "Compatibility: Different engines | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
     );
     expect(emptyDiff.compatibilityLevel).toBe("CrossEngine");
     expect(emptyDiff.lineageRelation).toBe("DirectChild");

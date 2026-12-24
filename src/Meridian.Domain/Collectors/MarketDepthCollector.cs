@@ -15,15 +15,20 @@ namespace Meridian.Domain.Collectors;
 public sealed class MarketDepthCollector : SymbolSubscriptionTracker
 {
     private readonly IMarketEventPublisher _publisher;
+    private readonly IQuoteUpdateNotifier _updates;
 
     private readonly ConcurrentDictionary<SymbolId, SymbolOrderBookBuffer> _books = new();
     private readonly ConcurrentQueue<DepthIntegrityEvent> _recentIntegrity = new();
     private const ushort MaxDepth = 50;
 
-    public MarketDepthCollector(IMarketEventPublisher publisher, bool requireExplicitSubscription = true)
+    public MarketDepthCollector(
+        IMarketEventPublisher publisher,
+        bool requireExplicitSubscription = true,
+        IQuoteUpdateNotifier? updates = null)
         : base(requireExplicitSubscription)
     {
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _updates = updates ?? NullQuoteUpdateNotifier.Instance;
     }
 
     /// <summary>
@@ -39,7 +44,24 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
         if (string.IsNullOrWhiteSpace(symbol))
             return;
         if (_books.TryGetValue(new SymbolId(symbol.Trim()), out var buf))
+        {
             buf.Reset();
+            NotifyDepthChanged(symbol.Trim());
+        }
+    }
+
+    // Fan-out signal for out-of-band consumers (UI market stream). A faulty notifier must
+    // never surface on the ingestion path.
+    private void NotifyDepthChanged(string symbol)
+    {
+        try
+        {
+            _updates.NotifyDepthChanged(symbol);
+        }
+        catch (Exception)
+        {
+            // Best effort: ingestion must never fail on a UI-streaming concern.
+        }
     }
 
     private void NotifyIntegrityDetected(DepthIntegrityEvent evt)
@@ -130,6 +152,8 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
         var book = _books.GetOrAdd(new SymbolId(symbol), _ => new SymbolOrderBookBuffer(MaxDepth));
 
         var result = book.Apply(update, out var snapshot);
+        // A rejected update also changes what a reader sees: it marks the book stale.
+        NotifyDepthChanged(symbol);
 
         if (result != DepthIntegrityKind.Ok)
         {

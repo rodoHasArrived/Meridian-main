@@ -218,7 +218,8 @@ public sealed class StrategyBuilderEvidenceService(
                                 response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
                             {
                                 SecurityTermInputs = response.SecurityTermInputs,
-                                BiasWarnings = response.BiasWarnings
+                                BiasWarnings = response.BiasWarnings,
+                                DatasetIdentity = response.WorkingSet?.DatasetIdentity
                             }
                         };
                     }

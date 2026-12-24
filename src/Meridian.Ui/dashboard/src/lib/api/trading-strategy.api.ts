@@ -1,6 +1,7 @@
 // Promotion, order, paper session, strategy lifecycle, replay, and strategy run endpoints.
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
+import type { StrategyRunRecord } from "@/types";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
 import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, CreateWalkForwardReportRequest, RecordWalkForwardEvidenceRequest, RetainedWalkForwardReport, StrategyRunWalkForwardEvidence, WalkForwardReportList, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
@@ -9,7 +10,7 @@ import { isApiError } from "@/lib/api-errors";
 import { orderRequestBody } from "@/lib/order-request";
 import { getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { sendForOperationReceipt } from "@/lib/api/verified-operation-receipt";
-import { strategyInterventionPreviewEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
+import { strategyInterventionPreviewEndpoint, workstationStrategyRunEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import { promotionLiveAuthorizationRevokeEndpoint, promotionWalkForwardEvidenceEndpoint, promotionWalkForwardReportsEndpoint } from "@/lib/workstation-endpoints";
 
 // --- Promotion workflow ---
@@ -276,6 +277,11 @@ export function getRunContinuity(runId: string) {
 
 export function getRunReviewPacketPath(runId: string, fundAccountId?: string) {
   return workstationRunReviewPacketEndpoint(runId, fundAccountId);
+}
+
+/** One run by id, for a link to a run the strategy library does not list. A run that cannot be read is an error, never a sample. */
+export function getStrategyRunRecord(runId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyRunRecord>(workstationStrategyRunEndpoint(runId), { ...options, allowDevelopmentFallback: false });
 }
 
 export function getRunReviewPacket(runId: string, fundAccountId?: string) {

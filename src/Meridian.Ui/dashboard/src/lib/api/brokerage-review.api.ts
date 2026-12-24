@@ -3,7 +3,7 @@ import { apiGetJson } from "@/lib/api/http-client";
 import { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
 import { queryString } from "@/lib/endpoint-query-string";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
-import type { BrokerageCashFlowSummary, BrokerageHouseholdAccount, WorkstationBrokerageSyncStatus } from "@/types";
+import type { BrokerageCashFlowSummary, BrokerageHouseholdAccount, BrokerageValueBridge, PerformanceReturnFigure, WorkstationBrokerageSyncStatus } from "@/types";
 
 export interface BrokerageDiscovery {
   providers: {
@@ -37,7 +37,33 @@ interface BrokeragePerformance extends AccountIdentity, ActivityPeriod {
   netCashFlowExact: string | null;
   cashAdjustedReturnExact: string | null;
   points: { date: string }[];
+  returnFigures?: PerformanceReturnFigure[] | null;
   warnings: string[];
+}
+
+function isSameLink(row: AccountIdentity, account: BrokerageHouseholdAccount) {
+  return row.fundAccountId === account.fundAccountId && (row.linkId ?? null) === (account.linkId ?? null)
+    && row.providerId === account.providerId && row.externalAccountId === account.externalAccountId;
+}
+
+/** Why the account's value changed between two recorded balances, computed by the server from retained activity. */
+export async function explainBrokerageValueChange(account: BrokerageHouseholdAccount, signal: AbortSignal, period: ActivityPeriod) {
+  const path = UI_API_ROUTES.FundAccountValueBridge.replace("{accountId}", encodeURIComponent(account.fundAccountId));
+  let bridge: BrokerageValueBridge;
+  try {
+    bridge = await apiGetJson<BrokerageValueBridge>(`${path}${queryString(period)}`, { signal, allowDevelopmentFallback: false });
+  } catch (error) {
+    if (isApiError(error) && error.status === 403) throw new Error("Explaining the change requires additional access.", { cause: error });
+    throw error;
+  }
+  if ((bridge.from ?? null) !== period.from || (bridge.to ?? null) !== period.to) {
+    throw new Error("The response covers a different date range. Check the dates and retry.");
+  }
+  // An account with no usable sync names no broker. It can only be withheld, never explained.
+  if (bridge.isAvailable && (!isSameLink(bridge, account) || !bridge.syncedAt || bridge.syncedAt !== account.syncedAt)) {
+    throw new Error("The account or sync time differs from the selected snapshot. Refresh the portfolio before reviewing this account.");
+  }
+  return bridge;
 }
 
 /** Reads have independent permissions. The broker statement may predate a failed portfolio read. */
@@ -51,9 +77,7 @@ export async function reviewBrokerageAccount(account: BrokerageHouseholdAccount,
     apiGetJson<BrokerageCashFlowSummary>(`/api/fund-accounts/${id}/cash-flow${query}`, options),
     apiGetJson<BrokeragePerformance>(`/api/fund-accounts/${id}/performance${query}`, options)
   ]);
-  const sameLink = (row: AccountIdentity) => row.fundAccountId === account.fundAccountId
-    && (row.linkId ?? null) === (account.linkId ?? null)
-    && row.providerId === account.providerId && row.externalAccountId === account.externalAccountId;
+  const sameLink = (row: AccountIdentity) => isSameLink(row, account);
   const matches = (row: AccountIdentity, syncedAt: string | null | undefined) =>
     sameLink(row) && !!syncedAt && syncedAt === account.syncedAt;
   const accountReports = reports.status === "fulfilled"
