@@ -347,6 +347,7 @@ public sealed partial class BacktestEngine(
             : startTimestamp;
         ctx.CurrentDate = request.WarmupFrom ?? request.From;
         ctx.IsWarmingUp = warmup.Active;
+        ctx.Random = new Random(request.RandomSeed ?? BacktestDefaults.RandomSeed);
         strategy.Initialize(ctx);
         ApplyScheduledAssetEvents(request.From, assetEventsByDate, portfolio, ctx);
 

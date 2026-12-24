@@ -26,6 +26,21 @@ public sealed partial class PromotionService
         "manifestHashes", "engineVersion", CostAndFillPresetParameterKeys.PresetName
     };
 
+    /// <summary>
+    /// Why a run selected from several variants is held back, or null. Only a computed deflated
+    /// Sharpe probability below <paramref name="floor"/> holds it; a single variant or a probability
+    /// that could not be computed leaves the decision to the other rules and the disclosure.
+    /// </summary>
+    internal static string? SelectionHold(PromotionSelectionAssessment? selection, double? floor)
+    {
+        if (floor is not { } minimum || selection is not { TrialCount: > 1, DeflatedSharpeProbability: { } probability }
+            || probability >= minimum)
+            return null;
+
+        return string.Create(CultureInfo.InvariantCulture,
+            $"The run was chosen from {selection.TrialCount} recorded variants. The probability that its true Sharpe ratio beats the best that many variants would show by chance is {probability * 100d:0}% (deflated Sharpe), below the {minimum * 100d:0}% the promotion criteria require.");
+    }
+
     private async Task<(IReadOnlyList<PromotionDisclosure> Disclosures, PromotionSelectionAssessment? Selection)> BuildDisclosuresAsync(
         StrategyRunEntry run, StrategyRunReadScope? scope, CancellationToken ct)
     {

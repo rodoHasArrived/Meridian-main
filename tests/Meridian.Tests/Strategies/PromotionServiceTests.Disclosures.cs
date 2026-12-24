@@ -179,6 +179,40 @@ public sealed partial class PromotionServiceTests
     }
 
     [Fact]
+    public async Task Evaluate_ChosenVariantMoreLikelyLuckThanSkill_IsNotEligible()
+    {
+        // backtesting-008: 0.7 clears the 0.5 raw Sharpe floor, but among variants at 0.0, 2.0
+        // and 2.5 the best of four with no skill is expected well above 0.7, so the deflated
+        // Sharpe probability is far below the default 50% floor.
+        var service = BuildService(out var store);
+        foreach (var (window, sharpe) in new[] { ("10", 0.0d), ("20", 2.0d), ("30", 2.5d) })
+            await store.RecordRunAsync(Variant(window, sharpe));
+        var run = Variant("40", 0.7d);
+        await store.RecordRunAsync(run);
+
+        var gated = await service.EvaluateAsync(run.RunId);
+        var disclosedOnly = await service.EvaluateAsync(run.RunId,
+            PromotionCriteria.Default with { MinDeflatedSharpeProbability = null });
+
+        gated.Selection!.DeflatedSharpeProbability.Should().BeLessThan(0.5d);
+        gated.IsEligible.Should().BeFalse();
+        gated.BlockingReasons.Should().ContainSingle(reason => reason.Contains("chosen from 4 recorded variants"))
+            .Which.Should().Contain("below the 50%");
+        disclosedOnly.IsEligible.Should().Be(true, "without the floor, selection is a disclosure only, as before");
+        disclosedOnly.BlockingReasons.Should().BeNull();
+    }
+
+    [Fact]
+    public void SelectionHold_IgnoresASingleVariantAndAnUncomputedProbability()
+    {
+        PromotionService.SelectionHold(new(1, 0.6d, 0d, 0.1d, false, null), 0.5d).Should().BeNull("one variant is judged on its raw ratio");
+        PromotionService.SelectionHold(new(4, 0.6d, null, null, false, "too few returns"), 0.5d).Should().BeNull();
+        PromotionService.SelectionHold(new(4, 0.6d, 1d, 0.49d, false, null), null).Should().BeNull();
+        PromotionService.SelectionHold(new(4, 0.6d, 1d, 0.50d, false, null), 0.5d).Should().BeNull();
+        PromotionService.SelectionHold(new(4, 0.6d, 1d, 0.49d, false, null), 0.5d).Should().Contain("49%");
+    }
+
+    [Fact]
     public async Task Evaluate_SweepRecordedUnderOtherStrategyIds_CountsEveryVariantOfThatSweepOnly()
     {
         var service = BuildService(out var store);

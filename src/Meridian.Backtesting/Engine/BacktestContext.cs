@@ -20,6 +20,7 @@ internal sealed class BacktestContext(
     public DateTimeOffset CurrentTime { get; internal set; }
     public DateOnly CurrentDate { get; internal set; }
     public bool IsWarmingUp { get; internal set; }
+    public Random Random { get; internal set; } = new(BacktestDefaults.RandomSeed);
     public decimal Cash => portfolio.Cash;
     public decimal PortfolioValue => portfolio.ComputeCurrentEquity();
     public IReadOnlyDictionary<string, Position> Positions => portfolio.GetCurrentPositions();

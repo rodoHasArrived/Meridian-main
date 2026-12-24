@@ -92,6 +92,10 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DelistedSymbolsCanonical { get; init; }
 
+    /// <summary>Seed of the strategy's random generator when the request set one; null for the default seed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RandomSeed { get; init; }
+
     /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
@@ -125,6 +129,8 @@ public sealed record ExecutionRealismDescriptor(
         // Emitted only when present so descriptors retained before warm-up existed keep their form.
         if (WarmupFrom is { } warmup)
             Append(builder, nameof(WarmupFrom), warmup.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (RandomSeed is { } seed)
+            Append(builder, nameof(RandomSeed), seed.ToString(CultureInfo.InvariantCulture));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
         if (OrderBookReplay is { } book)

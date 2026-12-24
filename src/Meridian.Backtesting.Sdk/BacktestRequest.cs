@@ -281,6 +281,14 @@ public sealed record BacktestRequest(
     public IReadOnlyList<string>? DelistedSymbols { get; init; }
 
     /// <summary>
+    /// Seed of the run's <see cref="IBacktestContext.Random"/>. Null (the default) uses
+    /// <see cref="BacktestDefaults.RandomSeed"/>, so runs are repeatable either way; set it to vary
+    /// the draws between runs. Part of the realism fingerprint when set.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RandomSeed { get; init; }
+
+    /// <summary>
     /// Problems with <see cref="WarmupFrom"/>: it must be earlier than <see cref="BacktestRequest.From"/>,
     /// and canonical corporate-action replay does not support it. Empty when the request has none.
     /// </summary>
@@ -348,6 +356,7 @@ public sealed record BacktestRequest(
         CommissionScheduleId = CommissionScheduleId,
         CommissionScheduleVersion = CommissionScheduleVersion,
         WarmupFrom = WarmupFrom,
+        RandomSeed = RandomSeed,
         DelistedSymbolsCanonical = DelistedSymbols is { Count: > 0 } delisted
             ? string.Join(",", delisted.Select(static symbol => symbol.Trim().ToUpperInvariant())
                 .Where(static symbol => symbol.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))

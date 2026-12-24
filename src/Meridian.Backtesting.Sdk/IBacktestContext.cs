@@ -48,6 +48,14 @@ public interface IBacktestContext
     bool IsWarmingUp => false;
 
     /// <summary>
+    /// Random numbers for strategies that need them. In a backtest it is seeded from
+    /// <see cref="BacktestRequest.RandomSeed"/> (or <see cref="BacktestDefaults.RandomSeed"/>), one
+    /// generator per run, so a rerun with the same inputs draws the same numbers (backtesting-008).
+    /// Elsewhere, such as paper and live trading, it is the shared unseeded generator.
+    /// </summary>
+    Random Random => Random.Shared;
+
+    /// <summary>
     /// Submit an entry order that automatically creates contingent exit orders after the
     /// entry fills. Exits are linked OCO-style when both a take-profit and stop-loss are set.
     /// </summary>

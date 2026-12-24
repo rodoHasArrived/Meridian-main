@@ -113,6 +113,24 @@ public sealed class WarmupReplayTests : IDisposable
         warm.Journal.Select(static row => row.Date).Should().Equal(cold.Journal.Select(static row => row.Date));
     }
 
+    [Fact]
+    public async Task ContextRandom_IsSeededPerRun_SoAnIdenticalRerunDrawsTheSameNumbers()
+    {
+        var request = Request(new DateOnly(2024, 6, 3), new DateOnly(2024, 6, 28));
+
+        var first = new RandomDrawStrategy();
+        var second = new RandomDrawStrategy();
+        var reseeded = new RandomDrawStrategy();
+        await _engine.RunAsync(request, first);
+        await _engine.RunAsync(request, second);
+        await _engine.RunAsync(request with { RandomSeed = 7 }, reseeded);
+
+        first.Draws.Should().HaveCount(20).And.Equal(second.Draws, "the default seed is fixed");
+        reseeded.Draws.Should().NotEqual(first.Draws);
+        request.ToRealismDescriptor().ToCanonicalString().Should().NotContain("RandomSeed");
+        (request with { RandomSeed = 7 }).ToRealismDescriptor().ToCanonicalString().Should().Contain("RandomSeed=7");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(5)]
@@ -258,6 +276,22 @@ file sealed class MovingAverageEntryStrategy(int lookback, bool ignoreWarmup = f
 
     public void OnOrderTerminated(Guid orderId) => TerminatedOrders.Add(orderId);
 
+    public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+    public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+    public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+    public void OnFinished(IBacktestContext ctx) { }
+}
+
+file sealed class RandomDrawStrategy : IBacktestStrategy
+{
+    public List<int> Draws { get; } = [];
+
+    public string Name => "RandomDraw";
+
+    public void Initialize(IBacktestContext ctx) { }
+    public void OnTrade(Trade trade, IBacktestContext ctx) { }
+    public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+    public void OnBar(HistoricalBar bar, IBacktestContext ctx) => Draws.Add(ctx.Random.Next());
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
     public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
     public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }

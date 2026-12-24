@@ -125,4 +125,7 @@ public static class BacktestDefaults
     /// the run used.
     /// </summary>
     public const decimal ParticipationDisclosureThreshold = 0.10m;
+
+    /// <summary>Seed of <see cref="IBacktestContext.Random"/> when a request sets none.</summary>
+    public const int RandomSeed = 20_240_117;
 }
