@@ -247,7 +247,8 @@ Linked revisions retain prior predictions, including factor restatements.
 Each flow `versionId` identifies one immutable source revision throughout the retained
 account/book/period history, including snapshots that temporarily omit the flow. Changed
 economics, status or identity require a new version and the applicable supersession link.
-Valid older receipts replay unchanged. Previously certified receipts violating the boundary or
+Valid older receipts replay unchanged, except those affected by the
+[CLF, UYW and BYR rounding correction](#forecasts-saved-with-the-former-clf-uyw-and-byr-rounding). Previously certified receipts violating the boundary or
 security-link rules fail replay closed. Preserve those receipts, review their source observations
 and append a linked correction with the required independent evidence; never rewrite old history.
 If a run temporarily omitted a flow, `supersedesVersionId` still names its last retained revision
@@ -329,6 +330,29 @@ retained history.
 Acceptance proof is in `AccountCashReconciliationContinuityTests`,
 `SecurityMasterClosePriceServiceTests`, `PostgresSecurityMasterClosePriceTests`,
 `AccountCashForecastTests` and the account oversight endpoint/source-adapter tests.
+
+## Forecasts saved with the former CLF, UYW and BYR rounding
+
+Forecasts used to round CLF, UYW and BYR cash to 2 decimals. They now use the ISO 4217 minor unit:
+4 decimals for CLF and UYW, and none for BYR. No other currency changed.
+
+Saved forecasts are never rewritten. Reading a forecast history replays every snapshot in it and
+requires identical output, so one affected snapshot makes every read of that scope's history answer
+`503`: the list, a single forecast, funding preview, receipt delays, arrangement overlay, correction
+impact and bond performance. The scope is the tenant, company, account, book and base currency, so a
+USD book with one CLF flow can be affected. Other scopes are not. A snapshot is affected when it
+contains:
+
+- a CLF or UYW amount with more than 2 decimals, including trailing zeros such as `1.230`;
+- an amount converted into CLF or UYW whose unrounded product has more than 2 decimals, again
+  including trailing zeros; or
+- a BYR amount with decimals, including `100.00`, because replay compares the saved text.
+
+The `503` text says to restore the evidence. Here the evidence is intact, so there is nothing to restore.
+
+The scope file keeps its original bytes. Capturing the same run ID again is refused as changed content.
+A linked correction can still be saved, but it does not make the history readable again, because the
+affected snapshot stays in it. Keep the scope file as evidence and escalate; do not edit or delete it.
 
 ## Compare receipt delays
 

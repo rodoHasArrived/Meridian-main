@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -36,6 +37,16 @@ public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, s
 
     private static string Required(IConfiguration section, string key) => !string.IsNullOrWhiteSpace(section[key])
         ? section[key]! : throw new InvalidDataException($"Incomplete financial synchronization configuration ({key}).");
+}
+
+/// <summary>Whether a retained binding authorizes a connection.</summary>
+internal enum PlaidConnectionAuthority : byte
+{
+    /// <summary>No binding names the connection for its tenant.</summary>
+    NotNamed = 0,
+    /// <summary>A binding names it, but the two disagree or the connection is unusable.</summary>
+    Mismatched = 1,
+    Authorized = 2
 }
 
 internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, ProviderCredentialScope credentialScope,
@@ -136,10 +147,8 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             actor = caller.Actor;
         }
 
-        var scope = ProviderRuntimeCredentialService.RequireScope(config.LoadRequired(), "plaid", binding.ConnectionId, binding.TenantId);
-        if (scope.ConnectionId != binding.ConnectionId || scope.Environment != binding.Environment ||
-            scope.ExternalAccountId != binding.ExternalAccountId || scope.Environment != options.Environment.ToString().ToLowerInvariant() ||
-            accounts is null || vault is not IScopedProviderCredentialStore scoped)
+        var scope = RequireCredentialScope(config.LoadRequired(), binding);
+        if (vault is not IScopedProviderCredentialStore scoped)
             throw Denied();
 
         var (targets, names) = await ResolveAccountsAsync(binding, background, ct).ConfigureAwait(false);
@@ -149,6 +158,40 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             string.IsNullOrWhiteSpace(read.Get("Secret")))
             throw Denied();
         return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+    }
+
+    private ProviderCredentialScope RequireCredentialScope(AppConfig current, PlaidConnectionBinding binding)
+    {
+        var scope = ProviderRuntimeCredentialService.RequireScope(current, "plaid", binding.ConnectionId, binding.TenantId);
+        if (scope.ConnectionId != binding.ConnectionId || scope.Environment != binding.Environment ||
+            scope.ExternalAccountId != binding.ExternalAccountId || scope.Environment != options.Environment.ToString().ToLowerInvariant() ||
+            accounts is null)
+            throw Denied();
+        return scope;
+    }
+
+    /// <summary>
+    /// How far host configuration authorizes a connection. Reads no secret and no account; each link
+    /// and sync still checks the caller, the mapped accounts and the saved credentials.
+    /// </summary>
+    internal PlaidConnectionAuthority DescribeAuthority(AppConfig current, ProviderConnectionConfig connection)
+    {
+        var named = bindings.Where(b => b.TenantId == connection.TenantId && b.ConnectionId == connection.ConnectionId).ToArray();
+        if (named.Length == 0)
+            return PlaidConnectionAuthority.NotNamed;
+        return named.Any(binding =>
+        {
+            try
+            {
+                _ = RequireBinding(binding.ItemId);
+                _ = RequireCredentialScope(current, binding);
+                return true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                return false;
+            }
+        }) ? PlaidConnectionAuthority.Authorized : PlaidConnectionAuthority.Mismatched;
     }
 
     // Retained receipts can be delivered during an outage without opening the credential vault.
