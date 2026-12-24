@@ -5,6 +5,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -135,6 +136,10 @@ public sealed class BankJournalDraftTests : IDisposable
     [Theory]
     [InlineData("same id", true)]
     [InlineData("same cash", true)]
+    [InlineData("same id by ledger reference", true)]
+    [InlineData("same cash by ledger reference", true)]
+    [InlineData("same id by statement account", true)]
+    [InlineData("same cash by statement account", true)]
     [InlineData("no account", false)]
     [InlineData("other amount", null)]
     [InlineData("other day", null)]
@@ -270,6 +275,8 @@ public sealed class BankJournalDraftTests : IDisposable
         InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench,
         ReconciliationBreakAdjustmentService Adjustments, ILedgerJournalStore Journals, List<LedgerJournalEntryRecord> Posted)
     {
+        private const string LedgerReference = "operating-cash";
+
         public static async Task<Scenario> CreateAsync(BankProposalHarness h, string root)
         {
             var scope = new ReconciliationBreakQueueScope("tenant", "company");
@@ -278,8 +285,12 @@ public sealed class BankJournalDraftTests : IDisposable
             var posted = new List<LedgerJournalEntryRecord>();
             var journals = JournalStore(h, posted);
             var drafts = new InMemoryManualJournalEntryDraftStore();
+            var accounts = Substitute.For<IAccountQueryService>();
+            accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(new AccountSummaryDto(h.Bank.AccountId,
+                AccountTypeDto.Bank, null, null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
+                null, null, LedgerReference, null, null));
             var workbench = new ManualJournalEntryWorkbenchService(drafts, h.Configuration,
-                new InMemoryAccountingActionAuditStore(), journalStore: journals);
+                new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts);
             return new(h, scope, queue, drafts, workbench, new ReconciliationBreakAdjustmentService(queue, drafts,
                 workbench.SaveAutomatedDraftAsync, reviewBank: h.Service.ReviewProposalAsync), journals, posted);
         }
@@ -317,14 +328,22 @@ public sealed class BankJournalDraftTests : IDisposable
         {
             var id = Guid.NewGuid();
             var at = new DateTimeOffset(H.Booking.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            var account = kind == "no account" ? null : (kind == "other account" ? Guid.NewGuid() : H.Bank.AccountId).ToString("D");
+            // The statement comparison accepts each of these names for the same bank account.
+            var account = kind switch
+            {
+                "no account" => null,
+                "other account" => Guid.NewGuid().ToString("D"),
+                _ when kind.EndsWith("ledger reference", StringComparison.Ordinal) => LedgerReference,
+                _ when kind.EndsWith("statement account", StringComparison.Ordinal) => H.Run.Import.ExternalAccountId,
+                _ => H.Bank.AccountId.ToString("D")
+            };
             var amount = kind == "other amount" ? 21m : 20m;
             var entry = new JournalEntry(id, at, "Posted elsewhere",
             [
                 new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Bank fees", LedgerAccountType.Expense), amount, 0m, "Posted elsewhere"),
                 new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: account), 0m, amount, "Posted elsewhere")
             ], new JournalEntryMetadata(EffectiveDate: kind == "other day" ? H.Booking.AddDays(-5) : H.Booking,
-                SettlementReference: kind == "same id" ? H.Match.SourceAllocations.Single().ExternalTransactionId : null,
+                SettlementReference: kind.StartsWith("same id", StringComparison.Ordinal) ? H.Match.SourceAllocations.Single().ExternalTransactionId : null,
                 Tags: kind == "other bank line" ? new Dictionary<string, string> { ["bankMovement.statementLineId"] = Guid.NewGuid().ToString("D") } : null));
             Posted.Add(new(entry, H.Item.LedgerBookId!.Value, Guid.Parse(H.Item.AccountingPeriodId!), Guid.NewGuid(), null, 1, at));
             return Task.CompletedTask;

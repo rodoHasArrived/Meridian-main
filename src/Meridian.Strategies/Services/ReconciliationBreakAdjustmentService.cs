@@ -72,7 +72,7 @@ public sealed class ReconciliationBreakAdjustmentService
     private readonly IManualJournalEntryDraftStore _drafts;
     private readonly Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> _saveDraft;
     private readonly Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>> _applyCasework;
-    private readonly Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason)>>? _reviewBank;
+    private readonly Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)>>? _reviewBank;
 
     /// <param name="saveDraft">
     /// The workbench save that may state the server-retained break link. The host supplies its
@@ -89,7 +89,7 @@ public sealed class ReconciliationBreakAdjustmentService
         IManualJournalEntryDraftStore drafts,
         Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> saveDraft,
         Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>>? applyCasework = null,
-        Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason)>>? reviewBank = null)
+        Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)>>? reviewBank = null)
     {
         _breaks = breaks ?? throw new ArgumentNullException(nameof(breaks));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
@@ -282,7 +282,7 @@ public sealed class ReconciliationBreakAdjustmentService
     {
         if (_reviewBank is null)
             throw new ReconciliationBreakAdjustmentConflictException("Bank evidence review is unavailable. Refresh the case before preparing an adjustment.");
-        var (proposal, blocked) = await _reviewBank(item, ct).ConfigureAwait(false);
+        var (proposal, blocked, externalAccountId) = await _reviewBank(item, ct).ConfigureAwait(false);
         if (proposal is null)
             throw new ReconciliationBreakAdjustmentConflictException(blocked ?? "This case has no supported bank journal proposal.");
         if (!string.Equals(proposal.Fingerprint, request.ProposalFingerprint?.Trim(), StringComparison.Ordinal))
@@ -304,7 +304,8 @@ public sealed class ReconciliationBreakAdjustmentService
 
         return (new BankMovementJournalSource(proposal.Fingerprint, proposal.StatementLineId, proposal.BankLineId, bank.AccountId,
             source.ExternalTransactionId, source.TransactionType, proposal.AccountingDate, source.SettlementDate ?? proposal.AccountingDate,
-            (debitsCash ? amount : -amount).ToString(CultureInfo.InvariantCulture), proposal.Currency, proposal.CashAccountPath), amount);
+            (debitsCash ? amount : -amount).ToString(CultureInfo.InvariantCulture), proposal.Currency, proposal.CashAccountPath)
+        { ExternalAccountId = string.IsNullOrWhiteSpace(externalAccountId) ? null : externalAccountId.Trim() }, amount);
     }
 
     /// <summary>

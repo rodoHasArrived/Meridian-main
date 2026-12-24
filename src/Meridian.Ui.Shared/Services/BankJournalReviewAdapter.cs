@@ -17,11 +17,11 @@ internal sealed class BankJournalReviewAdapter(
     private const string Unavailable = "Bank evidence or the current accounting setup is unavailable. Refresh the case before preparing an adjustment.";
 
     /// <summary>The same review in the shape the adjustment service uses to confirm a proposal at save time.</summary>
-    internal async Task<(BankJournalProposal? Proposal, string? BlockedReason)> ReviewProposalAsync(
+    internal async Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)> ReviewProposalAsync(
         ReconciliationBreakQueueItem item, CancellationToken ct)
     {
         var review = await ReviewAsync(item, ct).ConfigureAwait(false);
-        return (review.Proposal, review.BlockedReason);
+        return (review.Proposal, review.BlockedReason, review.ExternalAccountId);
     }
 
     internal async Task<BankJournalReview> ReviewAsync(ReconciliationBreakQueueItem item, CancellationToken ct)

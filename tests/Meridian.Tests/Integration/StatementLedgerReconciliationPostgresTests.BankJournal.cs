@@ -116,8 +116,10 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already records bank transaction fee-1*");
         (await drafts.ListAsync(db.Scope.FundProfileId, ct: ct)).Should().ContainSingle();
 
-        // The fee now reaches the ledger another way, so the saved draft must not book it twice.
-        (await target.PostAsync(db.Journal(-12.34m), ct)).WasAppended.Should().BeTrue();
+        // The fee now reaches the ledger another way, under the statement's own account number. The
+        // comparison matches that name, so the saved draft must not book the fee twice.
+        first.BankMovement!.ExternalAccountId.Should().Be(db.Scenario.ExternalAccountId);
+        (await target.PostAsync(db.Journal(-12.34m, accountName: db.Scenario.ExternalAccountId), ct)).WasAppended.Should().BeTrue();
         (await workbench.ValidateDraftAsync(new(first, "preparer", LedgerBookId: first.LedgerBookId), ct))
             .ValidationIssues.Should().Contain(issue => issue.Code == "manual-je.bank-movement-duplicate");
         await workbench.Awaiting(w => w.SubmitApprovalAsync(new(first.JournalEntryId, first.FundProfileId, "preparer", first.Version,

@@ -4,6 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -13,6 +14,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
 {
     private const string BankMovementDuplicate = "manual-je.bank-movement-duplicate";
     private const string StatementLineTag = "bankMovement.statementLineId";
+    private readonly Lazy<IAccountQueryService?> _accountQueries;
 
     // A linked bank draft stays editable, but it cannot be submitted or posted as a different movement.
     private async Task ValidateBankMovementAsync(
@@ -53,7 +55,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
 
         DateOnly[] dates = [movement.BookingDate, movement.ValueDate];
         var account = movement.FinancialAccountId.ToString("D");
-        var query = new InternalLedgerTransactionQuery(account, [account],
+        var query = new InternalLedgerTransactionQuery(account, await BankAccountAliasesAsync(movement, account, ct).ConfigureAwait(false),
             dates.Append(period.StartDate).Min(), dates.Append(period.EndDate).Max(), book.BaseCurrency);
         var posted = (await _journalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId,
                 EffectiveFrom: query.PeriodStart, EffectiveTo: query.PeriodEnd), ct).ConfigureAwait(false))
@@ -131,6 +133,16 @@ public sealed partial class ManualJournalEntryWorkbenchService
             var after = Net(correction);
             return before.Count == after.Count && before.All(pair => after.TryGetValue(pair.Key, out var amount) && amount == -pair.Value);
         }
+    }
+
+    // Every name the statement comparison accepts for this account. Looking up fewer would let a journal
+    // the comparison matches to this movement go unnoticed here.
+    private async Task<IReadOnlyList<string>> BankAccountAliasesAsync(BankMovementJournalSource movement, string account, CancellationToken ct)
+    {
+        var retained = _accountQueries.Value is { } accounts
+            ? await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false) : null;
+        return new[] { account, retained?.LedgerReference, movement.ExternalAccountId }
+            .Where(static alias => !string.IsNullOrWhiteSpace(alias)).Select(static alias => alias!.Trim()).ToArray();
     }
 
     // A duplicate can never be submitted or posted, so an independent reviewer may reject it where it stands.

@@ -9,6 +9,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -61,7 +62,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         Meridian.Application.FundStructure.LifecycleLedgerPostingAuthority? lifecycleCloseAuthority = null,
         Meridian.FinancialOperations.Intercompany.IntercompanyLedgerPostingAuthority? intercompanyPostingAuthority = null,
         IConsolidationFxAuthority? intercompanyFxAuthority = null,
-        FundUnitRegisterService? unitRegister = null)
+        FundUnitRegisterService? unitRegister = null,
+        IAccountQueryService? accountQueries = null,
+        Func<IAccountQueryService?>? accountQueriesFactory = null)
     {
         _draftStore = draftStore ?? throw new ArgumentNullException(nameof(draftStore));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
@@ -81,6 +84,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         _recurringStore = recurringStore;
         _consolidationGuard = consolidationGuard;
         _assetEvidenceArtifacts = evidenceArtifacts;
+        _accountQueries = new(() => accountQueries ?? accountQueriesFactory?.Invoke());
         _assetCandidatePosting = new(() => assetCandidatePosting ?? assetCandidatePostingFactory?.Invoke());
         _assetAccountingSource = new(() => assetAccountingSource ?? assetAccountingSourceFactory?.Invoke());
     }

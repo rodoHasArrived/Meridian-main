@@ -10,6 +10,9 @@ namespace Meridian.FinancialOperations.Reconciliation;
 
 public sealed record BankJournalReview(BankJournalProposal? Proposal, string? BlockedReason)
 {
+    /// <summary>The verified statement's own key for the bank account the proposal books.</summary>
+    public string? ExternalAccountId { get; init; }
+
     public static BankJournalReview Block(string reason) => new(null, reason);
 }
 
@@ -50,7 +53,7 @@ public static class BankJournalProposalPolicy
                 (dates.Contains(other.RecordDate) || dates.Contains(other.SettlementDate))))
             return BankJournalReview.Block("Review the statement dates and possible competing ledger entries before recording cash.");
 
-        return Build(item, evidence, result.BankEvidenceDigest!, signed, chart);
+        return Build(item, evidence, result.BankEvidenceDigest!, signed, chart) with { ExternalAccountId = import.ExternalAccountId };
     }
 
     private static bool IsCurrent(ReconciliationBreakQueueItem item, RetainedStatementCaseEvidence evidence,

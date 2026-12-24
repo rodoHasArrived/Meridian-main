@@ -346,7 +346,9 @@ reject it, before drafting from the new case.
 Submission, approval and posting repeat that check and also read the posted
 ledger. They are refused when a posted journal already uses the bank
 transaction ID, or moves the same amount on that bank account on the booking or
-value date. Reversed journals do not count. An unposted draft with this problem
+value date. A journal belongs to that bank account when it names the Meridian
+account, its ledger reference or the statement's account number, as in the
+statement comparison. Reversed journals do not count. An unposted draft with this problem
 can be rejected without submitting it: select **Validate**, then **Reject**. Its
 case can then be resolved. If the posted journal is the wrong one, reverse it
 instead and submit the draft again.

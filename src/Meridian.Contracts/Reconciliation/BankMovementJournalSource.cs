@@ -24,6 +24,12 @@ public sealed record BankMovementJournalSource(
     public const string TransactionTypeTag = "statementTransactionType";
 
     /// <summary>
+    /// The statement's own key for the bank account. A posted journal may name the account this way
+    /// instead of by <see cref="FinancialAccountId"/>, and the statement comparison accepts both.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+
+    /// <summary>
     /// Another journal in the same ledger book that already records this bank transaction and can still
     /// post, or has posted. A renewed comparison opens a new case for the same movement, so the case
     /// identity alone cannot stop a second entry.

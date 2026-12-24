@@ -9,6 +9,7 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using Xunit;
 
@@ -246,10 +247,41 @@ public sealed partial class WorkstationEndpointsTests
         var route = UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId);
         var detail = await app.GetTestClient().GetFromJsonAsync<ReconciliationBreakQueueItem>(route, ServerJsonOptions);
         (detail!.BankProposal is not null).Should().Be(eligible);
+        var prepare = detail.PermittedCommands!.Single(command => command.Action == "PrepareAdjustment");
+        prepare.Enabled.Should().Be(eligible, "the save form follows this command");
+        prepare.DisabledReason.Should().Be(eligible ? null : "Journal and reconciliation access are required.");
         if (!eligible)
             h.Configuration.ReceivedCalls().Should().BeEmpty();
         (await repository.GetByIdAsync(scope, h.Item.BreakId))!.BankProposal.Should().BeNull();
         journals.SaveCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, "Resume the bank statement report")]
+    [InlineData(true, "free-form adjustment cannot use a bank comparison")]
+    public async Task BankCaseWithoutAProposal_KeepsPreparationDisabledAndSaysWhy(bool reviewUnavailable, string reason)
+    {
+        var h = new BankProposalHarness();
+        h.Run = h.Run with { BankReview = h.Run.BankReview! with { Current = false } };
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            if (reviewUnavailable)
+                services.RemoveAll<BankJournalReviewAdapter>();
+            else
+                services.AddSingleton(h.Service);
+            journals.Register(services);
+        }, currentUserPermissions: UserPermission.ManageDirectLending, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        (await repository.CreateIfMissingAsync(new(h.Item.TenantId!, h.Item.CompanyId!), h.Item)).Should().BeTrue();
+
+        var detail = (await app.GetTestClient().GetFromJsonAsync<ReconciliationBreakQueueItem>(
+            UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
+
+        detail.BankProposal.Should().BeNull();
+        var prepare = detail.PermittedCommands!.Single(command => command.Action == "PrepareAdjustment");
+        prepare.Enabled.Should().BeFalse();
+        prepare.DisabledReason.Should().Contain(reason);
     }
 
     [Fact]
