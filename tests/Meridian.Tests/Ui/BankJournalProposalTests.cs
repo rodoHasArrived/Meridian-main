@@ -198,6 +198,7 @@ internal sealed class BankProposalHarness
         {
             ExpectedBankStatementReceiptId = receipt,
             FundAccountId = account.ToString("D"),
+            ExternalAccountId = "statement-account-1",
             AccountingScope = scope,
             StatementPeriodStart = new DateOnly(2026, 5, 1)
         };

@@ -193,22 +193,23 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 PeriodStart, PeriodEnd, null, "bank-operations"), TenantId, CompanyId);
 
         public LedgerJournalEntryWrite Journal(decimal amount, string? externalId = null, bool otherBook = false,
-            DateOnly? tradeDate = null, DateOnly? settlementDate = null)
+            DateOnly? tradeDate = null, DateOnly? settlementDate = null, string? accountName = null)
         {
+            accountName ??= AccountId.ToString("D");
             var book = otherBook ? OtherBook : Book;
             var period = otherBook ? OtherPeriod : Period;
             var id = Guid.NewGuid();
             var at = new DateTimeOffset(2026, 5, 31, 12, 0, 0, TimeSpan.Zero);
             var effectiveDate = tradeDate ?? PeriodEnd;
             const string description = "Reviewed bank movement";
-            var cash = new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: AccountId.ToString("D"));
+            var cash = new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: accountName);
             var contra = new LedgerAccount("Bank settlement clearing", LedgerAccountType.Liability,
-                FinancialAccountId: AccountId.ToString("D"));
+                FinancialAccountId: accountName);
             var entry = new JournalEntry(id, at, description,
             [
                 new LedgerEntry(Guid.NewGuid(), id, at, cash, Math.Max(amount, 0), Math.Max(-amount, 0), description),
                 new LedgerEntry(Guid.NewGuid(), id, at, contra, Math.Max(-amount, 0), Math.Max(amount, 0), description)
-            ], new JournalEntryMetadata(ActivityType: "transaction", FinancialAccountId: AccountId.ToString("D"),
+            ], new JournalEntryMetadata(ActivityType: "transaction", FinancialAccountId: accountName,
                 EffectiveDate: effectiveDate, SettlementReference: externalId,
                 Tags: settlementDate is { } settlement
                     ? new Dictionary<string, string>

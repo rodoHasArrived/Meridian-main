@@ -5,6 +5,7 @@ using Meridian.Platform.Coordination;
 using Meridian.Storage.Coordination;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.Composition.Features;
 
@@ -34,7 +35,7 @@ internal sealed class CoordinationFeatureRegistration : IServiceFeatureRegistrat
         {
             var config = sp.GetRequiredService<CoordinationConfig>();
             var store = sp.GetRequiredService<ICoordinationStore>();
-            return new LeaseManager(config, store);
+            return new LeaseManager(config, store, sp.GetService<ILogger<LeaseManager>>());
         });
         services.AddSingleton<ISubscriptionOwnershipService, SubscriptionOwnershipService>();
         services.AddSingleton<IScheduledWorkOwnershipService, ScheduledWorkOwnershipService>();
