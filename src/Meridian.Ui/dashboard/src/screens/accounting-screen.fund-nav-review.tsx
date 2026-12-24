@@ -59,6 +59,12 @@ export function StrikeLedgerCheck({ view }: { view: UnitRegisterView }) {
   </section>;
 }
 
+/** Several accounts share a name, one for each security or financial account, so the label says which one a row is. */
+const accountLabel = (row: NavMovementBridge["accounts"][number]) => {
+  const parts = [row.symbol ?? row.securityId, row.financialAccountId].filter(Boolean);
+  return parts.length ? `${row.accountName} (${parts.join(", ")})` : row.accountName;
+};
+
 /** Why the book's net assets moved between two closes: capital apart from performance, by category and account. */
 export function NavBridge({ view }: { view: UnitRegisterView }) {
   const strikes = view.activities.filter(item => item.status === "Approved" && item.dealing).map(item => item.dealing!.input.valuationDate).sort();
@@ -82,13 +88,13 @@ export function NavBridge({ view }: { view: UnitRegisterView }) {
         title={`Net assets ${show(bridge.openingNetAssets, currency)} to ${show(bridge.closingNetAssets, currency)}`}
         detail={`Capital ${show(bridge.capitalMovement, currency)} · performance ${show(bridge.performance, currency)} · unexplained ${show(bridge.residual, currency)} · ${bridge.journalCount} journals`} />
       <TableWorkbench workbenchId="fund-nav-bridge" sourceKey={`${bridge.from}:${bridge.to}`} rows={bridge.accounts}
-        getRowId={row => `${row.category}:${row.accountType}:${row.accountName}:${row.financialAccountId ?? ""}`}
-        getSearchText={row => `${NAV_MOVEMENT_LABELS[row.category]} ${row.accountName}`} ariaLabel="Net asset movement by account"
+        getRowId={row => JSON.stringify([row.category, row.accountType, row.accountName, row.financialAccountId, row.symbol, row.securityId])}
+        getSearchText={row => `${NAV_MOVEMENT_LABELS[row.category]} ${accountLabel(row)}`} ariaLabel="Net asset movement by account"
         emptyText="Nothing moved net assets in this window." completePopulation
         sourceDescription="Each posted journal that moves an asset or liability, split into the capital it moves and its income and expense lines. Closing transfers move no net assets and are left out."
         columns={[
           { id: "category", label: "Category", rowHeader: true, exportValue: row => NAV_MOVEMENT_LABELS[row.category], render: row => NAV_MOVEMENT_LABELS[row.category] },
-          { id: "account", label: "Account", exportValue: row => row.accountName, render: row => row.financialAccountId ? `${row.accountName} (${row.financialAccountId})` : row.accountName },
+          { id: "account", label: "Account", exportValue: accountLabel, render: accountLabel },
           { id: "amount", label: "Effect on net assets", exportType: "decimal", exportValue: row => row.amount, render: row => show(row.amount, currency) }
         ]} />
     </> : null}

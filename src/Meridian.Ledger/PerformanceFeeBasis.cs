@@ -43,8 +43,9 @@ public sealed record PerformanceFeeBasisResult(
 /// </summary>
 /// <remarks>
 /// A crystallization sets the next mark: the ledger's net assets at the close of the day it is
-/// posted for, which already carry the crystallized fee as a liability. The latest unreversed
-/// crystallization after the schedule's own mark date, and before the measurement date,
+/// posted for, which already carry the crystallized fee as a liability. A journal counts only when a
+/// fee above zero is booked since the previous mark, so taking accruals back never lowers the mark.
+/// The latest unreversed crystallization after the schedule's own mark date, and before the measurement date,
 /// supersedes the schedule terms. Because the mark is read from the ledger, a back-dated
 /// correction before a crystallization restates that mark with the rest of the period.
 /// </remarks>
@@ -66,12 +67,12 @@ public static class PerformanceFeeBasis
 
     /// <summary>
     /// The mark in force for a measurement on <paramref name="asOf"/>: set by the latest
-    /// unreversed crystallization journal dated after the terms' mark date and before
+    /// unreversed journal that crystallized a fee above zero after the terms' mark date and before
     /// <paramref name="asOf"/>, otherwise the terms.
     /// </summary>
     /// <param name="isCrystallization">
     /// Recognises a crystallization journal of this fund, such as one posted from a crystallizing
-    /// schedule. A journal tagged <see cref="CrystallizationTag"/> with the fund is always one.
+    /// schedule. A journal tagged <see cref="CrystallizationTag"/> with the fund needs no recognising.
     /// </param>
     public static PerformanceFeeMark CurrentMark(IReadOnlyLedger ledger, string fundId, decimal termHighWaterMark, DateOnly termMarkDate,
         DateOnly asOf, Func<JournalEntry, bool>? isCrystallization = null)
@@ -81,23 +82,18 @@ public static class PerformanceFeeBasis
         if (termMarkDate >= asOf)
             throw new InvalidOperationException($"The high-water mark date {termMarkDate:yyyy-MM-dd} must be before the accrual date {asOf:yyyy-MM-dd}.");
 
-        var reversed = ledger.Journal.Select(ReversedJournal).Where(static id => id is not null).Select(static id => id!.Value).ToHashSet();
-
-        JournalEntry? latest = null;
-        var latestDate = termMarkDate;
-        foreach (var entry in ledger.Journal)
+        var corrections = new Corrections(ledger.Journal);
+        var mark = new PerformanceFeeMark(termHighWaterMark, termMarkDate, null);
+        foreach (var close in ledger.Journal.Where(entry => EffectiveDate(entry) is var date && date > termMarkDate && date < asOf
+                && corrections.CanCrystallize(entry) && (IsTagged(entry, fundId) || isCrystallization?.Invoke(entry) == true))
+            .GroupBy(EffectiveDate).OrderBy(static group => group.Key))
         {
-            var date = EffectiveDate(entry);
-            if (date <= termMarkDate || date >= asOf || date < latestDate || reversed.Contains(entry.JournalEntryId) || ReversedJournal(entry) is not null)
-                continue;
-            var tagged = string.Equals(entry.Metadata.Tags?.GetValueOrDefault(CrystallizationTag)?.Trim(), fundId.Trim(), StringComparison.OrdinalIgnoreCase);
-            if (!tagged && isCrystallization?.Invoke(entry) != true)
-                continue;
-            (latest, latestDate) = (entry, date);
+            // A crystallizing occurrence that only took accruals back crystallized nothing. Setting the
+            // mark there would lower it after a loss and charge the recovery.
+            if (PerformanceFeeExpense(ledger, EndOfDay(mark.MarkDate), EndOfDay(close.Key)) > 0m)
+                mark = new(NetAssets(ledger, EndOfDay(close.Key)), close.Key, close.Last().JournalEntryId);
         }
-        return latest is null
-            ? new(termHighWaterMark, termMarkDate, null)
-            : new(NetAssets(ledger, EndOfDay(latestDate)), latestDate, latest.JournalEntryId);
+        return mark;
     }
 
     /// <summary>
@@ -144,14 +140,54 @@ public static class PerformanceFeeBasis
     public static IReadOnlyDictionary<string, string> CrystallizationTags(string fundId) =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [CrystallizationTag] = fundId.Trim() };
 
-    // A reversal names its original under either tag; it is never a crystallization itself.
-    private static Guid? ReversedJournal(JournalEntry entry)
+    private static bool IsTagged(JournalEntry entry, string fundId) =>
+        string.Equals(entry.Metadata.Tags?.GetValueOrDefault(CrystallizationTag)?.Trim(), fundId.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Which journals correct others. A reversal names its original in a reversal tag, or, when posted
+    /// by the journal workbench, only as its source journal with lines that cancel it. A source link
+    /// whose lines do not cancel is a rebook, which leaves the original in effect.
+    /// </summary>
+    private sealed class Corrections
     {
-        var tags = entry.Metadata.Tags;
-        foreach (var tag in (string[])[LedgerJournalReversal.ReversalOfTag, "reversalOfJournalEntryId"])
-            if (Guid.TryParse(tags?.GetValueOrDefault(tag), out var id) && id != Guid.Empty)
-                return id;
-        return null;
+        private readonly HashSet<Guid> _corrections = [];
+        private readonly ILookup<Guid, Guid> _reversals;
+
+        public Corrections(IReadOnlyList<JournalEntry> journal)
+        {
+            var byId = journal.ToDictionary(static entry => entry.JournalEntryId);
+            var reversals = new List<(Guid Original, Guid Reversal)>();
+            foreach (var entry in journal)
+            {
+                var tagged = Link(entry, LedgerJournalReversal.ReversalOfTag) ?? Link(entry, "reversalOfJournalEntryId");
+                if ((tagged ?? Link(entry, "sourceJournalEntryId")) is not { } target)
+                    continue;
+                _corrections.Add(entry.JournalEntryId);
+                if (tagged is not null || byId.TryGetValue(target, out var original) && Cancels(entry, original))
+                    reversals.Add((target, entry.JournalEntryId));
+            }
+            _reversals = reversals.ToLookup(static pair => pair.Original, static pair => pair.Reversal);
+        }
+
+        /// <summary>Whether the journal is an original still in effect; a correction never sets a mark itself.</summary>
+        public bool CanCrystallize(JournalEntry entry) => !_corrections.Contains(entry.JournalEntryId) && !IsReversed(entry.JournalEntryId, []);
+
+        // Reversing a reversal puts the original back in effect. The path guards against a cycle in retained tags.
+        private bool IsReversed(Guid id, HashSet<Guid> path)
+        {
+            if (!path.Add(id))
+                return false;
+            var reversed = _reversals[id].Any(reversal => !IsReversed(reversal, path));
+            path.Remove(id);
+            return reversed;
+        }
+
+        private static Guid? Link(JournalEntry entry, string tag) =>
+            Guid.TryParse(entry.Metadata.Tags?.GetValueOrDefault(tag), out var id) && id != Guid.Empty && id != entry.JournalEntryId ? id : null;
+
+        private static bool Cancels(JournalEntry correction, JournalEntry original) =>
+            correction.Lines.Concat(original.Lines).GroupBy(static line => line.Account)
+                .All(static group => group.Sum(static line => line.Debit - line.Credit) == 0m);
     }
 
     private static DateOnly EffectiveDate(JournalEntry entry) =>

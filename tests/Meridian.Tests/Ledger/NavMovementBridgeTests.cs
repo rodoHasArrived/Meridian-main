@@ -51,6 +51,21 @@ public sealed class NavMovementBridgeTests
     }
 
     [Fact]
+    public void Bridge_NamesTheSecurity_WhenTwoAccountsShareAName()
+    {
+        var security = Guid.Parse("57e691da-69dc-4b66-b61a-1b9dc03d84a4");
+        var apple = new LedgerAccount("Unrealized Gain", LedgerAccountType.Revenue, "AAPL");
+        var microsoft = new LedgerAccount("Unrealized Gain", LedgerAccountType.Revenue, "MSFT", SecurityId: security);
+        Post(new(2026, 1, 31), null, (LedgerAccounts.Cash, 70_000m, 0m), (apple, 0m, 70_000m));
+        Post(new(2026, 1, 31), null, (LedgerAccounts.Cash, 40_000m, 0m), (microsoft, 0m, 40_000m));
+
+        var bridge = NavMovementBridge.Build(_ledger, new(2025, 12, 31), new(2026, 1, 31));
+
+        bridge.Accounts.Select(static line => (line.AccountName, line.Symbol, line.SecurityId, line.Amount)).Should().Equal(
+            ("Unrealized Gain", "AAPL", (Guid?)null, 70_000m), ("Unrealized Gain", "MSFT", security, 40_000m));
+    }
+
+    [Fact]
     public void Bridge_OverAnEmptyWindow_IsZero()
     {
         Post(new(2025, 12, 31), null, (LedgerAccounts.Cash, 10_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, 10_000_000m));

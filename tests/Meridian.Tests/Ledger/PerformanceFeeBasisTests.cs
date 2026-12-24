@@ -104,6 +104,81 @@ public sealed class PerformanceFeeBasisTests
     }
 
     [Fact]
+    public void AccrualReversal_FromACrystallizingSchedule_NeverLowersTheMark()
+    {
+        // November is 1,000,000 up and accrues 200,000. The year ends at 9,000,000, so the
+        // crystallizing occurrence only takes the accrual back: no fee was crystallized.
+        Post(new(2026, 11, 15), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 11, 30), 200_000m);
+        Post(new(2026, 12, 15), (LedgerAccounts.RealizedLoss, 2_000_000m, 0m), (LedgerAccounts.Cash, 0m, 2_000_000m));
+        PostFee(new(2026, 12, 31), -200_000m, PerformanceFeeBasis.CrystallizationTags(Fund));
+
+        Measure(new(2027, 3, 31)).Mark.Should().Be(new PerformanceFeeMark(10_000_000m, MarkDate, null), "the mark must not fall to 9,000,000");
+
+        Post(new(2027, 6, 15), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        Fee(Measure(new(2027, 6, 30))).PerformanceFee.Should().Be(0m, "recovering to 10,000,000 is not a new gain");
+    }
+
+    [Fact]
+    public void PartialAccrualReversal_ThatLeavesAFee_StillCrystallizes()
+    {
+        // 200,000 accrued in November; the year ends 600,000 up, so 120,000 is due and 80,000 goes back.
+        Post(new(2026, 11, 15), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 11, 30), 200_000m);
+        Post(new(2026, 12, 15), (LedgerAccounts.RealizedLoss, 400_000m, 0m), (LedgerAccounts.Cash, 0m, 400_000m));
+        PostFee(new(2026, 12, 31), -80_000m, PerformanceFeeBasis.CrystallizationTags(Fund));
+
+        var mark = Measure(new(2027, 3, 31)).Mark;
+
+        mark.HighWaterMark.Should().Be(10_480_000m, "10,600,000 less the 120,000 crystallized");
+        mark.MarkDate.Should().Be(new DateOnly(2026, 12, 31));
+    }
+
+    [Fact]
+    public void WorkbenchReversal_OfACrystallization_LeavesTheEarlierMark_AndNeverSetsOne()
+    {
+        Post(new(2026, 6, 30), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 12, 31), 200_000m, PerformanceFeeBasis.CrystallizationTags(Fund));
+        // A workbench reversal keeps the original's tags and names it only as its source journal.
+        PostFee(new(2027, 1, 5), -200_000m, Correction(_ledger.Journal[^1].JournalEntryId));
+
+        var basis = Measure(new(2027, 3, 31));
+
+        basis.Mark.Should().Be(new PerformanceFeeMark(10_000_000m, MarkDate, null));
+        Fee(basis).PerformanceFee.Should().Be(200_000m, "the fee is due again on the 1,000,000 gain");
+    }
+
+    [Fact]
+    public void WorkbenchReversal_ThatIsItselfReversed_ReinstatesTheCrystallization()
+    {
+        Post(new(2026, 6, 30), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 12, 31), 200_000m, PerformanceFeeBasis.CrystallizationTags(Fund));
+        PostFee(new(2027, 1, 5), -200_000m, Correction(_ledger.Journal[^1].JournalEntryId));
+        PostFee(new(2027, 1, 6), 200_000m, Correction(_ledger.Journal[^1].JournalEntryId));
+
+        var mark = Measure(new(2027, 3, 31)).Mark;
+
+        mark.HighWaterMark.Should().Be(10_800_000m);
+        mark.MarkDate.Should().Be(new DateOnly(2026, 12, 31));
+    }
+
+    [Fact]
+    public void WorkbenchRebook_OfACrystallization_KeepsItsDate()
+    {
+        // The rebook on 20 January raises the 200,000 fee by 10,000. January's 500,000 gain was never
+        // charged, so the correction must not move the mark past it.
+        Post(new(2026, 6, 30), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 12, 31), 200_000m, PerformanceFeeBasis.CrystallizationTags(Fund));
+        var crystallization = _ledger.Journal[^1].JournalEntryId;
+        Post(new(2027, 1, 10), (LedgerAccounts.Cash, 500_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 500_000m));
+        PostFee(new(2027, 1, 20), 10_000m, Correction(crystallization));
+
+        var mark = Measure(new(2027, 3, 31)).Mark;
+
+        mark.Should().Be(new PerformanceFeeMark(10_800_000m, new(2026, 12, 31), crystallization));
+    }
+
+    [Fact]
     public void RateHurdle_AccruesOnTheMark_ByTheDayCount()
     {
         Post(new(2026, 12, 31), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
@@ -156,6 +231,14 @@ public sealed class PerformanceFeeBasisTests
     private static PerformanceFeeAccrualDraftResult Fee(PerformanceFeeBasisResult basis, PerformanceFeeMark? mark = null, bool crystallize = false)
         => FundEconomicsJournalFactory.BuildPerformanceFeeAccrualDraft(Fund, basis.NavBeforeFee, (mark ?? basis.Mark).HighWaterMark, basis.Hurdle,
             0.20m, crystallize, basis.AsOf, DateTimeOffset.UnixEpoch, "period", alreadyAccrued: Math.Max(0m, basis.FeeAccruedSinceMark), currency: "USD");
+
+    // Positive books a fee, negative takes one back.
+    private void PostFee(DateOnly date, decimal amount, IReadOnlyDictionary<string, string>? tags = null)
+        => Post(date, tags, (LedgerAccounts.PerformanceFeeExpenseFor(Fund), Math.Max(amount, 0m), Math.Max(-amount, 0m)),
+            (LedgerAccounts.PerformanceFeePayableFor(Fund), Math.Max(-amount, 0m), Math.Max(amount, 0m)));
+
+    private static Dictionary<string, string> Correction(Guid source)
+        => new(PerformanceFeeBasis.CrystallizationTags(Fund)) { ["sourceJournalEntryId"] = source.ToString("D") };
 
     private void Post(DateOnly date, params (LedgerAccount account, decimal debit, decimal credit)[] lines) => Post(date, null, lines);
 

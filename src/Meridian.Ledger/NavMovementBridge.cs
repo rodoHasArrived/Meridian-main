@@ -19,8 +19,12 @@ public enum NavMovementCategory
     Expenses
 }
 
-/// <summary>One account's contribution to the movement, signed as its effect on net assets.</summary>
-public sealed record NavMovementAccountLine(NavMovementCategory Category, string AccountName, string AccountType, string? FinancialAccountId, decimal Amount);
+/// <summary>
+/// One account's contribution to the movement, signed as its effect on net assets. Accounts for
+/// different securities share a name, so <see cref="Symbol"/> and <see cref="SecurityId"/> complete the identity.
+/// </summary>
+public sealed record NavMovementAccountLine(NavMovementCategory Category, string AccountName, string AccountType, string? FinancialAccountId, decimal Amount,
+    string? Symbol = null, Guid? SecurityId = null);
 
 /// <summary>One category's total effect on net assets.</summary>
 public sealed record NavMovementComponent(NavMovementCategory Category, decimal Amount);
@@ -87,8 +91,9 @@ public static class NavMovementBridge
         var closing = NetAssets(ledger, end);
         var lines = accounts.Where(static pair => pair.Value != 0m)
             .Select(static pair => new NavMovementAccountLine(pair.Key.Item1, pair.Key.Item2.Name, pair.Key.Item2.AccountType.ToString(),
-                pair.Key.Item2.FinancialAccountId, pair.Value))
+                pair.Key.Item2.FinancialAccountId, pair.Value, pair.Key.Item2.Symbol, pair.Key.Item2.SecurityId))
             .OrderBy(static line => line.Category).ThenByDescending(static line => Math.Abs(line.Amount)).ThenBy(static line => line.AccountName, StringComparer.Ordinal)
+            .ThenBy(static line => line.Symbol, StringComparer.Ordinal)
             .ToArray();
         var components = Enum.GetValues<NavMovementCategory>()
             .Select(category => new NavMovementComponent(category, lines.Where(line => line.Category == category).Sum(static line => line.Amount)))

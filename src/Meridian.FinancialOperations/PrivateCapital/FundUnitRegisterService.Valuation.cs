@@ -12,8 +12,10 @@ public sealed partial class FundUnitRegisterService
     /// The valuation a dealing for <paramref name="shareClassId"/> on <paramref name="valuationDate"/>
     /// can be priced on, read from the posted ledger instead of typed in. A single-class book gives
     /// its asset and liability balances; a book with several classes gives each class its net assets
-    /// after the classes' common prior dealing plus its pro-rata share of the book's performance since.
-    /// The capital journals of dealings valued on that date are left out, so the figure is before dealing.
+    /// after the classes' common prior dealing, less what it distributed since, plus its pro-rata share of
+    /// the book's performance since. Class figures that do not add up to the book are not offered.
+    /// The capital journals of dealings valued on that date, and of distributions made to the holders
+    /// after them, are left out, so the figure is before dealing.
     /// </summary>
     /// <exception cref="NotSupportedException">No ledger journal store is configured.</exception>
     public async Task<FundLedgerValuation> ReadLedgerValuationAsync(PrivateCapitalScopeDto scope, string shareClassId, DateOnly valuationDate,
@@ -49,12 +51,13 @@ public sealed partial class FundUnitRegisterService
         }
 
         // Several classes share the book: each starts from its own net assets after the classes'
-        // common prior dealing and takes its share of the performance the book earned since.
-        var prior = classes.Select(state => (state.ShareClassId, Dealing: InEffectDealings(state)
+        // common prior dealing and takes its share of the performance the book earned since. A class
+        // redeemed in full owns nothing until it is dealt again, so it neither shares nor sets the date.
+        var prior = classes.Select(state => (State: state, Dealing: InEffectDealings(state)
             .Where(item => item.Dealing!.Input.ValuationDate < valuationDate).LastOrDefault())).ToArray();
-        var dealt = prior.Where(static item => item.Dealing is not null).ToArray();
+        var dealt = prior.Where(static item => HoldsUnits(item.Dealing)).ToArray();
         if (dealt.Length == 0)
-            return Unavailable(classId, valuationDate, position.NetAssets, "No class in this book was dealt before this date, so there is no prior class split to allocate by.");
+            return Unavailable(classId, valuationDate, position.NetAssets, "No class in this book holds units dealt before this date, so there is no prior class split to allocate by.");
         var common = dealt.Select(static item => item.Dealing!.Dealing!.Input.ValuationDate).Distinct().ToArray();
         if (common.Length != 1)
             return Unavailable(classId, valuationDate, position.NetAssets,
@@ -64,7 +67,13 @@ public sealed partial class FundUnitRegisterService
         if (performance is not { } movement)
             return Unavailable(classId, valuationDate, position.NetAssets,
                 $"A journal between {priorDate:yyyy-MM-dd} and {valuationDate:yyyy-MM-dd} is evidenced in another functional currency than {scope.Currency}.");
-        var shares = prior.Select(static item => new FundClassNavShare(item.ShareClassId, item.Dealing?.Dealing!.Strike.NetAssetsAfter ?? 0m)).ToArray();
+        // The cents a full redemption's rounding left in the book belong to the classes that remain.
+        var residual = prior.Where(item => item.Dealing is { } redeemed && !HoldsUnits(redeemed) && redeemed.Dealing!.Input.ValuationDate == priorDate)
+            .Sum(static item => item.Dealing!.Dealing!.Strike.NetAssetsAfter ?? 0m);
+        movement += residual;
+        var shares = prior.Select(item => HoldsUnits(item.Dealing)
+            ? new FundClassNavShare(item.State.ShareClassId, item.Dealing!.Dealing!.Strike.NetAssetsAfter ?? 0m, DistributedSince(item.State, item.Dealing, valuationDate))
+            : new FundClassNavShare(item.State.ShareClassId, 0m)).ToArray();
         IReadOnlyList<FundClassNavAllocation> allocation;
         try
         {
@@ -74,14 +83,21 @@ public sealed partial class FundUnitRegisterService
         {
             return Unavailable(classId, valuationDate, position.NetAssets, exception.Message);
         }
+        var total = allocation.Sum(static item => item.NetAssets);
+        if (Math.Abs(total - position.NetAssets) > MinorUnit(scope.Currency))
+            return Unavailable(classId, valuationDate, position.NetAssets, FormattableString.Invariant(
+                $"The classes' net assets after {priorDate:yyyy-MM-dd}, less their distributions, plus the performance since add up to {total} {scope.Currency}, but the ledger states {position.NetAssets} for the book. Post or correct the journals behind the {total - position.NetAssets} difference, or value this class by hand."));
         var share = allocation.Single(item => item.ShareClassId == classId);
         var allocationSource = FormattableString.Invariant(
-            $"{FundClassNavAllocator.Method}: {share.Weight:0.##########} of book performance {movement} from {priorDate:yyyy-MM-dd} to {valuationDate:yyyy-MM-dd} in ledger book {scope.LedgerBookId:D}");
+            $"{FundClassNavAllocator.Method}: {share.Weight:0.##########} of book movement {movement} from {priorDate:yyyy-MM-dd} to {valuationDate:yyyy-MM-dd} in ledger book {scope.LedgerBookId:D}");
         var classLines = new List<FundValuationLine>
         {
             new($"class-net-assets-after:{priorDate:yyyy-MM-dd}", FundValuationLineKind.Asset, share.PriorNetAssets,
                 $"Class net assets after the dealing valued {priorDate:yyyy-MM-dd}, from the retained register")
         };
+        if (share.Distributed != 0m)
+            classLines.Add(new($"class-distributions:{priorDate:yyyy-MM-dd}:{valuationDate:yyyy-MM-dd}", FundValuationLineKind.Liability, share.Distributed,
+                $"Distributed to the class's holders since the dealing valued {priorDate:yyyy-MM-dd}, from the retained register"));
         if (share.AllocatedMovement != 0m)
             classLines.Add(new($"allocated-performance:{priorDate:yyyy-MM-dd}:{valuationDate:yyyy-MM-dd}",
                 share.AllocatedMovement > 0m ? FundValuationLineKind.Asset : FundValuationLineKind.Liability, Math.Abs(share.AllocatedMovement), allocationSource));
@@ -120,8 +136,10 @@ public sealed partial class FundUnitRegisterService
                 continue;
             }
             // In a book of several classes the ledger holds them all, so it compares only with a date every live class dealt on.
+            // A class redeemed in full by then holds no net assets to miss.
             var missing = dealings.Where(item => item.Activity.Dealing!.Input.ValuationDate < date.Key && !classIds.Contains(item.ShareClassId))
-                .Select(static item => item.ShareClassId).Distinct(StringComparer.Ordinal).OrderBy(static id => id, StringComparer.Ordinal).ToArray();
+                .GroupBy(static item => item.ShareClassId, StringComparer.Ordinal).Where(static group => HoldsUnits(group.Last().Activity))
+                .Select(static group => group.Key).OrderBy(static id => id, StringComparer.Ordinal).ToArray();
             if (missing.Length > 0)
             {
                 rows.Add(Row(null, FundLedgerValuationCheckStatus.NotComparable,
@@ -160,24 +178,58 @@ public sealed partial class FundUnitRegisterService
         state.View(DateOnly.MaxValue).Activities.Where(static item => item.Status == FundUnitActivityStatus.Approved && item.Dealing is not null
             && item.Dealing.Strike.Status == FundDealingStrikeStatus.Struck).OrderBy(static item => item.Dealing!.Input.ValuationDate);
 
+    private static bool HoldsUnits(FundUnitActivity? dealing) => dealing?.Dealing!.Strike.UnitsAfter > 0m;
+
+    private static IEnumerable<FundUnitActivity> InEffectDistributions(FundUnitRegisterState state) =>
+        state.View(DateOnly.MaxValue).Activities.Where(static item => item.Status == FundUnitActivityStatus.Approved && item.Distribution is not null);
+
+    // Holders of record include the day's dealing, so a distribution on the dealing date comes after
+    // it. One on the valuation date of a dealing made later is already in that valuation.
+    private static bool Follows(FundUnitActivity distribution, FundUnitActivity dealing) =>
+        dealing.Dealing!.Input is var input && (distribution.EffectiveDate > input.ValuationDate
+            || distribution.EffectiveDate == input.ValuationDate && distribution.EffectiveDate >= input.DealingDate);
+
+    /// <summary>Distributions in effect on the date that go to holders after a dealing valued on it.</summary>
+    private static IEnumerable<FundUnitActivity> DistributionsAfterDealing(FundUnitRegisterState state, DateOnly date)
+    {
+        var dealings = InEffectDealings(state).Where(item => item.Dealing!.Input.ValuationDate == date).ToArray();
+        return InEffectDistributions(state).Where(item => item.EffectiveDate == date && dealings.Any(dealing => Follows(item, dealing)));
+    }
+
+    /// <summary>What the class distributed after its prior dealing and before any dealing valued on the date.</summary>
+    private static decimal DistributedSince(FundUnitRegisterState state, FundUnitActivity prior, DateOnly date)
+    {
+        var after = DistributionsAfterDealing(state, date).Select(static item => item.ActivityId).ToHashSet();
+        return InEffectDistributions(state).Where(item => item.EffectiveDate <= date && Follows(item, prior) && !after.Contains(item.ActivityId))
+            .Sum(static item => item.Distribution!.Allocation.AllocatedTotal ?? 0m);
+    }
+
     private sealed record LedgerPositionResult(decimal NetAssets, IReadOnlyDictionary<LedgerAccount, decimal> Balances, IReadOnlyList<string> Foreign);
 
     /// <summary>
     /// Asset and liability balances (debit positive) of journals effective by the close of the date,
-    /// without the capital journals of any dealing valued on that date.
+    /// without the capital journals of any dealing valued on that date or of a distribution made after it.
     /// </summary>
     private static LedgerPositionResult LedgerPosition(PrivateCapitalScopeDto scope, IReadOnlyList<FundUnitRegisterState> classes,
         IReadOnlyList<LedgerJournalEntryRecord> posted, DateOnly date)
     {
-        var dealtAtDate = classes.SelectMany(static state => state.CapitalEvents().Select(item => (State: state, Event: item)))
-            .Where(static item => item.Event.Kind != ManualJournalEntryTypeDto.Distribution)
-            .Where(item => InEffectDealings(item.State).Any(activity => activity.ActivityId == item.Event.ActivityId && activity.Dealing!.Input.ValuationDate == date))
-            .Select(static item => item.Event.FundEventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dealtAtDate = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var distributedAfter = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var state in classes)
+        {
+            var dealings = InEffectDealings(state).Where(item => item.Dealing!.Input.ValuationDate == date).Select(static item => item.ActivityId).ToHashSet();
+            dealtAtDate.UnionWith(state.CapitalEvents().Where(item => dealings.Contains(item.ActivityId)).Select(static item => item.FundEventId));
+            distributedAfter.UnionWith(DistributionsAfterDealing(state, date)
+                .Select(item => FundUnitCapitalJournals.DistributionEventId(state.ShareClassId, item.Distribution!.Input.DistributionId)));
+        }
         var balances = new Dictionary<LedgerAccount, decimal>();
         var foreign = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var record in posted.Where(record => EffectiveDate(record) <= date))
         {
-            if (IsDealing(record.Entry.Metadata.FundEventType) && record.Entry.Metadata.FundEventId?.Trim() is { } eventId && dealtAtDate.Contains(eventId))
+            var type = record.Entry.Metadata.FundEventType;
+            if (record.Entry.Metadata.FundEventId?.Trim() is { } eventId
+                && ((IsDealing(type) || Same(type, FundUnitCapitalJournals.RedemptionPayment)) && dealtAtDate.Contains(eventId)
+                    || (Same(type, nameof(ManualJournalEntryTypeDto.Distribution)) || Same(type, FundUnitCapitalJournals.DistributionPayment)) && distributedAfter.Contains(eventId)))
                 continue;
             foreach (var line in record.Entry.Lines.Where(static line => line.Account.AccountType is LedgerAccountType.Asset or LedgerAccountType.Liability))
             {

@@ -3,18 +3,21 @@ using Meridian.Contracts.Ledger;
 namespace Meridian.Ledger;
 
 /// <summary>One class's net assets after its prior dealing, the weight its share of later performance follows.</summary>
-public sealed record FundClassNavShare(string ShareClassId, decimal PriorNetAssets);
+/// <param name="Distributed">What the class alone distributed since that dealing. It lowers this class's net assets and does not change the weight.</param>
+public sealed record FundClassNavShare(string ShareClassId, decimal PriorNetAssets, decimal Distributed = 0m);
 
 /// <summary>The part of a book-level movement allocated to one class.</summary>
 /// <param name="Weight">The class's share of the classes' prior net assets.</param>
 /// <param name="AllocatedMovement">Its share of the movement, rounded to the currency's minor units.</param>
-/// <param name="NetAssets">Prior net assets plus the allocated movement.</param>
-public sealed record FundClassNavAllocation(string ShareClassId, decimal PriorNetAssets, decimal Weight, decimal AllocatedMovement, decimal NetAssets);
+/// <param name="NetAssets">Prior net assets less what the class distributed, plus the allocated movement.</param>
+/// <param name="Distributed">What the class distributed since its prior dealing.</param>
+public sealed record FundClassNavAllocation(string ShareClassId, decimal PriorNetAssets, decimal Weight, decimal AllocatedMovement, decimal NetAssets,
+    decimal Distributed = 0m);
 
 /// <summary>
 /// Allocates a book-level movement in net assets across share classes in proportion to the net
 /// assets each held after the prior common dealing. Rounding follows the largest-remainder method,
-/// so the class amounts always sum exactly to the movement and the class NAVs to the book.
+/// so the class amounts always sum exactly to the movement.
 /// </summary>
 /// <remarks>
 /// Method <c>pro-rata-prior-net-assets-v1</c>. It allocates movements that every class shares in
@@ -34,6 +37,8 @@ public static class FundClassNavAllocator
             throw new ArgumentException("At least one class is needed.", nameof(classes));
         if (classes.Any(static item => item is null || string.IsNullOrWhiteSpace(item.ShareClassId) || item.PriorNetAssets < 0m))
             throw new ArgumentException("Every class needs an identifier and non-negative prior net assets.", nameof(classes));
+        if (classes.Any(static item => item.Distributed < 0m))
+            throw new ArgumentException("A distributed amount cannot be negative.", nameof(classes));
         if (classes.Select(static item => item.ShareClassId.Trim()).Distinct(StringComparer.Ordinal).Count() != classes.Count)
             throw new ArgumentException("A class appears more than once.", nameof(classes));
         var total = classes.Sum(static item => item.PriorNetAssets);
@@ -56,7 +61,7 @@ public static class FundClassNavAllocator
             rounded[order[index % order.Length]] += step;
 
         return raw.Select((item, index) => new FundClassNavAllocation(item.Item.ShareClassId.Trim(), item.Item.PriorNetAssets, item.Weight,
-            rounded[index], item.Item.PriorNetAssets + rounded[index])).ToArray();
+            rounded[index], item.Item.PriorNetAssets - item.Item.Distributed + rounded[index], item.Item.Distributed)).ToArray();
     }
 
     private static decimal Pow10(int decimals)

@@ -124,4 +124,39 @@ public sealed partial class RecurringJournalCalculationTests
         queue.Occurrences.Single(row => row.EffectiveDate == FebruaryEnd).Blockers.Should().ContainSingle()
             .Which.Should().Contain("high-water mark 10800000.00 at 2026-01-31 set by journal");
     }
+
+    [Fact]
+    public async Task PerformanceFee_CrystallizingOccurrenceThatOnlyReversesAccruals_DoesNotLowerTheMark()
+    {
+        // 200,000 accrued on 20 January at 11,000,000; January closes at 9,000,000.
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        Post(new(2026, 1, 20), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        Post(new(2026, 1, 25), (LedgerAccounts.RealizedLoss, 2_000_000m, 0m), (LedgerAccounts.Cash, 0m, 2_000_000m));
+        var terms = PerformanceTerms();
+        terms["crystallize"] = 1m;
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, terms);
+        var fixture = await CreateFixtureAsync();
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        january.TotalDebits.Should().Be(200_000m);
+        january.Memo.Should().Contain("reversal").And.NotContain("next high-water mark");
+
+        _ledger.PostLines(At(JanuaryEnd), "Performance fee accrual reversal",
+            [(LedgerAccounts.PerformanceFeePayableFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 0m, 200_000m)],
+            new JournalEntryMetadata(EffectiveDate: JanuaryEnd, Tags: new Dictionary<string, string>
+            {
+                [RecurringJournalEvidenceGuard.EvidenceTag] = january.RecurringJournalEvidenceJson!,
+                [RecurringJournalEvidenceGuard.DigestTag] = january.RecurringJournalEvidenceDigest!
+            }));
+        await fixture.Drafts.SaveAsync(january with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+        Post(new(2026, 2, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+
+        await (await CreateFixtureAsync()).Runner.RunDueAsync(Due(FebruaryEnd));
+
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle("recovering to 10,000,000 earns no fee; a mark of 9,000,000 would charge 200,000");
+        var queue = await fixture.Runner.GetQueueAsync(Fund, Book, Entity, tenantId: Tenant, companyId: Company);
+        queue.Occurrences.Single(row => row.EffectiveDate == FebruaryEnd).Blockers.Should().ContainSingle()
+            .Which.Should().Contain("high-water mark 10000000.00 at 2025-12-31 from the schedule terms");
+    }
 }

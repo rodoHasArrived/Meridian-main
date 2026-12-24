@@ -41,7 +41,7 @@ describe("NAV review", () => {
     vi.mocked(getEntityOperation).mockResolvedValue({
       from: "2026-03-31", to: "2026-06-30", openingNetAssets: "1200000", closingNetAssets: "1320000", capitalMovement: "0", performance: "120000",
       residual: "0", journalCount: 1, components: [{ category: "RealizedGainLoss", amount: "120000" }],
-      accounts: [{ category: "RealizedGainLoss", accountName: "Realized Gain", accountType: "Revenue", financialAccountId: null, amount: "120000" }]
+      accounts: [{ category: "RealizedGainLoss", accountName: "Realized Gain", accountType: "Revenue", financialAccountId: null, amount: "120000", symbol: null, securityId: null }]
     } as never);
     render(<NavBridge view={view} />);
 
@@ -54,6 +54,27 @@ describe("NAV review", () => {
     expect(screen.getByText(/performance 120,?000 USD/)).toBeInTheDocument();
     expect(vi.mocked(getEntityOperation).mock.calls[0][0]).toBe(
       `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId: CAPITAL_BOOK_ID, from: "2026-03-31", to: "2026-06-30" })}`);
+  });
+
+  it("keeps the rows of two securities under one account name apart", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const gain = (symbol: string | null, securityId: string | null, amount: string) => ({
+      category: "UnrealizedGainLoss", accountName: "Unrealized Gain", accountType: "Revenue", financialAccountId: null, amount, symbol, securityId
+    });
+    vi.mocked(getEntityOperation).mockResolvedValue({
+      from: "2026-03-31", to: "2026-06-30", openingNetAssets: "1200000", closingNetAssets: "1320000", capitalMovement: "0", performance: "120000",
+      residual: "0", journalCount: 3, components: [],
+      accounts: [gain("AAPL", null, "70000"), gain("MSFT", null, "40000"), gain(null, "57e691da-69dc-4b66-b61a-1b9dc03d84a4", "10000")]
+    } as never);
+    render(<NavBridge view={view} />);
+    fireEvent.click(screen.getByRole("button", { name: "Explain the movement" }));
+
+    const table = await screen.findByRole("table", { name: "Net asset movement by account" });
+    expect(within(table).getByText("Unrealized Gain (AAPL)")).toBeInTheDocument();
+    expect(within(table).getByText("Unrealized Gain (MSFT)")).toBeInTheDocument();
+    expect(within(table).getByText("Unrealized Gain (57e691da-69dc-4b66-b61a-1b9dc03d84a4)")).toBeInTheDocument();
+    expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
+    error.mockRestore();
   });
 
   it("writes ledger valuation lines as the dealing form's CSV without splitting a source", () => {

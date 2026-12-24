@@ -127,7 +127,7 @@ export interface UnitLedgerValuation {
   bookNetAssets: string | null;
   classNetAssets: string | null;
   lines: UnitRegisterDealingInput["valuation"];
-  allocation: { shareClassId: string; priorNetAssets: string; weight: string; allocatedMovement: string; netAssets: string }[];
+  allocation: { shareClassId: string; priorNetAssets: string; weight: string; allocatedMovement: string; netAssets: string; distributed: string }[];
   reason: string | null;
 }
 
@@ -157,7 +157,8 @@ export interface NavMovementBridge {
   openingNetAssets: string;
   closingNetAssets: string;
   components: { category: NavMovementCategory; amount: string }[];
-  accounts: { category: NavMovementCategory; accountName: string; accountType: string; financialAccountId: string | null; amount: string }[];
+  accounts: { category: NavMovementCategory; accountName: string; accountType: string; financialAccountId: string | null; amount: string;
+    symbol: string | null; securityId: string | null }[];
   capitalMovement: string;
   performance: string;
   residual: string;

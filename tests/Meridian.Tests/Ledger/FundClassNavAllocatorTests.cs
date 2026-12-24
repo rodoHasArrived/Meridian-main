@@ -21,6 +21,15 @@ public sealed class FundClassNavAllocatorTests
     }
 
     [Fact]
+    public void Distribution_LowersOnlyItsOwnClass()
+    {
+        // A distributed 50,000 of its 600,000; the 100,000 gain is still shared 60:40.
+        var allocation = FundClassNavAllocator.Allocate([new("class-a", 600_000m, 50_000m), new("class-b", 400_000m)], 100_000m, "USD");
+
+        allocation.Select(static item => (item.AllocatedMovement, item.NetAssets)).Should().Equal((60_000m, 610_000m), (40_000m, 440_000m));
+    }
+
+    [Fact]
     public void Rounding_GoesToTheLargestRemainder_SoTheClassesTieToTheBook()
     {
         // 100.00 over three equal classes: 33.34, 33.33, 33.33 (the tie goes to the first identifier).

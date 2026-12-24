@@ -148,6 +148,169 @@ public sealed class FundUnitRegisterLedgerValuationTests : IDisposable
         check.Rows.Single(row => row.ValuationDate == SecondDealing).Reason.Should().Contain("class-b");
     }
 
+    [Fact]
+    public async Task ClassValuation_DeductsWhatTheClassDistributedSinceTheLastDealing()
+    {
+        // A 600,000 and B 400,000; A distributes 50,000 on 15 February; the book earns 100,000 on 1 March.
+        await BuildTwoClassesAsync();
+        await DistributeAsync(Class, "dist-a", new(2026, 2, 15), 50_000m);
+        _posted.Add(Distribution(Class, "dist-a", "investor-a", new(2026, 2, 15), 50_000m));
+        _posted.Add(Income(new(2026, 3, 1), 100_000m));
+
+        var a = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, SecondDealing);
+        var b = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, "class-b", SecondDealing);
+
+        a.BookNetAssets.Should().Be(1_050_000m);
+        a.ClassNetAssets.Should().Be(610_000m); // 600,000 - 50,000 + 60,000
+        a.Lines.Sum(static line => line.Kind == FundValuationLineKind.Asset ? line.Amount : -line.Amount).Should().Be(610_000m);
+        b.ClassNetAssets.Should().Be(440_000m);
+        (a.ClassNetAssets + b.ClassNetAssets).Should().Be(a.BookNetAssets);
+    }
+
+    [Fact]
+    public async Task ClassValuation_CoversADistributionOnTheDayOfTheLastDealing()
+    {
+        // The distribution goes to the holders after the 2 January dealing, so it is not in that strike.
+        await BuildTwoClassesAsync();
+        await DistributeAsync(Class, "dist-a", Inception, 50_000m);
+        _posted.Add(Distribution(Class, "dist-a", "investor-a", Inception, 50_000m));
+
+        var a = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, SecondDealing);
+
+        a.BookNetAssets.Should().Be(950_000m);
+        a.ClassNetAssets.Should().Be(550_000m);
+    }
+
+    [Fact]
+    public async Task ClassValuation_ThatDoesNotTieToTheBook_IsNotOffered()
+    {
+        // The register holds the 50,000 distribution but its journal is not posted: the classes would
+        // add up to 950,000 against a book of 1,000,000.
+        await BuildTwoClassesAsync();
+        await DistributeAsync(Class, "dist-a", new(2026, 2, 15), 50_000m);
+
+        var a = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, SecondDealing);
+
+        a.Basis.Should().Be(FundLedgerValuationBasis.Unavailable);
+        a.ClassNetAssets.Should().BeNull();
+        a.Lines.Should().BeEmpty();
+        a.Reason.Should().Contain("950000").And.Contain("1000000");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DistributionOnTheDealingDay_AfterTheDealing_IsNotADifference(bool paidTheSameDay)
+    {
+        // 30 June strikes on 1,320,000 and redeems 110,000; the 11,000 distribution then goes to the remaining holders.
+        await _fund.BuildAsync();
+        PostAgreeingLedger();
+        await DistributeAsync(Class, "dist-june", RedemptionDate, 11_000m, netAssets: 1_210_000m);
+        _posted.Add(Distribution(Class, "dist-june", "investor-a", RedemptionDate, 9_000m));
+        _posted.Add(Distribution(Class, "dist-june", "investor-b", RedemptionDate, 2_000m));
+        if (paidTheSameDay)
+            _posted.Add(Record(RedemptionDate, Class + ":dist-june", FundUnitCapitalJournals.DistributionPayment, "investor-b",
+                (LedgerAccounts.FundDistributionPayableFor("investor-b"), 2_000m, 0m, null), (LedgerAccounts.Cash, 0m, 2_000m, null)));
+
+        var check = await _fund.Service.CheckLedgerValuationsAsync(_fund.Scope);
+        var june = check.Rows.Single(row => row.ValuationDate == RedemptionDate);
+
+        june.LedgerNetAssets.Should().Be(1_320_000m);
+        june.Status.Should().Be(FundLedgerValuationCheckStatus.Agrees);
+        (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(Inception, RedemptionDate))).RetentionBlockers.Should().BeEmpty();
+        var valuation = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, RedemptionDate);
+        valuation.Lines.Should().ContainSingle().Which.Amount.Should().Be(1_320_000m, "a correction is priced before the day's dealing and distribution");
+        (await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, new(2026, 7, 31))).ClassNetAssets.Should().Be(1_199_000m);
+    }
+
+    [Fact]
+    public async Task DistributionBeforeALaterPricedDealing_StaysInTheComparison()
+    {
+        // The distribution on 31 March precedes the 1 April dealing valued at that close, so the strike is after it.
+        await _fund.OpenAsync();
+        await _fund.DealAsync(Dealing(Inception, 0m, Subscribe("sub-a", "investor-a", 1_000_000m)));
+        _posted.Add(Capital("sub-a", "investor-a", Inception, 1_000_000m));
+        await DistributeAsync(Class, "dist-a", SecondDealing, 50_000m);
+        _posted.Add(Distribution(Class, "dist-a", "investor-a", SecondDealing, 50_000m));
+        var april = SecondDealing.AddDays(1);
+        await _fund.DealAsync(Dealing(april, 950_000m, Subscribe("sub-b", "investor-b", 95_000m)) with { ValuationDate = SecondDealing });
+        _posted.Add(Capital("sub-b", "investor-b", april, 95_000m));
+
+        var check = await _fund.Service.CheckLedgerValuationsAsync(_fund.Scope);
+
+        check.Rows.Single(row => row.ValuationDate == SecondDealing).LedgerNetAssets.Should().Be(950_000m);
+        check.Agrees.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task FullyRedeemedClass_NoLongerHoldsUpTheOthers()
+    {
+        // Class B redeems all 400,000 on 31 March; the book then holds class A only and earns 60,000.
+        await BuildTwoClassesAsync();
+        await DealAsync(_fund.Service, "class-b", Dealing(SecondDealing, 400_000m, Redeem("red-b", "investor-b", 40_000m)));
+        await _fund.DealAsync(Dealing(SecondDealing, 600_000m));
+        _posted.Add(Capital("red-b", "investor-b", SecondDealing, -400_000m));
+        _posted.Add(Income(GainDate, 60_000m));
+        await _fund.DealAsync(Dealing(RedemptionDate, 660_000m, Redeem("red-a", "investor-a", 10_000m)));
+        _posted.Add(Capital("red-a", "investor-a", RedemptionDate, -110_000m));
+        _posted.Add(Income(new(2026, 7, 10), 11_000m));
+
+        var check = await _fund.Service.CheckLedgerValuationsAsync(_fund.Scope);
+        check.Rows.Should().HaveCount(3).And.OnlyContain(static row => row.Status == FundLedgerValuationCheckStatus.Agrees);
+
+        // Class B was last dealt in March and class A in June: only class A shares the book now.
+        var july = new DateOnly(2026, 7, 31);
+        var a = await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, Class, july);
+        a.ClassNetAssets.Should().Be(561_000m).And.Be(a.BookNetAssets); // 660,000 - 110,000 + 11,000
+        (await _fund.Service.ReadLedgerValuationAsync(_fund.Scope, "class-b", july)).ClassNetAssets.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task RoundingLeftByAFullRedemption_BelongsToTheRemainingClasses()
+    {
+        // Class B ends March at 1,000,000.40 over 3,000,000 units, a price of 0.333333, so redeeming
+        // them all pays 999,999.00 and leaves 1.40 in the book.
+        await _fund.OpenAsync();
+        var service = _fund.Service;
+        await service.OpenAsync(_fund.Scope, new(Guid.NewGuid(), "class-b", new("Class B", 1m, Inception), "Second class"), Maker);
+        await _fund.DealAsync(Dealing(Inception, 0m, Subscribe("sub-a", "investor-a", 600_000m)));
+        await DealAsync(service, "class-b", Dealing(Inception, 0m, Subscribe("sub-b", "investor-b", 3_000_000m)));
+        _posted.Add(Capital("sub-a", "investor-a", Inception, 600_000m));
+        _posted.Add(Capital("sub-b", "investor-b", Inception, 3_000_000m));
+        _posted.Add(Income(new(2026, 2, 1), -1_999_999.60m));
+        await _fund.DealAsync(Dealing(SecondDealing, 600_000m));
+        await DealAsync(service, "class-b", Dealing(SecondDealing, 1_000_000.40m, Redeem("red-b", "investor-b", 3_000_000m)));
+        _posted.Add(Capital("red-b", "investor-b", SecondDealing, -999_999m));
+
+        var a = await service.ReadLedgerValuationAsync(_fund.Scope, Class, RedemptionDate);
+
+        a.BookNetAssets.Should().Be(600_001.40m);
+        a.ClassNetAssets.Should().Be(600_001.40m, "nobody else owns the 1.40");
+    }
+
+    private async Task BuildTwoClassesAsync()
+    {
+        await _fund.OpenAsync();
+        await _fund.Service.OpenAsync(_fund.Scope, new(Guid.NewGuid(), "class-b", new("Class B", 10m, Inception), "Second class"), Maker);
+        await _fund.DealAsync(Dealing(Inception, 0m, Subscribe("sub-a", "investor-a", 600_000m)));
+        await DealAsync(_fund.Service, "class-b", Dealing(Inception, 0m, Subscribe("sub-b", "investor-b", 400_000m)));
+        _posted.Add(Capital("sub-a", "investor-a", Inception, 600_000m));
+        _posted.Add(Capital("sub-b", "investor-b", Inception, 400_000m));
+    }
+
+    private async Task DistributeAsync(string classId, string distributionId, DateOnly recordDate, decimal amount, decimal? netAssets = null)
+    {
+        var before = await _fund.Service.GetAsync(_fund.Scope, classId);
+        var proposed = await _fund.Service.ProposeDistributionAsync(_fund.Scope, classId, new(Guid.NewGuid(), before.Revision,
+            new(distributionId, recordDate, recordDate.AddDays(7), amount, netAssets, "synthetic declaration"), "Declared by the board"), Maker);
+        var open = proposed.Activities.Single(item => item.Status == FundUnitActivityStatus.Proposed);
+        await _fund.Service.DecideAsync(_fund.Scope, classId, open.ActivityId, new(Guid.NewGuid(), proposed.Revision, true, "Agreed"), Checker);
+    }
+
+    private static LedgerJournalEntryRecord Distribution(string classId, string distributionId, string investor, DateOnly date, decimal amount) =>
+        Record(date, FundUnitCapitalJournals.DistributionEventId(classId, distributionId), "Distribution", investor,
+            (LedgerAccounts.InvestorCapitalFor(investor), amount, 0m, null), (LedgerAccounts.FundDistributionPayableFor(investor), 0m, amount, null));
+
     private async Task DealAsync(FundUnitRegisterService service, string classId, FundUnitRegisterDealingInput input)
     {
         var scope = _fund.Scope;
