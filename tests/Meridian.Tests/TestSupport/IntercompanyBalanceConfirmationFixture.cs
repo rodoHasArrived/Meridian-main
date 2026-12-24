@@ -37,14 +37,20 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
     public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
     public IFundProfileTenancyRegistry Registry { get; } = Substitute.For<IFundProfileTenancyRegistry>();
 
-    public static async Task<IntercompanyBalanceConfirmationFixture> CreateAsync(bool approveOtherProfile = false)
+    /// <summary>The retained confirmation history the service writes to.</summary>
+    public IIntercompanyBalanceConfirmationStore ConfirmationStore { get; private set; } = null!;
+
+    /// <summary>The settlement store the confirmation summary reads, when one was composed (ADR-039).</summary>
+    public IIntercompanySettlementStore? Settlements { get; private set; }
+
+    public static async Task<IntercompanyBalanceConfirmationFixture> CreateAsync(bool approveOtherProfile = false, bool withSettlements = false)
     {
         var fixture = new IntercompanyBalanceConfirmationFixture();
-        await fixture.InitializeAsync(approveOtherProfile);
+        await fixture.InitializeAsync(approveOtherProfile, withSettlements);
         return fixture;
     }
 
-    private async Task InitializeAsync(bool approveOtherProfile)
+    private async Task InitializeAsync(bool approveOtherProfile, bool withSettlements)
     {
         var start = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var resolved = IntercompanyArrangementTestData.Create(Profile, Guid.NewGuid(), IntercompanyAccountingTemplateKindDto.Loan, Lender, Borrower, "USD",
@@ -71,9 +77,10 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
                 ? new LedgerBookRecord(LenderBook, "lender-fund", Lender, FundStructureNodeKindDto.Entity, "Lender", "USD", start, start)
                 : book == BorrowerBook ? new LedgerBookRecord(BorrowerBook, "borrower-fund", Borrower, FundStructureNodeKindDto.Entity, "Borrower", "USD", start, start) : null;
             });
-        Service = new IntercompanyBalanceConfirmationService(
-            new FileIntercompanyBalanceConfirmationStore(Path.Combine(_directory, "confirmations.json"), new Accessor()), Balances,
-            IntercompanyArrangementTestData.Service(arrangements, resolved), arrangements, Journals, Registry);
+        ConfirmationStore = new FileIntercompanyBalanceConfirmationStore(Path.Combine(_directory, "confirmations.json"), new Accessor());
+        Settlements = withSettlements ? new FileIntercompanySettlementStore(Path.Combine(_directory, "settlements"), new Accessor()) : null;
+        Service = new IntercompanyBalanceConfirmationService(ConfirmationStore, Balances,
+            IntercompanyArrangementTestData.Service(arrangements, resolved), arrangements, Journals, Registry, settlements: Settlements);
     }
 
     public static IntercompanyBalanceConfirmationActionRequest Confirm(IntercompanyBalanceConfirmationDto current, IntercompanyBalanceConfirmationPartyDto party)

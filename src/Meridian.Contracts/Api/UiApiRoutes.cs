@@ -8,6 +8,17 @@ public static class UiApiRoutes
     public const string IntercompanyAgreements = "/api/fund-structure/intercompany-agreements";
     public const string IntercompanyAgreementOverview = "/api/fund-structure/intercompany-agreements/{id:guid}/overview";
 
+    // Settlement of confirmed intercompany balances and netting (ADR-039); approval prepares drafts and nothing posts.
+    public const string IntercompanySettlements = "/api/ledger/intercompany/settlements";
+    public const string IntercompanySettlement = "/api/ledger/intercompany/settlements/{instructionId:guid}";
+    public const string IntercompanySettlementActions = "/api/ledger/intercompany/settlements/{instructionId:guid}/actions";
+    public const string IntercompanySettlementDrafts = "/api/ledger/intercompany/settlements/{instructionId:guid}/drafts";
+    public const string IntercompanyNettingPermissions = "/api/ledger/intercompany/settlements/netting-permissions";
+    public const string IntercompanyNettingPermissionActions = "/api/ledger/intercompany/settlements/netting-permissions/{permissionId:guid}/actions";
+    public const string IntercompanyNettingRuns = "/api/ledger/intercompany/settlements/netting-runs";
+    public const string IntercompanyNettingRunPreview = "/api/ledger/intercompany/settlements/netting-runs/preview";
+    public const string IntercompanyNettingRun = "/api/ledger/intercompany/settlements/netting-runs/{runId:guid}";
+
     // Bounded accounting onboarding; retained comparisons and readiness never transfer authority.
     public const string OnboardingWorkspaces = "/api/accounting/onboarding/workspaces";
     public const string OnboardingWorkspace = "/api/accounting/onboarding/workspaces/{workspaceId:guid}";
