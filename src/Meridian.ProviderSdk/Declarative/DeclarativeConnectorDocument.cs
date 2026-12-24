@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 
 namespace Meridian.ProviderSdk.Declarative;
@@ -541,6 +542,7 @@ public static partial class DeclarativeConnectorDocument
                 Add($"{p}.semantics.currency", "required", "currency must be a three-letter ISO 4217 code.");
         }
 
+        var declaredCurrency = ReadDeclaredCurrency(s?.Currency, $"{p}.semantics.currency", d);
         if (rows is null || fields.Any(static x => x is null) || d.Count > 0)
             return null;
 
@@ -568,9 +570,24 @@ public static partial class DeclarativeConnectorDocument
             TimestampMeaning = meaning,
             DateFormat = s!.DateFormat ?? "yyyy-MM-dd",
             ExchangeTimeZone = zone,
-            Currency = s.Currency!.ToUpperInvariant(),
+            Currency = declaredCurrency!,
             Markets = (s.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray()
         };
+    }
+
+    /// <summary>
+    /// Reads a declared currency before its case is folded: <c>GBp</c> is pence and becomes
+    /// <c>GBX</c>, never pounds. A minor unit without an accepted code is refused. A value that is not
+    /// three letters returns null; each caller reports that itself.
+    /// </summary>
+    private static string? ReadDeclaredCurrency(string? stated, string location, List<DeclarativeConnectorDiagnostic> d)
+    {
+        if (stated is null || !CurrencyPattern().IsMatch(stated))
+            return null;
+        if (ProviderCurrencyCodes.TryNormalize(stated, out var code, out var refusal))
+            return code;
+        d.Add(new(location, "unsupported-currency", refusal!));
+        return null;
     }
 
     private static bool IsCsvColumnName(string header)

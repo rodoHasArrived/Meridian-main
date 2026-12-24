@@ -462,6 +462,37 @@ public sealed class AutomatedJournalScheduleTests
     }
 
     [Fact]
+    public async Task DividendSchedule_BoughtTheAfternoonBeforeTheLastExDate_IsInvestigated()
+    {
+        // The midday snapshot shows nothing held and the next one falls on the next UTC day, after the
+        // period. The run used to finish as "no draft required" without mentioning the holding.
+        var directory = Path.Combine(Path.GetTempPath(), "automated-journal-late-purchase-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var snapshots = new JsonlPositionSnapshotStore(
+                new StorageOptions { RootPath = directory }, NullLogger<JsonlPositionSnapshotStore>.Instance);
+            await snapshots.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 7, 30, 16, 0, 0, TimeSpan.Zero), quantity: null));
+            await snapshots.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 8, 1, 1, 0, 0, TimeSpan.Zero), 1_000m));
+            var fixture = CreateFixture([DividendAction(
+                new DateOnly(2026, 7, 31), 0.50m, new DateOnly(2026, 8, 14), "USD", new DateOnly(2026, 7, 31))]);
+            var store = new InMemoryAutomatedJournalScheduleStore();
+            await store.SaveAsync(DividendSchedule("dividends-late-purchase"));
+
+            var result = await CreateWorker(
+                store, fixture.Runner, new PositionSnapshotAutomatedJournalDividendPositionResolver(snapshots)).RunDueAsync(DueAt);
+
+            var run = result.Runs.Should().ContainSingle().Subject;
+            run.State.Should().Be(AutomatedJournalScheduleStateDto.NeedsInvestigation);
+            run.Blockers.Should().ContainSingle(item => item.Contains("AAPL", StringComparison.Ordinal) && item.Contains("uncertain", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DividendSchedule_PositionBoughtOnTheExDate_NeedsNoDraftAndSaysWhy()
     {
         var directory = Path.Combine(Path.GetTempPath(), "automated-journal-not-held-tests", Guid.NewGuid().ToString("N"));

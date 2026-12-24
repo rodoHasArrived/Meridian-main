@@ -49,7 +49,7 @@ public sealed class StrategyRunResearchRecorderTests
         retained.Providers.Should().ContainSingle().Which.ProviderId.Should().Be("alpaca");
         retained.Request.Symbols.Should().Equal("SPY");
         retained.Request.WithheldSymbolCount.Should().Be(2);
-        retained.ReproductionUnavailableReason.Should().Be(ResearchProviderProvenance.MissingRevision);
+        retained.ReproductionUnavailableReason.Should().Be(ResearchProviderProvenance.UnpinnedDataRevision);
         System.Text.Json.JsonSerializer.Serialize(retained).Should().NotContain(secret).And.NotContain("DU12345678");
     }
 

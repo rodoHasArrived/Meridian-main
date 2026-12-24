@@ -1,5 +1,6 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import type { OrderSubmitRequest } from "@/types";
+import type { OrderTimeline } from "@/types/order-timeline";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { isPositiveOrderDecimal, orderRequestBody } from "@/lib/order-request";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -152,6 +153,13 @@ export function getJournal(accountId: string, filters: { symbol?: string; strate
   const query = new URLSearchParams({ accountId });
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
   return apiGetJson<JournalOrder[]>(`/api/execution/journal/orders?${query}`, { ...options, allowDevelopmentFallback: false });
+}
+/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". */
+export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}) {
+  const query = new URLSearchParams({ accountId });
+  return apiGetJson<OrderTimeline>(
+    `${UI_API_ROUTES.ExecutionJournalOrderTimeline.replace("{orderId}", encodeURIComponent(orderId))}?${query}`,
+    { ...options, allowDevelopmentFallback: false });
 }
 export function getJournalOrder(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
   const query = new URLSearchParams({ accountId });

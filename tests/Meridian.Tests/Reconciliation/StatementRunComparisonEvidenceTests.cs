@@ -25,6 +25,40 @@ public sealed class StatementRunComparisonEvidenceTests
         StatementReconciliationIntakeAuthority.CanCompareSourceRun(first).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(nameof(StatementMatcherRevision.V5), true)]
+    [InlineData(nameof(StatementMatcherRevision.V5), false)]
+    [InlineData(nameof(StatementMatcherRevision.V4), true)]
+    [InlineData(nameof(StatementMatcherRevision.V4), false)]
+    public void A_run_that_resolved_securities_is_recognised_under_the_revision_that_retained_it(
+        string revision, bool usedSecurityMaster)
+    {
+        var matcher = Enum.Parse<StatementMatcherRevision>(revision);
+        StatementSecurityResolution[]? resolutions = usedSecurityMaster ? [] : null;
+        var retained = StatementSecurityIdentity.Retain(StatementRunComparisonEvidence.Retain(Artifact, [Cash], Populations,
+            StatementToleranceProfile.Default, new string('a', 64), matcher: matcher), resolutions);
+
+        StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, Populations)
+            .Should().Be(matcher);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pence_run_retained_under_v6_is_recognised_with_or_without_the_security_master(bool usedSecurityMaster)
+    {
+        var pence = Populations with { CashBalances = [.. Populations.CashBalances.Select(balance => balance with { Currency = "GBp" })] };
+        StatementSecurityResolution[]? resolutions = usedSecurityMaster ? [] : null;
+        StatementRunMatchArtifact RetainedUnder(StatementMatcherRevision matcher) => StatementSecurityIdentity.Retain(
+            StatementRunComparisonEvidence.Retain(Artifact, [Cash], pence, StatementToleranceProfile.Default, new string('a', 64),
+                matcher: matcher), resolutions);
+        var v6 = RetainedUnder(StatementMatcherRevision.V6);
+
+        v6.SourceComparisonPolicyFingerprint.Should().NotBe(RetainedUnder(StatementMatcherRevision.Current).SourceComparisonPolicyFingerprint);
+        StatementRunComparisonEvidence.EarlierRevisionOf(v6, StatementToleranceProfile.Default, pence)
+            .Should().Be(StatementMatcherRevision.V6);
+    }
+
     [Fact]
     public void Missing_or_failed_internal_population_cannot_establish_clearing_even_when_no_breaks_are_returned()
     {

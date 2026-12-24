@@ -406,7 +406,8 @@ public sealed partial record StrategyRunEntry(
             Metrics = metrics,
             RetainedProviderProvenance = RunType == RunType.Backtest && metrics is { ProviderProvenance: null }
                 ? ResearchProviderProvenance.Create(metrics.Request,
-                    ResearchProviderProvenance.StartFromElapsed(now, metrics.ElapsedTime), now)
+                    ResearchProviderProvenance.StartFromElapsed(now, metrics.ElapsedTime), now,
+                    datasetIdentity: metrics.ResearchWorkingSet?.DatasetIdentity)
                 : null,
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             LifecycleFacts = [],

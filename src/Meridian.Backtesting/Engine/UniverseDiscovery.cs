@@ -4,15 +4,21 @@ using Meridian.Storage.Services;
 namespace Meridian.Backtesting.Engine;
 
 /// <summary>
-/// Discovers which symbols have locally-stored JSONL data for the requested date range.
+/// Discovers which symbols have locally-stored JSONL data.
 /// Uses the <see cref="StorageCatalogService"/> when available, falling back to a direct
 /// filesystem scan so it works even without a pre-built catalog.
 /// </summary>
+/// <remarks>
+/// The date range does not narrow the result: a symbol with any stored data is returned, even when
+/// none of it falls inside the run's range. A catalog's date ranges can lag later backfills, and
+/// narrowing by them could silently drop a symbol that now has data. Replay coverage reports which
+/// symbols actually had data in the range.
+/// </remarks>
 internal static class UniverseDiscovery
 {
     /// <summary>
-    /// Returns the intersection of requested symbols and symbols that have data on disk
-    /// in the given date range.
+    /// Returns the intersection of requested symbols and symbols that have any data on disk.
+    /// <paramref name="from"/> and <paramref name="to"/> do not narrow it; see the class remarks.
     /// </summary>
     public static async Task<IReadOnlySet<string>> DiscoverAsync(
         StorageCatalogService catalogService,
@@ -20,9 +26,13 @@ internal static class UniverseDiscovery
         IReadOnlyList<string>? requestedSymbols,
         DateOnly from,
         DateOnly to,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        StudyReplayInputs? studyInputs = null)
     {
-        var available = await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct);
+        var available = studyInputs is null
+            ? await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct)
+            : await studyInputs.AvailableSymbolsAsync(
+                dataRoot, token => DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, token), ct);
 
         if (requestedSymbols is null or { Count: 0 })
             return available;

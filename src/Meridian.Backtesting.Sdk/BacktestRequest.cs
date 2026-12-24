@@ -273,6 +273,7 @@ public sealed record BacktestRequest(
     /// snapshots or metrics are produced before <see cref="BacktestRequest.From"/>, so equity on
     /// <see cref="BacktestRequest.From"/> is the initial cash. Must be earlier than
     /// <see cref="BacktestRequest.From"/>. Not supported with canonical corporate-action replay.
+    /// A run bound to a sealed working set warms up from the later of this date and the set's start.
     /// <c>null</c> (the default) starts the strategy cold at <see cref="BacktestRequest.From"/>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -281,8 +282,9 @@ public sealed record BacktestRequest(
     /// <summary>
     /// Symbols recorded as delisted (for example inactive in the Security Master). Whatever
     /// <see cref="BacktestRequest.DelistingPolicy"/> says, an open position in one is liquidated once its data
-    /// has been silent for <see cref="BacktestRequest.DelistingGraceDays"/> sessions, so a run that holds thin
-    /// names through their gaps still closes a name that really stopped trading. Null (the
+    /// has ended and been silent for <see cref="BacktestRequest.DelistingGraceDays"/> sessions, so a run that
+    /// holds thin names through their gaps still closes a name that really stopped trading. A gap with
+    /// later data inside the window is not the end, so the position is held through it. Null (the
     /// default) applies the policy to every symbol.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

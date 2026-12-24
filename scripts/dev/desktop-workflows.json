@@ -637,6 +637,12 @@
           "notes": "Capture the Workspace layouts screen from the registered WPF shell catalog."
         },
         {
+          "title": "Investigations",
+          "pageTag": "Investigations",
+          "captureName": "wpf-investigations",
+          "notes": "Capture the Investigations screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Welcome",
           "pageTag": "Welcome",
           "captureName": "wpf-welcome",

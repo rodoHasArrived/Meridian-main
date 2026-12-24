@@ -159,11 +159,13 @@ public sealed class CorporateActionDividendEventProducer
                     continue;
                 }
 
+                // Entitlement follows the listing market's own day, not the UTC day.
+                var listingMic = SecurityListingIdentity.ResolvePrimaryListingMic(security.CommonTerms);
                 foreach (var (effectiveState, terms) in effectiveDividends)
                 {
                     var dividend = effectiveState.Effective;
                     var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
-                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays);
+                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays, listingMic);
                     var datedSamples = positionGroup
                         .Where(static position => position.PositionAsOfUtc.HasValue)
                         .ToArray();
@@ -179,6 +181,20 @@ public sealed class CorporateActionDividendEventProducer
                             symbol,
                             FormattableString.Invariant(
                                 $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (at or before the end of {entitlement.CutoffDate:yyyy-MM-dd}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                        continue;
+                    }
+
+                    var next = datedSamples
+                        .Where(sample => sample.PositionAsOfUtc > entitlement.CutoffUtc)
+                        .OrderBy(static sample => sample.PositionAsOfUtc)
+                        .FirstOrDefault();
+                    if (next is not null &&
+                        entitlement.DoubtFrom(position.PositionAsOfUtc!.Value, position.Quantity, next.PositionAsOfUtc!.Value, next.Quantity) is { } doubt)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The holding before ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"} is uncertain: the snapshot at {position.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z shows {position.Quantity} and the next, at {next.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z, shows {next.Quantity}; {doubt}. Confirm the quantity held before the ex-date.")));
                         continue;
                     }
 

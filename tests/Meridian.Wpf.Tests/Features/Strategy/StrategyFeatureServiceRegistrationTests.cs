@@ -179,7 +179,8 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             journal.EntryCount.Should().BeGreaterThan(0);
         }
 
-        _ = identity.Received(2).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
+        // Both engines check ownership over the replay window, and so does the desktop preflight.
+        _ = identity.Received(3).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
         _ = identity.Received().GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, null,
             Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
         _ = actions.Received(2).GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>());

@@ -227,6 +227,7 @@ public static partial class DeclarativeConnectorDocument
 
         if (semantics?.Currency is { } declared && !CurrencyPattern().IsMatch(declared))
             Add($"{p}.semantics.currency", "invalid-currency", "currency must be a three-letter ISO 4217 code.");
+        var currency = ReadDeclaredCurrency(semantics?.Currency, $"{p}.semantics.currency", d);
 
         if (splitCodes.Count > 0)
         {
@@ -288,7 +289,7 @@ public static partial class DeclarativeConnectorDocument
             CursorParameter = actions.Pagination?.CursorParameter,
             MaxPages = actions.Pagination?.MaxPages ?? (cursor is null ? 1 : 20),
             DateFormat = semantics!.DateFormat ?? "yyyy-MM-dd",
-            Currency = semantics.Currency?.ToUpperInvariant(),
+            Currency = currency,
             HistoryStart = historyStart
         };
     }

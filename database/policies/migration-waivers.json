@@ -395,6 +395,12 @@
       "rule_id": "migration-truncate",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, immutable ledger book event-recognition declarations. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (MultiBookLedgerPostgresTests.Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-14"
+    },
+    {
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/080_security_cashflow_source_history.sql",
+      "rule_id": "migration-truncate",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new append-only security_cashflow_source_history table. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (SecurityCashFlowSourceRecorderTests) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14"
     }
   ],
   "removed_migrations": [

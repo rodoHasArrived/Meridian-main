@@ -160,7 +160,7 @@ internal static class StatementSecurityIdentity
         if (resolutions is null)
             return artifact;
         var policy = artifact.SourceComparisonPolicyFingerprint is { } fingerprint
-            ? Sha256Digest.ComputeUtf8(fingerprint + PolicySuffix) : null;
+            ? PolicyFingerprint(fingerprint, resolutions) : null;
         return artifact with
         {
             SecurityResolutions = resolutions,
@@ -169,6 +169,10 @@ internal static class StatementSecurityIdentity
                 ? executed with { ComparisonPolicyFingerprint = policy } : artifact.ExecutedTolerancePolicy
         };
     }
+
+    /// <summary>The comparison policy fingerprint of a run that used <paramref name="resolutions"/>; unchanged for a text-only run.</summary>
+    internal static string PolicyFingerprint(string fingerprint, IReadOnlyList<StatementSecurityResolution>? resolutions)
+        => resolutions is null ? fingerprint : Sha256Digest.ComputeUtf8(fingerprint + PolicySuffix);
 
     private static async Task<StatementSecurityResolution> ResolveOneAsync(ISecurityResolver securities,
         string identifier, DateOnly asOf, CancellationToken ct)

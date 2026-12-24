@@ -1,5 +1,6 @@
 using Meridian.Core.Config;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
@@ -272,6 +273,9 @@ public sealed class DeclarativeConnectorCatalogService
 
         if (!string.IsNullOrWhiteSpace(currency) && !System.Text.RegularExpressions.Regex.IsMatch(currency.Trim(), "^[A-Za-z]{3}$"))
             return (null, "currency must be an ISO 4217 code.");
+        // "GBp" asks for pence; folding its case would accept a source that quotes pounds.
+        if (!ProviderCurrencyCodes.TryNormalize(currency, out var requiredCurrency, out var currencyRefusal))
+            return (null, currencyRefusal);
 
         var intended = HistoricalDataUse.Research;
         if (!string.IsNullOrWhiteSpace(use))
@@ -293,7 +297,7 @@ public sealed class DeclarativeConnectorCatalogService
             return (null, "At most 32 sources may be pinned.");
 
         return (new HistoricalSourceRequirement(symbol.Trim(), start, end, basis,
-            string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant(), intended,
+            requiredCurrency, intended,
             string.IsNullOrWhiteSpace(market) ? null : market.Trim(), pins, HistoricalAcquisitionAdmission.Parse(completeness)), null);
 
         static bool TryDate(string? value, out DateOnly? date)
