@@ -242,8 +242,12 @@ public sealed class ManifestConnectionReportTests : IDisposable
 
         var report = (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
         report.RoutingConnectionId.Should().BeNull();
+        report.LinkTargetUnavailable.Should().BeTrue();
         report.Notes.Should().Contain(note => note.Contains("'desk', which is no longer available"));
         (await Institutions(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Which.InstitutionStated.Should().BeFalse();
+
+        await Links(store).SetForTenantAsync("bank", Tenant, null, "operator");
+        (await Capabilities(store).GetReportsForTenantAsync(Tenant)).Should().ContainSingle().Which.LinkTargetUnavailable.Should().BeFalse("the link was removed");
     }
 
     // The store is an optional dependency, so a host that failed to supply it would report nothing.

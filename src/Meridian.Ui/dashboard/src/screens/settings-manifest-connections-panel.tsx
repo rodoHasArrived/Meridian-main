@@ -17,6 +17,9 @@ const columns: DenseDataTableColumn<ProviderConnectionCapabilityReport>[] = [
   { id: "notes", label: "Notes", render: row => <ul className="grid gap-1">{row.notes.map(note => <li key={note}>{note}</li>)}</ul> }
 ];
 
+/** Stands for a retained link whose routed connection is gone, so that "Not linked" is a change the operator can make. */
+const unavailableTarget = "\u0000unavailable";
+
 /**
  * Banks, custodians and other sources set up through an integration manifest. Loads when opened. The
  * only thing it changes is which routed connection each one is linked to.
@@ -69,9 +72,10 @@ export function ManifestConnectionsPanel({ load = getProviderConnectionCapabilit
   const routed = reports?.filter(report => !report.source) ?? [];
   const linkColumn: DenseDataTableColumn<ProviderConnectionCapabilityReport> = {
     id: "link", label: "Same relationship as", render: row => (
-      <Select aria-label={`Connection linked to ${row.displayName}`} value={row.routingConnectionId ?? ""} disabled={saving !== null}
+      <Select aria-label={`Connection linked to ${row.displayName}`} value={row.linkTargetUnavailable ? unavailableTarget : row.routingConnectionId ?? ""} disabled={saving !== null}
         onChange={event => void link(row, event.target.value)}>
         <option value="">Not linked</option>
+        {row.linkTargetUnavailable ? <option value={unavailableTarget} disabled>Linked connection no longer available</option> : null}
         {routed.map(option => <option key={option.connectionId} value={option.connectionId}>{option.displayName}</option>)}
       </Select>
     )

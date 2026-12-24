@@ -113,6 +113,6 @@ internal static class ManifestConnectionReports
             Certification: null,
             Capabilities: rows,
             Notes: notes)
-        { Source = Source, RoutingConnectionId = linked?.ConnectionId };
+        { Source = Source, RoutingConnectionId = linked?.ConnectionId, LinkTargetUnavailable = entry.LinkedTo is not null && linked is null };
     }
 }

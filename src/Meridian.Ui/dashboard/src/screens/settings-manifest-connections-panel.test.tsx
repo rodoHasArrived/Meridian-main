@@ -58,6 +58,19 @@ describe("ManifestConnectionsPanel", () => {
     expect(select).toHaveValue("desk");
   });
 
+  it("can remove a link whose routed connection is gone", async () => {
+    const saveLink = vi.fn().mockResolvedValue({});
+    const load = vi.fn().mockResolvedValueOnce([report({ linkTargetUnavailable: true })]).mockResolvedValue([report({})]);
+    render(<ManifestConnectionsPanel load={load} saveLink={saveLink} />);
+    open();
+    const select = await screen.findByRole("combobox", { name: "Connection linked to First Bank" });
+    expect(select).toHaveDisplayValue("Linked connection no longer available");
+    fireEvent.change(select, { target: { value: "" } });
+    expect(saveLink).toHaveBeenCalledWith("bank", { routingConnectionId: null });
+    await waitFor(() => expect(select).toHaveDisplayValue("Not linked"));
+    expect(screen.queryByRole("option", { name: "Linked connection no longer available" })).not.toBeInTheDocument();
+  });
+
   it("reports a failed request", async () => {
     render(<ManifestConnectionsPanel load={vi.fn().mockRejectedValue(new Error("nope"))} />);
     open();

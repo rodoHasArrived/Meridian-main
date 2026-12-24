@@ -248,6 +248,9 @@ public sealed record ProviderConnectionCapabilityReportDto(
 
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
+
+    /// <summary>True when a link is retained but its routed connection is no longer available, so the link can be removed.</summary>
+    public bool LinkTargetUnavailable { get; init; }
 }
 
 /// <summary>
