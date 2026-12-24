@@ -61,6 +61,8 @@ public sealed class WorkstationTableViewRegistrationTests
     [InlineData("fund-unit-register-activity")]
     [InlineData("fund-unit-register-holdings")]
     [InlineData("fund-unit-register-ledger-tie")]
+    [InlineData("fund-unit-register-ledger-check")]
+    [InlineData("fund-nav-bridge")]
     public void CapitalPostingViews_RequireThePrivateCapitalReadPermissions(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions[tableId]
             .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
