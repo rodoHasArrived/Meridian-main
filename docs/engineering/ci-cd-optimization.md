@@ -462,30 +462,30 @@ options to the push payload, so an ordinary pull request merge contributes no co
 - PR #4215 merged with a green `Secret Scan` (run 49136476740) whose log says `0 commits scanned`.
   It added 43 non-merge commits.
 - Recomputing the action's range for the final head of all 594 pull requests merged December 10 to
-  24, 44 had unread commits: 578 of 2,230 non-merge commits (26%). 28 of those 44 had 30
-  commits or fewer. Some were read on another pull request or an earlier head; that was not traced.
+  24, 44 had unread commits: 578 of 2,230 non-merge commits (26%). 28 of those 44 had 30 commits or
+  fewer. Some were read on another pull request or an earlier head; that was not traced.
 - Of 24 sampled green `main` push scans, 15 logged `0 commits scanned`.
 
 The nightly complete scan covers all of `main`, but only after the merge, and it was red on
 December 23 and 24 for false positives, which would hide a real finding.
 
-**Change.** Pull requests and `main` pushes run `scan-commit-secrets.py --base --head`: one gitleaks
-pass over every non-merge commit reachable from the head and not from the base
-(`--full-history --no-merges --no-renames --text`), using the scanner version, checksum, configuration and
-ignore file the complete scan already uses. It refuses shallow history, missing or all-zero
-boundaries, a base that does not exist, a head outside the checkout, and a missing SARIF report.
-`--text` also
-reads files that a NUL byte or a `.gitattributes` `-diff` entry makes git print as "Binary files
-differ", which gitleaks skips. Findings stay redacted and are named by fingerprint in the log and job summary. The check name,
-events, draft rule, permissions and 10-minute timeout are unchanged. The complete scan and the
-manual all-refs scan are unchanged.
+**Change.** Pull requests and `main` pushes run `scan-commit-secrets.py --base --head`: one
+gitleaks pass over every non-merge commit reachable from the head and not from the base
+(`--full-history --no-merges --no-renames --text`), using the scanner version, checksum,
+configuration and ignore file the complete scan already uses. It refuses shallow history, missing
+or all-zero boundaries, a base that does not exist, a head outside the checkout, and a missing
+SARIF report. `--text` also reads files that a NUL byte or a `.gitattributes` `-diff` entry makes
+git print as "Binary files differ", which gitleaks skips. Findings stay redacted and are named by
+fingerprint in the log and job summary. The check name, events, draft rule, permissions and
+10-minute timeout are unchanged. The complete scan and the manual all-refs scan are unchanged.
 
 **Checkout (-017).** The scan reads only its own commits, but the job downloaded 2.2 GB of history:
-median 75 s of an 83 s pull request job and 72 s of a 79 s push job (60 sampled runs each). The range
-scan now uses `filter: blob:none`. The complete scan must stay unfiltered, because its re-merge pass
-writes missing-object errors. Gitleaks treats any git stderr output as a failure, so the script
-also turns off git's automatic maintenance. A contract test evaluates the step conditions for ten
-event cases and requires exactly one scanner for each, with the filter only on range scans.
+median 75 s of an 83 s pull request job and 72 s of a 79 s push job (60 sampled runs each). The
+range scan now uses `filter: blob:none`. The complete scan must stay unfiltered, because its
+re-merge pass writes missing-object errors. Gitleaks treats any git stderr output as a failure, so
+the script also turns off git's automatic maintenance. A contract test evaluates the step
+conditions for ten event cases and requires exactly one scanner for each, with the filter only on
+range scans.
 
 **IB API smoke cache (-019).** Pull request runs saved a NuGet cache of about 1 GB that no other
 branch can read: 44 of 77 measured runs, 79 runner-minutes in 14 days. They now restore only, as
@@ -493,27 +493,27 @@ Windows Desktop Build does. Main pushes still save.
 
 **Validated locally.** The new range was replayed with Gitleaks 8.25.1 over all 594 merged pull
 requests: no findings and no scanner errors, so the wider coverage would not have blocked any of
-them (with today's ignore file). For five of them, `git log -p --full-index` was byte-identical on blobless and
-full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11 s and a merge push
-1 s before `--text`. With it, #4215's 43 commits took 21 s and the largest range in the window, 71
-commits, 33 s. A key
-planted on a merged-in branch, where the action's range is empty, was reported and redacted.
+them (with today's ignore file). For five of them, `git log -p --full-index` was byte-identical on
+blobless and full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11
+s and a merge push 1 s before `--text`. With it, #4215's 43 commits took 21 s and the largest range
+in the window, 71 commits, 33 s. A key planted on a merged-in branch, where the action's range is
+empty, was reported and redacted.
 
-**Expected effect (estimate).** About 55 s less per pull request or push scan with a few new commits,
-roughly 22 runner-hours per 14 days at the December volume (about 1,460 successful runs). There is no
-change to the Meridian CI critical path. **Measure** 30 pull request and 30 push scans: checkout and
-job medians, and that the summary's commit count is above zero for merge pushes.
+**Expected effect (estimate).** About 55 s less per pull request or push scan with a few new
+commits, roughly 22 runner-hours per 14 days at the December volume (about 1,460 successful runs).
+There is no change to the Meridian CI critical path. **Measure** 30 pull request and 30 push scans:
+checkout and job medians, and that the summary's commit count is above zero for merge pushes.
 
 **Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. The
-complete scan does not pass `--text`, so it still skips binary-marked files; adding it needs a timing
-and false-positive measurement over all history first. Pushes
-superseded while pending are not scanned on `main`, but their pull requests now are. About 0.5 s per
-commit means a range near 1,200 commits would reach the 10-minute timeout, which fails the check.
-Reading file contents without a token needs the repository to stay public, or the checkout to keep
-its credentials; otherwise the scan fails rather than passing.
+complete scan does not pass `--text`, so it still skips binary-marked files; adding it needs a
+timing and false-positive measurement over all history first. Pushes superseded while pending are
+not scanned on `main`, but their pull requests now are. About 0.5 s per commit means a range near
+1,200 commits would reach the 10-minute timeout, which fails the check. Reading file contents
+without a token needs the repository to stay public, or the checkout to keep its credentials;
+otherwise the scan fails rather than passing.
 
-**Rollback.** Each change reverts independently. Revert the filter alone if a run reports git errors
-on valid history; keep the range scan.
+**Rollback.** Each change reverts independently. Revert the filter alone if a run reports git
+errors on valid history; keep the range scan.
 
 ### Single-copy lane evidence, provider evidence ownership and lazy repair history — December 23, 2026 (cicd-optimization-011, -012, -013)
 
