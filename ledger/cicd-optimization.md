@@ -24,6 +24,16 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 - Versus Dec 15 (both gates 2,645s, n=683): the window median is lower mainly because contention fell
   after Dec 15. .NET lane median rose 988 to 1,104s. No causal claim.
 
+### 2026-12-23 run 2 (Dec 24 05:36Z) · main babd9b521b46d4ef5a722d1312769f7fc3799ce8 · week 4
+
+- Gate baseline not repeated: the entry above is under an hour older. This run measured advisory and
+  release workflows, created Dec 10–24 UTC. Job medians use 25 random first-attempt successes each.
+- Job median s (successful PR runs): Windows Desktop Build 879 (634), pipeline benchmark 678 (718),
+  golden path harness 358 (728), demo smoke 354 (697), PR screenshots 238 (624), schema control 83
+  (617), roadmap docs 21 (698). Scheduled: documentation evidence 366 (n=2), installer skipped 2/2.
+- Secret Scan checkout: PR median 69.5s (n=60, p90 102), push 71s (n=40), job 77s. CodeQL's blobless
+  history checkout: 15s (n=120, p90 19). Raw execution, not billed minutes.
+
 ### 2026-12-15 · main dcd0e9d098a67b382ec172cf57ad2509b831b6cd · week 3
 
 - UTC [Dec 2 03:20, Dec 16 03:20), 14 daily REST partitions, 1,463 distinct Meridian CI PR runs
@@ -107,6 +117,40 @@ New findings therefore start at 011. Search both places before numbering.
 - #4596 (integration coverage stored twice, 70.7 to 36 MB) is open from the workflows routine.
   It and -011 do not touch the same files except docs.
 
+#### 2026-12-23 run 2 status updates (newest)
+
+- **cicd-optimization-017** New, ready to implement after #4701 closes. ci.yml Secret Scan downloads
+  2.2 GB of history to scan one event's commits. Add below its `fetch-depth: 0`:
+  `filter: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !inputs.release-evidence && 'blob:none' || '' }}`
+  Expected ~54s per run, about 20 runner-hours per 14 days (1,430 completed runs, estimate); no gate
+  critical-path change. Local proof: `git log -p -U0` in the action's shape was byte-identical to a
+  full clone with empty stderr for 5 real PRs and a 20-merge range. The 20-merge range took 14s.
+  Constraints: (a) never filter schedule, merge_group, tag or release-evidence scans. The remerge pass
+  differed and wrote "not our ref" errors. (b) Keep workflow_dispatch full: the action scans all
+  history there. (c) gitleaks fails on any stderr and auto-gc writes there, so it relies on
+  actions/checkout setting gc.auto=0. Pin (a) to (c) in a test. 50 existing contract tests and hygiene
+  passed with the patch; gitleaks itself was not run. Security owner review.
+- **cicd-optimization-018** New, owner decision. 16 PRs merged Dec 11–23 with verify-desktop failed on
+  the merged head: #4083 #4131 #4132 #4134 #4139 #4141 #4143 #4146 #4158 #4159 #4414 #4437 #4456 #4461
+  #4518 #4610. In 13 the run finished after the merge; in 3 (#4456 #4518 #4610) it was already red.
+  Whether each PR caused its failure was not checked. #4437 introduced the ObligationAgenda page, and
+  the Dec 19 and 20 main nightlies (50437035314, 50575215890) failed on it. The check is path-filtered
+  and skips drafts, so requiring it as is would leave other PRs pending. Options: an always-reporting
+  aggregator made required, or a rule to wait for it before merging WPF PRs.
+- **cicd-optimization-019** New, small. ibapi-smoke.yml saves a ~1 GB PR-scoped NuGet cache no other
+  branch can read: 43 of 64 successful PR runs, 78.5 min in 14 days. Use the
+  `save-cache: ${{ github.event_name != 'pull_request' }}` input as windows-desktop-build.yml does.
+  Bundle with 017.
+- **cicd-optimization-011** First hosted evidence: .NET artifact 18.3 MB on #4701 (51516540907)
+  against 33.7 MB. One run. **012, 013** unchanged, draft #4701 open. Second read of the 013 diff
+  found no revision read ahead of complete_history; a blobless checkout would not replace it, because
+  the sandbox clones the local repository and needs every blob.
+- **For flaky-fix / ci-health** (not edited): nightly verify-full failed one test each on Dec 20
+  (StrategyDesignServiceTests.Scenario_MultiSymbolRebalance_DesignerTemplateValidatesAndRunsGeneratedQuantScript,
+  50569184153) and Dec 22 (WorkerSandboxTests.LinuxSandbox_DeniesHostFilesAndNetworkEvenWithCompilerGuardOff,
+  "Script worker exited before returning a result", 50952132018); other nights passed. Cause unknown.
+- **cicd-optimization-014, 015, 016, 003, 004, 008, ci-health-031** Still open, unchanged.
+
 #### 2026-12-15 status updates
 
 - **ci-health-016** Changed. Draft #4405 reuses complete terminal listings while retaining
@@ -168,32 +212,12 @@ New findings therefore start at 011. Search both places before numbering.
   codeql.yml. Evidence: run 47224208614 (19m10 build + 14m53 analysis). Expected saving unknown.
   First raised 2026-12-05; last reviewed 2026-12-06. Status: open, owner review required for any
   security-validation change. Not a required merge-gate path today.
-- **cicd-optimization-002** — Run Direct Lending, Demo and rehearsal integration suites as a third
-  concurrent lane on their own database. .github/actions/service-backed-integrations,
-  build/scripts/ci/run-service-backed-integrations.py, integration_evidence.py. Evidence: run
-  47600833993 serial companion tail 3:56 (37 s test time); integration-gate last in 56% of Dec PRs.
-  Expected: −2.5 to −3.5 min integration-gate, −1.5 to −3 min all-checks median, same runner-min per
-  full run (estimates from step timings). Local same-machine run: see run log. First raised
-  2026-12-06. Status: verified improvement (#3947, e340704d, merged 2026-12-06 05:37Z): integration
-  median 1,134s (206 PRs before) to 855s (249 after); no isolation regression. Approvals: CI governance
-  human review; shared with Production Certification. Remaining measurement: ≥30 attempt-one
-  full PR runs post-merge; accept if integration-gate median falls ≥1.5 min vs 19.2 baseline with
-  no concurrency/isolation failures.
-- **cicd-optimization-005** — Finish the nightly/full-history commit secret scan within its timeout.
-  ci.yml secret-scan; build/scripts/ci/scan-commit-secrets.py. Evidence: 10/10 nightly scans
-  cancelled at 10 min, no SARIF; `-m` needs 37 min locally. Change: two passes (remerge for
-  commits + 2-parent merges; `--min-parents=3 -m` for octopus), both always run, folded SARIF;
-  timeout 60 min for commit-scanner events only (10 kept for PR/push action). Revised after Codex
-  review (owner chose option 1): third pass `--min-parents=2 --diff-merges=first-parent
-  --no-renames` closes a clean-rename-merge gap across path allowlists; it costs 17m40s / 9.3 GB /
-  1,400 findings locally. Expected: nightly completes in ~29–31 min (local 28m + checkout) vs -m
-  37 min. First raised 2026-12-06. Status: implemented on main (#3957 merged 2026-12-06 ~18:49Z, main d8808b9673),
-  awaiting measurement. Approvals: CI governance + security
-  owner review. Owner decision: the complete scan reports 79 historical findings (70 BLAKE3 test
-  vectors added inside merge ea846ee8; 9 allowlist misses from remerge's `b/` path prefix on
-  conflicted files) → nightly will finish red with evidence until triaged (.gitleaksignore
-  fingerprints or path allowlists). Measurement: 3 consecutive nightlies complete <60 min with
-  uploaded commit-secret-scan artifact. Related: ci-health-014.
+- **cicd-optimization-002** — Third concurrent integration lane on its own database. First raised
+  2026-12-06. Verified improvement (#3947, e340704d): integration median 1,134s (206 PRs) to 855s
+  (249 PRs), no isolation regression. Shared with Production Certification.
+- **cicd-optimization-005** — Nightly full-history secret scan in three passes (remerge; octopus `-m`;
+  first-parent `--no-renames`), 60-min timeout. First raised 2026-12-06. Verified timeout recovery
+  (#3957, d8808b9673). Findings triage is the owner's; see 014. Related: ci-health-014.
 - **cicd-optimization-003** — Investigate quality-gate runner-acquisition tail. meridian-ci.yml
   quality-gate. Evidence: PR p90 13.8 min, max 37.3 min between last lane end and gate start.
   Expected: p90 all-checks tail reduction under contention only. First raised 2026-12-06. Status:
@@ -211,6 +235,15 @@ New findings therefore start at 011. Search both places before numbering.
   key (exact hits), docs/workflows shared job.
 
 ## Run log
+
+### 2026-12-23 run 2 · week 4 · advisory and release workflows (manual firing)
+
+No new PR: draft #4701 from the previous run is open, and only one is allowed. Did an independent read
+of #4701 and raised 017, 018 and 019. Examined in depth: ci.yml, windows-desktop-build, ibapi-smoke,
+generated-repair and publisher, demo smoke, golden path, installer packaging. The Actions cache API
+returns 403, so eviction is unmeasured. Hosted #4701 at 8d05a28ae2: verify-dotnet,
+integration-gate and verify-docs-workflows passed; verify-browser was still running (05:50Z).
+Next run: if #4701 is merged or closed, implement 017 with 019.
 
 ### 2026-12-23 · week 4 · artifacts, generated outputs, local-to-hosted and release
 
