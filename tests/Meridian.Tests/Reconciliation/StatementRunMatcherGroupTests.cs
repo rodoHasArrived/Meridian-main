@@ -1,4 +1,6 @@
+using System.Globalization;
 using FluentAssertions;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 
@@ -92,27 +94,82 @@ public sealed class StatementRunMatcherGroupTests
     [Theory]
     [InlineData("EUR", "Market value not compared: no EUR\u2192USD rate for 2026-05-27.")]
     [InlineData("", "Market value not compared: the statement row states no currency to convert to USD.")]
-    public void Match_ForeignPositionWithoutRate_StatesThatMarketValueWasNotCompared(string currency, string expected)
+    public void Match_ForeignPositionWithoutRate_IsACandidateForReviewNotAMatch(string currency, string expected)
     {
-        var (group, evidence) = MatchPosition(currency, IdentityReconciliationFxRateProvider.Instance);
+        var result = MatchPosition(currency, IdentityReconciliationFxRateProvider.Instance);
 
-        // Evidence only: the quantity-only match keeps its tier until that behaviour is decided separately.
-        group.MatchTier.Should().Be("Exact");
-        evidence.MarketValueNotCompared.Should().Be(expected);
-        evidence.Explanation.Should().StartWith("Exact position match").And.EndWith(expected);
-        evidence.Residuals.Should().NotContain(item => item.Measure == "Market value");
-        StatementMatchEvidenceBuilder.WithoutSkippedValueNote(evidence).Explanation
-            .Should().Be("Exact position match on account, security, as-of date, quantity, and market value when provided.");
+        result.MatchCount.Should().Be(0, "agreement on quantity alone must not be accepted automatically");
+        result.MatchGroups.Should().BeEmpty();
+        var item = result.Breaks.Should().ContainSingle().Subject;
+        item.Record.BreakCode.Should().Be("POSITION_MARKET_VALUE_UNAVAILABLE");
+        item.Record.ToleranceBreached.Should().BeTrue("an unavailable comparison is not within tolerance");
+        item.EngineResult.MatchTier.Should().Be(StatementMatchTier.Candidate);
+        item.MatchEvidence.Tier.Should().Be("Candidate");
+        item.MatchEvidence.MarketValueNotCompared.Should().Be(expected);
+        item.MatchEvidence.Explanation.Should().EndWith(expected);
+        item.MatchEvidence.LedgerAllocations.Should().ContainSingle();
+        item.MatchEvidence.SourceAllocations.Should().ContainSingle().Which.FxConversion.Should().BeNull();
+        item.MatchEvidence.Residuals.Should().NotContain(row => row.Measure == "Market value");
     }
 
     [Fact]
-    public void Match_ForeignPositionWithRate_ComparesMarketValueWithoutNote()
+    public void Match_ForeignPositionWithoutRateAndDifferentQuantity_StaysAnOrdinaryCandidate()
     {
-        var (_, evidence) = MatchPosition("EUR", new TableReconciliationFxRateProvider([new("EUR", "USD", 1.10m, TradeDate)]));
+        var result = MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, bookQuantity: 90m);
 
+        var item = result.Breaks.Should().ContainSingle().Subject;
+        item.Record.BreakCode.Should().Be("POSITION_CANDIDATE", "the quantity difference is the first thing to resolve");
+        item.Record.Delta.Should().Be(80m);
+        item.MatchEvidence.MarketValueNotCompared.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Match_ForeignPositionWithRate_RetainsTheRateBehindTheComparedValue()
+    {
+        var result = MatchPosition("EUR", new TableReconciliationFxRateProvider(
+            [new("EUR", "USD", 1.10m, TradeDate.AddDays(-2))], source: "rates r1"));
+
+        result.Breaks.Should().BeEmpty();
+        var evidence = result.GroupAllocations.Should().ContainSingle().Subject.Value;
+        evidence.Tier.Should().Be("Exact");
         evidence.MarketValueNotCompared.Should().BeNull();
-        evidence.Explanation.Should().NotContain("not compared");
-        evidence.Residuals.Should().ContainSingle(item => item.Measure == "Market value" && item.Unit == "USD");
+        var source = evidence.SourceAllocations.Should().ContainSingle().Subject;
+        source.FxConversion.Should().Be(new StatementFxConversion(
+            "EUR", "USD", "1000", "1.10", TradeDate.AddDays(-2), "direct", "rates r1"));
+        decimal.Parse(source.Amount!, CultureInfo.InvariantCulture).Should().Be(
+            decimal.Parse(source.FxConversion!.SourceAmount, CultureInfo.InvariantCulture)
+            * decimal.Parse(source.FxConversion.Rate, CultureInfo.InvariantCulture));
+        evidence.LedgerAllocations.Should().ContainSingle().Which.FxConversion.Should().BeNull("the book was already in USD");
+    }
+
+    [Fact]
+    public void Match_ForeignCashAndTransactions_RetainTheRateOnBothSides()
+    {
+        var rates = new TableReconciliationFxRateProvider([new("USD", "EUR", 0.5m, TradeDate)]);
+        CanonicalStatementRow[] rows =
+        [
+            new("IMP-1", 1, "EXT-1", "", 0m, 0m, 100m, "cash", new DateOnly(2026, 5, 31), "raw-1") { Currency = "EUR" },
+            new("IMP-1", 2, "EXT-1", "SAP", 5m, 0m, -50m, "trade", TradeDate, "raw-2") { Currency = "EUR" }
+        ];
+        var result = StatementRunMatcher.Match(Import(), rows, new([],
+            [new InternalCashBalance("cash", "EXT-1", "EUR", 100m, "internal:cash", new DateOnly(2026, 5, 31))],
+            [new InternalLedgerTransaction("txn", null, "EXT-1", "SAP", "EUR", TradeDate, TradeDate, "trade", 5m, -50m, "internal:txn")]),
+            StatementToleranceProfile.Default, rates, "USD", CreatedAt);
+
+        result.Breaks.Should().BeEmpty();
+        result.GroupAllocations.Should().HaveCount(2);
+        result.GroupAllocations.Values.SelectMany(match => match.SourceAllocations.Concat(match.LedgerAllocations))
+            .Should().HaveCount(4).And.OnlyContain(row => row.FxConversion != null
+                && row.FxConversion.FromCurrency == "EUR" && row.FxConversion.Rate == "2" && row.FxConversion.Method == "inverse");
+    }
+
+    [Fact]
+    public void Match_ProviderWithoutRateEvidence_RetainsTheRateAndLeavesItsOriginUnstated()
+    {
+        var evidence = MatchPosition("EUR", new RateOnlyProvider()).GroupAllocations.Values.Should().ContainSingle().Subject;
+
+        evidence.SourceAllocations.Should().ContainSingle().Which.FxConversion
+            .Should().Be(new StatementFxConversion("EUR", "USD", "1000", "1.1", null, null, null));
     }
 
     [Fact]
@@ -124,15 +181,19 @@ public sealed class StatementRunMatcherGroupTests
         result.Breaks.Should().ContainSingle().Which.MatchEvidence.MarketValueNotCompared.Should().BeNull();
     }
 
-    private static (StatementRunMatchGroupRecord Group, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence Evidence)
-        MatchPosition(string currency, IReconciliationFxRateProvider rates)
-    {
-        var result = StatementRunMatcher.Match(Import(), [PositionRow(currency)],
-            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, 10m, 1_100m, "internal:pos:sap")], [], []),
+    private static StatementRunMatchResult MatchPosition(
+        string currency, IReconciliationFxRateProvider rates, decimal bookQuantity = 10m)
+        => StatementRunMatcher.Match(Import(), [PositionRow(currency)],
+            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, bookQuantity, 1_100m, "internal:pos:sap")], [], []),
             StatementToleranceProfile.Default, rates, "USD", CreatedAt);
-        result.Breaks.Should().BeEmpty();
-        var group = result.MatchGroups.Should().ContainSingle().Subject;
-        return (group, result.GroupAllocations[group.MatchGroupId]);
+
+    private sealed class RateOnlyProvider : IReconciliationFxRateProvider
+    {
+        public bool TryGetRate(string fromCurrency, string toCurrency, DateOnly asOf, out decimal rate)
+        {
+            rate = 1.1m;
+            return true;
+        }
     }
 
     private static CanonicalStatementRow PositionRow(string currency)

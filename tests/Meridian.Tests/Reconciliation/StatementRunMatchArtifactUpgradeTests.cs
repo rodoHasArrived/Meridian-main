@@ -166,31 +166,101 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         retained!.MatchGroups.Should().BeNull();
     }
 
-    [Fact]
-    public async Task Workflow_ArtifactRetainedBeforeSkippedValueNotes_ReplaysWithoutConflict()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Workflow_ArtifactRetainedByMatcherV4_ReplaysUnderItsOwnRules(bool hasRate, bool hasNotes)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var path = await WriteStatementAsync("before-notes.csv", "EUR");
-        var request = Request(path);
-        var act = async () => await CreateWorkflow(
-            new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.MatchArtifactVerified), ForeignPosition())
-            .CreateAsync(request, timeout.Token);
-        await act.Should().ThrowAsync<InvalidOperationException>();
-        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync(timeout.Token))
-            .Should().ContainSingle().Subject.ImportId;
-        var store = new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter());
-        var current = (await store.GetAsync(runId, timeout.Token))!;
-        StatementRunComparisonEvidence.HasSkippedValueNotes(current).Should().BeTrue();
-        var earlier = StatementRunComparisonEvidence.WithoutSkippedValueNotes(current);
+        var rates = hasRate ? Rates("r1") : null;
+        var request = Request(await WriteStatementAsync("matcher-v4.csv", "EUR"));
+        var (runId, current) = await InterruptAfterMatchAsync(request, rates, timeout.Token);
+        var earlier = await AsMatcherV4Async(current, rates, hasNotes, timeout.Token);
         await WriteRetainedArtifactAsync(runId, earlier, timeout.Token);
 
-        var recovered = await CreateWorkflow(populations: ForeignPosition()).CreateAsync(request, timeout.Token);
+        var recovered = await CreateWorkflow(populations: ForeignPosition(), rates: rates).CreateAsync(request, timeout.Token);
 
-        var earlierHash = StatementDurabilityHashing.Hash(
-            earlier, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact);
-        recovered.MatchArtifactSha256.Should().Be(earlierHash, "the retained evidence is adopted, never rewritten");
-        var preview = await CreateWorkflow(populations: ForeignPosition()).PreviewMatchingAsync(recovered, timeout.Token);
-        preview.Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            earlier, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact),
+            "the retained evidence is adopted, never rewritten");
+        recovered.Breaks.Should().BeEmpty("the earlier run accepted this position");
+        var preview = await CreateWorkflow(populations: ForeignPosition(), rates: rates).PreviewMatchingAsync(recovered, timeout.Token);
+        preview.Should().Be(hasRate
+            ? new StatementMatchingPreviewDto(1, 0, true)
+            : new StatementMatchingPreviewDto(0, 1, false), "today's rules send an uncompared position to review");
+    }
+
+    [Fact]
+    public async Task Workflow_RateTableEditedWithoutChangingTheUsedRate_ReplaysAndAgrees()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("rate-table.csv", "EUR"));
+        var (_, retained) = await InterruptAfterMatchAsync(request, Rates("r1"), timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r2")).CreateAsync(request, timeout.Token);
+
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+        (await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r2")).PreviewMatchingAsync(recovered, timeout.Token))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+    }
+
+    [Fact]
+    public async Task Workflow_UsedRateChangedBeforeReplay_StillReportsAConflict()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("rate-changed.csv", "EUR"));
+        await InterruptAfterMatchAsync(request, Rates("r1"), timeout.Token);
+
+        var act = async () => await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r2", 1.2m))
+            .CreateAsync(request, timeout.Token);
+
+        await act.Should().ThrowAsync<StatementRunRecoveryConflictException>();
+    }
+
+    private static TableReconciliationFxRateProvider Rates(string source, decimal rate = 1.1m)
+        => new([new("EUR", "USD", rate, new DateOnly(2026, 5, 27))], source: source);
+
+    private async Task<(string RunId, StatementRunMatchArtifact Artifact)> InterruptAfterMatchAsync(
+        StatementRunRequest request, IReconciliationFxRateProvider? rates, CancellationToken ct)
+    {
+        var act = async () => await CreateWorkflow(
+            new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.MatchArtifactVerified), ForeignPosition(), rates)
+            .CreateAsync(request, ct);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync(ct))
+            .Should().ContainSingle().Subject.ImportId;
+        return (runId, (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId, ct))!);
+    }
+
+    /// <summary>The artifact matcher v4 retained for the same input: quantity-only acceptance and no FX rates.</summary>
+    private async Task<StatementRunMatchArtifact> AsMatcherV4Async(StatementRunMatchArtifact current,
+        IReconciliationFxRateProvider? rates, bool hasNotes, CancellationToken ct)
+    {
+        var statement = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter())
+            .GetImportAsync(current.RunId, ct))!;
+        var populations = await ForeignPosition().GetPopulationsAsync(null!, ct);
+        var matched = StatementRunMatcher.Match(statement.Import, statement.Rows, populations, StatementToleranceProfile.Default,
+            rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", statement.Import.ImportedAtUtc, beforeFxEvidence: true);
+        matched.MatchGroups.Should().ContainSingle().Which.MatchTier.Should().Be("Exact");
+        matched.GroupAllocations.Values.SelectMany(match => match.SourceAllocations)
+            .Should().OnlyContain(row => row.FxConversion == null);
+        var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
+            current.SourceComparisonMappingFingerprint, beforeFxEvidence: true);
+        fingerprint.Should().NotBe(current.SourceComparisonPolicyFingerprint);
+        var earlier = current with
+        {
+            Breaks = [],
+            Cases = [],
+            MatchCount = 1,
+            MatchGroups = matched.MatchGroups,
+            CaseMatchEvidence = new Dictionary<string, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence>(),
+            MatchGroupAllocations = matched.GroupAllocations,
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        return hasNotes ? earlier : StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier);
     }
 
     private static IInternalReconciliationPopulationProvider ForeignPosition() => new FixedPopulations(new(
@@ -243,7 +313,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     private StatementRunWorkflowService CreateWorkflow(IStatementRunWorkflowFaultInjector? faultInjector = null,
-        IInternalReconciliationPopulationProvider? populations = null)
+        IInternalReconciliationPopulationProvider? populations = null, IReconciliationFxRateProvider? rates = null)
     {
         var imports = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         return new StatementRunWorkflowService(
@@ -253,7 +323,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             new CsvBrokerStatementService(imports),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()),
             populations ?? EmptyInternalReconciliationPopulationProvider.Instance,
-            IdentityReconciliationFxRateProvider.Instance,
+            rates ?? IdentityReconciliationFxRateProvider.Instance,
             new InMemoryStatementToleranceProfileProvider(),
             new FileStatementRunRecoveryRepository(_root),
             new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()),
