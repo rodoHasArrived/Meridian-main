@@ -307,6 +307,9 @@ Both clients call the shared `/api/provider-routing/templates` routes, which req
 3. Open the scoped credential vault and enter credentials. Enter the provider account identity when
    the template requires one; it belongs to this connection only. The draft stays out of the
    connection inventory until it is saved.
+   For Alpaca in the browser, you can open **Find the account number from its credentials** instead
+   of typing the number. Meridian uses the credentials for one read-only request, fills in the
+   account, and carries them into the vault step so you enter them once. The lookup saves nothing.
 4. Run **Test**. Alpaca verifies the account; Tiingo, Polygon, and OpenFIGI request a sample with the
    draft's credentials. Credential-free providers and adapters without scoped verification report
    what their setup check covers. Saving requires a passing test of the current credentials.
@@ -501,8 +504,29 @@ linked to yet. Each listed account names its connection; give that connection wh
 #### Several accounts behind one login
 
 An Interactive Brokers login can manage several accounts. Save one connection and list them, instead of
-one connection per account. Send the list with the connection to
-`POST /api/provider-routing/connections`:
+one connection per account.
+
+In the browser, open **Settings**, choose the provider and the owned connection, and open
+**Accounts behind this login**:
+
+1. Choose **Find accounts**. Meridian asks the provider, with that connection's own login, which
+   accounts it reaches. It saves no account.
+2. Turn **Sync** on for each account you want, then choose **Save accounts**.
+3. Link each fund account to the connection and its account number.
+
+If the accounts cannot be read, the panel says why and offers no new account:
+
+- Interactive Brokers and Robinhood have one sign-in per host. Bind the connection as the host runtime
+  credential and restart the host first.
+- Alpaca reads with the connection's own saved credentials, so save them first.
+- A login that does not reach the connection's own account is treated as another login. Its accounts
+  are not shown.
+
+A save is refused if someone else changed the list after you opened it. Find the accounts again and
+choose again. Finding and saving need credential, provider and configuration administration.
+
+The desktop app has no account list screen yet. To save the list without the browser, send it with the
+connection to `POST /api/provider-routing/connections`:
 
 ```json
 {
@@ -528,8 +552,6 @@ one connection per account. Send the list with the connection to
   holds only that account.
 - An account that is not on the list is refused, even when the login reaches it.
 - Existing connections have no list and work as before, with one account.
-
-The browser and desktop screens do not edit the list yet.
 
 #### What a connection's health means
 
