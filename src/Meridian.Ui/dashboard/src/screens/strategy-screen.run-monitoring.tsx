@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson } from "@/lib/api";
-import { formatCurrencyAmount, formatNumber, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatNumber, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { workstationRunMonitoringEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { StrategyRunActivityStatus, StrategyRunMonitoring, StrategyRunMonitoringFinding, StrategyRunObservation, StrategyRunToleranceReading } from "@/types";
 import { MeasureItem } from "./strategy-screen.research-comparison";
@@ -54,7 +55,7 @@ function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
   const verdict = reading.exceeded === null ? "Cannot be read" : reading.exceeded ? "Passed" : "Not passed";
   return (
     <dl aria-label="Loss tolerance" className="grid gap-2 sm:grid-cols-3">
-      <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd className="tabular-nums">{formatCurrencyAmount(reading.lossTolerance, reading.currency, { showCode: Boolean(reading.currency) })}</dd></div>
+      <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd><FinancialValue value={reading.lossTolerance} currency={reading.currency ?? undefined} condition="confirmed" basis="Stated in the cited deployment draft" /></dd></div>
       <div><dt className="text-muted-foreground">Largest fall between day closes</dt><dd className="tabular-nums">{reading.maxDrawdown === null ? VALUE_STATE_LABELS.unavailable : amount(reading.maxDrawdown)}</dd></div>
       <div><dt className="text-muted-foreground">Tolerance</dt><dd>{verdict}</dd></div>
     </dl>
