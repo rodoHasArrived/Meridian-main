@@ -882,17 +882,23 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
         catch (Exception ex)
         {
+            // A gateway can prove that it refused the order before sending anything. That is the same
+            // outcome as a refusal before the gateway call. Every other failure after the call began
+            // stays ambiguous, and so does a claimed non-send that broker evidence contradicts.
+            var outcomeUncertain = dispatchAttempted
+                && (ex is not BrokerageRequestNotSentException || HasBrokerEvidence(orderId));
+
             // Settled before anything fallible runs. A throwing logger provider on this line
             // would otherwise skip settlement entirely and hold the slot for the process's
             // lifetime, eventually blocking every later order.
             //
-            // Committed when dispatch was attempted: the submit is ambiguous and the order may
+            // Committed when the outcome is uncertain: the submit is ambiguous and the order may
             // still execute, so a rate limiter has to over-count. Under-counting would let a
             // runaway algorithm bypass the ceiling by producing ambiguous submissions, which is
-            // the behaviour the ceiling exists to stop. A failure before the gateway call is
-            // provably pre-dispatch and releases the slot.
-            SettleRiskReservations(riskDecision, commit: dispatchAttempted, orderId);
-            if (dispatchAttempted)
+            // the behaviour the ceiling exists to stop. A failure proved to
+            // precede the send releases the slot.
+            SettleRiskReservations(riskDecision, commit: outcomeUncertain, orderId);
+            if (outcomeUncertain)
                 _recoveryJournal.RequireRecovery(orderId);
 
             _logger.LogError(ex, "Failed to submit order {OrderId} for {Symbol}", LogSanitizer.Sanitize(orderId), LogSanitizer.Sanitize(safeRequest.Symbol));
@@ -902,7 +908,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // release would let a retry route a second approved order against one decision — the
             // same ambiguity that makes the rate slot commit rather than roll back. An operator can
             // re-approve; a duplicate execution cannot be taken back.
-            if (!dispatchAttempted)
+            if (!outcomeUncertain)
             {
                 RestoreConsumedApprovals(consumedApprovalId, "a submission failure before dispatch", orderId);
             }
@@ -910,11 +916,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // Dispatch failure is an unknown outcome, not a broker rejection. In particular,
             // the report pump may already have confirmed fills before the response was lost.
             var rejectedState = _orders.AddOrUpdate(orderId,
-                _ => orderState with { Status = dispatchAttempted ? OrderStatus.PendingNew : OrderStatus.Rejected },
-                (_, current) => dispatchAttempted
+                _ => orderState with { Status = outcomeUncertain ? OrderStatus.PendingNew : OrderStatus.Rejected },
+                (_, current) => outcomeUncertain
                     ? current
                     : current with { Status = OrderStatus.Rejected, LastUpdatedAt = DateTimeOffset.UtcNow });
-            if (!dispatchAttempted && ex is BrokerageRequestNotSentException)
+            if (!outcomeUncertain && ex is BrokerageRequestNotSentException)
             {
                 await RecordJournalOperationAsync(rejectedState, "Rejected", CancellationToken.None, detail: ex.Message).ConfigureAwait(false);
                 await RecordJournalStateAsync(rejectedState, CancellationToken.None).ConfigureAwait(false);
@@ -928,8 +934,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 await _auditTrail.RecordAsync(new ExecutionAuditEntry(
                     AuditId: Guid.NewGuid().ToString("N"),
                     Category: "Order",
-                    Action: dispatchAttempted ? "OrderSubmissionUncertain" : "OrderRejected",
-                    Outcome: dispatchAttempted ? "RecoveryRequired" : "Rejected",
+                    Action: outcomeUncertain ? "OrderSubmissionUncertain" : "OrderRejected",
+                    Outcome: outcomeUncertain ? "RecoveryRequired" : "Rejected",
                     OccurredAt: DateTimeOffset.UtcNow,
                     Actor: actor,
                     BrokerName: brokerName,
@@ -938,10 +944,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     Symbol: safeRequest.Symbol,
                     CorrelationId: correlationId,
                     Message: ex.Message,
-                    // Stamped only when dispatch was attempted, because only then did the slot
+                    // Stamped only when the outcome is uncertain, because only then did the slot
                     // stay consumed. Marking a pre-dispatch failure would tell the status
                     // projection to count capacity the throttle had already released.
-                    Reason: dispatchAttempted ? AmbiguousSubmissionReason : null,
+                    Reason: outcomeUncertain ? AmbiguousSubmissionReason : null,
                     Scope: BuildOrderAuditScope(safeRequest, runId)),
                     // CancellationToken.None: a cancelled caller must not erase the record of
                     // capacity the throttle is still holding on their behalf.
@@ -954,7 +960,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 OrderId = orderId,
                 ErrorMessage = ex.Message,
                 OrderState = rejectedState,
-                RequiresOrderReconciliation = dispatchAttempted,
+                RequiresOrderReconciliation = outcomeUncertain,
                 RiskWarnings = riskWarnings,
                 RiskDecision = riskDecision?.ToSummary()
             };
@@ -962,8 +968,17 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     }
 
     /// <summary>
+    /// True when tracked state shows the broker holding or acting on an order. The report pump writes
+    /// this independently of the submission, so it outranks a gateway's claim that nothing was sent.
+    /// </summary>
+    private bool HasBrokerEvidence(string orderId) =>
+        _brokerIdentities.TryGetActiveId(orderId, out _)
+        || (_orders.TryGetValue(orderId, out var state)
+            && (state.FilledQuantity != 0m || state.Status != OrderStatus.PendingNew));
+
+    /// <summary>
     /// Audit reason marking the one <c>OrderRejected</c> entry whose rate slot was <em>not</em>
-    /// released: a gateway submission that threw after dispatch was attempted. The order may still
+    /// released: a gateway submission that threw after dispatch without proving nothing was sent. The order may still
     /// execute, so the throttle over-counts rather than under-counts, and the status projection has
     /// to count this entry when it falls back to reconstructing usage from audit history.
     /// </summary>

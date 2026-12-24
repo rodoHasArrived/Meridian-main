@@ -1103,8 +1103,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
             Metadata = new Dictionary<string, string> { ["asset_class"] = "treasury" },
         }, cts.Token);
 
-        await act.Should().ThrowAsync<NotSupportedException>()
-            .WithMessage("*fixed-income*market and limit*");
+        (await act.Should().ThrowAsync<BrokerageRequestNotSentException>()
+            .WithMessage("*fixed-income*market and limit*")).WithInnerException<NotSupportedException>();
         responses.Should().BeEmpty();
         await sut.DisposeAsync();
     }
