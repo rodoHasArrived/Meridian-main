@@ -13,7 +13,7 @@ journal for each run. A person approves and posts it in the journal workbench; t
 | Charge | How each run is calculated |
 | --- | --- |
 | Management fee | Annual rate × net assets at the close of the day before the accrual starts × days ÷ year basis |
-| Performance fee | Rate × (net assets at the high-water mark date plus income since, above the mark and hurdle), less the performance fee booked since that date. It takes fee back after a loss |
+| Performance fee | Rate × (net assets at the high-water mark date plus income since, above the mark and hurdle), less the performance fee booked since that date. It takes back fee that is not crystallized after a loss |
 | Fund expense | Annual amount × days ÷ year basis |
 
 Net assets are the ledger's assets less its liabilities, so post the period's other journals first.
@@ -36,7 +36,9 @@ Reading the page needs View ledger reports; changing it needs Manage ledger repo
 
 1. Choose **Schedule a fee or expense** and enter the terms from the agreement. Enter 2% as `2`.
    A performance fee also needs the **high-water mark date**: the day the mark was measured, at its close.
-   Money paid in or out after that day neither earns nor reduces a fee.
+   Money paid in or out after that day neither earns nor reduces a fee. The ledger must already hold the
+   fund's balances on that day: with later opening balances, net assets read as zero and no fee is charged.
+   Net assets already above the mark that day are charged in the first run.
 2. Say where the signed agreement is kept.
 3. **Preview runs**. It lists every run already due and the next twelve.
 4. Confirm, then **Retain schedule**. If a reviewed amount or period changed, or the earlier
@@ -64,8 +66,11 @@ Terms cannot be edited, because a posted fee keeps the terms it was calculated w
 A schedule entered by mistake can end before any run, as long as no run has a journal.
 
 **After a performance fee is crystallized** by a schedule set to crystallize, later runs measure from the
-mark it set. If the fee was crystallized any other way, enter the new mark and the day it was set. With an
-older date, fee booked since then is deducted, so the run would charge too little or take fee back.
+mark it set, also in a schedule that continues it. If the fee was crystallized any other way, enter the new
+mark and the day it was set.
+
+**After one that does not crystallize**, keep the old mark and date when you continue. Fee already booked
+since that date is deducted, so it is not charged twice. With a later date it would be charged again.
 
 A performance fee schedule that shows **with no date** was created without a mark date and cannot run.
 End it and continue with new terms that include the date.
