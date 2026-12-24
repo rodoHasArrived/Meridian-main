@@ -1538,8 +1538,9 @@ lookup paths, and evidence trails those layers rely on.
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped
   backtests. Every source event requires a valid persisted envelope and a payload matching its event
   type before symbol filtering. Replay
-  takes an exclusive closed-capture lease; active writers report unavailable input instead of false
-  corruption at a partial tail. Same-process readers of a source serialize preparation. Owner-only
+  takes an exclusive closed-capture lease; an unknown active writer reports unavailable input instead of
+  false corruption at a partial tail. The live JSONL sink keeps the current file open, so a file it holds
+  (its `.write-lock` is taken) is read as it stood when opened, up to its last complete line. Same-process readers of a source serialize preparation. Owner-only
   Unix spools retain one final run, read in bounded UTF-8 pages by offset without duplicate page
   files. Handles and admission close before each public yield. Atomic preparation admission keeps
   merge reader/writer use bounded. Sorting still scans the capture before first yield. Each spool

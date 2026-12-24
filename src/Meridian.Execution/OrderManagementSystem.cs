@@ -188,6 +188,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderSubmissionAuthority? authority,
         CancellationToken ct)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         OrderResult result;
         if (_portfolioState is not PaperTradingPortfolio { UsesCanonicalAccounting: true })
         {
@@ -200,6 +201,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             { result = await PlaceOrderCoreAsync(request, authority, ct).ConfigureAwait(false); }
             finally { _canonicalSubmissionGate.Release(); }
         }
+
+        Services.OrderSubmissionMetrics.Observe(result.Success, started);
 
         // A typed submission that routed passed authority at preflight and again at dispatch.
         return authority is not null && result.Success && result.AuthorityDecision is null
