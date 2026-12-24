@@ -865,6 +865,10 @@ a configured validation gate, resolved Security Master identity, non-blocked val
 metadata that preserves the Security Master ID, fill ID, symbol, posting scope, and gate evidence for
 provenance. `AutomatedTradeFillAccountingService` dates postings by exchange trade date (`ExchangeTradeDate`):
 after-hours fills stay on the same trade date until 20:00 Eastern, then move to the next trading day.
+The ledger store places those trade, commission and fee postings in the accounting period, and under the
+policy, of that trade date (`LedgerPostingAccountingDate`); every other journal is still placed by the UTC day
+it occurred on. `CanonicalPaperPortfolioBootstrapper` reads the book to the current trade date, so a restart
+or order check on a weekend sees fills dated to the next session.
 The paper-session completeness check uses the same date. The generic `LedgerPostingConsumer` route still
 dates postings by UTC day.
 `UiServer` intentionally supplies no ledger consumer by default because its paper

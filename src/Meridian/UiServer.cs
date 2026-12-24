@@ -39,6 +39,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -81,6 +82,7 @@ public sealed class UiServer : IAsyncDisposable
     private bool _startCompleted;
     private bool _startFailed;
     private Task? _disposeTask;
+    private EndpointWarmup? _endpointWarmup;
 
     /// <summary>
     /// Creates a new UiServer using the centralized ServiceCompositionRoot.
@@ -502,7 +504,9 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
                         sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
                         sp.GetRequiredService<LedgerPostingConsumer>(), sp.GetRequiredService<ITradeFillHandoffFailureStore>(),
-                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()));
+                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>(),
+                        sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
                 // Production IPositionTracker projection over the live portfolio state. Gives the
@@ -1394,6 +1398,11 @@ public sealed class UiServer : IAsyncDisposable
             }
 
             var stopwatch = Stopwatch.StartNew();
+            // Kept across a retry after a failed database check.
+            _endpointWarmup ??= EndpointWarmup.Start(
+                ((IEndpointRouteBuilder)_app).DataSources,
+                EndpointWarmup.WorkersFor(Environment.ProcessorCount),
+                _logger);
             await EnsureDatabaseReadinessAsync(ct).ConfigureAwait(false);
             try
             {
@@ -1591,6 +1600,15 @@ public sealed class UiServer : IAsyncDisposable
                     _applicationStopCompleted = true;
                 else
                     failures.Add(stopFailure);
+            }
+
+            if (_endpointWarmup is { } endpointWarmup)
+            {
+                var warmupFailure = await RunBoundedLifecycleCleanupAsync(
+                    _ => endpointWarmup.StopAsync(),
+                    "UiServer endpoint warm-up stop").ConfigureAwait(false);
+                if (warmupFailure is not null)
+                    failures.Add(warmupFailure);
             }
 
             var disposeFailure = await RunBoundedLifecycleCleanupAsync(

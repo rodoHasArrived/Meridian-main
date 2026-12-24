@@ -103,8 +103,10 @@ import {
 } from "@/screens/trading-screen.view-model";
 import { ExecutionControlsHeader } from "@/screens/trading-screen.execution-controls-header";
 import { BrokerageRecoveryPanel } from "@/screens/trading-screen.brokerage-recovery";
+import { DeploymentDraftCitationPanel } from "@/screens/trading-screen.deployment-draft-citation-panel";
 import { PromotionReadinessPanel } from "@/screens/trading-screen.promotion-readiness-panel";
 import { ExecutionJourneyPanel } from "@/screens/execution-journey";
+import { OrderTimelinePanel } from "@/screens/order-timeline";
 import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -784,6 +786,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               </Button>
             ) : null}
           />
+          {journeyOrderId && fundAccountId ? <OrderTimelinePanel accountId={fundAccountId} orderId={journeyOrderId} /> : null}
           {journeyOrderId ? <ExecutionJourneyPanel key={`${fundAccountId}:${data.brokerage.account}:${journeyOrderId}`} orderId={journeyOrderId} fills={data.fills} /> : null}
         </div>
       )}>
@@ -1788,6 +1791,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </div>
               </div>
             )}
+            {promotionGate.evaluation?.found && promotionGate.evaluation.runId ? (
+              <DeploymentDraftCitationPanel key={promotionGate.evaluation.runId} runId={promotionGate.evaluation.runId}
+                evidenceReferences={promotionGate.form.evidenceReferences} disabled={promotionGate.busy}
+                onEvidenceReferencesChange={(next) => promotionGate.updateField("evidenceReferences", next)} />
+            ) : null}
             <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} resetToken={promotionGate.outcome ?? promotionGate.evaluation} />
             {promotionGate.outcome && (
               <p role="status" className={cn("text-xs", promotionOutcomeTone[promotionGate.outcome.level])}>

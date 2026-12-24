@@ -1,0 +1,98 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import type { StrategyRunMonitoring, StrategyRunObservation } from "@/types";
+import { StrategyRunMonitoringPanel } from "./strategy-screen.run-monitoring";
+
+function observation(overrides: Partial<StrategyRunObservation> = {}): StrategyRunObservation {
+  return {
+    observationId: "a1-2", runId: "paper-1", activationId: "a1", activationStartedAt: "2026-11-02T14:30:00Z", resumesRun: false, kind: "day-close",
+    sequence: 2, sessionDate: "2026-11-02", observedAt: "2026-11-03T13:00:00Z", startingCapital: 100000, cash: 0, equity: 90000,
+    describesWholeAccount: false, maxDrawdown: 10000, maxDrawdownFraction: 0.1, openPositions: 1, fillCount: 1, tradedNotional: 100000,
+    fillPrincipal: 100000, commissions: 0, fillsWithReportedCommission: 1, eventsProcessed: 40, lastMarketEventAt: "2026-11-02T20:59:00Z",
+    ordersPlaced: 3, ordersRefused: 2, ordersAwaitingApproval: 0, ordersWorking: 0, ...overrides
+  };
+}
+
+function monitoring(overrides: Partial<StrategyRunMonitoring> = {}): StrategyRunMonitoring {
+  return {
+    runId: "paper-1", runMode: "Paper", strategyId: "s-1", strategyName: "Mean reversion", asOf: "2026-11-03T14:00:00Z",
+    activity: { status: "active", detail: "The run is active. Its last market event was at 2026-11-03 13:59 UTC.", activationStartedAt: null, lastMarketEventAt: null, eventsProcessed: 41 },
+    summary: "The run has fallen further than the loss tolerance it was approved under.",
+    findings: [
+      { code: "loss-tolerance-exceeded", severity: "act", summary: "The run has fallen further than the loss tolerance it was approved under.", detail: "Nothing was stopped: the tolerance is not an order limit.", since: "2026-11-03T13:00:00Z" },
+      { code: "capital-differs", severity: "information", summary: "The run did not start with the planned capital.", detail: "A promotion does not apply the planned capital.", since: null }
+    ],
+    researchRunId: "bt-1", sameStrategyVersion: true,
+    observed: { from: "2026-11-02", to: "2026-11-02", weekdays: 1, initialCapital: 100000, fillCount: 1, tradedNotional: 100000 },
+    research: null,
+    measures: [{ code: "max-drawdown", label: "Largest fall from a peak", unit: "fraction", research: 0.08, observed: 0.1, ratio: 1.25, lowerBound: null, upperBound: 0.08, reading: "above-range", detail: "Observed is 1.25x research." }],
+    tolerance: { draftId: "dd-1", draftRevision: 1, lossTolerance: 8500, currency: "USD", plannedCapital: 250000, runCapital: 100000, maxDrawdown: 10000, exceeded: true },
+    observations: [observation(), observation({ observationId: "a1-1", sequence: 1, kind: "opened", equity: 100000, maxDrawdown: 0, maxDrawdownFraction: 0, fillCount: 0 })],
+    observationCount: 2, unreadableRecords: 0, method: "run-monitoring/1", authorityStatement: "This reading describes the run.", ...overrides
+  };
+}
+
+function respondWith(body: unknown, status = 200) {
+  const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("StrategyRunMonitoringPanel", () => {
+  it("shows a passed tolerance with its figures, when it arose, and the observations behind it", async () => {
+    const fetchMock = respondWith(monitoring());
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+
+    const finding = await screen.findByRole("listitem", { name: "Limit passed: The run has fallen further than the loss tolerance it was approved under." });
+    expect(finding).toHaveTextContent("Nothing was stopped");
+    expect(finding).toHaveTextContent(/Since .*2026/);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/workstation/runs/paper-1/monitoring");
+    // "Running" alone is the design system's word for a job in progress and takes its warning colour.
+    expect(screen.getByText("Engine running it").closest("[data-severity]")).toHaveAttribute("data-severity", "ready");
+    const tolerance = screen.getByText("Stated loss tolerance").closest("dl")!;
+    expect(tolerance).toHaveTextContent("8,500.00");
+    expect(tolerance).toHaveTextContent("10,000.00");
+    expect(tolerance).toHaveTextContent("Passed");
+    expect(screen.getByRole("list", { name: "Behaviour so far compared with the backtest" })).toHaveTextContent("Above range");
+    const table = screen.getByRole("table", { name: "Observations, newest first" });
+    expect(within(table).getByText("Day close")).toBeInTheDocument();
+    expect(within(table).getByText("10,000.00 (10%)")).toBeInTheDocument();
+    expect(within(table).getAllByText("2 of 3")).toHaveLength(2);
+  });
+
+  it("names a fall that was not measured and does not show it as zero or as within the tolerance", async () => {
+    respondWith(monitoring({ tolerance: { ...monitoring().tolerance, maxDrawdown: null, exceeded: null }, findings: [], measures: [] }));
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+
+    const tolerance = (await screen.findByText("Stated loss tolerance")).closest("dl")!;
+    expect(tolerance).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
+    expect(tolerance).toHaveTextContent("Cannot be read");
+    expect(tolerance).not.toHaveTextContent("Not passed");
+  });
+
+  it("leaves an ended run's measures to the comparison made from its own result", async () => {
+    respondWith(monitoring({ activity: { ...monitoring().activity, status: "ended", detail: "The run ended on 2026-11-20." } }));
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+
+    expect(await screen.findByText("The run ended on 2026-11-20.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Behaviour so far compared with the backtest" })).not.toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Observations, newest first" })).toBeInTheDocument();
+  });
+
+  it("says a failed or malformed reading is not a healthy run, and can be read again", async () => {
+    respondWith({ error: "down" }, 500);
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+    expect(await screen.findByText(/This does not mean the run is healthy/)).toBeInTheDocument();
+
+    respondWith({ runId: "paper-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await screen.findByText(/could not be read\. This does not mean the run is healthy/)).toBeInTheDocument();
+
+    respondWith(monitoring());
+    await userEvent.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await screen.findByText("Engine running it")).toBeInTheDocument();
+  });
+});

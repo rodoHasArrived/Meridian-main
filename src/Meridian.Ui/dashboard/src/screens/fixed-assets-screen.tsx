@@ -6,7 +6,6 @@
  * and depreciation reaches the ledger only when a person approves and posts the drafted run.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,80 +18,31 @@ import { TechnicalDetails } from "@/components/ui/technical-details";
 import { StatusBadge } from "@/design-system/status";
 import { getFixedAssets, saveFixedAsset, type FixedAssetPosition, type FixedAssetWorkbench } from "@/lib/api/fixed-assets.api";
 import { formatCurrencyAmount, formatTimestamp } from "@/lib/format";
-import { getLedgerBooks } from "@/lib/ledger-reports-api";
-import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { DepreciationScheduleSection } from "@/screens/fixed-assets-schedule";
 import {
   EMPTY_ASSET_FORM, METHOD_LABELS, assetFormProblem, assetStatus, buildRegistration, canStateEarlier, depreciatedThroughFor, describeFixedAssetError,
   earlierProblem, needsEarlierAnswer, reviseAsset, type AssetForm, type FixedAssetError
 } from "@/screens/fixed-assets.view-model";
 import { Field } from "@/screens/portfolio-exchange-shared";
-import type { LedgerBook } from "@/types";
+import { FailureBanner, LedgerBookPicker, type PageLoad } from "@/screens/ledger-book-picker";
 
-type Load<T> = { state: "loading" } | { state: "ready"; data: T } | { state: "error"; error: FixedAssetError };
 const utcToday = () => new Date().toISOString().slice(0, 10);
 
 export function FixedAssetsScreen() {
-  const [search, setSearch] = useSearchParams();
-  const bookId = search.get("ledgerBookId")?.trim() ?? "";
-  const [books, setBooks] = useState<Load<LedgerBook[]>>({ state: "loading" });
-
-  const readBooks = useCallback(async (signal?: AbortSignal) => {
-    setBooks({ state: "loading" });
-    try {
-      const data = await getLedgerBooks({ signal, allowDevelopmentFallback: false });
-      if (!signal?.aborted) setBooks({ state: "ready", data });
-    } catch (error) {
-      if (!signal?.aborted) setBooks({ state: "error", error: describeFixedAssetError(error, "Could not load the ledger books") });
-    }
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    void readBooks(controller.signal);
-    return () => controller.abort();
-  }, [readBooks]);
-  const book = books.state === "ready" ? books.data.find((candidate) => candidate.ledgerBookId === bookId) ?? null : null;
-
   return (
     <section className="flex flex-col gap-4" aria-labelledby="fixed-assets-heading">
       <PageHeading id="fixed-assets-heading" title="Fixed assets"
         purpose="Register the assets a ledger book depreciates, schedule month-end depreciation and follow each run to its journal." />
-      {books.state === "loading" ? <StatusBanner role="status" tone="info" title="Loading ledger books" /> : null}
-      {books.state === "error" ? <Failure error={books.error} onRetry={() => void readBooks()} /> : null}
-      {books.state === "ready" && books.data.length === 0 ? (
-        <StatusBanner tone="info" title="There are no ledger books in this company" detail={<>Create one in <Link className="underline" to={WORKSTATION_ROUTE_CATALOG.accountingConfigure}>Configure</Link>, then return here.</>} />
-      ) : null}
-      {books.state === "ready" && books.data.length > 0 ? (
-        <div className="flex max-w-md flex-col gap-1.5">
-          <Label htmlFor="fa-book">Ledger book</Label>
-          <Select id="fa-book" value={book?.ledgerBookId ?? ""} placeholder="Choose a book" onChange={(event) => {
-            const next = event.target.value;
-            setSearch((current) => { const params = new URLSearchParams(current); params.set("ledgerBookId", next); return params; }, { replace: true });
-          }}>
-            {books.data.map((candidate) => <option key={candidate.ledgerBookId} value={candidate.ledgerBookId}>{`${candidate.displayName} (${candidate.baseCurrency}, ${candidate.fundProfileId})`}</option>)}
-          </Select>
-        </div>
-      ) : null}
-      {bookId && books.state === "ready" && books.data.length > 0 && !book ? (
-        <StatusBanner tone="warning" title="The linked ledger book is not available" detail="It does not exist in this company, or you cannot read it. Choose another book." />
-      ) : null}
-      {book ? <FixedAssetBook key={book.ledgerBookId} fundProfileId={book.fundProfileId} ledgerBookId={book.ledgerBookId} /> : null}
+      <LedgerBookPicker id="fa-book" describeError={describeFixedAssetError}>
+        {(book) => <FixedAssetBook key={book.ledgerBookId} fundProfileId={book.fundProfileId} ledgerBookId={book.ledgerBookId} />}
+      </LedgerBookPicker>
     </section>
-  );
-}
-
-function Failure({ error, onRetry }: { error: FixedAssetError; onRetry?: () => void }) {
-  return (
-    <>
-      <StatusBanner role="alert" tone="danger" title={error.title} detail={error.detail} />
-      {error.retryable && onRetry ? <div><Button size="sm" variant="outline" onClick={onRetry}>Try again</Button></div> : null}
-    </>
   );
 }
 
 /** Everything for one book; the parent remounts it when the book changes. */
 function FixedAssetBook({ fundProfileId, ledgerBookId }: { fundProfileId: string; ledgerBookId: string }) {
-  const [load, setLoad] = useState<Load<FixedAssetWorkbench>>({ state: "loading" });
+  const [load, setLoad] = useState<PageLoad<FixedAssetWorkbench>>({ state: "loading" });
   const [today] = useState(utcToday);
   const request = useRef<AbortController | null>(null);
 
@@ -113,7 +63,7 @@ function FixedAssetBook({ fundProfileId, ledgerBookId }: { fundProfileId: string
   }, [read]);
 
   if (load.state === "loading") return <StatusBanner role="status" tone="info" title="Loading fixed assets" />;
-  if (load.state === "error") return <Failure error={load.error} onRetry={() => { setLoad({ state: "loading" }); void read(); }} />;
+  if (load.state === "error") return <FailureBanner error={load.error} onRetry={() => { setLoad({ state: "loading" }); void read(); }} />;
   return (
     <>
       <RegisterSection book={load.data} today={today} onChanged={read} />
@@ -230,7 +180,7 @@ function AssetEntry({ book, today, onCancel, onSaved }: { book: FixedAssetWorkbe
         {needsEarlierAnswer(form.inServiceDate, today) ? <EarlierDepreciationFields value={form.earlier} recordedThrough={form.recordedThrough} onChange={change} /> : null}
         {text("evidenceUri", "Invoice or source location")}
       </fieldset>
-      {error ? <Failure error={error} /> : null}
+      {error ? <FailureBanner error={error} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" type="submit" busy={busy} busyLabel="Registering…" disabled={busy || problem !== null} disabledReason={problem ?? "The asset is being registered."}>Register asset</Button>
         <Button size="sm" type="button" variant="ghost" onClick={onCancel} disabled={busy} disabledReason="The asset is being registered.">Cancel</Button>
@@ -303,7 +253,7 @@ function AssetDetail({ asset, book, today, onChanged }: { asset: FixedAssetPosit
             ) : <EarlierDepreciationFields value={earlier} recordedThrough={recordedThrough} onChange={(patch) => { if (patch.earlier !== undefined) setEarlier(patch.earlier); if (patch.recordedThrough !== undefined) setRecordedThrough(patch.recordedThrough); }} />}
             <div className="flex flex-col gap-1.5"><Label htmlFor="fa-change-evidence">Supporting source location</Label><Input id="fa-change-evidence" value={evidenceUri} onChange={(event) => setEvidenceUri(event.target.value)} /></div>
           </fieldset>
-          {error ? <Failure error={error} /> : null}
+          {error ? <FailureBanner error={error} /> : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="submit" busy={busy} busyLabel="Saving…" disabled={busy || problem !== null} disabledReason={problem ?? "The change is being saved."}>{action === "retire" ? "Confirm retirement" : "Record"}</Button>
             <Button size="sm" type="button" variant="ghost" disabled={busy} disabledReason="The change is being saved." onClick={() => { setAction(null); setError(null); }}>Cancel</Button>

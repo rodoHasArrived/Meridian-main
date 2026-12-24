@@ -88,36 +88,9 @@ public sealed class DesignerPaperRehearsalTests
         {
             var from = new DateOnly(2024, 1, 2);
             await WriteBarsAsync(root.FullName, from, priceBasis, legacyAdjusted);
-            var history = new FileOperationalCaseHistoryStore(root.FullName);
-            var repository = new StrategyRunStore(history);
-            var designService = new StrategyDesignService();
-            var document = designService.GetTemplates().Single(item => item.TemplateId == "equity-price-filter")
-                .Document with
-            { Universe = [Symbol] };
-            var evidence = new FileEvidenceArtifactStore(root.FullName, NullLogger<FileEvidenceArtifactStore>.Instance);
-            var sourceEvidence = await evidence.WriteManifestAsync(
-                new EvidencePacketDto(new EvidenceSubjectDto(document.DocumentId, "strategy", document.Name, "Strategy", null, "Strategy"),
-                    DateTimeOffset.UtcNow, [], [],
-                    new EvidenceCompletenessDto(100, EvidenceStatusDto.Ready, [], [], [], [], []), [], []),
-                new EvidencePacketExportRequest("fixture-author", "Retained synthetic replay input")
-                {
-                    TenantId = Tenant,
-                    Scope = Company
-                });
-            var reference = EvidenceVaultReference.CanonicalPrefix + sourceEvidence.VaultIdentity!.VaultId;
-            var actions = Substitute.For<ISecurityCorporateActionsQueryService>();
-            actions.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IReadOnlyList<CorporateActionDto>>([]));
             var engineInvocations = 0;
-            var service = new DesignerBacktestService(root.FullName, _ =>
-            {
-                engineInvocations++;
-                throw new InvalidOperationException("Unverified raw data must be blocked before engine creation.");
-            }, repository, evidence, designService, new TradingCalendar(), BuildSecurities(), actions, new StrategyArtifactRegistry(root.FullName));
 
-            var run = () => service.RunAsync(document, new StrategyRunReadScope(Tenant, Company),
-                "fixture-operator", AccountId, from, from.AddDays(3),
-                new StrategyRunEvidenceLoop(["Use explicitly raw historical prices."], [reference], [], [], [], []), default);
+            var run = () => RunReplayCaptureAsync(root.FullName, from, from.AddDays(3), () => engineInvocations++);
 
             await run.Should().ThrowAsync<DesignerBacktestBlockedException>().WithMessage("*unadjusted daily bar*");
             engineInvocations.Should().Be(0, "a legacy false adjustment flag cannot establish raw replay prices");
@@ -126,6 +99,64 @@ public sealed class DesignerPaperRehearsalTests
         {
             root.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task DesignerReplay_AcceptsCompleteBarsAcrossAnUnscheduledExchangeClosure()
+    {
+        // The exchange closed on Wednesday 2018-12-05, so these three bars are the complete history.
+        DateOnly[] sessions = [new(2018, 12, 4), new(2018, 12, 6), new(2018, 12, 7)];
+        var root = Directory.CreateTempSubdirectory("meridian-designer-closure-");
+        try
+        {
+            await WriteBarsAsync(root.FullName, sessions[0], dates: sessions);
+            var engineInvocations = 0;
+
+            var run = () => RunReplayCaptureAsync(root.FullName, sessions[0], sessions[^1], () => engineInvocations++);
+
+            (await run.Should().ThrowAsync<DesignerBacktestBlockedException>())
+                .WithInnerException<InvalidOperationException>().WithMessage(EngineReached);
+            engineInvocations.Should().Be(1, "a day the exchange was closed is not a missing bar");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private const string EngineReached = "The replay input was accepted and the engine was requested.";
+
+    /// <summary>Runs a replay whose engine only reports that the captured bars were accepted.</summary>
+    private static async Task RunReplayCaptureAsync(string root, DateOnly from, DateOnly to, Action engineRequested)
+    {
+        var history = new FileOperationalCaseHistoryStore(root);
+        var designService = new StrategyDesignService();
+        var document = designService.GetTemplates().Single(item => item.TemplateId == "equity-price-filter")
+            .Document with
+        { Universe = [Symbol] };
+        var evidence = new FileEvidenceArtifactStore(root, NullLogger<FileEvidenceArtifactStore>.Instance);
+        var sourceEvidence = await evidence.WriteManifestAsync(
+            new EvidencePacketDto(new EvidenceSubjectDto(document.DocumentId, "strategy", document.Name, "Strategy", null, "Strategy"),
+                DateTimeOffset.UtcNow, [], [],
+                new EvidenceCompletenessDto(100, EvidenceStatusDto.Ready, [], [], [], [], []), [], []),
+            new EvidencePacketExportRequest("fixture-author", "Retained synthetic replay input")
+            {
+                TenantId = Tenant,
+                Scope = Company
+            });
+        var reference = EvidenceVaultReference.CanonicalPrefix + sourceEvidence.VaultIdentity!.VaultId;
+        var actions = Substitute.For<ISecurityCorporateActionsQueryService>();
+        actions.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CorporateActionDto>>([]));
+        var service = new DesignerBacktestService(root, _ =>
+        {
+            engineRequested();
+            throw new InvalidOperationException(EngineReached);
+        }, new StrategyRunStore(history), evidence, designService, new TradingCalendar(), BuildSecurities(), actions, new StrategyArtifactRegistry(root));
+
+        await service.RunAsync(document, new StrategyRunReadScope(Tenant, Company),
+            "fixture-operator", AccountId, from, to,
+            new StrategyRunEvidenceLoop(["Use explicitly raw historical prices."], [reference], [], [], [], []), default);
     }
 
     [Theory]
@@ -722,13 +753,15 @@ public sealed class DesignerPaperRehearsalTests
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
 
     private static async Task WriteBarsAsync(string root, DateOnly from,
-        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw, bool? legacyAdjusted = null)
+        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw, bool? legacyAdjusted = null,
+        IReadOnlyList<DateOnly>? dates = null)
     {
         var directory = Directory.CreateDirectory(Path.Combine(root, Symbol));
         var prices = new[] { 99m, 101m, 102m, 104m };
-        var lines = prices.Select((price, index) =>
+        dates ??= prices.Select((_, index) => from.AddDays(index)).ToArray();
+        var lines = prices.Take(dates.Count).Select((price, index) =>
         {
-            var bar = new HistoricalBar(Symbol, from.AddDays(index), price, price, price, price,
+            var bar = new HistoricalBar(Symbol, dates[index], price, price, price, price,
                 1_000_000, "synthetic-fixture", index + 1, IsAdjusted: legacyAdjusted, PriceBasis: priceBasis);
             return JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), Symbol, bar,
                 "synthetic-fixture", index + 1), MarketDataJsonContext.HighPerformanceOptions);

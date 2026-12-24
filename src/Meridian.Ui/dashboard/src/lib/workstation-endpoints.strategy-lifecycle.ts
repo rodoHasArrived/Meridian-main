@@ -29,6 +29,11 @@ export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number
   return `${routeWithParam(UI_API_ROUTES.RunsReviews, "runId", runId)}${queryString({ maxAgeDays })}`;
 }
 
+/** What a paper or live run has done so far, beside its research and its loss tolerance. Reading it changes nothing. */
+export function workstationRunMonitoringEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsMonitoring, "runId", runId);
+}
+
 /** The paper and live runs that need a reviewer, most pressing first. Reading it changes nothing. */
 export function workstationRunReviewQueueEndpoint(maxAgeDays?: number | null, limit?: number | null): string {
   return `${UI_API_ROUTES.RunReviewQueue}${queryString({ maxAgeDays, limit })}`;
