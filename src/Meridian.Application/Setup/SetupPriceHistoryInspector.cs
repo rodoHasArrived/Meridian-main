@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Meridian.Contracts.Operations;
+using Meridian.Storage.Backfill;
 
 namespace Meridian.Application.Setup;
 
@@ -29,8 +30,8 @@ public sealed record SetupHistoricalSourceEvidence(string ProviderId, string Dis
 /// <param name="ExampleSymbols">The first few of those instruments, in name order.</param>
 /// <param name="BarSources">Sources named by the bars that were sampled, one bar per sampled instrument.</param>
 /// <param name="UnreplayableSymbols">
-/// The first few instruments with stored bars whose backtest would fail, because files stored by a
-/// scheduled backfill are among those it reads.
+/// The first few instruments whose daily bars a backtest would not find, because it reads only the
+/// instrument's own directory and the bars are stored elsewhere.
 /// </param>
 /// <param name="IsPartial">The inspection stopped at its limit, so more may be stored.</param>
 /// <param name="HistoricalSources">
@@ -60,16 +61,15 @@ public sealed record SetupPriceHistoryEvidence(
 /// <remarks>
 /// <para>Every layout <c>JsonlStoragePolicy</c> writes is recognised, because the configured naming
 /// convention can change while earlier files stay where they are.</para>
-/// <para>Deployment-scheduled backfills (<c>JsonlBackfillBarWriter</c>) store bare bars in
-/// <c>{root}/{symbol}/HistoricalBar/bar_*</c>. <c>JsonlReplayer</c> rejects those as malformed, and
-/// validates every record it reads before it filters by symbol. The engine reads only
-/// <c>{root}/{symbol}</c> when that directory exists and the whole root otherwise, so one such file
-/// breaks its own instrument and every instrument without a directory of its own.</para>
+/// <para>The engine reads only <c>{root}/{symbol}</c> when that directory exists and the whole root
+/// otherwise, so bars stored elsewhere do not help an instrument that has a directory.</para>
+/// <para>Deployment-scheduled backfills (<c>JsonlBackfillBarWriter</c>) name the granularity in the
+/// file name. Replay leaves weekly, monthly and intraday files out, so they are not daily bars here
+/// either.</para>
 /// </remarks>
 internal static class SetupPriceHistoryInspector
 {
     private const string BarType = "HistoricalBar";
-    private const string ScheduledBackfillPrefix = "bar_";
     private const int DefaultEntryLimit = 20_000;
     private const int SampledSymbols = 25;
     private const int ExampleCount = 5;
@@ -91,7 +91,6 @@ internal static class SetupPriceHistoryInspector
             var partial = false;
             var sawOtherMarketData = false;
             var files = new SortedDictionary<string, StoredFile>(StringComparer.OrdinalIgnoreCase);
-            var scheduled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in Directory.EnumerateFiles(dataRoot, "*.jsonl*", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
@@ -111,9 +110,9 @@ internal static class SetupPriceHistoryInspector
                     continue;
                 }
 
-                if (parts[^1].StartsWith(ScheduledBackfillPrefix, StringComparison.OrdinalIgnoreCase))
+                if (BackfillBarFiles.DeclaredNonDaily(path) is not null)
                 {
-                    scheduled.Add(symbol);
+                    sawOtherMarketData = true;
                     continue;
                 }
 
@@ -123,11 +122,10 @@ internal static class SetupPriceHistoryInspector
             }
 
             var usable = files
-                .Where(entry => Directory.Exists(Path.Combine(dataRoot, entry.Key.ToUpperInvariant()))
-                    ? entry.Value.InOwnDirectory && !scheduled.Contains(entry.Key)
-                    : scheduled.Count == 0)
+                .Where(entry => entry.Value.InOwnDirectory
+                    || !Directory.Exists(Path.Combine(dataRoot, entry.Key.ToUpperInvariant())))
                 .ToArray();
-            var unreplayable = files.Keys.Concat(scheduled)
+            var unreplayable = files.Keys
                 .Except(usable.Select(entry => entry.Key), StringComparer.OrdinalIgnoreCase)
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .Take(ExampleCount)

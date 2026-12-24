@@ -210,6 +210,23 @@ the existing persistent break queue. It never resolves or signs off a break. Pos
 canonical lot quantities/costs are separate comparison evidence; missing or unsupported lot
 history blocks a claim of reconciliation rather than becoming a zero position.
 
+A comparison reports a match only when independent evidence was compared:
+
+- Balances written by brokerage sync or Plaid come from the institution, so they never stand in for
+  the internal ledger. When no other balance exists for the latest recorded date, the run is blocked.
+  An older internal balance is not substituted.
+- A posted cash, quantity or cost line that cannot be compared blocks the run. Today that
+  includes any position that was partly or fully sold, and any option, bond or crypto holding, so an
+  account with one of these stays blocked and gets two review cases for it on each as-of date.
+- A break gets its own case for each as-of date, because hard close selects cases by exact date. A
+  changed amount or a break found by a later sync after its case was resolved also opens a new case. Earlier
+  cases are never edited, so a break that persists for five dates leaves five cases to resolve.
+
+A failed daily attempt retries against the evidence available at that time. A failed ownership or
+ledger-book read, and a journal posting that lands during the comparison, are retried too. A blocked result is final for that UTC day and is logged as a warning.
+Days on which the host was not running are not compared later: retained broker evidence is the latest
+sync, not a historical position. An operator-supplied operation ID still refuses changed evidence.
+
 Run journal queries are available under `/api/workstation/runs/{runId}/ledger`: `entries`,
 `accounts`, `trial-balance/as-of`, `running-balance` and `symbols/{symbol}`. Paper/live reads can
 rebuild from authorized posted journals carrying the exact `strategy.runId`, strategy and account

@@ -356,7 +356,7 @@ Checked and kept:
 | `ICarryForecastOverlay`, `CarryTradeBacktestStrategy` | Received a 2026-12-12 correction (strategy-source risk G3), so the strategy is maintained rather than abandoned. | Retain; owner decision whether to expose it. |
 | `FileShadowProjectionWriter`, `IShadowProjectionWriter` | `DomainCutoverModeConfig.ShadowWritesEnabled` is a configuration switch for the cutover seam. | Retain as the documented cutover seam. |
 | `scripts/dev/screenshot_diff_report.py`, `scripts/dev/screenshot_workflow_plan.py` | Referenced only by their own tests. | Candidates; owner decision with the screenshot-capture workflows. |
-| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Candidate for its own refactor PR. |
+| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Removed 2026-12-23; see the pass below. |
 
 ### 2026-12-20 second pass: one owner for three duplicated safety and mapping rules
 
@@ -594,6 +594,43 @@ Candidates found, not acted on:
 | `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
 | `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. |
 | `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
+
+### 2026-12-23 second pass: shadow types beside a live implementation
+
+Baseline `2b6855f5a`. About 140 C# type names are declared in more than one namespace. This pass
+takes the ones where a second type looked like the owner of a job that another type does. Evidence:
+a whole-word search over C#, F#, XAML, TypeScript, JSON, YAML, scripts and docs; a read of every DI
+registration and resolution; and a check of the open pull requests for new uses. No route,
+payload, stored record or ledger amount changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All members forwarded to the Application coordinator. Four endpoint files needed an alias to say which one they meant. | Removed. Endpoints resolve `Meridian.Application.Backfill.BackfillCoordinator`. Hosts composed without backfill services still get one, from the same inputs, registered after the check that decides whether `WorkstationBackfillQueue` is hosted. |
+| `PriorityBackfillQueue` and its request, result, statistics and event types | Built only by its own tests. `BackfillWorkerService` runs `BackfillRequestQueue`. The provider architecture page said the worker dequeued from it. | Removed with its tests. `BackfillPriority` moved unchanged to its own file: saved backfill schedules hold it. |
+| `WorkstationOperationsContracts.cs` in `Meridian.Workstation.Abstractions` (13 types) | A parallel set of operations-continuity contracts. Only 13 type forwards named it. | Removed with the forwards. `Meridian.Contracts.Workstation` owns the contracts. |
+| In-memory `ImmutableAuditLogService` and `ImmutableAuditEvent` in `Meridian.Ui.Shared` | Same name as the durable audit log. Registered outside Production; nothing resolved it. The compliance endpoints use `Meridian.Audit.Compliance`. | Removed. |
+| WPF `Workstation/Tables` controls, the `DataWorkspaceShellViewModel` and `SettingsWorkspaceShellViewModel` stubs, and the Trading, Data and Settings definitions in `ShellNavigationCatalog.Workspaces.cs` | The first had one test and no screen; the live controls have the same names in `Workstation/Controls`. Only the unreferenced Data definition bound a stub; nothing bound the Settings one. The feature modules own the three live definitions. | Removed. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each of the three names that crossed projects, and
+the `Meridian.Ui.Shared/Services` ceiling in `UiSharedServiceGrowthRatchetTests` falls by two.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `Meridian.Ui.Shared.Services.ConfigStore` | Looks like a wrapper over the Application store, but adds the credential-ownership write policy and a save guard. | Retain. |
+| `SensitiveActionPolicyEngine` | Registered, and only a test calls it. It states who may release a payment or override an approval. | Retain; the owner decides whether to enforce it or retire it. |
+| `BackfillJob.DependsOnJobIds` | A public Provider SDK member. The removed queue was the only code that dealt with job dependencies. | Retain; its comment now says the queue does not order by it. |
+| `Meridian.Wpf` `WorkspaceViewModelBase` pair, `IProviderCredentialStore` pair, `RateUnitNormalizer` pair, internal `ProductionSafeImplementationAttribute` copy | Both sides are in use and they differ in behaviour, in domain or because of project layering. | Retain. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `Meridian.Core.Currency.CurrencyMinorUnits` and the private minor-unit tables | The Core type wraps the Contracts one. Private tables in `AccountCashForecastEngine` and `Bai2StatementConnector` disagree with it: the forecast lacks CLF, UYW and BYR, and the BAI2 parser lacks BYR. Correct those rounding rules first, with worked amounts, then keep one table. |
+| `BatchOperationsService`, `SchedulingService`, `SymbolImportExportService`, `IndexSubscriptionService`, `TemplateService` in `Meridian.Application/Subscriptions` | Registered and never resolved. Schedules and templates have no other implementation, so removing them drops a capability: an owner decision. |
+| Structured reporting export helpers in the fund-structure and workstation endpoints | Two identical renderers and two copies of `BuildReportAccessQueryContext`. The read-service payload helpers beside them format decimals differently, which changes exported amounts and row hashes, so only the identical parts can merge. |
+| `OAuthTokenRefreshService`, `CredentialTestingService` | Registered and never resolved, while the docs describe OAuth refresh as running. Possibly missing wiring rather than dead code. |
 
 ## Removal Rules
 

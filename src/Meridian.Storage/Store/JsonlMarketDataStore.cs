@@ -2,8 +2,10 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Store;
 using Meridian.Domain.Events;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
@@ -45,6 +47,7 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
     private readonly string _root;
     private long _malformedLinesSkipped;
     private long _truncatedTailsDetected;
+    private long _nonDailyBarsExcluded;
 
     public JsonlMarketDataStore(string root)
     {
@@ -64,6 +67,13 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
     /// </summary>
     public long TruncatedTailsDetected => Interlocked.Read(ref _truncatedTailsDetected);
 
+    /// <summary>
+    /// Matching historical bars this store instance has left out because their file name declares a
+    /// non-daily granularity. The payload has only a session date, so callers would read them as
+    /// daily bars. Each file with exclusions is also logged.
+    /// </summary>
+    public long NonDailyBarsExcluded => Interlocked.Read(ref _nonDailyBarsExcluded);
+
     /// <inheritdoc/>
     public async IAsyncEnumerable<MarketEvent> QueryAsync(
         MarketDataQuery query,
@@ -79,10 +89,21 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
         {
             ct.ThrowIfCancellationRequested();
 
+            var nonDaily = BackfillBarFiles.DeclaredNonDaily(file);
+            var warned = false;
             await foreach (var evt in ReadFileAsync(file, ct))
             {
                 if (!Matches(query, evt))
                     continue;
+
+                if (nonDaily is { } granularity && evt.Payload is HistoricalBar)
+                {
+                    Interlocked.Increment(ref _nonDailyBarsExcluded);
+                    if (!warned)
+                        Log.Warning("Left {Granularity} bars in {File} out of the query: they are not daily bars", granularity, file);
+                    warned = true;
+                    continue;
+                }
 
                 yield return evt;
                 yielded++;
@@ -144,8 +165,7 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
             MarketEvent? evt = null;
             try
             {
-                evt = JsonSerializer.Deserialize<MarketEvent>(
-                    line, MarketDataJsonContext.HighPerformanceOptions);
+                evt = StoredMarketEventJson.Deserialize(line);
             }
             catch (JsonException ex)
             {

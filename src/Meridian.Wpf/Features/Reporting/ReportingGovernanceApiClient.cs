@@ -1,6 +1,7 @@
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
 using Meridian.Ui.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
@@ -26,6 +27,15 @@ public interface IReportingGovernanceApiClient
         string runId,
         CancellationToken ct = default);
 
+    Task<ApiResponse<ReportingRunReview>> GetCurrentReviewAsync(
+        string runId,
+        CancellationToken ct = default);
+
+    Task<ApiResponse<ReportingRunReview>> GetRetainedReviewAsync(
+        string runId,
+        string reviewId,
+        CancellationToken ct = default);
+
     Task<ApiResponse<GovernedReportingRunDto>> GovernCompletedRunAsync(
         string runId,
         CancellationToken ct = default);
@@ -44,6 +54,7 @@ public interface IReportingGovernanceApiClient
         string runId,
         long expectedVersion,
         string decisionNote,
+        string reviewEvidenceId,
         CancellationToken ct = default);
 
     Task<ApiResponse<GovernedReportingRunDto>> ReleaseAsync(
@@ -120,6 +131,24 @@ public sealed class ReportingGovernanceApiClient : IReportingGovernanceApiClient
         CancellationToken ct = default) =>
         _apiClient.GetWithResponseAsync<GovernedReportingRunDto>(RunRoute(UiApiRoutes.ReportingGovernedRun, runId), ct);
 
+    public Task<ApiResponse<ReportingRunReview>> GetCurrentReviewAsync(
+        string runId,
+        CancellationToken ct = default) =>
+        _apiClient.GetWithResponseAsync<ReportingRunReview>(
+            RunRoute(UiApiRoutes.ReportingGovernedRunReview, runId),
+            ct);
+
+    public Task<ApiResponse<ReportingRunReview>> GetRetainedReviewAsync(
+        string runId,
+        string reviewId,
+        CancellationToken ct = default) =>
+        _apiClient.GetWithResponseAsync<ReportingRunReview>(
+            UiApiRoutes.WithParam(
+                RunRoute(UiApiRoutes.ReportingGovernedRetainedRunReview, runId),
+                "reviewId",
+                reviewId),
+            ct);
+
     public Task<ApiResponse<GovernedReportingRunDto>> GovernCompletedRunAsync(
         string runId,
         CancellationToken ct = default) =>
@@ -144,10 +173,11 @@ public sealed class ReportingGovernanceApiClient : IReportingGovernanceApiClient
         string runId,
         long expectedVersion,
         string decisionNote,
+        string reviewEvidenceId,
         CancellationToken ct = default) =>
         _apiClient.PostWithResponseAsync<GovernedReportingRunDto>(
             RunRoute(UiApiRoutes.ReportingGovernedRunApprove, runId),
-            new ReportingGovernanceApprovalRequestDto(expectedVersion, decisionNote),
+            new ReportingGovernanceApprovalRequestDto(expectedVersion, decisionNote, reviewEvidenceId),
             ct);
 
     public Task<ApiResponse<GovernedReportingRunDto>> ReleaseAsync(

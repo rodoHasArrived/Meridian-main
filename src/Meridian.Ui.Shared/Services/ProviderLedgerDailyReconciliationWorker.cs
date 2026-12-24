@@ -74,17 +74,22 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         ProviderLedgerDailyReconciliationTarget target, string operationId, CancellationToken ct)
     {
         var owner = await services.GetRequiredService<IFundProfileTenancyRegistry>().ResolveAsync(target.FundProfileId, ct);
-        if (owner is null || !owner.IsHeldBy(target.TenantId) || owner.CompanyId != target.CompanyId)
+        if (owner is null || !owner.IsHeldBy(target.TenantId)
+            || !string.Equals(owner.CompanyId?.Trim(), target.CompanyId.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Daily reconciliation target has no matching retained fund ownership.");
         using var authority = FundScopeTenantAuthority.Enter(owner.TenantId, "daily-provider-ledger-reconciliation:" + operationId);
         var account = await services.GetRequiredService<IFundAccountService>().GetAccountAsync(target.AccountId, ct);
         if (account is null || !Guid.TryParse(target.FundProfileId, out var fundId) || account.FundId != fundId || !account.IsActive)
             throw new UnauthorizedAccessException("Daily reconciliation account does not belong to the configured active fund.");
-        var result = await services.GetRequiredService<ProviderLedgerReconciliationService>().RunAsync(target.AccountId,
+        var result = await services.GetRequiredService<ProviderLedgerReconciliationService>().RunScheduledAsync(target.AccountId,
             new ReconciliationBreakQueueScope(owner.TenantId, owner.CompanyId!),
             new ProviderLedgerReconciliationRequestDto(target.AmountTolerance, target.ProviderStaleAfterMinutes,
                 RequestedBy: "daily-provider-ledger-reconciliation", OperationId: operationId), ct);
-        return result.Outcome?.State ?? OperationTerminalState.Failed;
+        // An authority read that failed says nothing about the account, so it is retried, not settled.
+        return result.Outcome is not { } outcome
+            || outcome.Issues.Any(static issue => issue.Code == ProviderLedgerReconciliationService.AuthorityUnavailableCode)
+                ? OperationTerminalState.Failed
+                : outcome.State;
     }
 
     internal async Task RunDueAsync(DateTimeOffset now, CancellationToken ct = default)
@@ -126,6 +131,8 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
                 state is OperationTerminalState.Succeeded or OperationTerminalState.CompletedWithWarnings or OperationTerminalState.Blocked);
             if (state is OperationTerminalState.Failed or OperationTerminalState.Unknown)
                 _logger.LogWarning("Daily reconciliation {OperationId} did not complete; retry follows the configured interval", id);
+            else if (state is OperationTerminalState.Blocked)
+                _logger.LogWarning("Daily reconciliation {OperationId} was blocked and will not run again today; review the retained result", id);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)

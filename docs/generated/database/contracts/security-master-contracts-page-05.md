@@ -2,16 +2,11 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 696. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 695. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_SecurityMaster_ProposeCorporateActionLotPlanRequestDto["ProposeCorporateActionLotPlanRequestDto"] {
-        +Guid CaseId
-        +string CompanyId
-        +string TenantId
-    }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCode["ProviderAssetClassCode"] {
         +string CatalogAssetClass
         +string Code
@@ -445,6 +440,15 @@ classDiagram
         +string ApprovalReference
         +DateTimeOffset ApprovedAtUtc
         +string ApprovedBy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalRequestDto["SecurityAssetProfileApprovalRequestDto"] {
+        +string ApprovalReference
+        +string? CorrelationId
+        +DateOnly EffectiveFrom
+        +string ProfileId
+        +string Rationale
+        +string? RequestedBy
+        +int Version
     }
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits

@@ -1,7 +1,6 @@
 using Meridian.Wpf.Copy;
 using Meridian.Wpf.Features.Portfolio.Shell;
 using Meridian.Wpf.Features.Reporting.Shell;
-using Meridian.Wpf.Features.Settings.Shell;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 using Meridian.Wpf.Views;
@@ -76,34 +75,6 @@ public static partial class ShellNavigationCatalog
         Page<ObligationAgendaPage>("ObligationAgenda", "Obligations", "Review due and overdue loan, bond, dividend, capital-call and intercompany obligations.", "portfolio", "Specialty", "\uE787", 65, ShellNavigationVisibilityTier.Secondary, ["obligations", "agenda", "debt service", "coupon income", "dividends", "capital calls", "overdue"], ["DirectLending", "FundPortfolio", "AccountingShell"]),
         Page<DirectLendingPage>("DirectLending", "Direct lending", "Review lending positions and configure credit workflows.", "portfolio", "Specialty", "\uE8C7", 70, ShellNavigationVisibilityTier.Overflow, ["lending", "credit", "configure"], ["FundPortfolio", "AccountingShell"])
     ];
-
-    private static readonly WorkspaceShellDefinition TradingWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Trading.WorkspaceId,
-            LayoutId: "trading-cockpit",
-            DisplayName: WorkspaceCopyCatalog.Trading.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("LiveData", PaneDropAction.Replace),
-                Pane("OrderBook", PaneDropAction.SplitLeft),
-                Pane("PositionBlotter", PaneDropAction.SplitRight),
-                Pane("RunRisk", PaneDropAction.SplitBelow),
-                Pane("TradingHours", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["__workbench__"] =
-                [
-                    Pane("LiveData", PaneDropAction.Replace),
-                    Pane("OrderBook", PaneDropAction.SplitLeft),
-                    Pane("PositionBlotter", PaneDropAction.SplitRight),
-                    Pane("RunRisk", PaneDropAction.SplitBelow),
-                    Pane("TradingHours", PaneDropAction.OpenTab, openWithoutBoundParameter: true)
-                ]
-            },
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(TradingWorkspaceShellStateProvider),
-            ViewModelType: typeof(TradingWorkspaceShellViewModel));
 
     private static readonly WorkspaceShellDefinition PortfolioWorkspaceShellDefinition =
         new(
@@ -205,38 +176,4 @@ public static partial class ShellNavigationCatalog
             ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
             StateProviderType: typeof(StrategyWorkspaceShellStateProvider),
             ViewModelType: typeof(StrategyWorkspaceShellViewModel));
-
-    private static readonly WorkspaceShellDefinition DataWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Data.WorkspaceId,
-            LayoutId: "data-workspace",
-            DisplayName: WorkspaceCopyCatalog.Data.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("Provider", PaneDropAction.Replace),
-                Pane("Backfill", PaneDropAction.SplitRight),
-                Pane("Storage", PaneDropAction.SplitBelow),
-                Pane("DataQuality", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase),
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(DataWorkspaceShellStateProvider),
-            ViewModelType: typeof(DataWorkspaceShellViewModel));
-
-    private static readonly WorkspaceShellDefinition SettingsWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Settings.WorkspaceId,
-            LayoutId: "settings-workspace",
-            DisplayName: WorkspaceCopyCatalog.Settings.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("Settings", PaneDropAction.Replace),
-                Pane("Diagnostics", PaneDropAction.SplitRight),
-                Pane("SystemHealth", PaneDropAction.SplitBelow),
-                Pane("NotificationCenter", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase),
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(SettingsWorkspaceShellStateProvider),
-            ViewModelType: typeof(Meridian.Wpf.Features.Settings.Shell.SettingsWorkspaceShellViewModel));
 }

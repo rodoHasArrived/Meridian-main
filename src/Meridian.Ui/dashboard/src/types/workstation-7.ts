@@ -1490,10 +1490,11 @@ export interface SystemOverviewResponse {
   systemStatus: "Healthy" | "Degraded" | "Offline";
   providersOnline: number;
   providersTotal: number;
-  activeRuns: number;
-  openPositions: number;
-  activeBackfills: number;
-  symbolsMonitored: number;
+  /** Null when the host's status response does not carry the count; never read null as zero. */
+  activeRuns: number | null;
+  openPositions: number | null;
+  activeBackfills: number | null;
+  symbolsMonitored: number | null;
   storageHealth: "Healthy" | "Warning" | "Critical";
   lastHeartbeatUtc: string | null;
   metrics: MetricSnapshot[];
@@ -1710,10 +1711,20 @@ export interface InstrumentWorkflowAvailability {
   providers: InstrumentWorkflowProvider[];
 }
 
+export type BacktestSupportState = "Supported" | "SupportedWithLimits" | "DependsOnTerms" | "Unsupported" | "Unknown";
+
+export interface BacktestPathSupport {
+  path: string;
+  state: BacktestSupportState;
+  reason: string;
+}
+
 export interface InstrumentCapabilityAvailability {
   instrumentType: string;
   summary: string;
   workflows: InstrumentWorkflowAvailability[];
+  /** Which backtests can price the type. Absent from older hosts; null when the type has no asset class. */
+  backtesting?: BacktestPathSupport[] | null;
 }
 
 export interface InstrumentCapabilityAvailabilityReport {

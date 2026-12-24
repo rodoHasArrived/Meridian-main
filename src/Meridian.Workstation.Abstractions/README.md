@@ -5,8 +5,8 @@ service projects being extracted from it, and the WPF host.
 
 Contents:
 
-- `Contracts/`: workstation DTOs and enums (operations continuity, family office, covered call,
-  OMS integration, execution simulation).
+- `Contracts/`: workstation DTOs and enums (family office, covered call, OMS integration, execution
+  simulation). The operations-continuity contracts live in `Meridian.Contracts.Workstation`.
 - `Endpoints/WorkstationTenantContextSeam.cs`: `WorkstationTenantContext` and
   `IWorkstationTenantContextAccessor`. The HTTP implementation
   (`HttpContextWorkstationTenantContextAccessor`) stays in `Meridian.Ui.Shared`.

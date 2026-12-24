@@ -24,10 +24,14 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
     };
 
     private readonly ISecurityValidationGateService? _securityValidationGate;
+    private readonly BacktestInstrumentSupportService? _instrumentSupport;
 
-    public BacktestPreflightService(ISecurityValidationGateService? securityValidationGate = null)
+    public BacktestPreflightService(
+        ISecurityValidationGateService? securityValidationGate = null,
+        BacktestInstrumentSupportService? instrumentSupport = null)
     {
         _securityValidationGate = securityValidationGate;
+        _instrumentSupport = instrumentSupport;
     }
 
     public async Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
@@ -46,6 +50,11 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         if (Directory.Exists(request.DataRoot))
         {
             checks.AddRange(ValidateReplayCoverage(request));
+        }
+
+        if (_instrumentSupport is { IsSecurityMasterAvailable: true } && NormalizeSymbols(request.Symbols) is { Length: > 0 } symbols)
+        {
+            checks.Add(await ValidateInstrumentSupportAsync(_instrumentSupport, symbols, request.To, ct).ConfigureAwait(false));
         }
 
         if (_securityValidationGate is not null)
@@ -70,6 +79,62 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             TotalDurationMs: sw.ElapsedMilliseconds,
             CheckedAt: DateTimeOffset.UtcNow,
             SummaryMessage: summary);
+    }
+
+    /// <summary>
+    /// Refuses, before any data is read, every requested symbol the engine cannot price. The engine
+    /// refuses the same instruments itself, but only one at a time and after the universe is loaded.
+    /// </summary>
+    private static async Task<BacktestPreflightCheckResultDto> ValidateInstrumentSupportAsync(
+        BacktestInstrumentSupportService support, string[] symbols, DateOnly to, CancellationToken ct)
+    {
+        const string name = "Instrument Support";
+        // The same instant the engine resolves a run's securities at.
+        var asOf = new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var assessed = await support.AssessAsync(symbols, asOf, ct).ConfigureAwait(false);
+        var details = new Dictionary<string, string>();
+        void Detail(string key, IEnumerable<BacktestSymbolSupportDto> rows)
+        {
+            if (string.Join(",", rows.Select(static row => row.Symbol)) is { Length: > 0 } joined)
+                details[key] = joined;
+        }
+
+        var refused = assessed
+            .Where(static row => row.Paths.For(BacktestPaths.NativeReplay).State == BacktestSupportState.Unsupported)
+            .ToArray();
+        var unread = assessed.Where(static row => row.Resolution == BacktestSymbolResolution.Unavailable).ToArray();
+        Detail("unsupportedSymbols", refused);
+        Detail("uncheckedSymbols", unread);
+        Detail("assumedShareSymbols", assessed.Where(static row => row.Resolution == BacktestSymbolResolution.NotFound));
+
+        if (refused.Length > 0)
+        {
+            return new BacktestPreflightCheckResultDto(
+                name,
+                BacktestPreflightCheckStatusDto.Failed,
+                "The backtest engine cannot price " + string.Join(" ", refused.Select(static row =>
+                    $"'{row.Symbol}' ({row.AssetClass}): {row.Paths.For(BacktestPaths.NativeReplay).Reason}")),
+                "Remove these symbols from the run, or correct their asset class and terms in the Security Master if they are recorded wrongly.",
+                details);
+        }
+
+        if (unread.Length > 0)
+        {
+            return new BacktestPreflightCheckResultDto(
+                name,
+                BacktestPreflightCheckStatusDto.Warning,
+                $"The Security Master could not be read for {unread.Length} symbol(s), so whether the engine can price them was not checked.",
+                "Check the Security Master, then run again.",
+                details);
+        }
+
+        return new BacktestPreflightCheckResultDto(
+            name,
+            BacktestPreflightCheckStatusDto.Passed,
+            details.Count == 0
+                ? "The engine can price every requested symbol."
+                : "The engine can price every requested symbol. Symbols missing from the Security Master are replayed as plain shares.",
+            Details: details.Count == 0 ? null : details);
     }
 
     private async Task<BacktestPreflightCheckResultDto> ValidateSecurityMasterAsync(

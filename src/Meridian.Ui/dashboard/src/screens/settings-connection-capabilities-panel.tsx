@@ -68,7 +68,9 @@ export const runtimePathLabel: Record<ProviderConnectionRuntimePath["path"], str
   AccountSync: "Account sync",
   OrderRouting: "Orders",
   AccountingImport: "Accounting import",
-  StatementDownload: "Statement download"
+  StatementDownload: "Statement download",
+  BankSync: "Bank linking and sync",
+  BankTransfer: "Bank transfers"
 };
 
 export const runtimeStateLabel: Record<ProviderConnectionRuntimeState, string> = {

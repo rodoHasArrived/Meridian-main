@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Intercompany;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -71,6 +72,7 @@ public sealed partial class ConsolidationService
         var blockers = new List<string>();
         var sourceRoles = new Dictionary<Guid, IntercompanyAccountRoleDto>();
         var attributions = new List<LegacyIntercompanyAttributionDto>();
+        var approved = arrangements is null ? null : new ApprovedArrangementReads(arrangements);
         foreach (var entity in perimeter.Entities)
         {
             var books = (await journals.ListLedgerBooksAsync(book.FundProfileId, entity.EntityId,
@@ -93,10 +95,14 @@ public sealed partial class ConsolidationService
             var population = await ReadBookAsync(entityBook.LedgerBookId, request.AsOf, ct).ConfigureAwait(false);
             versions.Add(Version(entityBook.LedgerBookId, population));
             records.AddRange(population);
+            // Lookups keep every duplicate, so an ambiguous identity is still refused when a line needs it.
+            var legacyByLine = legacy.ToLookup(x => (x.JournalEntryId, x.LineId));
+            var populationById = population.ToLookup(item => item.Entry.JournalEntryId);
             foreach (var record in population)
             {
                 if (record.Entry.Metadata.IdempotencyKey?.StartsWith("consolidation:", StringComparison.Ordinal) == true)
                     throw new InvalidOperationException("Source books cannot contain consolidation overlays.");
+                bool? exactInverse = null;
                 foreach (var line in record.Entry.Lines)
                 {
                     if (!Guid.TryParse(line.Dimensions?.EntityId, out var postingEntity) || postingEntity != entity.EntityId)
@@ -106,7 +112,7 @@ public sealed partial class ConsolidationService
                     if (!translates && line.Currency is { } v2Currency &&
                         (!v2Currency.IsFunctionalCurrency || v2Currency.FxRateToFunctional != 1m))
                         throw new InvalidOperationException("w10-v2 does not translate cross-currency source legs.");
-                    var attribution = legacy.SingleOrDefault(x => x.JournalEntryId == record.Entry.JournalEntryId && x.LineId == line.EntryId);
+                    var attribution = legacyByLine[(record.Entry.JournalEntryId, line.EntryId)].SingleOrDefault();
                     if (attribution is not null && (line.Dimensions?.AccountingArrangementId is not null ||
                         !Meridian.Contracts.Integrity.Sha256Digest.FixedEquals(attribution.SourceLineDigest,
                             LegacyIntercompanyAttributionRules.SourceDigest(entityBook, record, line))))
@@ -149,22 +155,16 @@ public sealed partial class ConsolidationService
                     var arrangementRevision = attribution?.AccountingArrangementRevisionId.ToString("D") ?? line.Dimensions?.AccountingArrangementRevisionId;
                     if (arrangementId is not null)
                     {
-                        if (arrangements is null || !Guid.TryParse(arrangementId, out var profileId)
+                        if (approved is null || !Guid.TryParse(arrangementId, out var profileId)
                             || !Guid.TryParse(arrangementRevision, out var profileRevision)
                             || binding is null)
                             throw new InvalidOperationException("Source accounting arrangement authority is unavailable or incomplete.");
-                        var authorityDate = EffectiveDate(record);
-                        var exactInverse = false;
-                        if (record.SourceJournalEntryId is { } originalId)
-                        {
-                            var original = population.SingleOrDefault(item => item.Entry.JournalEntryId == originalId);
-                            if (original is not null && IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry))
-                            { authorityDate = EffectiveDate(original); exactInverse = true; }
-                        }
-                        var resolved = exactInverse
-                            ? await arrangements.GetApprovedRevisionAsync(binding.TenantId, profileId, profileRevision, ct).ConfigureAwait(false)
-                            : await arrangements.ResolveApprovedRevisionAsync(binding.TenantId, profileId, profileRevision,
-                                new DateTimeOffset(authorityDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), ct).ConfigureAwait(false);
+                        exactInverse ??= record.SourceJournalEntryId is { } originalId
+                            && populationById[originalId].SingleOrDefault() is { } original
+                            && IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry);
+                        var resolved = exactInverse.Value
+                            ? await approved.GetExactAsync(binding.TenantId, profileId, profileRevision, ct).ConfigureAwait(false)
+                            : await approved.ResolveAsync(binding.TenantId, profileId, profileRevision, EffectiveDate(record), ct).ConfigureAwait(false);
                         if (canonicalId != resolved.CanonicalAgreementId || canonicalVersion != resolved.CanonicalAgreementVersion
                             || (canonicalHash is not null && canonicalHash != resolved.CanonicalPayloadHash))
                             throw new InvalidOperationException("Source canonical legal pins differ from the exact approved accounting arrangement.");

@@ -538,6 +538,109 @@
                             </Border>
                         </Grid>
 
+                        <Expander Header="Report comparison and approval evidence"
+                                  IsExpanded="True"
+                                  Margin="0,12,0,0"
+                                  AutomationProperties.AutomationId="ReportingGovernanceReviewEvidence">
+                            <StackPanel Margin="0,10,0,0">
+                                <TextBlock Text="{Binding Governance.ReviewEvidenceStatusText}"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="ReportingGovernanceReviewStatus" />
+                                <Button Content="Refresh comparison"
+                                        Command="{Binding Governance.RefreshReviewCommand}"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        HorizontalAlignment="Left"
+                                        Margin="0,6,0,4"
+                                        AutomationProperties.AutomationId="ReportingGovernanceRefreshReviewButton" />
+                                <TextBlock Text="{Binding Governance.ReviewBasisText}"
+                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Governance.ReviewBaselineText}"
+                                           Margin="0,4,0,0"
+                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Governance.ReviewMaterialityText}"
+                                           Margin="0,4,0,8"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="Unavailable comparison evidence"
+                                           FontWeight="SemiBold" />
+                                <ItemsControl ItemsSource="{Binding Governance.ReviewUnavailableReasons}"
+                                              AutomationProperties.AutomationId="ReportingGovernanceReviewUnavailableReasons">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}"
+                                                       Margin="0,2,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding Governance.ReviewParameterChangesStatusText}"
+                                           Margin="0,8,0,2"
+                                           FontWeight="SemiBold" />
+                                <DataGrid ItemsSource="{Binding Governance.ReviewParameterChanges}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          CanUserAddRows="False"
+                                          EnableRowVirtualization="True"
+                                          EnableColumnVirtualization="True"
+                                          MaxHeight="180"
+                                          AutomationProperties.AutomationId="ReportingGovernanceReviewParameters">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Parameter" Binding="{Binding Key}" Width="2*" />
+                                        <DataGridTextColumn Header="Prior" Binding="{Binding Previous}" Width="*" />
+                                        <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{Binding Governance.ReviewSourceChangesStatusText}"
+                                           Margin="0,8,0,2"
+                                           FontWeight="SemiBold" />
+                                <DataGrid ItemsSource="{Binding Governance.ReviewSourceChanges}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          CanUserAddRows="False"
+                                          EnableRowVirtualization="True"
+                                          EnableColumnVirtualization="True"
+                                          MaxHeight="180"
+                                          AutomationProperties.AutomationId="ReportingGovernanceReviewSources">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Dataset row" Binding="{Binding Key}" Width="2*" />
+                                        <DataGridTextColumn Header="Prior" Binding="{Binding Previous}" Width="*" />
+                                        <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{Binding Governance.ReviewLinesStatusText}"
+                                           Margin="0,8,0,2"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="Variance = current minus prior; percentage uses the absolute prior and is not applicable when the prior is zero or missing."
+                                           Margin="0,0,0,4"
+                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <DataGrid ItemsSource="{Binding Governance.ReviewLines}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          CanUserAddRows="False"
+                                          EnableRowVirtualization="True"
+                                          EnableColumnVirtualization="True"
+                                          MaxHeight="300"
+                                          AutomationProperties.AutomationId="ReportingGovernanceReviewLines">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Report line" Binding="{Binding GridId}" Width="*" />
+                                        <DataGridTextColumn Header="Row" Binding="{Binding RowKey}" Width="*" />
+                                        <DataGridTextColumn Header="Column" Binding="{Binding Column}" Width="*" />
+                                        <DataGridTextColumn Header="Change" Binding="{Binding State}" Width="*" />
+                                        <DataGridTextColumn Header="Prior" Binding="{Binding Prior}" Width="*" />
+                                        <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" />
+                                        <DataGridTextColumn Header="Variance" Binding="{Binding Variance}" Width="*" />
+                                        <DataGridTextColumn Header="Variance %" Binding="{Binding VariancePercent}" Width="*" />
+                                        <DataGridTextColumn Header="Materiality" Binding="{Binding Materiality}" Width="*" />
+                                        <DataGridTextColumn Header="Evidence" Binding="{Binding EvidenceIds}" Width="2*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Expander>
+
                         <Expander Header="Retained run &amp; schedule evidence"
                                   IsExpanded="True"
                                   Margin="0,12,0,0"

@@ -782,6 +782,15 @@ failure: nothing routed, but a durable queue entry can still execute the order o
 releases it. Clients must not resubmit — each attempt mints a new client order id, and several
 parked orders for one intent can all release.
 
+### Backtest support
+
+Whether a backtest can price an instrument, before one is started. States and meanings:
+[Which instruments can be backtested](backtest-preflight-and-stage-telemetry.md#which-instruments-can-be-backtested).
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/workstation/strategy/backtest-support` | Whether each kind of backtest can price each asset class and, with `symbols` (comma-separated, at most 50), each symbol. Starts no run | `ViewStrategies` or `ManageStrategies` |
+
 ### Strategy cost and fill presets (`/api/strategies/cost-and-fill-presets*`)
 
 Host-scoped, versioned commission, slippage and fill settings that Designer backtests apply. Source:
@@ -2349,8 +2358,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1331](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1331) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1334](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1334) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1333](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1333) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1336](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1336) |
 
 ### WorkstationEndpoints.OperatorTriage
 

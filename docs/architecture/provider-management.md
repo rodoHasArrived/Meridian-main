@@ -420,22 +420,23 @@ Multi-provider router for historical data with automatic failover. Chains provid
 - **Cross-provider validation:** Optionally validates results from multiple providers for data consistency.
 - **Aggregated capabilities:** Reports the union of all child provider capabilities.
 
-### PriorityBackfillQueue
+### BackfillRequestQueue
 
-**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/PriorityBackfillQueue.cs`
+**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillRequestQueue.cs`
 
-Backfill job queue with priority-based ordering:
+Priority-ordered queue of the date-range requests a backfill job is split into:
 
-- **Priorities:** Critical, High, Normal, Low, Deferred
-- **Batch enqueue** for bulk job submission
-- **Dependency chains** for orchestrated multi-step workflows
-- **Completion tracking** with retry support
+- **Ordering:** lower numeric priority first, from the job's priority, its failures and data recency
+- **Overall concurrency limit** on requests in flight
+- **Per-provider concurrency and rate limits**, for requests without a routing snapshot. Hosted
+  backfills capture a snapshot, and the routed providers apply their own limits
+- **Retry** at a lower priority, up to the request's retry limit
 
 ### BackfillWorkerService
 
 **Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillWorkerService.cs`
 
-Background service that dequeues jobs from `PriorityBackfillQueue` (or `BackfillRequestQueue`) and executes them through `CompositeHistoricalDataProvider`.
+Background service that dequeues requests from `BackfillRequestQueue` and executes them through `CompositeHistoricalDataProvider`.
 
 ### Backfill Ordering and Gap-Remediation Contract
 
@@ -457,8 +458,7 @@ architecture supports the following deterministic semantics:
   feed, and fetches every uncovered part of the requested range (before, inside and after the
   recorded coverage). Date-only checkpoints are not used to skip. Fresh non-resume runs clear only
   matching-granularity checkpoints and coverage, so intraday and daily lanes do not wipe each other.
-- `PriorityBackfillQueue` orders jobs by `Critical`, `High`, `Normal`, `Low`, then `Deferred`, and
-  keeps dependency-blocked jobs paused until all dependencies complete.
+- Scheduled backfills carry a `BackfillPriority` (`Critical`, `High`, `Normal`, `Low`, `Deferred`).
 
 `AutoGapRemediationService` adds guardrails plus retained SLA classification and status projection,
 not a complete cross-provider SLA engine. It requires minimum gap duration/size, applies symbol and
@@ -778,7 +778,9 @@ external account, the same environment and the same owner, and never infers an i
 created per provider family, so it reports each path on its own: market data from
 `ProviderRuntimeProvenance`, account sync from the host's runtime credential selection, and orders
 from `BrokerageConfiguration` and the account the gateway is connected to. The composing host
-supplies the brokerage facts through `IProviderRuntimeBindingSource`. A path is `Serving` only on
+supplies the brokerage facts through `IProviderRuntimeBindingSource`. Imports and Plaid transfers read
+through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing owned connections;
+Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
 `IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
