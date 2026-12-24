@@ -338,6 +338,12 @@ version changed since it was shown. Reload the case and review the current
 proposal. Each case has one adjusting journal, so a repeated save returns the
 same draft.
 
+A resumed report opens a new case for a movement that is still missing. The save
+is refused while a journal from the earlier case is awaiting posting or already
+posted for the same bank transaction. Complete that journal, or submit and
+reject it, before drafting from the new case. The same check runs again on
+submission, approval and posting.
+
 The draft carries the bank transaction ID, booking date, value date and bank
 account. You can add dimensions, or split or re-code the offset side. Changing
 the cash line, booking date, currency or settlement reference blocks

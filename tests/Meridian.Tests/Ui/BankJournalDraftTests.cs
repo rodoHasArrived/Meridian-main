@@ -107,6 +107,31 @@ public sealed class BankJournalDraftTests : IDisposable
     }
 
     [Fact]
+    public async Task LaterCaseForTheSameMovement_CannotRecordItAgainUntilTheFirstJournalIsRejected()
+    {
+        var s = await StartAsync();
+        var first = (await s.Adjustments.PrepareAsync(s.Scope, await s.RequestAsync("Expenses:Bank fees"), "preparer")).Draft;
+        // A renewed comparison opens its own case for a movement that is still missing.
+        (await s.Queue.CreateIfMissingAsync(s.Scope, s.H.Item with { BreakId = "later-case" })).Should().BeTrue();
+        var request = await s.RequestAsync("Expenses:Bank fees", "later-case");
+
+        await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, request, "preparer"))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already records bank transaction movement-1*");
+        (await s.Drafts.ListAsync("fund")).Should().ContainSingle();
+        (await s.Queue.GetByIdAsync(s.Scope, "later-case"))!.EvidenceLinks.Should().BeNullOrEmpty();
+
+        var rejected = await s.RejectAsync(first);
+        var second = (await s.Adjustments.PrepareAsync(s.Scope, request, "preparer")).Draft;
+        second.JournalEntryId.Should().NotBe(first.JournalEntryId);
+
+        var revived = await s.SaveAsync(rejected);
+        revived.Status.Should().Be(ManualJournalEntryStatusDto.NeedsFix);
+        revived.ValidationIssues.Should().Contain(issue => issue.Code == "manual-je.bank-movement-duplicate");
+        await s.PostAsync(second);
+        await s.Awaiting(x => x.PostAsync(revived)).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task Resave_KeepsTheRetainedMovementAllowsOffsetSplitsAndBlocksChangedBankTerms()
     {
         var s = await StartAsync();
@@ -190,9 +215,9 @@ public sealed class BankJournalDraftTests : IDisposable
                 workbench.SaveAutomatedDraftAsync, reviewBank: h.Service.ReviewProposalAsync), journals);
         }
 
-        public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string offset)
+        public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string offset, string breakId = "case")
         {
-            var item = (await Queue.GetByIdAsync(Scope, "case"))!;
+            var item = (await Queue.GetByIdAsync(Scope, breakId))!;
             var review = await H.Service.ReviewAsync(item, default);
             review.BlockedReason.Should().BeNull();
             var proposal = review.Proposal!;
@@ -209,10 +234,16 @@ public sealed class BankJournalDraftTests : IDisposable
             (await Workbench.ApplyLifecycleActionAsync(Action(posted, JournalEntryLifecycleActionDto.Reverse, "reviewer")))
                 .GeneratedJournalEntries!.Single();
 
+        public async Task<ManualJournalEntryDraftDto> RejectAsync(ManualJournalEntryDraftDto draft) =>
+            (await Workbench.ApplyLifecycleActionAsync(Action(await SubmitAsync(draft, "preparer"), JournalEntryLifecycleActionDto.Reject, "reviewer"))).JournalEntry;
+
+        private Task<ManualJournalEntryDraftDto> SubmitAsync(ManualJournalEntryDraftDto draft, string preparer) =>
+            Workbench.SubmitApprovalAsync(new(draft.JournalEntryId, draft.FundProfileId, preparer, draft.Version,
+                Notes: "Bank movement for review.", LedgerBookId: draft.LedgerBookId, TenantId: "tenant", CompanyId: "company"));
+
         public async Task<ManualJournalEntryDraftDto> PostAsync(ManualJournalEntryDraftDto draft, string preparer = "preparer", string reviewer = "reviewer")
         {
-            var submitted = await Workbench.SubmitApprovalAsync(new(draft.JournalEntryId, draft.FundProfileId, preparer, draft.Version,
-                Notes: "Bank movement for review.", LedgerBookId: draft.LedgerBookId, TenantId: "tenant", CompanyId: "company"));
+            var submitted = await SubmitAsync(draft, preparer);
             var approved = (await Workbench.ApplyLifecycleActionAsync(Action(submitted, JournalEntryLifecycleActionDto.Approve, reviewer))).JournalEntry;
             var posted = (await Workbench.ApplyLifecycleActionAsync(Action(approved, JournalEntryLifecycleActionDto.Post, reviewer))).JournalEntry;
             posted.Status.Should().Be(ManualJournalEntryStatusDto.Posted);

@@ -1,16 +1,26 @@
 using System.Globalization;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Reconciliation;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class ManualJournalEntryWorkbenchService
 {
     // A linked bank draft stays editable, but it cannot be submitted or posted as a different movement.
-    private static void ValidateBankMovement(
-        ManualJournalEntryDraftDto draft, List<AccountingConfigurationValidationIssueDto> issues)
+    private async Task ValidateBankMovementAsync(
+        ManualJournalEntryDraftDto draft, List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
     {
-        if (draft.BankMovement?.FindDifference(draft) is { } difference)
+        if (draft.BankMovement is not { } movement)
+            return;
+        // A rejected draft can be edited back to life after a later case recorded the same movement.
+        var bookDrafts = await _draftStore.ListAsync(NormalizeFundProfileId(draft.FundProfileId), draft.LedgerBookId, ct,
+            NormalizeOptional(draft.TenantId), NormalizeOptional(draft.CompanyId)).ConfigureAwait(false);
+        if (movement.FindDuplicate(bookDrafts, draft.JournalEntryId) is { } recorded)
+            issues.Add(Issue("manual-je.bank-movement-duplicate", AccountingConfigurationValidationSeverityDto.Critical,
+                $"Journal {recorded.JournalEntryId:D} ({recorded.Status}) already records bank transaction {movement.ExternalTransactionId}.",
+                "bankMovement", "Keep one journal for this bank transaction."));
+        if (movement.FindDifference(draft) is { } difference)
             issues.Add(Issue("manual-je.bank-movement-changed", AccountingConfigurationValidationSeverityDto.Critical,
                 difference, "bankMovement", "Restore the retained bank terms, or reject this draft and review the case."));
     }

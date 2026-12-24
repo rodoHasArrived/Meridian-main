@@ -176,6 +176,11 @@ public sealed class ReconciliationBreakAdjustmentService
             if (isBankProposal)
             {
                 (movement, amount) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+                var bookDrafts = await _drafts.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId).ConfigureAwait(false);
+                if (movement.FindDuplicate(bookDrafts, draftId) is { } recorded)
+                    throw new ReconciliationBreakAdjustmentConflictException(
+                        $"Journal {recorded.JournalEntryId:D} ({recorded.Status}) from an earlier case already records bank transaction " +
+                        $"{movement.ExternalTransactionId}. Complete that journal, or submit and reject it, before preparing another.");
                 memo = $"Bank transaction {movement.ExternalTransactionId} for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
             }
             else

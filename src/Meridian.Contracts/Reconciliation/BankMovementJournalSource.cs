@@ -24,6 +24,22 @@ public sealed record BankMovementJournalSource(
     public const string TransactionTypeTag = "statementTransactionType";
 
     /// <summary>
+    /// Another journal in the same ledger book that already records this bank transaction and can still
+    /// post, or has posted. A renewed comparison opens a new case for the same movement, so the case
+    /// identity alone cannot stop a second entry.
+    /// </summary>
+    public ManualJournalEntryDraftDto? FindDuplicate(IEnumerable<ManualJournalEntryDraftDto> bookDrafts, Guid journalEntryId)
+    {
+        ArgumentNullException.ThrowIfNull(bookDrafts);
+        return bookDrafts.FirstOrDefault(other => other.JournalEntryId != journalEntryId &&
+            other.BankMovement is { } recorded && recorded.FinancialAccountId == FinancialAccountId &&
+            string.Equals(recorded.ExternalTransactionId, ExternalTransactionId, StringComparison.OrdinalIgnoreCase) &&
+            // A draft that needs a fix cannot post, and is checked again when it is saved or submitted.
+            other.Status is not (ManualJournalEntryStatusDto.NeedsFix or ManualJournalEntryStatusDto.Rejected
+                or ManualJournalEntryStatusDto.Reversed));
+    }
+
+    /// <summary>
     /// Why the journal no longer records this movement, or null when it does. The offset side may be
     /// re-coded or split; the cash leg, dates and bank identity must stay as the bank reported them.
     /// </summary>

@@ -83,6 +83,50 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 LedgerBookId: entry.LedgerBookId, TenantId: TenantId, CompanyId: CompanyId), ct)).JournalEntry;
     }
 
+    [ReportingDatabaseFact]
+    public async Task RenewedComparison_WhileTheFeeDraftIsUnposted_CannotDraftTheSameFeeAgain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var db = await ScenarioDatabase.CreateAsync(ct, Bai2Scenario, bankEvidence: true);
+        var services = db.CreateServices();
+        using var target = new DurableLedgerPostingTarget(services.Journals);
+        (await target.PostAsync(db.Journal(2500m, "credit"), ct)).WasAppended.Should().BeTrue();
+        var (item, import) = await PublishMissingFeeAsync(db, services, ct);
+        var chart = BankFeeChart(db);
+        var reviews = new BankJournalReviewAdapter(services.Runs, services.Intake, chart);
+        var drafts = new InMemoryManualJournalEntryDraftStore();
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, chart, new InMemoryAccountingActionAuditStore(),
+            journalStore: services.Journals);
+        var adjustments = new ReconciliationBreakAdjustmentService(services.Queue, drafts, workbench.SaveAutomatedDraftAsync,
+            reviewBank: reviews.ReviewProposalAsync);
+        await adjustments.PrepareAsync(AccessScope, await RequestAsync(item), "preparer", ct: ct);
+
+        // An unrelated posting changes the ledger evidence, so the next resume compares again.
+        (await target.PostAsync(db.Journal(75m, "unrelated"), ct)).WasAppended.Should().BeTrue();
+        var renewed = (await services.Runs.RenewBankComparisonAsync(import, db.Scope, "bank-fees-review", ct))!;
+        await services.Intake.PublishAsync("bank-fees-review", renewed, db.Scope, TenantId, CompanyId,
+            "bank-operations", Institution, ["synthetic-statement"], ct);
+        var later = (await services.Queue.GetAllAsync(AccessScope, ct: ct)).Single(i => i.SourceImportId == renewed.RunId &&
+            i.StatementEvidence?.Match.BankActivity?.Classifications?.SingleOrDefault()?.Category == "Bank fee");
+        later.BreakId.Should().NotBe(item.BreakId);
+        var request = await RequestAsync(later);
+
+        await adjustments.Awaiting(a => a.PrepareAsync(AccessScope, request, "preparer", ct: ct))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already records bank transaction fee-1*");
+        (await drafts.ListAsync(db.Scope.FundProfileId, ct: ct)).Should().ContainSingle();
+
+        async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(ReconciliationBreakQueueItem @case)
+        {
+            var review = await reviews.ReviewAsync(@case, ct);
+            review.BlockedReason.Should().BeNull();
+            var proposal = review.Proposal!;
+            return new(@case.BreakId, @case.Version, proposal.AccountingDate, @case.AccountingPeriodId!, proposal.Currency,
+                proposal.OffsetAccountPaths.Single(), proposal.CashAccountPath, "Reviewed against the statement.",
+                EntityId: db.EntityId.ToString("D"), ProposalFingerprint: proposal.Fingerprint);
+        }
+    }
+
     private static IAccountingConfigurationService BankFeeChart(ScenarioDatabase db)
     {
         var service = Substitute.For<IAccountingConfigurationService>();
