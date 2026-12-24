@@ -101,7 +101,7 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
             ledgerJournals: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalLogFactory>(),
             // The same test the workstation uses to decide whether in-process paper matching is authoritative.
             paperFillPricing: () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() is Meridian.Execution.PaperTradingGateway gateway
-                ? Meridian.Strategies.Models.PaperFillPricing.InProcess(gateway.ObservationMaxAge)
+                ? Meridian.Strategies.Models.PaperFillPricing.InProcess(gateway.ObservationMaxAge, gateway.AllowsScaffoldMarketFills)
                 : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper));
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();
         services.TryAddSingleton<DesignerPaperExecution>();

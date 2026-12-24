@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Models;
 
@@ -10,6 +11,18 @@ public static class PaperFillPricingSources
 
     /// <summary>An external broker's paper venue filled the orders.</summary>
     public const string BrokerPaper = "broker-paper";
+
+    /// <summary>
+    /// Retained on a run that was, or may have been, active without a readable pricing record. Its
+    /// earlier fills stay unexplained, so no later activation can replace it.
+    /// </summary>
+    internal const string NotRecorded = "not-recorded";
+
+    /// <summary>
+    /// Retained when a run is deferred before it ever activates, so its first activation can still
+    /// record its pricing although the deferral replaced the run's lifecycle state.
+    /// </summary>
+    internal const string NotActivated = "not-activated";
 }
 
 /// <summary>
@@ -22,21 +35,31 @@ public static class PaperFillPricingSources
 /// For <see cref="PaperFillPricingSources.InProcess"/>, the oldest quote or trade print that could
 /// still price a fill, in whole seconds rounded up; null when no limit applied.
 /// </param>
-public sealed record PaperFillPricing(string Source, int? MaxObservationAgeSeconds)
+/// <param name="AllowedScaffoldFills">
+/// For <see cref="PaperFillPricingSources.InProcess"/>, true when a market order with no market price
+/// could fill at the configured placeholder price instead of being rejected.
+/// </param>
+public sealed record PaperFillPricing(string Source, int? MaxObservationAgeSeconds, bool AllowedScaffoldFills = false)
 {
     /// <summary>A broker's paper venue filled the orders.</summary>
     public static PaperFillPricing BrokerPaper { get; } = new(PaperFillPricingSources.BrokerPaper, null);
 
-    /// <summary>The in-process matcher priced fills, with the given observation age limit or none.</summary>
-    public static PaperFillPricing InProcess(TimeSpan? maxObservationAge) => new(PaperFillPricingSources.InProcess,
-        maxObservationAge is { } window ? (int)Math.Ceiling(window.TotalSeconds) : null);
+    /// <summary>
+    /// The in-process matcher priced fills, with the given observation age limit or none, and with
+    /// or without placeholder fills for market orders that had no market price.
+    /// </summary>
+    public static PaperFillPricing InProcess(TimeSpan? maxObservationAge, bool allowedScaffoldFills = false) =>
+        new(PaperFillPricingSources.InProcess,
+            maxObservationAge is { } window ? (int)Math.Ceiling(window.TotalSeconds) : null,
+            allowedScaffoldFills);
 
     /// <summary>True when the in-process matcher could fill against an observation of any age.</summary>
     public bool IsUnbounded => Source == PaperFillPricingSources.InProcess && MaxObservationAgeSeconds is null;
 
     /// <summary>
     /// The weaker of two activations' pricing, so a run that ran under any unbounded activation
-    /// reads as unbounded, and one that ran under several windows reads as the widest.
+    /// reads as unbounded, one that ran under several windows reads as the widest, and one that could
+    /// ever fill at the placeholder price keeps saying so.
     /// </summary>
     public PaperFillPricing Combine(PaperFillPricing other)
     {
@@ -45,9 +68,11 @@ public sealed record PaperFillPricing(string Source, int? MaxObservationAgeSecon
             return other;
         if (other.Source == PaperFillPricingSources.BrokerPaper)
             return this;
-        return IsUnbounded || other.IsUnbounded
-            ? InProcess(null)
-            : new(PaperFillPricingSources.InProcess, Math.Max(MaxObservationAgeSeconds!.Value, other.MaxObservationAgeSeconds!.Value));
+        return new(PaperFillPricingSources.InProcess,
+            IsUnbounded || other.IsUnbounded
+                ? null
+                : Math.Max(MaxObservationAgeSeconds!.Value, other.MaxObservationAgeSeconds!.Value),
+            AllowedScaffoldFills || other.AllowedScaffoldFills);
     }
 }
 
@@ -71,14 +96,45 @@ public sealed partial record StrategyRunEntry
 
     /// <summary>
     /// Records how this activation prices paper fills, combined with what earlier activations of
-    /// the same run recorded. Runs other than paper runs are returned unchanged.
+    /// the same run recorded. A run that was active before without a readable record stays
+    /// unrecorded, because this activation says nothing about its earlier fills, and so does one
+    /// whose host cannot say (<paramref name="pricing"/> is null). Runs other than paper runs are
+    /// returned unchanged. Call it before changing the run's lifecycle state.
     /// </summary>
-    public StrategyRunEntry WithPaperFillPricing(PaperFillPricing pricing)
+    public StrategyRunEntry WithPaperFillPricing(PaperFillPricing? pricing)
     {
-        ArgumentNullException.ThrowIfNull(pricing);
         if (RunType != RunType.Paper)
             return this;
 
-        return this with { PaperFillPricing = ReadPaperFillPricing() is { } recorded ? recorded.Combine(pricing) : pricing };
+        var recorded = ReadPaperFillPricing();
+        if (pricing is null || (recorded is null && !IsKnownNeverActivated))
+            return this with { PaperFillPricing = new(PaperFillPricingSources.NotRecorded, null) };
+
+        return this with { PaperFillPricing = recorded?.Combine(pricing) ?? pricing };
     }
+
+    /// <summary>
+    /// Keeps, across a deferral, whether this paper run was ever active. The deferral replaces the
+    /// lifecycle state that says so, and the next activation needs it. Recorded pricing is kept.
+    /// </summary>
+    internal StrategyRunEntry WithPaperFillPricingDeferred()
+    {
+        if (RunType != RunType.Paper || ReadPaperFillPricing() is not null)
+            return this;
+
+        return this with
+        {
+            PaperFillPricing = new(IsKnownNeverActivated
+                ? PaperFillPricingSources.NotActivated
+                : PaperFillPricingSources.NotRecorded, null)
+        };
+    }
+
+    // Only a run still in the state it was created in, or one deferred from that state, has
+    // certainly filled nothing. Any other state can follow an activation that recorded no pricing,
+    // including a deferral retained before deferrals kept this.
+    private bool IsKnownNeverActivated => PaperFillPricing is null
+        ? LastLifecycleEvent == StrategyRunLifecycleEventType.Started &&
+          TerminalStatus is null or StrategyRunStatus.Pending
+        : PaperFillPricing.Source == PaperFillPricingSources.NotActivated;
 }

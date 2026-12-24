@@ -171,6 +171,12 @@ public sealed class PaperTradingGateway :
     /// </summary>
     public TimeSpan? ObservationMaxAge => _freshness.MaxAge;
 
+    /// <summary>
+    /// Whether a market order with no market price fills at the configured placeholder price
+    /// instead of being rejected.
+    /// </summary>
+    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills;
+
     internal Models.OrderGatewayCapabilities Capabilities =>
         _canonicalSyntheticPricing ? CanonicalCapabilities : NativeCapabilities;
 

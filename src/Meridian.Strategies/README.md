@@ -485,8 +485,11 @@ between a backtest's ledger and its portfolio, how many recorded variants the ru
 its probabilistic and deflated Sharpe, whether the backtest used same-bar fills or charged no costs,
 and, for a paper run, fill timing and price differences from its backtest. A paper run also says how its
 fills were priced. It records this as `PaperFillPricing` when it activates. An in-process match with no
-`PaperTrading:Gateway:MaxObservationAgeSeconds` window, or a run that did not record it, needs
-acknowledging, because such fills can use quotes of any age. A paper run also carries its
+`PaperTrading:Gateway:MaxObservationAgeSeconds` window needs acknowledging, because its fills can use
+quotes of any age, and so does one with `PaperTrading:Gateway:AllowScaffoldMarketFills` on, because a
+market order could fill at a placeholder price. Later activations keep the weakest pricing. A run that
+was active before without a record stays unrecorded, which also needs acknowledging; a deferral keeps
+whether the run was ever active. A paper run also carries its
 source backtest's ledger differences, assumptions and variant count into the live decision. Runs with
 equal settings count once unless different saved strategy artifacts gave different results. The count
 is a minimum, though a rebuild over revised data can add one. Each disclosure's id changes with its

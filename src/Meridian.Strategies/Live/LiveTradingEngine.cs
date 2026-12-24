@@ -305,9 +305,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
                 strategy = new RestoredPausedLiveStrategy(strategy, context);
             }
             // Retained with the activation so a later promotion review can say whether paper fills
-            // could have been priced on stale quotes. A host that cannot say leaves it unrecorded.
-            if (run.RunType == RunType.Paper && _paperFillPricing?.Invoke() is { } pricing)
-                run = run.WithPaperFillPricing(pricing);
+            // could have been priced on stale quotes or a placeholder. A host that cannot say, or a run
+            // that was active before without a record, leaves it unrecorded.
+            if (run.RunType == RunType.Paper)
+                run = run.WithPaperFillPricing(_paperFillPricing?.Invoke());
 
             var session = new LiveStrategyRunSession(
                 run,
@@ -1134,7 +1135,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         try
         {
             await _repository.RecordLifecycleEventAsync(
-                    run.ActivationDeferred(reason),
+                    run.WithPaperFillPricingDeferred().ActivationDeferred(reason),
                     StrategyRunLifecycleEventType.ActivationDeferred,
                     ct)
                 .ConfigureAwait(false);
