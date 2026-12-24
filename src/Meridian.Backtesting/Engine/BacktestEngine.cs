@@ -535,6 +535,10 @@ public sealed partial class BacktestEngine(
         // 6. Compute metrics
         stageTimer.Transition(BacktestStage.ComputingMetrics);
         var metrics = BacktestMetricsEngine.Compute(allSnapshots, allCashFlows, allFills, request);
+        var benchmarkBasis = new BenchmarkActionBasis(rawCanonical, portfolioActionAccounting, resolvedAssetEvents,
+            canonicalActions, universe, storedActionSource, canonicalQueries);
+        if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, ct).ConfigureAwait(false) is { } benchmarkRelative)
+            metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
 
         stageTimer.Transition(BacktestStage.Completed);
@@ -1279,6 +1283,17 @@ public sealed partial class BacktestEngine(
     private BacktestResult CreateEmptyResult(BacktestRequest request, IReadOnlySet<string> universe, TimeSpan elapsed)
     {
         var metrics = BacktestMetricsEngine.Compute([], [], [], request);
+        // A named benchmark is reported as unavailable rather than silently dropped.
+        if (NormalizeBenchmarkSymbol(request.BenchmarkSymbol) is { } benchmarkSymbol)
+        {
+            metrics = metrics with
+            {
+                BenchmarkRelative = BenchmarkRelativeMetricsCalculator.Compute(
+                    benchmarkSymbol, [], new Dictionary<DateOnly, decimal>(), request.RiskFreeRate,
+                    riskFreeRateSeries: request.RiskFreeRateSeries)
+            };
+        }
+
         var biasDisclosure = BuildBiasDisclosure(
             request,
             corporateActionsApplied: request.AdjustForCorporateActions && corporateActionAdjustment is not null,

@@ -65,7 +65,17 @@ public sealed record BacktestMetrics(
     decimal TotalMarginInterest,
     decimal TotalShortRebates,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double Xirr,
-    IReadOnlyDictionary<string, SymbolAttribution> SymbolAttribution);
+    IReadOnlyDictionary<string, SymbolAttribution> SymbolAttribution)
+{
+    /// <summary>
+    /// Performance relative to <see cref="BacktestRequest.BenchmarkSymbol"/>. Null when the run named
+    /// no benchmark (and on legacy, imported and live results). When a benchmark was named but could
+    /// not be measured, the status is <see cref="BenchmarkMetricsStatuses.Unavailable"/> with a reason
+    /// and no numbers.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkRelativeMetrics? BenchmarkRelative { get; init; }
+}
 
 /// <summary>Metadata about the engine and normalization path that produced a backtest result.</summary>
 public sealed record BacktestEngineMetadata(

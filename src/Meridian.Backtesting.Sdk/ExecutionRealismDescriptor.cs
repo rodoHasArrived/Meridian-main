@@ -97,6 +97,14 @@ public sealed record ExecutionRealismDescriptor(
     public int? RandomSeed { get; init; }
 
     /// <summary>
+    /// Normalized <see cref="BacktestRequest.BenchmarkSymbol"/>. The benchmark changes the run's
+    /// benchmark-relative metrics, so two runs that differ only in benchmark are different
+    /// experiments. Null (no benchmark) keeps the canonical form of earlier descriptors.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BenchmarkSymbol { get; init; }
+
+    /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
     /// silently alias an existing one.
@@ -180,6 +188,9 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(CorporateActionSnapshotHash), CorporateActionSnapshotHash);
         if (SourceMixHash is not null)
             Append(builder, nameof(SourceMixHash), SourceMixHash);
+        // Emitted only when present, so descriptors of runs without a benchmark keep their form.
+        if (BenchmarkSymbol is not null)
+            Append(builder, nameof(BenchmarkSymbol), BenchmarkSymbol);
         if (SecurityInputsHash is not null)
             Append(builder, nameof(SecurityInputsHash), SecurityInputsHash);
 
