@@ -32,7 +32,21 @@ public sealed record StatementTransactionToleranceRuleDto(
 public sealed record StatementToleranceRulesDto(
     IReadOnlyList<StatementCashToleranceRuleDto> CashRules,
     IReadOnlyList<StatementPositionToleranceRuleDto> PositionRules,
-    IReadOnlyList<StatementTransactionToleranceRuleDto> TransactionRules);
+    IReadOnlyList<StatementTransactionToleranceRuleDto> TransactionRules)
+{
+    /// <summary>
+    /// Business days either side of a trade date within which an unmatched transaction pair is offered
+    /// for review. Null means the default of 2. Widening it is a loosening.
+    /// </summary>
+    public int? CandidateDateWindowDays { get; init; }
+
+    /// <summary>
+    /// The most one run may accept inside tolerance in total, in base currency, summed over the absolute
+    /// amount differences of its within-tolerance matches. Null sets no limit; raising or removing it is a
+    /// loosening.
+    /// </summary>
+    public decimal? AbsorbedVarianceCap { get; init; }
+}
 
 /// <summary>Where a profile version came from.</summary>
 public static class StatementToleranceProfileOrigins
@@ -52,14 +66,44 @@ public sealed record StatementToleranceProfileVersionDto(
     string ChangedBy,
     DateTimeOffset ChangedAtUtc,
     string Reason,
-    string Origin);
+    string Origin)
+{
+    /// <summary>Who approved a loosening, when it needed a second person. Null for a change that needed none.</summary>
+    public string? ApprovedBy { get; init; }
+
+    public DateTimeOffset? ApprovedAtUtc { get; init; }
+
+    /// <summary>
+    /// The first statement period end this version applies to. Statement runs for earlier periods keep
+    /// the version before it. Null means it applies from when it was saved.
+    /// </summary>
+    public DateOnly? EffectiveFrom { get; init; }
+}
+
+/// <summary>
+/// A loosening waiting for a second person. It changes no run until it is approved, and its maker cannot
+/// approve it. <see cref="BaseVersion"/> is the version it was proposed against; approval is refused if
+/// the profile has changed since.
+/// </summary>
+public sealed record StatementTolerancePendingRevisionDto(
+    int ProposedVersion,
+    int BaseVersion,
+    StatementToleranceRulesDto Rules,
+    string ProposedBy,
+    DateTimeOffset ProposedAtUtc,
+    string Reason,
+    IReadOnlyList<StatementToleranceChangeDto> Changes);
 
 /// <summary>A host-scoped tolerance profile with its version history, newest first.</summary>
 public sealed record StatementToleranceProfileDto(
     string ProfileId,
     bool IsBuiltIn,
     StatementToleranceProfileVersionDto Current,
-    IReadOnlyList<StatementToleranceProfileVersionDto> History);
+    IReadOnlyList<StatementToleranceProfileVersionDto> History)
+{
+    /// <summary>A loosening waiting for approval, if any.</summary>
+    public StatementTolerancePendingRevisionDto? Pending { get; init; }
+}
 
 /// <summary>
 /// Every tolerance profile on this host. <see cref="DefaultProfileId"/> is used when a statement run
@@ -80,13 +124,32 @@ public sealed record CreateStatementToleranceProfileRequest(
 
 /// <summary>
 /// Adds a version. <see cref="ExpectedVersion"/> must be current. A change that widens what matches
-/// must set <see cref="AcknowledgeLoosening"/>, so a looser threshold is never saved by accident.
+/// must set <see cref="AcknowledgeLoosening"/>, so a looser threshold is never saved by accident, and is
+/// then held as a pending revision until a second person approves it. A change that only narrows what
+/// matches is saved at once.
 /// </summary>
 public sealed record ReviseStatementToleranceProfileRequest(
     int ExpectedVersion,
     StatementToleranceRulesDto Rules,
     string Reason,
     bool AcknowledgeLoosening = false);
+
+/// <summary>
+/// Approves a pending loosening. The approver must not be its maker. <see cref="EffectiveFrom"/> is the first
+/// statement period end the new version applies to; null means the approval date. An earlier date reaches
+/// periods that have already ended, so it must be confirmed with <see cref="AcknowledgeEarlierPeriods"/> and is
+/// recorded in the audit trail.
+/// </summary>
+public sealed record ApproveStatementToleranceRevisionRequest(
+    int ProposedVersion,
+    string Reason,
+    DateOnly? EffectiveFrom = null,
+    bool AcknowledgeEarlierPeriods = false);
+
+/// <summary>Withdraws a pending loosening without saving it.</summary>
+public sealed record WithdrawStatementToleranceRevisionRequest(
+    int ProposedVersion,
+    string Reason);
 
 /// <summary>Proposed thresholds for an existing or new profile. Previewing saves nothing.</summary>
 public sealed record PreviewStatementToleranceProfileRequest(

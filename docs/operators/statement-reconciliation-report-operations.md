@@ -139,12 +139,41 @@ schedule that names an unknown profile is refused when the schedule is saved.
 2. Give a reason. It is retained with the version.
 3. If any threshold widens what matches, confirm the loosening. Without that confirmation the save
    is refused with `loosening_not_acknowledged`. A looser profile can turn differences that are
-   breaks today into matches on later runs. Meridian requires only the confirmation and the
-   reason; it does not enforce a second reviewer, so agree a loosening with a reviewer before saving.
-4. Save. The next statement run uses the new version without a restart. Runs already retained keep
-   their recorded version; rerun a statement deliberately if the new thresholds should apply to it.
+   breaks today into matches on later runs.
+4. Save. A change that only narrows what matches becomes the next version at once. A confirmed
+   loosening does not: it waits as a **pending** revision and changes no run until someone else
+   approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
+   cannot approve it (`self_approval`), and only one loosening can wait at a time
+   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason.
+5. The approver chooses an **effective date**: the first statement period end the new version applies
+   to. It defaults to the approval date, so statements for periods that have already ended keep the
+   thresholds they were in force under. An earlier date reaches those periods and must be confirmed
+   (`acknowledgeEarlierPeriods`, otherwise `effective_date_in_past`); the audit trail records that it
+   was. The next statement run for a period on or after that date uses the new version without a
+   restart. Runs already retained keep their recorded version; rerun a statement deliberately if the
+   new thresholds should apply to it.
 
-If a save returns `stale_version`, someone else added a version first: reload and preview again.
+If a save returns `stale_version`, someone else added a version first: reload and preview again. If an
+approval returns `stale_pending_revision`, the profile changed after the loosening was proposed:
+withdraw it and propose it again against the current version.
+
+**Profile-wide settings.** Two settings sit beside the rules:
+
+- **Candidate window** (`candidateDateWindowDays`, default 2): business days either side of a trade date
+  within which an unmatched transaction pair is still offered to an operator as a candidate. Widening
+  it is a loosening.
+- **Limit on differences accepted inside tolerance** (`absorbedVarianceCap`, default none): the most one
+  run may accept inside tolerance in total, summed over the absolute money differences of its
+  within-tolerance matches. Each run's detail shows that total, how many matches made it up and the
+  largest one. A run above the limit raises one `TOLERANCE_AGGREGATE_EXCEEDED` break that cites every
+  absorbed match; the matches stay matched and nothing posts. Raising or removing the limit is a
+  loosening.
+
+**Business days.** Settlement windows of a day or more and the candidate window count business days
+(weekends excluded), so a Friday settlement booked on Monday is one day apart. Statement runs use the
+weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
+replays. Runs recorded before this change (matcher revision v5 and earlier) keep calendar-day windows
+when they are verified or replayed.
 
 **What a profile does not change.** Once a row is a break, its severity and whether it becomes a
 queue case come from fixed materiality thresholds, not from the profile; see

@@ -1,0 +1,173 @@
+<Page x:Class="Meridian.Wpf.Views.StatementToleranceProfilesPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      AutomationProperties.Name="Statement tolerance profiles">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32">
+        <Grid MaxWidth="1260">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Header and read status -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="Statement tolerance profiles"
+                               Style="{StaticResource CardHeaderStyle}"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="How far a broker or custodian statement may differ from Meridian's ledger before a difference becomes a break. Statement runs record the profile version they were matched with. Read-only on the desktop: profiles are created, revised, approved and withdrawn from the browser Settings screen."
+                               Style="{StaticResource CardDescriptionStyle}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusText}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Margin="0,8,0,0"
+                               TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="ToleranceProfilesStatus"
+                               AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="Refresh"
+                        Command="{Binding RefreshCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        VerticalAlignment="Top"
+                        AutomationProperties.AutomationId="ToleranceProfilesRefreshButton" />
+            </Grid>
+
+            <!-- Compatibility notes from older configuration -->
+            <Border Grid.Row="1"
+                    Style="{StaticResource SectionCardStyle}"
+                    BorderBrush="{StaticResource WarningColorBrush}"
+                    Visibility="{Binding HasCompatibilityNotes, Converter={StaticResource BoolToVisibilityConverter}}"
+                    AutomationProperties.Name="Compatibility notes"
+                    AutomationProperties.AutomationId="ToleranceProfilesCompatibilityNotes">
+                <StackPanel>
+                    <TextBlock Text="From earlier configuration" Style="{StaticResource SectionHeaderStyle}" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding CompatibilityNotes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}"
+                                           Style="{StaticResource BodyTextBlockStyle}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,4" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Profile list and selected profile -->
+            <Grid Grid.Row="2"
+                  Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource SectionCardStyle}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Profiles" Style="{StaticResource SectionHeaderStyle}" Margin="0,0,0,8" />
+                        <ListBox ItemsSource="{Binding Profiles}"
+                                 SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 AutomationProperties.Name="Tolerance profiles"
+                                 AutomationProperties.AutomationId="ToleranceProfilesList">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,4">
+                                        <TextBlock Text="{Binding ProfileId}" Style="{StaticResource BodyTextBlockStyle}" />
+                                        <TextBlock Text="{Binding VersionText}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <TextBlock Text="{Binding Badges}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2"
+                            Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}">
+
+                    <!-- Pending loosening -->
+                    <Border Style="{StaticResource SectionCardStyle}"
+                            BorderBrush="{StaticResource WarningColorBrush}"
+                            Background="{StaticResource WarningTintSubtleBrush}"
+                            Visibility="{Binding HasPending, Converter={StaticResource BoolToVisibilityConverter}}"
+                            AutomationProperties.Name="Loosening waiting for approval"
+                            AutomationProperties.AutomationId="ToleranceProfilesPending">
+                        <StackPanel>
+                            <TextBlock Text="{Binding PendingHeadline}" Style="{StaticResource SectionHeaderStyle}" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding PendingDetail}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,8"
+                                       AutomationProperties.AutomationId="ToleranceProfilesPendingDetail" />
+                            <workstation:DenseDataGridControl Table="{Binding PendingTable}"
+                                                              Height="180"
+                                                              GridAutomationId="ToleranceProfilesPendingGrid"
+                                                              EmptyAutomationId="ToleranceProfilesPendingEmptyState"
+                                                              AutomationProperties.Name="Proposed threshold changes" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Current version -->
+                    <Border Style="{StaticResource SectionCardStyle}"
+                            AutomationProperties.AutomationId="ToleranceProfilesCurrent">
+                        <StackPanel>
+                            <TextBlock Text="Current version" Style="{StaticResource SectionHeaderStyle}" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding CurrentVersionText}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,8"
+                                       AutomationProperties.AutomationId="ToleranceProfilesCurrentVersion" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Candidate date window" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,16,4" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CandidateWindowText}" Style="{StaticResource BodyTextBlockStyle}"
+                                           AutomationProperties.AutomationId="ToleranceProfilesCandidateWindow" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Absorbed variance limit" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,16,0" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AbsorbedLimitText}" Style="{StaticResource BodyTextBlockStyle}"
+                                           AutomationProperties.AutomationId="ToleranceProfilesAbsorbedLimit" />
+                            </Grid>
+                            <workstation:DenseDataGridControl Table="{Binding RulesTable}"
+                                                              Height="220"
+                                                              GridAutomationId="ToleranceProfilesRulesGrid"
+                                                              EmptyAutomationId="ToleranceProfilesRulesEmptyState"
+                                                              AutomationProperties.Name="Current thresholds" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- History -->
+                    <Border Style="{StaticResource SectionCardStyle}"
+                            AutomationProperties.AutomationId="ToleranceProfilesHistory">
+                        <StackPanel>
+                            <TextBlock Text="Version history" Style="{StaticResource SectionHeaderStyle}" Margin="0,0,0,6" />
+                            <workstation:DenseDataGridControl Table="{Binding HistoryTable}"
+                                                              Height="220"
+                                                              GridAutomationId="ToleranceProfilesHistoryGrid"
+                                                              EmptyAutomationId="ToleranceProfilesHistoryEmptyState"
+                                                              AutomationProperties.Name="Version history" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
+</Page>

@@ -914,15 +914,26 @@ The browser editor is under **Settings → Operations**.
 | GET | `/api/reconciliation/tolerance-profiles/{profileId}/versions/{version}` | The exact thresholds of one version, as a statement run recorded it | Same as above |
 | POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
 | POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
-| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`) | `ModifyConfig` |
+| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`); a loosening is held as `pending` instead | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/approve` | Approve the pending loosening (`proposedVersion`, `reason`, optional `effectiveFrom`, `acknowledgeEarlierPeriods`). The approver must not be its maker | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw` | Discard the pending loosening (`proposedVersion`, `reason`) | `ModifyConfig` |
 
 Behavior:
 
 - Statement runs and the CLI resolve profiles through the store, so a saved version applies to the
   next run without a restart. A run that names no profile uses `statement-default`. Each run keeps the
   profile id and version it recorded; versions are never rewritten.
-- A version that widens what matches (a larger threshold, a new rule) is refused with
-  `loosening_not_acknowledged` (`400`) unless `acknowledgeLoosening` is `true`.
+- A version that widens what matches (a larger threshold, a new rule, a wider candidate window, a
+  higher or removed `absorbedVarianceCap`) is refused with `loosening_not_acknowledged` (`400`) unless
+  `acknowledgeLoosening` is `true`. Even then it is not saved: the profile returns with `pending` set,
+  and the current version is unchanged until another user approves it. Approval by its maker is
+  `self_approval` (`403`); a second loosening while one waits is `pending_revision_exists` (`409`); an
+  approval after the profile changed is `stale_pending_revision` (`409`); acting with nothing pending is
+  `no_pending_revision` (`404`). An approved version records `approvedBy`, `approvedAtUtc` and
+  `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
+  `effectiveFrom` before the approval date needs `acknowledgeEarlierPeriods` (`effective_date_in_past`, `400`).
+- `rules` may carry `candidateDateWindowDays` (0 to 31 business days, default 2) and
+  `absorbedVarianceCap` (non-negative base-currency amount, default none).
 - Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
   rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
 - `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and

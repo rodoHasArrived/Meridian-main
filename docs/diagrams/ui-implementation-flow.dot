@@ -18,7 +18,7 @@ digraph UiImplementationFlow {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ede69ba8ab21\nTransient pages in App.xaml.cs: 5\nRegistry tags: 104"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 05831b6a52fe\nTransient pages in App.xaml.cs: 5\nRegistry tags: 105"];
   app [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="App.xaml.cs\nHost + DI composition"];
   window [shape=component, fillcolor="#2563eb", color="#93c5fd", label="MainWindow.xaml(.cs)\nRoot frame + global shortcuts"];
   page [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="MainPage.xaml(.cs)\nSidebar shell + command palette"];
@@ -496,7 +496,7 @@ digraph UiImplementationFlow {
     label="Settings / Operations";
     color="#334155";
     style="rounded";
-    section_35 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Operations\n6 page classes\n0 transient registrations"];
+    section_35 [shape=folder, fillcolor="#0f172a", color="#64748b", label="Settings / Operations\n7 page classes\n0 transient registrations"];
     views -> section_35;
     section_35_SystemHealthPage [label="System Health\nSystemHealthPage\nNot in App DI", fillcolor="#111827"];
     section_35 -> section_35_SystemHealthPage;
@@ -504,6 +504,8 @@ digraph UiImplementationFlow {
     section_35 -> section_35_LifecycleControlPage;
     section_35_DiagnosticsPage [label="Diagnostics\nDiagnosticsPage\nNot in App DI", fillcolor="#111827"];
     section_35 -> section_35_DiagnosticsPage;
+    section_35_StatementToleranceProfilesPage [label="Statement Tolerance Profiles\nStatementToleranceProfilesPage\nNot in App DI", fillcolor="#111827"];
+    section_35 -> section_35_StatementToleranceProfilesPage;
     section_35_ServiceManagerPage [label="Service Manager\nServiceManagerPage\nNot in App DI", fillcolor="#111827"];
     section_35 -> section_35_ServiceManagerPage;
     section_35_AdminMaintenancePage [label="Admin Maintenance\nAdminMaintenancePage\nNot in App DI", fillcolor="#111827"];

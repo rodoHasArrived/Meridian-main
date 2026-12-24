@@ -85,6 +85,7 @@ public partial class SecurityMasterPage : Page { }
 // Direct Lending workstation page
 public partial class DirectLendingPage : Page { }
 public partial class ObligationAgendaPage : Page { }
+public partial class StatementToleranceProfilesPage : Page { }
 public partial class PanelWorkspacePage : Page { }
 public partial class WholeUnitAllocationPage : Page { }
 public partial class BondOpportunityPage : Page { }

@@ -99,7 +99,8 @@ public sealed partial class StatementRunWorkflowService(
         // Resolve the selected tolerance profile before committing the import. An unknown profile must
         // fail the run before ImportAsync persists it; otherwise the stored import would be left with no
         // breaks or cases and the duplicate-source guard would reject a corrected retry of the same file.
-        var toleranceProfile = await ResolveToleranceProfileAsync(normalizedRequest.ToleranceProfileId, cancellationToken).ConfigureAwait(false);
+        var toleranceProfile = await ResolveToleranceProfileAsync(normalizedRequest.ToleranceProfileId,
+            PeriodEnd(normalizedRequest.StatementPeriodEnd, default), cancellationToken).ConfigureAwait(false);
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
@@ -250,14 +251,24 @@ public sealed partial class StatementRunWorkflowService(
             if (retainedArtifact is not null)
             {
                 // Evidence retained by an earlier matcher revision must be verified under that
-                // revision's rules, which accepted unconverted positions and kept no FX rates.
+                // revision's rules: v5 measured windows in calendar days, and v4 also accepted
+                // unconverted positions and kept no FX rates.
                 if (populations is not null &&
                     retainedArtifact.SourceComparisonPolicyFingerprint != expectedArtifact.SourceComparisonPolicyFingerprint)
                 {
-                    expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
-                        beforeFxEvidence: true);
-                    if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
-                        expectedArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(expectedArtifact);
+                    var calendarDays = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
+                        calendarDayWindows: true);
+                    if (retainedArtifact.SourceComparisonPolicyFingerprint == calendarDays.SourceComparisonPolicyFingerprint)
+                    {
+                        expectedArtifact = calendarDays;
+                    }
+                    else
+                    {
+                        expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
+                            beforeFxEvidence: true);
+                        if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
+                            expectedArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(expectedArtifact);
+                    }
                 }
 
                 // A retained artifact without match groups was written before groups were retained
@@ -451,6 +462,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = checkpoint.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(matchArtifact, imported.Import, ct).ConfigureAwait(false),
             AutoMatchedStatementCount = matchArtifact.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
+            ToleranceAbsorbed = matchArtifact.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups) : null,
             CaseMatchEvidence = matchArtifact.CaseMatchEvidence
         };
     }
@@ -474,7 +486,8 @@ public sealed partial class StatementRunWorkflowService(
             return null;
         VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
 
-        var tolerance = await ResolveToleranceProfileAsync(canonical.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+        var tolerance = await ResolveToleranceProfileAsync(canonical.Import.ToleranceProfileId,
+            PeriodEnd(canonical.Import.StatementPeriodEnd, canonical.Import.StatementDate), ct).ConfigureAwait(false);
         var populations = await ReadPopulationsAsync(canonical.Import, ct).ConfigureAwait(false);
         // A provider outage also returns an empty book. Do not report an apparently fresh
         // comparison when there is no independent evidence of any kind to compare against.
@@ -496,6 +509,12 @@ public sealed partial class StatementRunWorkflowService(
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
             // rules reach the same outcome. Differences in evidence detail alone do not count.
+            var calendarDays = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, calendarDayWindows: true);
+            if (artifact.SourceComparisonPolicyFingerprint == calendarDays.SourceComparisonPolicyFingerprint)
+                return calendarDays.MatchCount == preview.MatchCount && calendarDays.Breaks.Count == preview.Breaks.Count
+                    && HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(calendarDays))
+                        == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
+
             var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, beforeFxEvidence: true);
             return earlier.MatchCount == preview.MatchCount && earlier.Breaks.Count == preview.Breaks.Count
                 && (HashMatchArtifact(earlier) == retained.MatchArtifactSha256
@@ -520,7 +539,8 @@ public sealed partial class StatementRunWorkflowService(
         string importedBy,
         StatementToleranceProfile toleranceProfile,
         InternalReconciliationPopulations populations,
-        bool beforeFxEvidence = false)
+        bool beforeFxEvidence = false,
+        bool calendarDayWindows = false)
     {
         var baseCurrency = StatementRunMatcher.DefaultBaseCurrency;
         var matchResult = StatementRunMatcher.Match(
@@ -531,7 +551,8 @@ public sealed partial class StatementRunWorkflowService(
             _fxRateProvider,
             baseCurrency,
             imported.Import.ImportedAtUtc,
-            beforeFxEvidence);
+            beforeFxEvidence,
+            calendarDayWindows);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {
@@ -553,7 +574,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
             imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
-            beforeFxEvidence);
+            beforeFxEvidence, calendarDayWindows);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
@@ -999,6 +1020,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
+            ToleranceAbsorbed = verifiedMatch?.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups) : null,
             CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
         };
     }
@@ -1496,7 +1518,12 @@ public sealed partial class StatementRunWorkflowService(
             EvidenceLinks: evidenceReferences);
     }
 
-    private async Task<StatementToleranceProfile> ResolveToleranceProfileAsync(string? profileId, CancellationToken cancellationToken)
+    /// <param name="periodEnd">
+    /// The statement period end. A loosening approved for later periods (reconciliation-007) does not reach
+    /// this run; null resolves the version in force today.
+    /// </param>
+    private async Task<StatementToleranceProfile> ResolveToleranceProfileAsync(
+        string? profileId, DateOnly? periodEnd, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(profileId))
         {
@@ -1504,7 +1531,7 @@ public sealed partial class StatementRunWorkflowService(
             // of the default reaches these runs too. A provider without the default keeps the built-in.
             try
             {
-                return await _toleranceProfileProvider.GetProfileAsync(StatementToleranceProfile.DefaultProfileId, cancellationToken).ConfigureAwait(false);
+                return await ResolveAsync(StatementToleranceProfile.DefaultProfileId).ConfigureAwait(false);
             }
             catch (KeyNotFoundException)
             {
@@ -1514,7 +1541,7 @@ public sealed partial class StatementRunWorkflowService(
 
         try
         {
-            return await _toleranceProfileProvider.GetProfileAsync(profileId.Trim(), cancellationToken).ConfigureAwait(false);
+            return await ResolveAsync(profileId.Trim()).ConfigureAwait(false);
         }
         catch (KeyNotFoundException ex)
         {
@@ -1526,7 +1553,14 @@ public sealed partial class StatementRunWorkflowService(
                 $"Statement tolerance profile '{profileId.Trim()}' is not registered; register it (reconciliation/tolerance-profiles.json) or submit the run with a known profile id.",
                 ex);
         }
+
+        ValueTask<StatementToleranceProfile> ResolveAsync(string id) => periodEnd is { } end
+            ? _toleranceProfileProvider.GetProfileAsync(id, end, cancellationToken)
+            : _toleranceProfileProvider.GetProfileAsync(id, cancellationToken);
     }
+
+    private static DateOnly? PeriodEnd(DateOnly periodEnd, DateOnly statementDate)
+        => periodEnd != default ? periodEnd : statementDate != default ? statementDate : null;
 
     private static string BuildDeterministicId(string prefix, string breakId)
     {

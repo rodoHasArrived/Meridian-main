@@ -55,6 +55,10 @@ public sealed class StatementToleranceProfileEndpointsTests : IAsyncDisposable
 
     private static string ById(string profileId) => UiApiRoutes.ReconciliationToleranceProfileById.Replace("{profileId}", profileId);
 
+    private static string Pending(string profileId, string action) => (action == "approve"
+        ? UiApiRoutes.ReconciliationToleranceProfileApprove
+        : UiApiRoutes.ReconciliationToleranceProfileWithdraw).Replace("{profileId}", profileId);
+
     [Fact]
     public async Task Readers_SeeProfilesAndRecordedVersionsButCannotPreviewOrChangeThem()
     {
@@ -96,8 +100,20 @@ public sealed class StatementToleranceProfileEndpointsTests : IAsyncDisposable
         var revised = await client.PutAsJsonAsync(ById("custody-cash"),
             new ReviseStatementToleranceProfileRequest(1, Rules(5m), "Wider", AcknowledgeLoosening: true), Json);
         revised.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await revised.Content.ReadFromJsonAsync<StatementToleranceProfileDto>(Json))!.Pending!.ProposedVersion.Should().Be(2);
 
-        var stale = await client.PutAsJsonAsync(ById("custody-cash"), new ReviseStatementToleranceProfileRequest(1, Rules(2m), "Late editor"), Json);
+        var selfApproval = await client.PostAsJsonAsync(Pending("custody-cash", "approve"),
+            new ApproveStatementToleranceRevisionRequest(2, "Mine"), Json);
+        selfApproval.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await selfApproval.Content.ReadAsStringAsync()).Should().Contain("self_approval");
+
+        var withdrawn = await client.PostAsJsonAsync(Pending("custody-cash", "withdraw"),
+            new WithdrawStatementToleranceRevisionRequest(2, "Not needed"), Json);
+        withdrawn.StatusCode.Should().Be(HttpStatusCode.OK);
+        var tightened = await client.PutAsJsonAsync(ById("custody-cash"), new ReviseStatementToleranceProfileRequest(1, Rules(0.5m), "Narrower"), Json);
+        tightened.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var stale = await client.PutAsJsonAsync(ById("custody-cash"), new ReviseStatementToleranceProfileRequest(1, Rules(0.2m), "Late editor"), Json);
         stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await stale.Content.ReadAsStringAsync()).Should().Contain("stale_version");
 

@@ -18,8 +18,8 @@ digraph WpfSettingsScreens {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.2, arrowsize=0.75];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ede69ba8ab21\nSettings screens: 18\nSections: 6"];
-  workspace [shape=folder, fillcolor="#0f766e", color="#2dd4bf", label="Settings workspace\nPrimary 6 | Secondary 6 | Overflow 6"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 05831b6a52fe\nSettings screens: 19\nSections: 6"];
+  workspace [shape=folder, fillcolor="#0f766e", color="#2dd4bf", label="Settings workspace\nPrimary 6 | Secondary 7 | Overflow 6"];
   generated -> workspace [color="#38bdf8"];
 
   subgraph cluster_section_1 {
@@ -90,7 +90,7 @@ digraph WpfSettingsScreens {
     label="Operations";
     color="#334155";
     style="rounded";
-    section_6 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Operations\n6 screens"];
+    section_6 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Operations\n7 screens"];
     workspace -> section_6;
     screen_SystemHealth [fillcolor="#1e293b", label="System health\nSystemHealth → SystemHealthPage\nPrimary | order 30"];
     section_6 -> screen_SystemHealth;
@@ -98,6 +98,8 @@ digraph WpfSettingsScreens {
     section_6 -> screen_LifecycleControl;
     screen_Diagnostics [fillcolor="#1e293b", label="Diagnostics\nDiagnostics → DiagnosticsPage\nPrimary | order 40"];
     section_6 -> screen_Diagnostics;
+    screen_StatementToleranceProfiles [fillcolor="#312e81", label="Statement tolerance profiles\nStatementToleranceProfiles → StatementToleranceProfilesPage\nSecondary | order 45"];
+    section_6 -> screen_StatementToleranceProfiles;
     screen_ServiceManager [fillcolor="#312e81", label="Service manager\nServiceManager → ServiceManagerPage\nSecondary | order 50"];
     section_6 -> screen_ServiceManager;
     screen_AdminMaintenance [fillcolor="#312e81", label="Admin maintenance\nAdminMaintenance → AdminMaintenancePage\nSecondary | order 60"];

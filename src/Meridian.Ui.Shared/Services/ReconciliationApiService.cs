@@ -86,6 +86,41 @@ public class ReconciliationApiService : IReconciliationApiService
         return summaries;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Counts each run's statement rows and the rows the matcher accepted on its own, from the run's retained
+    /// match evidence. Runs without retained evidence are left out rather than guessed.
+    /// </remarks>
+    public async Task<ReconciliationAutoMatchMeasureDto?> MeasureAutoMatchAsync(
+        ReconciliationBreakQueueScope accessScope,
+        string? fundProfileId = null,
+        Guid? ledgerBookId = null,
+        CancellationToken ct = default)
+    {
+        var imports = await ListAuthorizedImportsAsync(accessScope, ct).ConfigureAwait(false);
+        var runs = 0;
+        var rows = 0;
+        var automatic = 0;
+        foreach (var import in imports)
+        {
+            if (!string.IsNullOrWhiteSpace(fundProfileId)
+                && !string.Equals(import.AccountingScope?.FundProfileId, fundProfileId.Trim(), StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (ledgerBookId is { } book && import.AccountingScope?.LedgerBookId != book)
+                continue;
+            if (import.NormalizedRowCount <= 0)
+                continue;
+            var result = await _statementRunWorkflowService.GetAsync(import.ImportId, ct).ConfigureAwait(false);
+            if (result?.AutoMatchedStatementCount is not { } matched)
+                continue;
+            runs++;
+            rows += import.NormalizedRowCount;
+            automatic += Math.Min(matched, import.NormalizedRowCount);
+        }
+
+        return new ReconciliationAutoMatchMeasureDto(runs, rows, automatic);
+    }
+
     public async Task<StatementRunDto?> CreateStatementRunAsync(
         StatementRunCreateDto request,
         ReconciliationBreakQueueScope accessScope,
@@ -782,7 +817,12 @@ public class ReconciliationApiService : IReconciliationApiService
                 BreakCount: breaks.Count,
                 PositionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.PositionMarketValueMismatch or StatementBreakType.PositionQuantityMismatch),
                 CashBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.CashBalanceMismatch),
-                TransactionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.TransactionAmountMismatch)),
+                TransactionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.TransactionAmountMismatch))
+            {
+                ToleranceAbsorbedCount = result.ToleranceAbsorbed?.Count,
+                ToleranceAbsorbedTotal = result.ToleranceAbsorbed?.Total,
+                ToleranceAbsorbedLargest = result.ToleranceAbsorbed?.Largest
+            },
             Breaks: breaks.Select(item => WithBankEvidence(ToStatementBreakDto(item, casesByBreakId),
                 result.CaseMatchEvidence?.GetValueOrDefault(item.BreakId)?.BankActivity)).ToList(),
             Cases: result.Cases.Select(ToStatementCaseDto).ToList(),

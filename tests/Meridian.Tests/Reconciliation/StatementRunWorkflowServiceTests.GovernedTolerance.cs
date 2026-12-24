@@ -32,6 +32,12 @@ public sealed partial class StatementRunWorkflowServiceTests
         await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(1, CustodyCashRules(10m), "Custodian reports rounded cash", AcknowledgeLoosening: true),
             "controller");
+        var pending = await workflow.CreateAsync(Request(await WriteStatementAsync("cash-pending.csv", "EXT-1,,0,0,1007,cash,2026-05-31,,USD,,"), "custody-cash"));
+        (await artifacts.GetAsync(pending.Import.ImportId))!.ExecutedTolerancePolicy!.Version.Should().Be(1,
+            "a loosening waiting for approval reaches no run");
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, "Reviewed", new DateOnly(2026, 5, 1), AcknowledgeEarlierPeriods: true),
+            "second-controller");
 
         var after = await workflow.CreateAsync(Request(await WriteStatementAsync("cash-v2.csv", "EXT-1,,0,0,1006,cash,2026-05-31,,USD,,"), "custody-cash"));
 

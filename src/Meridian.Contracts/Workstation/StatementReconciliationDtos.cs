@@ -167,7 +167,17 @@ public sealed record StatementMatchSummaryDto(
     StatementMatchTier? HighestUnresolvedTier = null,
     decimal? MatchedNotional = null,
     decimal? UnmatchedNotional = null,
-    string? BaseCurrency = null);
+    string? BaseCurrency = null)
+{
+    /// <summary>Within-tolerance matches with a nonzero monetary difference. Null when the run retains no match evidence.</summary>
+    public int? ToleranceAbsorbedCount { get; init; }
+
+    /// <summary>Sum of those matches' absolute monetary differences, in the run's comparison currency.</summary>
+    public decimal? ToleranceAbsorbedTotal { get; init; }
+
+    /// <summary>The largest single absolute monetary difference accepted inside tolerance.</summary>
+    public decimal? ToleranceAbsorbedLargest { get; init; }
+}
 
 /// <summary>
 /// Open or resolved variance between normalized statement data and Meridian books/activity.

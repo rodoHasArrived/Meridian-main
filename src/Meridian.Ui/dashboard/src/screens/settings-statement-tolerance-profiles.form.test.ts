@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   describeChange,
+  describeCandidateWindow,
+  describeVarianceCap,
   formatSettlementWindow,
   formFromRules,
   parseSettlementWindow,
@@ -60,6 +62,36 @@ describe("statement tolerance profile form", () => {
     }
   });
 
+  it("reads blank profile-wide settings as the default window and no cap, and round-trips set values", () => {
+    const blank = rulesFromForm(formFromRules(builtIn));
+    expect(blank.ok && blank.rules.candidateDateWindowDays).toBeNull();
+    expect(blank.ok && blank.rules.absorbedVarianceCap).toBeNull();
+
+    const form = formFromRules({ ...builtIn, candidateDateWindowDays: 5, absorbedVarianceCap: 250.5 });
+    expect(form.candidateDateWindowDays).toBe("5");
+    expect(form.absorbedVarianceCap).toBe("250.5");
+    const parsed = rulesFromForm(form);
+    expect(parsed.ok && parsed.rules.candidateDateWindowDays).toBe(5);
+    expect(parsed.ok && parsed.rules.absorbedVarianceCap).toBe(250.5);
+
+    const zero = rulesFromForm({ ...form, candidateDateWindowDays: "0", absorbedVarianceCap: "0" });
+    expect(zero.ok && zero.rules.candidateDateWindowDays).toBe(0);
+    expect(zero.ok && zero.rules.absorbedVarianceCap).toBe(0);
+  });
+
+  it.each([["32"], ["-1"], ["1.5"], ["two"]])("rejects a candidate date window of %s", value => {
+    const parsed = rulesFromForm({ ...formFromRules(builtIn), candidateDateWindowDays: value });
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok === false) expect(parsed.problems).toEqual([expect.stringContaining("whole number of business days from 0 to 31")]);
+  });
+
+  it("rejects a negative or unreadable absorbed variance cap", () => {
+    const negative = rulesFromForm({ ...formFromRules(builtIn), absorbedVarianceCap: "-0.01" });
+    expect(negative.ok === false && negative.problems).toEqual([expect.stringContaining("Absorbed variance cap: cannot be negative")]);
+    const unreadable = rulesFromForm({ ...formFromRules(builtIn), absorbedVarianceCap: "lots" });
+    expect(unreadable.ok === false && unreadable.problems).toEqual([expect.stringContaining("enter an amount")]);
+  });
+
   it("checks new profile ids against the host's shape and existing ids", () => {
     expect(profileIdProblem("Custody Cash", [])).toMatch(/lowercase letters/);
     expect(profileIdProblem("statement-default", ["statement-default"])).toMatch(/already exists/);
@@ -73,5 +105,11 @@ describe("statement tolerance profile form", () => {
       .toBe('Cash rule "c1" settlement window: 1d → 5m (tighter).');
     expect(describeChange({ category: "Position", ruleId: "p2", setting: "rule", direction: "Added" }))
       .toContain("another way for rows to match");
+    expect(describeChange({ category: "Matching", ruleId: "profile", setting: "candidateDateWindowDays", before: null, after: 5, direction: "Looser" }))
+      .toBe("Candidate date window: default (2 business days) → 5 business days (looser).");
+    expect(describeChange({ category: "Matching", ruleId: "profile", setting: "absorbedVarianceCap", before: 100, after: null, direction: "Looser" }))
+      .toBe("Absorbed variance cap: 100 → no limit (looser).");
+    expect(describeCandidateWindow(1)).toBe("1 business day");
+    expect(describeVarianceCap(null)).toBe("no limit");
   });
 });

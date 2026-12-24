@@ -2280,7 +2280,8 @@ public static partial class WorkstationEndpoints
 
     private static ReconciliationCalibrationSummaryDto BuildReconciliationCalibrationSummary(
         IReadOnlyList<ReconciliationBreakQueueItem> items,
-        DateTimeOffset asOf)
+        DateTimeOffset asOf,
+        ReconciliationAutoMatchMeasureDto? autoMatch = null)
     {
         var totalBreakCount = items.Count;
         var openBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Open);
@@ -2335,7 +2336,11 @@ public static partial class WorkstationEndpoints
             Profiles: profiles)
         {
             BreakCountTrend = activeBreakCount - resolvedBreakCount,
-            AutoMatchRate = CalculateAutoMatchRate(totalBreakCount, activeBreakCount),
+            // reconciliation-011: measured from statement-run match outcomes, never from how many breaks
+            // operators have since resolved.
+            AutoMatchRate = autoMatch?.Rate ?? 0m,
+            AutoMatchRateMeasured = autoMatch?.Rate is not null,
+            AutoMatch = autoMatch,
             T0ClosureRate = CalculateT0ClosureRate(totalBreakCount, resolvedBreakCount, dismissedBreakCount),
             BreakCountAlertThreshold = 25,
             AutoMatchRateAlertThreshold = 0.85m,

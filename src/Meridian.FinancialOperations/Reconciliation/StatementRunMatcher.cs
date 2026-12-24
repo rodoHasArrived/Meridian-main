@@ -25,7 +25,8 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
         DateTimeOffset createdAtUtc,
-        bool beforeFxEvidence = false)
+        bool beforeFxEvidence = false,
+        bool calendarDayWindows = false)
     {
         ArgumentNullException.ThrowIfNull(import);
         ArgumentNullException.ThrowIfNull(rows);
@@ -83,7 +84,17 @@ internal static class StatementRunMatcher
                 ? NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase) : transaction)
             .ToArray();
 
-        var engineResult = new StatementMatchingEngine().Run(new StatementMatchingRequest(
+        // Revisions before v6 measured every window in calendar days and had no candidate-window or
+        // absorbed-difference settings; replaying them keeps those rules. Statement runs use the
+        // weekends-only calendar so a later holiday-file edit cannot change a retained run's replay.
+        var earlierRevision = beforeFxEvidence || calendarDayWindows;
+        if (earlierRevision)
+            toleranceProfile = toleranceProfile with
+            {
+                CandidateDateWindowDays = StatementToleranceProfile.DefaultCandidateDateWindowDays,
+                AbsorbedVarianceCap = null
+            };
+        var engineResult = new StatementMatchingEngine(calendarDayWindows: earlierRevision).Run(new StatementMatchingRequest(
             statementPositions,
             statementCash,
             statementTransactions,
@@ -173,7 +184,67 @@ internal static class StatementRunMatcher
             breaks.Add(new StatementRunBreak(record, result, statementRow, matchEvidence.Build(result)));
         }
 
+        // Every within-tolerance match was small enough on its own; their total may not be.
+        var absorbed = StatementToleranceAbsorption.Summarize(matchGroups);
+        if (StatementToleranceAbsorption.Exceeds(absorbed, toleranceProfile.AbsorbedVarianceCap))
+            breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, matchGroups, absorbed,
+                toleranceProfile.AbsorbedVarianceCap!.Value, normalizedBase, createdAtUtc, matchEvidence, ref breakOrdinal));
+
         return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
+    }
+
+    /// <summary>
+    /// One review break for a run whose total accepted inside tolerance exceeds the profile's limit. It
+    /// cites every absorbed match on both sides and changes none of them: the matches stay matched, and
+    /// nothing posts.
+    /// </summary>
+    private static StatementRunBreak BuildAbsorbedVarianceBreak(
+        string importId,
+        IReadOnlyList<StatementRunMatchGroupRecord> matchGroups,
+        StatementToleranceAbsorptionSummary absorbed,
+        decimal cap,
+        string currency,
+        DateTimeOffset createdAtUtc,
+        StatementMatchEvidenceBuilder matchEvidence,
+        ref int breakOrdinal)
+    {
+        var absorbing = matchGroups
+            .Where(group => group.MatchTier == nameof(StatementMatchTier.Tolerance)
+                && (StatementToleranceAbsorption.MonetaryVariance(group) ?? 0m) != 0m)
+            .ToArray();
+        var statementReferences = absorbing.SelectMany(static group => group.StatementEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var internalReferences = absorbing.SelectMany(static group => group.InternalEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var sourceReference = $"{importId}:{StatementToleranceAbsorption.AggregateCategory}";
+        var result = new StatementMatchResult(
+            StatementMatchKind.Transaction,
+            StatementMatchTier.Candidate,
+            0m,
+            [StatementToleranceAbsorption.AggregateRuleId],
+            null,
+            null,
+            new StatementMatchVariance(Amount: absorbed.Total),
+            new StatementMatchTolerance(Amount: cap),
+            StatementToleranceAbsorption.Describe(absorbed, cap, currency))
+        {
+            BreakCode = StatementToleranceAbsorption.AggregateExceededBreakCode,
+            BrokerEvidenceReferences = statementReferences,
+            InternalEvidenceReferences = internalReferences
+        };
+        var record = new ReconciliationBreakRecord(
+            BreakId: BuildBreakId(importId, breakOrdinal++, sourceReference, StatementToleranceAbsorption.AggregateExceededBreakCode),
+            RunId: importId,
+            ImportId: importId,
+            SourceReference: sourceReference,
+            BreakCode: StatementToleranceAbsorption.AggregateExceededBreakCode,
+            Category: StatementToleranceAbsorption.AggregateCategory,
+            Delta: absorbed.Total,
+            Tolerance: cap,
+            ToleranceBreached: true,
+            CreatedAtUtc: createdAtUtc,
+            Status: "Open");
+        return new StatementRunBreak(record, result, null, matchEvidence.Build(result));
     }
 
     /// <summary>

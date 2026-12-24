@@ -18,7 +18,7 @@ digraph WpfScreenCatalog {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.1, arrowsize=0.7];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ede69ba8ab21\nScreens: 104\nSource: src/Meridian.Wpf shell registry"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 05831b6a52fe\nScreens: 105\nSource: src/Meridian.Wpf shell registry"];
   registry [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellPageRegistryBuilder\nfeature modules + catalog partials"];
   generated -> registry [color="#38bdf8"];
 
@@ -304,7 +304,7 @@ digraph WpfScreenCatalog {
     label="Settings workspace";
     color="#334155";
     style="rounded";
-    workspace_7 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Settings\n18 screens\n6 sections"];
+    workspace_7 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Settings\n19 screens\n6 sections"];
     registry -> workspace_7 [color="#22d3ee"];
     workspace_7_section_1 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Notifications\n3 screens"];
     workspace_7 -> workspace_7_section_1;
@@ -340,7 +340,7 @@ digraph WpfScreenCatalog {
     workspace_7_section_5 -> workspace_7_section_5_Settings;
     workspace_7_section_5_CredentialManagement [fillcolor="#1e293b", label="Credential management\nCredentialManagement → CredentialManagementPage\nPrimary | order 20"];
     workspace_7_section_5 -> workspace_7_section_5_CredentialManagement;
-    workspace_7_section_6 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Operations\n6 screens"];
+    workspace_7_section_6 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Operations\n7 screens"];
     workspace_7 -> workspace_7_section_6;
     workspace_7_section_6_SystemHealth [fillcolor="#1e293b", label="System health\nSystemHealth → SystemHealthPage\nPrimary | order 30"];
     workspace_7_section_6 -> workspace_7_section_6_SystemHealth;
@@ -348,6 +348,8 @@ digraph WpfScreenCatalog {
     workspace_7_section_6 -> workspace_7_section_6_LifecycleControl;
     workspace_7_section_6_Diagnostics [fillcolor="#1e293b", label="Diagnostics\nDiagnostics → DiagnosticsPage\nPrimary | order 40"];
     workspace_7_section_6 -> workspace_7_section_6_Diagnostics;
+    workspace_7_section_6_StatementToleranceProfiles [fillcolor="#312e81", label="Statement tolerance profiles\nStatementToleranceProfiles → StatementToleranceProfilesPage\nSecondary | order 45"];
+    workspace_7_section_6 -> workspace_7_section_6_StatementToleranceProfiles;
     workspace_7_section_6_ServiceManager [fillcolor="#312e81", label="Service manager\nServiceManager → ServiceManagerPage\nSecondary | order 50"];
     workspace_7_section_6 -> workspace_7_section_6_ServiceManager;
     workspace_7_section_6_AdminMaintenance [fillcolor="#312e81", label="Admin maintenance\nAdminMaintenance → AdminMaintenancePage\nSecondary | order 60"];

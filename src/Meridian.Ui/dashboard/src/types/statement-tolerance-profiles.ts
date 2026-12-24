@@ -32,6 +32,17 @@ export interface StatementToleranceRules {
   cashRules: StatementCashToleranceRule[];
   positionRules: StatementPositionToleranceRule[];
   transactionRules: StatementTransactionToleranceRule[];
+  /**
+   * Business days either side of a trade date within which an unmatched transaction pair is still
+   * offered for review. Null means the default of 2; valid 0 to 31. Widening it loosens matching.
+   */
+  candidateDateWindowDays?: number | null;
+  /**
+   * The most one run may accept inside tolerance in total (base currency), summed over the absolute
+   * amount differences of its within-tolerance matches. Null means no limit. Exceeding it raises one
+   * `TOLERANCE_AGGREGATE_EXCEEDED` review break; raising or removing it loosens matching.
+   */
+  absorbedVarianceCap?: number | null;
 }
 
 /** `BuiltIn`, `ImportedFromLegacyFile` or `Edited`. */
@@ -44,6 +55,22 @@ export interface StatementToleranceProfileVersion {
   changedAtUtc: string;
   reason: string;
   origin: StatementToleranceProfileOrigin;
+  /** Who approved a loosening that became this version, when one was needed. */
+  approvedBy?: string | null;
+  approvedAtUtc?: string | null;
+  /** ISO date (yyyy-mm-dd): the first statement period end this version applies to. */
+  effectiveFrom?: string | null;
+}
+
+/** A loosening waiting for a second person to approve or withdraw it; the current version stays in use. */
+export interface StatementTolerancePendingRevision {
+  proposedVersion: number;
+  baseVersion: number;
+  rules: StatementToleranceRules;
+  proposedBy: string;
+  proposedAtUtc: string;
+  reason: string;
+  changes: StatementToleranceChange[];
 }
 
 export interface StatementToleranceProfile {
@@ -51,6 +78,7 @@ export interface StatementToleranceProfile {
   isBuiltIn: boolean;
   current: StatementToleranceProfileVersion;
   history: StatementToleranceProfileVersion[];
+  pending?: StatementTolerancePendingRevision | null;
 }
 
 export interface StatementToleranceProfileCatalog {
@@ -66,12 +94,34 @@ export interface CreateStatementToleranceProfileRequest {
   reason: string;
 }
 
-/** Refused with 409 when `expectedVersion` is stale, and with 400 when it loosens without `acknowledgeLoosening`. */
+/**
+ * Refused with 409 when `expectedVersion` is stale or a loosening is already pending, and with 400 when
+ * it loosens without `acknowledgeLoosening`. An acknowledged loosening is not saved as a version: the
+ * host returns the profile with `pending` set and the current version unchanged.
+ */
 export interface ReviseStatementToleranceProfileRequest {
   expectedVersion: number;
   rules: StatementToleranceRules;
   reason: string;
   acknowledgeLoosening: boolean;
+}
+
+/**
+ * Approves the pending loosening. Refused with 403 `self_approval` when the approver proposed it, 409
+ * `stale_pending_revision` when `proposedVersion` no longer matches, 404 `no_pending_revision`, and
+ * 400 `effective_date_in_past` when `effectiveFrom` is before today without `acknowledgeEarlierPeriods`.
+ * A null `effectiveFrom` means today.
+ */
+export interface ApproveStatementToleranceRevisionRequest {
+  proposedVersion: number;
+  reason: string;
+  effectiveFrom?: string | null;
+  acknowledgeEarlierPeriods?: boolean;
+}
+
+export interface WithdrawStatementToleranceRevisionRequest {
+  proposedVersion: number;
+  reason: string;
 }
 
 export interface PreviewStatementToleranceProfileRequest {

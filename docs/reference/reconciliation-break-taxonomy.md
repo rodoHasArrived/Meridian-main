@@ -108,6 +108,11 @@ A break becomes a queue case only when it is material, unresolved (`Open`, `Inve
 `InReview` or `PartialMatch`, or no status), and at least `Medium`. Low-severity cases are possible
 only through a policy with `CreateCasesForLowSeverityBreaks`.
 
+Statement runs can also raise `TOLERANCE_AGGREGATE_EXCEEDED` (category `tolerance-aggregate`): the
+run's within-tolerance matches differ by more in total than the profile's `absorbedVarianceCap`. It is
+one review break that cites every absorbed match on both sides; the matches stay matched and nothing
+posts. It cannot carry an adjusting journal, because it has no single residual.
+
 Points that are easy to misread:
 
 - **The materiality thresholds are fixed.** They come from `StatementBreakWorkflowPolicy.Default`,

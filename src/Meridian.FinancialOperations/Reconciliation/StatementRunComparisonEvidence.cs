@@ -11,22 +11,31 @@ internal static class StatementRunComparisonEvidence
 {
     // Changes to matching/normalization semantics must advance this token before comparisons can
     // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v5";
+    private const string CurrentMatcherRevision = "statement-run-matcher-v6";
+    // v5 measured settlement and candidate windows in calendar days and set no limit on the total
+    // accepted inside tolerance.
+    private const string CalendarDayWindowsRevision = "statement-run-matcher-v5";
     // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
     private const string BeforeFxEvidenceRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
-        bool legacy = false, bool? bankFeed = null, bool beforeFxEvidence = false)
+        bool legacy = false, bool? bankFeed = null, bool beforeFxEvidence = false, bool calendarDayWindows = false)
     {
         var revision = legacy ? PreviousMatcherRevision
-            : beforeFxEvidence ? BeforeFxEvidenceRevision : CurrentMatcherRevision;
+            : beforeFxEvidence ? BeforeFxEvidenceRevision
+            : calendarDayWindows ? CalendarDayWindowsRevision : CurrentMatcherRevision;
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
+        // Earlier revisions fingerprinted the profile before it carried a candidate window or a limit on
+        // absorbed differences. Their fingerprints keep that shape so retained runs still verify.
+        object policy = revision.StartsWith(CurrentMatcherRevision, StringComparison.Ordinal)
+            ? tolerance
+            : new { tolerance.ProfileId, tolerance.Version, tolerance.CashRules, tolerance.PositionRules, tolerance.TransactionRules };
         return mapping is null
-            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = policy }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-            { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
+            { MatcherRevision = revision, Tolerance = policy, ExecutedMappingFingerprint = mapping }));
     }
 
     // This is a fingerprint of the executed population, independent of query ordering and
@@ -139,7 +148,7 @@ internal static class StatementRunComparisonEvidence
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
         IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations,
         StatementToleranceProfile tolerance, string? executedMappingFingerprint = null, DateOnly? effectiveDate = null,
-        bool beforeFxEvidence = false)
+        bool beforeFxEvidence = false, bool calendarDayWindows = false)
     {
         var kinds = rows.Select(row => row.ActivityType.Trim().ToLowerInvariant() switch
         {
@@ -161,7 +170,7 @@ internal static class StatementRunComparisonEvidence
             complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
                 match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
         var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected,
-            beforeFxEvidence: beforeFxEvidence);
+            beforeFxEvidence: beforeFxEvidence, calendarDayWindows: calendarDayWindows);
         return artifact with
         {
             BankEvidenceDigest = BankDigest(populations),
