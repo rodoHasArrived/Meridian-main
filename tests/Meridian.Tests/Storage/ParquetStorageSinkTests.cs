@@ -426,6 +426,68 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task ReadParquetFile_WhenMemoryRunsOut_ReportsTheFileUnavailableRatherThanDamaged()
+    {
+        var path = await WriteDayFileAsync();
+
+        await Assert.ThrowsAsync<ParquetStorageSink.ParquetFileUnavailableException>(() =>
+            ParquetStorageSink.ReadParquetFileAsync<int>(path, static (_, _) => throw new OutOfMemoryException(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadParquetFile_AfterAPassingReadError_ReadsTheFile()
+    {
+        var path = await WriteDayFileAsync();
+        var attempts = 0;
+
+        var groups = await ParquetStorageSink.ReadParquetFileAsync(path, (reader, _) => ++attempts == 1
+            ? throw new IOException("synthetic device error")
+            : Task.FromResult(reader.RowGroupCount), CancellationToken.None);
+
+        groups.Should().Be(1);
+        attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task FlushAsync_WhenOneFileCannotBeWritten_StillMergesTheOtherSymbolsClosedParts()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        var spyDay = Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories)
+            .Single(path => path.Contains("SPY", StringComparison.OrdinalIgnoreCase));
+        // Both symbols have a part from the hour now closing, and AAPL gets a new one that is held.
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        _clock.Advance(TimeSpan.FromHours(1));
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        var directory = Path.GetDirectoryName(Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories)
+            .Single(path => path.Contains("AAPL", StringComparison.OrdinalIgnoreCase)))!;
+        var moved = directory + ".held";
+        Directory.Move(directory, moved);
+        await File.WriteAllTextAsync(directory, "a file where the folder should be");
+
+        await Assert.ThrowsAnyAsync<IOException>(() => _sink.FlushAsync());
+
+        (await CountRowsAsync(spyDay)).Should().Be(2, "SPY's closed part is merged although AAPL cannot be written");
+        File.Delete(directory);
+        Directory.Move(moved, directory);
+        await _sink.FlushAsync();
+    }
+
+    private async Task<string> WriteDayFileAsync()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        return Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories).Single();
+    }
+
+    [Fact]
     public async Task FlushAsync_WhenOneFileCannotBeWritten_StillStoresTheOthersAndReportsTheFailure()
     {
         _sink = CreateSink(bufferSize: 10000);
