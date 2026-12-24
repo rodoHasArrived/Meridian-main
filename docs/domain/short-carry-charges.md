@@ -69,8 +69,10 @@ you acknowledge is taken out of the total. Record each dividend as its own charg
 already attached to another month of the schedule is not counted again. If dividends of two months share a pay
 date, the charge's `accrualStart` shows which ex-date it belongs to.
 
-If a dividend draft of the same month is still awaiting approval, post or reject it first; the schedule
-cannot be re-armed while its drafts are pending.
+If a dividend draft of the same month is still awaiting approval, correct it if needed and post it first; the
+schedule cannot be re-armed while its drafts are pending. Do not reject it to get past this: the next run finds
+the rejected draft and the month ends **Blocked** until you correct, resubmit and post that draft and re-arm
+again.
 
 ## Current limits
 
