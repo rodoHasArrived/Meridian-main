@@ -58,7 +58,7 @@ public sealed partial class StatementMatchingEngine
             PositionIdentityPartition,
             (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                 && statement.Quantity == internalPosition.Quantity
-                && (request.AcceptUncomparedMarketValue || statement.MarketValueNotCompared is null)
+                && !UnavailableValueNeedsReview(request, statement, internalPosition)
                 && OptionalMarketValueEquals(statement.MarketValue, internalPosition.MarketValue)
                 && (tolerance.Rules is null || OptionalPriceEquals(PositionPrice(statement), PositionPrice(internalPosition))),
             static (_, _) => 0m,
@@ -87,7 +87,7 @@ public sealed partial class StatementMatchingEngine
                 PositionIdentityPartition,
                 PositionIdentityPartition,
                 (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
-                    && (request.AcceptUncomparedMarketValue || statement.MarketValueNotCompared is null)
+                    && !UnavailableValueNeedsReview(request, statement, internalPosition)
                     && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity
                     && OptionalMarketValueWithinTolerance(statement.MarketValue, internalPosition.MarketValue, tolerance.PositionMarketValue),
                 static (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount,
@@ -115,8 +115,7 @@ public sealed partial class StatementMatchingEngine
             (statement, internalPosition) =>
             {
                 // Everything comparable agrees; only the unavailable value keeps this from being accepted.
-                var valueUnavailable = !request.AcceptUncomparedMarketValue
-                    && statement.MarketValueNotCompared is not null
+                var valueUnavailable = UnavailableValueNeedsReview(request, statement, internalPosition)
                     && SamePositionIdentity(statement, internalPosition)
                     && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity;
                 return CreatePositionResult(
@@ -829,6 +828,19 @@ public sealed partial class StatementMatchingEngine
         return SameNullableText(statement.Currency, internalTransaction.Currency);
     }
 
+    /// <summary>
+    /// A statement value that could not be converted needs review only when the book states a value it
+    /// should have been compared with. Without one, a rate would not make the comparison possible.
+    /// </summary>
+    private static bool UnavailableValueNeedsReview(StatementMatchingRequest request,
+        NormalizedStatementPosition statement, InternalPortfolioPosition internalPosition) =>
+        statement.MarketValueNotCompared is not null && request.Revision switch
+        {
+            StatementMatcherRevision.V4 => false,
+            StatementMatcherRevision.V5 => true,
+            _ => internalPosition.MarketValue is not null
+        };
+
     private static bool OptionalMarketValueEquals(decimal? statementMarketValue, decimal? internalMarketValue) =>
         statementMarketValue is null || internalMarketValue is null || statementMarketValue == internalMarketValue;
 
@@ -905,11 +917,8 @@ public sealed record StatementMatchingRequest(
     public DateOnly? StatementPeriodStart { get; init; }
     public DateOnly? StatementPeriodEnd { get; init; }
 
-    /// <summary>
-    /// Reproduces matcher revisions before v5, which accepted a position on quantity alone when its
-    /// market value had no FX rate. Only replay of evidence retained by those revisions sets it.
-    /// </summary>
-    internal bool AcceptUncomparedMarketValue { get; init; }
+    /// <summary>Rules to apply. Only replay of evidence retained by an earlier revision sets it.</summary>
+    internal StatementMatcherRevision Revision { get; init; }
 }
 
 public sealed record StatementMatchingToleranceProfile(
