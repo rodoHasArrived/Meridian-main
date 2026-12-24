@@ -34,6 +34,31 @@ public static class RecurringJournalSettlement
     public static bool IsCorrected(ManualJournalEntryDraftDto draft)
         => draft.Status is ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked;
 
+    /// <summary>
+    /// Whether a posted reversal cancels the journal. Posting the reversal of that reversal puts the journal back in
+    /// effect, so a settled chain alone does not say so. A rebook never cancels: it replaces the amounts and leaves the
+    /// journal's effect in place, as the ledger reads it.
+    /// </summary>
+    public static bool IsCancelled(ManualJournalEntryDraftDto draft, IReadOnlyList<ManualJournalEntryDraftDto> all)
+    {
+        var cancelled = false;
+        var current = draft;
+        for (var depth = 0; depth < 16 && current.Status == ManualJournalEntryStatusDto.Reversed; depth++)
+        {
+            var id = current.JournalEntryId;
+            // Only a journal that was itself posted can be posted, locked, reversed or rebooked.
+            if (all.FirstOrDefault(item => item.ReversalOfJournalEntryId == id
+                    && item.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked) is not null)
+                return !cancelled;
+            if (all.FirstOrDefault(item => item.ReversalOfJournalEntryId == id && IsCorrected(item)) is not { } reversal)
+                return cancelled;
+            cancelled = !cancelled;
+            current = reversal;
+        }
+
+        return cancelled;
+    }
+
     public static bool CorrectionIsPosted(ManualJournalEntryDraftDto corrected, IReadOnlyList<ManualJournalEntryDraftDto> all)
     {
         var current = corrected;

@@ -254,8 +254,7 @@ public static class PerformanceFeeBasis
             if (opened is { } first && first < completed && NetAssets(ledger, EndOfDay(first)) < mark.HighWaterMark)
             {
                 opened = completed;
-                confirm = FormattableString.Invariant(
-                    $" If what was posted after {first:yyyy-MM-dd} is new capital and the books were complete that day, state 'highWaterMarkDate' and 'openingBalanceDate' both as {first:yyyyMMdd}.");
+                confirm = IfNewCapital(OpeningDays(completed.Value).Append(first));
             }
         }
         else if (completed is not null && mark.OpeningBalanceDate != mark.MarkDate)
@@ -267,7 +266,8 @@ public static class PerformanceFeeBasis
                 $"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd} and an opening balance was posted after it, on {opened:yyyy-MM-dd}");
             confirm = mark.ReadFrom == mark.MarkDate
                 ? FormattableString.Invariant($" If it is new capital and the books were complete before it, state 'openingBalanceDate' as {mark.MarkDate:yyyyMMdd}.")
-                : FormattableString.Invariant($" If it is new capital and the books were complete before it, state 'highWaterMarkDate' and 'openingBalanceDate' both as {mark.ReadFrom:yyyyMMdd}.");
+                : "";
+            confirm += IfNewCapital(OpeningDays(completed.Value).Concat(mark.ReadFrom == mark.MarkDate ? [] : [mark.ReadFrom]));
         }
         else
         {
@@ -278,6 +278,23 @@ public static class PerformanceFeeBasis
             : "state the schedule term 'openingBalanceDate' once it is posted";
         throw new InvalidOperationException(FormattableString.Invariant(
             $"{reason}, so performance since the high-water mark {mark.HighWaterMark:0.00##} cannot be measured. Date the opening balance on or before {mark.ReadFrom:yyyy-MM-dd}, or {state}.{confirm}"));
+
+        // Including days before a stated opening date, which may itself be the wrong one.
+        IEnumerable<DateOnly> OpeningDays(DateOnly before) => ledger.Journal.Where(IsOpeningBalance)
+            .Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Where(day => day > mark.MarkDate && day < before);
+
+        // Below the mark, the ledger cannot tell which of these days the books were complete on.
+        static string IfNewCapital(IEnumerable<DateOnly> complete)
+        {
+            const string both = "state 'highWaterMarkDate' and 'openingBalanceDate' both as";
+            var days = complete.Distinct().Order().ToArray();
+            return days.Length switch
+            {
+                0 => "",
+                1 => FormattableString.Invariant($" If what was posted after {days[0]:yyyy-MM-dd} is new capital and the books were complete that day, {both} {days[0]:yyyyMMdd}."),
+                _ => $" If the books were already complete on an earlier one of these days and what was posted after it is new capital, {both} that day: {string.Join(", ", days.Select(static day => day.ToString("yyyyMMdd", CultureInfo.InvariantCulture)))}."
+            };
+        }
     }
 
     // The import names its journals "Opening balances from ..."; the workbench keeps that text but not the activity type.

@@ -265,8 +265,8 @@ public sealed class RecurringJournalRunner(
     private async Task RequireOtherPerformanceFeesSettledAsync(IRecurringJournalSession session,
         RecurringScheduleDefinition definition, DateOnly date, CancellationToken ct)
     {
-        if (await PerformanceFeeScheduleHistory.FindLaterCrystallizationAsync(session, drafts, definition.Scope, date, ct).ConfigureAwait(false) is { } later)
-            throw new InvalidOperationException(later.Reason(definition.ScheduleId, date));
+        if (await PerformanceFeeScheduleHistory.FindCrystallizedReasonAsync(session, drafts, definition, date, ct).ConfigureAwait(false) is { } reason)
+            throw new InvalidOperationException(reason);
         foreach (var other in session.CurrentSchedules.Where(item => FundFeeScheduleService.SameBook(item.Scope, definition.Scope)
                      && PerformanceFeeScheduleHistory.IsPerformanceFee(session.GetCurrentTemplate(item.Schedule.TemplateId))))
         {

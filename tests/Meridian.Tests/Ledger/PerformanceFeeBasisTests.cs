@@ -380,6 +380,24 @@ public sealed class PerformanceFeeBasisTests
         Fee(PerformanceFeeBasis.Measure(books, PerformanceFeeBasis.CurrentMark(books, Fund, 12_000_000m, first, asOf, openingBalanceDate: first), asOf, 0m)).PerformanceFee.Should().Be(0m);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void BooksOpenedBelowTheMarkOverSeveralDays_NameEveryDayTheyMayHaveBeenComplete(int? stated)
+    {
+        // The books were complete at 10,000,000 on 5 January; the 3,000,000 in February is new capital.
+        var books = new DomainLedger();
+        foreach (var (date, amount) in new[] { (new DateOnly(2026, 1, 1), 4_000_000m), (new DateOnly(2026, 1, 5), 6_000_000m), (new DateOnly(2026, 2, 10), 3_000_000m) })
+            PostTo(books, date, "Opening balances from Broker account", (LedgerAccounts.Cash, amount, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, amount));
+        DateOnly complete = new(2026, 1, 5), asOf = new(2026, 2, 28);
+
+        var act = () => stated is { } day ? Opened(books, 12_000_000m, new(2026, 1, day), asOf) : PerformanceFeeBasis.Measure(books, new(12_000_000m, MarkDate, null), asOf, 0m);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'openingBalanceDate' as 20260210*new capital*both as that day: 20260101, 20260105*");
+        Fee(PerformanceFeeBasis.Measure(books, PerformanceFeeBasis.CurrentMark(books, Fund, 12_000_000m, complete, asOf, openingBalanceDate: complete), asOf, 0m)).PerformanceFee.Should().Be(0m);
+    }
+
     [Fact]
     public void MarkAboveTheBooks_WithALaterAccountImported_IsConfirmedByMovingBothDates()
     {

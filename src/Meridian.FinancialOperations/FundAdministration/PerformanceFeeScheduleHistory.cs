@@ -92,7 +92,7 @@ public static class PerformanceFeeScheduleHistory
     /// <summary>
     /// The first run of the book after <paramref name="date"/> that crystallized a fee, or whose journal will, or null.
     /// Such a run already charges the performance of every earlier day, but a run dated before it cannot see that in
-    /// the ledger and would charge it again. A rejected journal, or one whose reversal is posted, charges nothing.
+    /// the ledger and would charge it again. A rejected journal, or one that a posted reversal cancels, charges nothing.
     /// </summary>
     public static async Task<LaterCrystallization?> FindLaterCrystallizationAsync(IRecurringJournalSession session, IManualJournalEntryDraftStore drafts,
         RecurringJournalScope scope, DateOnly date, CancellationToken ct)
@@ -112,31 +112,59 @@ public static class PerformanceFeeScheduleHistory
             var draft = await drafts.GetAsync(run.ScheduleDefinition.Scope.FundProfileId, run.DraftId, ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
             if (draft is null ? !RecurringJournalSettlement.WasDrafted(run) : draft.Status == ManualJournalEntryStatusDto.Rejected)
                 continue;
-            if (draft?.Status == ManualJournalEntryStatusDto.Reversed && RecurringJournalSettlement.CorrectionIsPosted(draft,
-                    await drafts.ListAsync(run.ScheduleDefinition.Scope.FundProfileId, scope.LedgerBookId, ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false)))
+            var all = draft is null || !RecurringJournalSettlement.IsCorrected(draft) ? []
+                : await drafts.ListAsync(run.ScheduleDefinition.Scope.FundProfileId, scope.LedgerBookId, ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
+            // While a correction is still open it can cancel the crystallization or bring it back, so that is not decided yet.
+            var settled = draft is null || RecurringJournalSettlement.IsSettled(draft, all);
+            if (draft is not null && settled && RecurringJournalSettlement.IsCancelled(draft, all))
                 continue;
-            return new(id, run.EffectiveDate, draft is null || RecurringJournalSettlement.IsSettled(draft, []) ? null : draft.Status);
+            return new(id, run.EffectiveDate, settled ? null : draft!.Status);
         }
 
         return null;
     }
 
-    /// <summary>A crystallizing run dated after the one being measured.</summary>
-    /// <param name="OpenJournal">The status of its journal while that can still be posted or rejected, otherwise null.</param>
-    public sealed record LaterCrystallization(string ScheduleId, DateOnly Date, ManualJournalEntryStatusDto? OpenJournal)
+    /// <summary>
+    /// Why a run of <paramref name="definition"/> on <paramref name="date"/> is not calculated because a later run
+    /// crystallized the fee, and what releases it, or null.
+    /// </summary>
+    public static async Task<string?> FindCrystallizedReasonAsync(IRecurringJournalSession session, IManualJournalEntryDraftStore drafts,
+        RecurringScheduleDefinition definition, DateOnly date, CancellationToken ct)
     {
-        /// <summary>Why a run on <paramref name="date"/> of <paramref name="scheduleId"/> is not calculated, and what releases it.</summary>
-        public string Reason(string scheduleId, DateOnly date)
+        if (await FindLaterCrystallizationAsync(session, drafts, definition.Scope, date, ct).ConfigureAwait(false) is not { } later)
+            return null;
+        // A schedule cannot end before a run that has a journal. Another version made that run, and restoring it leaves this one out.
+        DateOnly? madeLater = Same(later.ScheduleId, definition.ScheduleId) ? later.Date : null;
+        foreach (var run in session.Occurrences.Where(item => madeLater is null && Same(item.ScheduleDefinition.ScheduleId, definition.ScheduleId) && item.EffectiveDate > date)
+                     .OrderBy(static item => item.EffectiveDate))
         {
-            var charged = OpenJournal is { } status
-                ? $"Performance fee schedule '{ScheduleId}' has a journal for {Date:yyyy-MM-dd} in status {status} that crystallizes this book's fee"
-                : $"Performance fee schedule '{ScheduleId}' already crystallized this book's fee on {Date:yyyy-MM-dd}";
-            var release = Same(ScheduleId, scheduleId)
-                ? $"Restore the schedule version that ran on {Date:yyyy-MM-dd}."
-                : $"End this schedule before {date:yyyy-MM-dd} and register a new one for runs after {Date:yyyy-MM-dd}.";
-            return $"{charged}, so a run on {date:yyyy-MM-dd} would charge it again. {(OpenJournal is null ? "" : "Reject that journal if it is wrong. Otherwise: ")}{release}";
+            if (RecurringJournalSettlement.WasDrafted(run)
+                || await drafts.GetAsync(definition.Scope.FundProfileId, run.DraftId, ct, definition.Scope.TenantId, definition.Scope.CompanyId).ConfigureAwait(false) is not null)
+            {
+                madeLater = run.EffectiveDate;
+                break;
+            }
         }
+
+        var charged = later.OpenJournal is { } status
+            ? $"Performance fee schedule '{later.ScheduleId}' has a journal for {later.Date:yyyy-MM-dd} in status {status} that crystallizes this book's fee"
+            : $"Performance fee schedule '{later.ScheduleId}' already crystallized this book's fee on {later.Date:yyyy-MM-dd}";
+        var first = later.OpenJournal switch
+        {
+            null => "",
+            ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked => "Post its correction first. If the fee still stands after that: ",
+            ManualJournalEntryStatusDto.Approved => "If that journal is wrong, post it and then reverse it. Otherwise: ",
+            _ => "Reject that journal if it is wrong. Otherwise: "
+        };
+        var release = madeLater is { } made
+            ? $"Restore the schedule version that ran on {made:yyyy-MM-dd}."
+            : $"End this schedule before {date:yyyy-MM-dd} and register a new one for runs after {later.Date:yyyy-MM-dd}.";
+        return $"{charged}, so a run on {date:yyyy-MM-dd} would charge it again. {first}{release}";
     }
+
+    /// <summary>A crystallizing run dated after the one being measured.</summary>
+    /// <param name="OpenJournal">The status of its journal while that journal or its correction is still open, otherwise null.</param>
+    public sealed record LaterCrystallization(string ScheduleId, DateOnly Date, ManualJournalEntryStatusDto? OpenJournal);
 
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 

@@ -210,7 +210,12 @@ amount is stored: each occurrence reads it from the posted ledger.
   When the current version has no occurrence on that date, ending the schedule on any date gives it up.
 - An undrafted occurrence dated before a later crystallization of the book blocks, because that crystallization
   already charged its fee. End its schedule before it. When the same schedule made the later one, restore the
-  version that did. Other schedules do not wait for such an occurrence.
+  version that did, and likewise when this schedule already has a later journal, because it then cannot end earlier.
+  Other schedules do not wait for such an occurrence. A crystallization stops counting when a posted reversal
+  cancels it, and counts again when that reversal is itself reversed. A rebook leaves it in effect.
+- That check reads recurring occurrences only. A crystallization posted by hand with the tag
+  `performanceFee.crystallized` still sets the mark for later occurrences, but does not block an earlier undrafted
+  one, so end that schedule before it yourself.
 - An occurrence after the end of its schedule was not kept and sets no mark, even when it had completed
   without a journal before the schedule was ended.
 - A preview on the [fund fees page](../operators/fund-fees.md) reads the same crystallizations as a run.
@@ -226,7 +231,8 @@ holds nothing by then, or it is below the mark and an opening balance was posted
 is blocked instead of reporting that no fee is due. Either date the opening balance on or before the
 mark date, or state `openingBalanceDate` as the day the opening balances made the books complete. The message
 names it: the first day the opening balances reach the mark, otherwise the last day one was posted. In that
-second case a later one may also be new capital, so the message names both days and when each applies. The same
+second case a later one may also be new capital, so the message also lists the earlier days on which the books
+may have been complete, and when each applies. The same
 check applies at the stated date. Net assets are then read at the close of that day and
 compared with the mark, so what the fund earned between the two dates counts, and the rate hurdle still runs
 from the mark date. For example, a 10,000,000 mark at 31 December with 10,000,000 opened on 1 January

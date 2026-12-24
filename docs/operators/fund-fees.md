@@ -74,8 +74,8 @@ When opening balances were posted on several days, the blocked preview names the
   and an account with 3,000,000 of new capital followed on 10 January. Enter 1 January. With 10 January, the
   3,000,000 would be charged as a gain: a 600,000 fee on no performance.
 - If the book opened below the mark, only you know what the later balance was. If it completes the books the mark
-  was measured on, enter the later day. If it is new capital, enter the day the book opened, which the message
-  names too, as both the mark date and the opening balance date.
+  was measured on, enter the later day. If it is new capital, enter the day the books were complete before
+  it was added as both the mark date and the opening balance date. The message lists the possible days.
 
 A further opening balance posted while the fund is below its mark blocks the run in the same way.
 
