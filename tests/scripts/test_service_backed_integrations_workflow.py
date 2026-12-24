@@ -195,12 +195,26 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
 
         evidence = load_script("integration_evidence.py")
         processes = evidence.SUITES["meridian-integrations"]["processes"]
-        # The two filter terms are exact complements, so the processes select the suite once.
-        terms = sorted(process["filter"] for process in processes.values())
-        self.assertEqual(terms, [f"FullyQualifiedName!~{evidence.TAX_LOT_JOURNAL_CLASS}",
-                                 f"FullyQualifiedName~{evidence.TAX_LOT_JOURNAL_CLASS}"])
+        # The filter terms partition the suite: the tax-lot class lies inside the Storage
+        # namespace, the storage process takes the rest of it and the remainder takes the rest.
+        storage, tax_lot = evidence.STORAGE_NAMESPACE, evidence.TAX_LOT_JOURNAL_CLASS
+        self.assertTrue(tax_lot.startswith(storage))
+        self.assertEqual({name: process["filter"] for name, process in processes.items()}, {
+            "tax-lot-journal": f"FullyQualifiedName~{tax_lot}",
+            "storage": f"FullyQualifiedName~{storage}&FullyQualifiedName!~{tax_lot}",
+            "remainder": f"FullyQualifiedName!~{storage}",
+        })
         self.assertTrue(list((ROOT / "tests/Meridian.Tests/Storage").glob("AtomicTaxLotJournalStoreTests*.cs")))
-        self.assertEqual(evidence.DATABASES, ("meridian", "meridian_tax_lot", "meridian_companion"))
+        # meridian_process() mirrors the filters, so evidence() routes every result exactly once.
+        for name, expected in (
+                (f"{tax_lot}.Posts", "tax-lot-journal"),
+                (f"{storage}LedgerJournalStoreTests.Posts", "storage"),
+                (f"{storage}Banking.PostgresBankingIntegrityTests.Holds", "storage"),
+                ("Meridian.Tests.Integration.FundStructureScopePostgresTests.Scopes", "remainder"),
+                ("Meridian.Tests.StorageProbeTests.Probes", "remainder")):
+            self.assertEqual(evidence.meridian_process(name), expected, name)
+        self.assertEqual(evidence.DATABASES,
+                         ("meridian", "meridian_tax_lot", "meridian_storage", "meridian_companion"))
         for prefix, suite in evidence.SUITES.items():
             if "processes" not in suite:
                 self.assertEqual(suite["database"], evidence.COMPANION_DATABASE, prefix)
@@ -227,6 +241,7 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         # One lane per database; a lane's processes run in declaration order, one at a time.
         self.assertEqual([[process["name"] for process in lane] for lane in planned], [
             ["meridian-integrations-tax-lot-journal"],
+            ["meridian-integrations-storage"],
             ["meridian-integrations-remainder"],
             ["direct-lending-integrations", "demo-integrations", "rehearsal-integrations"],
         ])
@@ -288,8 +303,10 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertEqual(filters["demo-integrations"], "Category=Integration&Category!=LiveProvider")
         self.assertEqual(filters["rehearsal-integrations"], "Category=Integration")
         # Coverage instruments assemblies in place: concurrent processes must not share an output.
-        self.assertEqual(commands["meridian-integrations-tax-lot-journal"][-2:], ["--output", "/copy"])
-        for name in commands.keys() - {"meridian-integrations-tax-lot-journal"}:
+        copied = {"meridian-integrations-tax-lot-journal", "meridian-integrations-storage"}
+        for name in copied:
+            self.assertEqual(commands[name][-2:], ["--output", "/copy"])
+        for name in commands.keys() - copied:
             self.assertNotIn("--output", commands[name])
         with self.assertRaisesRegex(ValueError, "share one built output"):
             runner.declared_processes({
@@ -331,7 +348,7 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         validate = next(step for step in self.steps if "validate-test-results.py" in step.get("run", ""))
         self.assertEqual(validate["if"], guard)
         for prefix in ("meridian-integrations", "meridian-integrations-tax-lot-journal",
-                       "meridian-integrations-remainder", "direct-lending-integrations", "demo-integrations",
+                       "meridian-integrations-storage", "meridian-integrations-remainder", "direct-lending-integrations", "demo-integrations",
                        "rehearsal-integrations"):
             self.assertIn(f"--require-trx-prefix {prefix}", validate["run"])
         evidence = next(step for step in self.steps if "pg_dump" in step.get("run", ""))
