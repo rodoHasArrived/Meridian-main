@@ -1497,7 +1497,7 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
-- Accounting > Close (`/accounting/close`): the workflow list and
+- Accounting > Period close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
   reads follow the kept workflows. The route also applies `entityId` to its close-readiness read,
   as before; with the graph loaded, Fund is applied alongside it.
