@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-24
 
 ## Definition
 
@@ -222,6 +222,28 @@ while canonical aliases are shared through the asset catalog. MBS, ABS, CLO and 
 only to StructuredCredit. Profile metadata, including nested fields, cannot contradict the registered
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
+
+### One answer about each class
+
+`SecurityAssetClassBehavior` states what a class is and does, from the asset-class catalog, for every screen.
+A class that borrows a related instrument type for provider routing (a Treasury bill or commercial paper as a
+bond) keeps its own required terms: neither needs a coupon. "Produces no cash flows" means Meridian schedules
+none for the class; settlement can still move cash.
+
+### Conventions unlike the issuer's others
+
+The quality scan reports a debt security whose day count (`IC001`) or payment frequency (`IC002`) differs from
+the issuer's other active securities of the same class, currency and coupon type. It needs at least four
+others that state the convention, and at least 80% of them agreeing. The finding is `Info`: the value may be
+correct, so it opens no exception case and blocks nothing. The browser shows these findings after a scan.
+
+### Contract notices
+
+The contract-notice list covers futures first notice, last trade and expiry; option last trade and expiry;
+warrant, swaption and guarantee expiry; declared call and put notice deadlines; recorded call and mandatory
+put dates; and NDF fixings. It does not cover maturities, coupons, resets, preferred-share calls or dates held
+only in documents. Call and put deadlines come from the same reader bond analytics uses. A schedule that
+reader refuses is listed as unresolved. The list records no notice and exercises nothing.
 
 ## Structured-credit conventions and strips
 

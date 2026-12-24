@@ -30,6 +30,7 @@ internal static class CommitmentGuaranteeAssetModule
                 SupportsProfileBackedTerms: true)
             {
                 AccountingOutsideSlice = true,
+                IsTradeable = false,
                 ClassificationLabels = ["UnfundedCommitment", "Guarantee"],
                 ReclassifyingProfileIds = ["commitment-guarantee"]
             },
@@ -39,7 +40,7 @@ internal static class CommitmentGuaranteeAssetModule
                 Req("committedAmount", SecurityAssetTermFieldType.Decimal),
                 Opt("unfundedAmount", SecurityAssetTermFieldType.Decimal),
                 Req("effectiveDate", SecurityAssetTermFieldType.Date),
-                Opt("expiryDate", SecurityAssetTermFieldType.Date),
+                Opt("expiryDate", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Expiry),
                 Opt("feeRate", SecurityAssetTermFieldType.Decimal),
                 Opt("collateral", SecurityAssetTermFieldType.String).LinksUnderlying(SecurityUnderlyingRole.Collateral),
                 Req("covenants", SecurityAssetTermFieldType.Array)

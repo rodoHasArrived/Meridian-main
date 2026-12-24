@@ -1,5 +1,5 @@
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
-import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
+import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition, SecurityValidationReport } from "./security-master-trust";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
@@ -113,6 +113,8 @@ export interface SecurityMasterTrustSnapshot {
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
+  /** Why the record is blocked or needs review: each issue, its fields and a suggested action. */
+  validationReport?: SecurityValidationReport | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;

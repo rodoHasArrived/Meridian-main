@@ -91,6 +91,37 @@ public sealed class SecurityCreationGovernanceTests
     }
 
     [Fact]
+    public async Task ARefusedProposal_NamesTheFieldEachReasonConcerns()
+    {
+        var harness = new Harness();
+        var proposal = Proposal();
+        var bill = proposal with
+        {
+            Security = proposal.Security with
+            {
+                AssetClass = "TreasuryBill",
+                CommonTerms = JsonSerializer.SerializeToElement(new { displayName = " ", currency = "USD" }),
+                AssetSpecificTerms = JsonSerializer.SerializeToElement(new { maturity = "2027-06-24", auctionDate = "2027-07-01", discountRate = -0.01m })
+            }
+        };
+
+        var refusal = (await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(bill))
+            .Should().ThrowAsync<SecurityCreationRefusedException>()).Which;
+
+        refusal.Message.Should().StartWith("Security creation refused: [", "existing callers still read one message");
+        refusal.Issues.Should().Contain(issue => issue.Code == "display_name_required" && issue.AffectedFields.Contains("displayName"));
+        refusal.Issues.Should().Contain(issue => issue.Code == "treasury_bill_auction_date_invalid"
+            && issue.AffectedFields.Contains("assetSpecificTerms.auctionDate"));
+        refusal.Issues.Should().Contain(issue => issue.Code == "treasury_bill_discount_rate_invalid"
+            && issue.AffectedFields.SequenceEqual(new[] { "assetSpecificTerms.discountRate" }));
+        refusal.Issues.Should().OnlyContain(issue => !string.IsNullOrWhiteSpace(issue.SuggestedAction));
+
+        var justification = (await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(proposal with { Justification = " " }))
+            .Should().ThrowAsync<SecurityCreationRefusedException>()).Which.Issues.Should().ContainSingle().Subject;
+        justification.AffectedFields.Should().Equal("justification");
+    }
+
+    [Fact]
     public async Task AnIdentifierAnotherSecurityOrOpenDraftCarries_IsRefusedBeforeStaging()
     {
         static ProposeSecurityCreationRequest Another(ProposeSecurityCreationRequest proposal, SecurityIdentifierDto isin) => proposal with

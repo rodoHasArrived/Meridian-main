@@ -23,6 +23,15 @@ namespace Meridian.Contracts.SecurityMaster;
 /// declarations, journal-template bindings, and <c>ContractSchema.AssetClassTerms</c>, which
 /// canonical admission enforces (extensibility review N5, disposition 2026-11-09).
 /// </para>
+/// <para>
+/// <b>Deprecated prose (disposition 2026-12-24).</b> <c>ValidationRules</c>, <c>ReportingTaxonomy</c>,
+/// <c>AdmissionPolicy</c>, <c>LedgerExtensionPolicy</c>, lifecycle <c>CapturePolicy</c> and every
+/// prose list of <c>ContractSchema</c> except <c>AssetClassTerms</c> are deprecated: do not add
+/// readers or phrases. They are retained only because planned roadmap item W11-PACK-001 names this
+/// registry as the first source of a runtime pack's schema, validations and reporting taxonomy. When
+/// that item supplies typed members, or is dropped, delete them with their self-checks. Membership,
+/// <c>AssetClassTerms</c>, lifecycle and valuation declarations and journal bindings stay.
+/// </para>
 /// </summary>
 public static partial class SecurityAssetPackRegistry
 {
@@ -852,6 +861,7 @@ public sealed record SecurityAssetPackDescriptor(
     AssetPackAdmissionPolicy AdmissionPolicy,
     string LedgerExtensionPolicy);
 
+/// <summary>Deprecated descriptive text; gates nothing. See <see cref="SecurityAssetPackRegistry"/>.</summary>
 public sealed record AssetPackAdmissionPolicy(
     bool AllowsWideCapture,
     bool RequiresJournalTemplateBeforeAutomatedPosting,
@@ -913,6 +923,7 @@ public sealed record AssetPackRegistryValidationIssue(
 /// <summary>
 /// Descriptive metadata: one shared set of phrases for every pack, shown on the readiness surface.
 /// Nothing evaluates these as rules; executable validation lives in the terms schema and validators.
+/// Deprecated: see <see cref="SecurityAssetPackRegistry"/>.
 /// </summary>
 public sealed record AssetPackValidationRules(
     IReadOnlyList<string> RequiredFields,
@@ -923,6 +934,7 @@ public sealed record AssetPackValidationRules(
 /// <summary>
 /// Descriptive metadata: one shared set of reporting dimensions for every pack, shown on the
 /// readiness surface. No report or classification path reads it.
+/// Deprecated: see <see cref="SecurityAssetPackRegistry"/>.
 /// </summary>
 public sealed record AssetPackReportingTaxonomy(
     IReadOnlyList<string> AssetClass,

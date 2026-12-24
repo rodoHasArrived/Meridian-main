@@ -82,6 +82,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
             violations.AddRange(RunStalenessRules(security, now));
         }
 
+        violations.AddRange(SecurityIssuerConventionRule.Evaluate(securities, now));
         violations.AddRange(await RunCoverageRulesAsync(now, ct).ConfigureAwait(false));
 
         var untaggedTermsPayloads = await CountUntaggedTermsPayloadsAsync(ct).ConfigureAwait(false);

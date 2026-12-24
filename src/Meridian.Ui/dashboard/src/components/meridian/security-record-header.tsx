@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/design-system/status";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import type { RecordIdentity } from "@/lib/record-workspace-context";
-import type { SecurityMasterTrustPosture } from "@/types/security-master-trust";
+import type { SecurityMasterTrustPosture, SecurityValidationReport } from "@/types/security-master-trust";
+import { SecurityValidationIssues } from "./security-validation-issues";
 
 export type SecurityRecordTrust =
   | { status: "loading" }
   | { status: "unavailable" }
-  | { status: "ready"; posture: SecurityMasterTrustPosture };
+  | { status: "ready"; posture: SecurityMasterTrustPosture; validation?: SecurityValidationReport | null };
 
 export interface SecurityRecordHeaderProps {
   titleId: string;
@@ -87,6 +88,9 @@ export function SecurityRecordHeader({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {record && trust.status === "ready" && trust.validation ? (
+        <SecurityValidationIssues securityId={record.id} report={trust.validation} />
       ) : null}
       {children}
     </header>

@@ -213,7 +213,6 @@ public sealed partial class SecurityMasterViewModel
         }
 
         _selectedEconomicDefinition = null;
-        _selectedTradingParameters = null;
         _latestHistoryEvent = snapshot.History
             .OrderByDescending(item => item.EventTimestamp)
             .FirstOrDefault();
@@ -615,38 +614,6 @@ public sealed partial class SecurityMasterViewModel
         => SelectedSecurity is null
             ? 0
             : OpenConflicts.Count(conflict => conflict.SecurityId == SelectedSecurity.SecurityId);
-
-    private IReadOnlyList<string> GetMissingTradingParameterFields()
-    {
-        if (SelectedSecurity is null)
-        {
-            return [];
-        }
-
-        var missingFields = new List<string>();
-        if (_selectedTradingParameters?.LotSize is null or <= 0)
-        {
-            missingFields.Add("lot size");
-        }
-
-        if (_selectedTradingParameters?.TickSize is null or <= 0)
-        {
-            missingFields.Add("tick size");
-        }
-
-        if (string.IsNullOrWhiteSpace(_selectedTradingParameters?.TradingHoursUtc))
-        {
-            missingFields.Add("trading hours");
-        }
-
-        if (InstrumentTypeDescriptorCatalog.RequiresContractMultiplier(SelectedAssetClass) &&
-            _selectedTradingParameters?.ContractMultiplier is null or <= 0)
-        {
-            missingFields.Add("contract multiplier");
-        }
-
-        return missingFields;
-    }
 
     private async Task ResolveSelectedConflictAsync(string resolution, CancellationToken ct = default)
     {

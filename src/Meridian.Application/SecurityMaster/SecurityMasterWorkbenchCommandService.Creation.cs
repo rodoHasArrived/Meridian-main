@@ -28,7 +28,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Actor);
         if (string.IsNullOrWhiteSpace(request.Justification))
         {
-            throw new ArgumentException("Security creation refused: a justification is required.", nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.JustificationRequired, "a justification is required.",
+                ["justification"], "Explain why the security is being created.", nameof(request));
         }
 
         var securityId = request.Security.SecurityId == Guid.Empty ? Guid.NewGuid() : request.Security.SecurityId;
@@ -38,9 +40,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             || (_projectionStore is not null
                 && await _projectionStore.GetProjectionAsync(securityId, ct).ConfigureAwait(false) is not null))
         {
-            throw new ArgumentException(
-                $"Security creation refused: security '{securityId:D}' already exists; edit it through the passport instead.",
-                nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.AlreadyExists,
+                $"security '{securityId:D}' already exists; edit it through the passport instead.",
+                ["securityId"], "Open the existing security.", nameof(request));
         }
 
         var staged = (await _revisions.ListBySecurityAsync(securityId, ct).ConfigureAwait(false))
@@ -48,9 +51,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved);
         if (staged is not null)
         {
-            throw new ArgumentException(
-                $"Security creation refused: revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
-                nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.AlreadyStaged,
+                $"revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
+                ["securityId"], "Review or discard the staged draft.", nameof(request));
         }
 
         await EnsureIdentifiersHaveNoOwnerAsync(security, ct).ConfigureAwait(false);
@@ -64,9 +68,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 .ToArray();
             if (blocking.Length > 0)
             {
-                throw new ArgumentException(
-                    "Security creation refused: " + string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")),
-                    nameof(request));
+                throw new SecurityCreationRefusedException(blocking, nameof(request));
             }
         }
 
@@ -143,10 +145,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 var owner = claims?.FirstOrDefault(claim => claim.IsActive || !reassignable);
                 if (owner is not null)
                 {
-                    throw new ArgumentException(
-                        $"Security creation refused: {identifier.Kind} '{identifier.Value}' already belongs to security "
+                    throw SecurityCreationRefusedException.For(
+                        SecurityCreationRefusedException.IdentifierOwned,
+                        $"{identifier.Kind} '{identifier.Value}' already belongs to security "
                         + $"'{owner.SecurityId:D}'; edit that security instead of creating another.",
-                        nameof(security));
+                        ["identifiers", $"identifiers.{identifier.Kind}"], "Open the owning security, or correct the identifier.", nameof(security));
                 }
             }
         }
@@ -164,10 +167,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         SecurityIdentifierNormalizer.GetIdentityScope(staged), StringComparison.Ordinal)));
             if (clash is not null)
             {
-                throw new ArgumentException(
-                    $"Security creation refused: {clash.Kind} '{clash.Value}' is already proposed by open creation revision "
+                throw SecurityCreationRefusedException.For(
+                    SecurityCreationRefusedException.IdentifierProposed,
+                    $"{clash.Kind} '{clash.Value}' is already proposed by open creation revision "
                     + $"'{revision.RevisionId:D}'; review or discard that draft first.",
-                    nameof(security));
+                    ["identifiers", $"identifiers.{clash.Kind}"], "Review or discard the open draft.", nameof(security));
             }
         }
     }

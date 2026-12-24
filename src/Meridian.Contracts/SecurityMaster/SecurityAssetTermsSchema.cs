@@ -200,6 +200,17 @@ public sealed record SecurityAssetTermField(
         => this with { UnderlyingRole = role };
 
     /// <summary>
+    /// What this date asks a holder to notice before it passes, or <see langword="null"/> when the date
+    /// is not one (an issue or valuation date). <see cref="ISecurityContractNoticeService"/> lists dates
+    /// from these declarations alone.
+    /// </summary>
+    public SecurityNoticeDateRole? NoticeRole { get; init; }
+
+    /// <summary>Declares the date one the contract-notice list reports in <paramref name="role"/>.</summary>
+    public SecurityAssetTermField GivesNotice(SecurityNoticeDateRole role)
+        => this with { NoticeRole = role };
+
+    /// <summary>
     /// The asset-class terms version (<see cref="SecurityAssetClassDescriptor.TermsVersion"/>) that
     /// introduced this field; 1 for every field the class carried before per-class versioning. A
     /// payload stamped with an earlier version never carries it. The committed manifests under

@@ -97,7 +97,7 @@ internal static class BondAssetModule
                 Opt("inflationIndexRatio", SecurityAssetTermFieldType.Decimal),
                 Opt("dayCount", SecurityAssetTermFieldType.String, "dayCountConvention").WithConvention(SecurityTermConventionKind.DayCount),
                 Req("isCallable", SecurityAssetTermFieldType.Boolean).ReadsAbsentAs("false"),
-                Opt("callDate", SecurityAssetTermFieldType.Date),
+                Opt("callDate", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Call),
                 Opt("issuerName", SecurityAssetTermFieldType.String),
                 Opt("seniority", SecurityAssetTermFieldType.String),
                 Req("subclass", SecurityAssetTermFieldType.String).ReadsAbsentAs("Corporate"),
@@ -105,7 +105,7 @@ internal static class BondAssetModule
                 Opt("paymentFrequency", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.CouponFrequency),
                 Opt("legalFinalMaturity", SecurityAssetTermFieldType.Date),
                 Opt("preRefundDate", SecurityAssetTermFieldType.Date),
-                Opt("mandatoryPutDate", SecurityAssetTermFieldType.Date),
+                Opt("mandatoryPutDate", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Put),
                 // Contractual principal instalments ({paymentDate, amount}) for sinking-fund and
                 // other scheduled-principal subclasses; empty for bullet bonds.
                 Opt("principalSchedule", SecurityAssetTermFieldType.Array),

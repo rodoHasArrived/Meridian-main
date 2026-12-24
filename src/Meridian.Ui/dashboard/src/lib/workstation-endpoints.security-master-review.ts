@@ -14,6 +14,25 @@ export function securityMasterAssetClassDefinitionEndpoint(assetClass: string): 
   return UI_API_ROUTES.SecurityMasterAssetClassDefinition.replace("{assetClass}", encodeURIComponent(assetClass));
 }
 
+/** Every asset class with its term fields and whether a create form can be built from them. */
+export function securityMasterAssetClassesEndpoint(): string {
+  return UI_API_ROUTES.SecurityMasterAssetClasses;
+}
+
+/** Contract dates needing attention in the next `days`, optionally for one account's positions. */
+export function securityMasterContractNoticesEndpoint(filter: { days?: number; accountId?: string | null } = {}): string {
+  const query = new URLSearchParams();
+  if (filter.days) query.set("days", String(filter.days));
+  if (filter.accountId) query.set("accountId", filter.accountId);
+  const suffix = query.toString();
+  return suffix ? `${UI_API_ROUTES.SecurityMasterContractNotices}?${suffix}` : UI_API_ROUTES.SecurityMasterContractNotices;
+}
+
+/** Records that used one revision of a security. */
+export function securityMasterRevisionUsageEndpoint(securityId: string, version: number): string {
+  return `/api/security-master/${encodeURIComponent(securityId)}/revisions/${encodeURIComponent(String(version))}/usage`;
+}
+
 /** Governed security creation (review Priority 3): stages a new security as a creation draft. */
 export function securityMasterWorkbenchCreateEndpoint(): string {
   return UI_API_ROUTES.SecurityMasterWorkbenchCreate;

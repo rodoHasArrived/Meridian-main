@@ -1479,6 +1479,8 @@ export function workstationSecurityMasterSearchEndpoint(options: {
   query?: string;
   take?: number;
   activeOnly?: boolean;
+  assetClass?: string;
+  skip?: number;
 } = {}): string {
   return `${SECURITY_MASTER_API_ENDPOINTS.workstationSecurities}${queryString(options)}`;
 }

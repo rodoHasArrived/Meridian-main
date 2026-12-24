@@ -14,10 +14,18 @@ export function findingFieldPath(ruleCode: string | null | undefined): string | 
   return ruleCode ? FINDING_FIELD_PATHS[ruleCode.trim().toUpperCase()] ?? null : null;
 }
 
+/**
+ * The asset detail passport tab with one term preselected, or null when the path is not a term the
+ * editor can select. A nested path ("assetSpecificTerms.legs[0].notional") selects its top-level term.
+ */
+export function passportFieldHref(securityId: string, fieldPath: string | null | undefined): string | null {
+  const term = /^assetSpecificTerms\.([A-Za-z][A-Za-z0-9]*)/.exec(fieldPath?.trim() ?? "")?.[1];
+  if (!term) return null;
+  const query = new URLSearchParams({ securityId, tab: "passport", field: `assetSpecificTerms.${term}` });
+  return `/portfolio/asset-detail?${query.toString()}`;
+}
+
 /** The asset detail passport tab with the finding's term preselected, or null when the finding names none. */
 export function findingPassportHref(securityId: string, ruleCode: string | null | undefined): string | null {
-  const fieldPath = findingFieldPath(ruleCode);
-  if (!fieldPath) return null;
-  const query = new URLSearchParams({ securityId, tab: "passport", field: fieldPath });
-  return `/portfolio/asset-detail?${query.toString()}`;
+  return passportFieldHref(securityId, findingFieldPath(ruleCode));
 }

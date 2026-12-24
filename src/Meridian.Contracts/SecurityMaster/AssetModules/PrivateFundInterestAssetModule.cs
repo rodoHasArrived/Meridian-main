@@ -33,6 +33,7 @@ internal static class PrivateFundInterestAssetModule
                 Aliases: ["PrivateFund", "PartnershipInterest", "LimitedPartnershipInterest"])
             {
                 AccountingOutsideSlice = true,
+                IsTradeable = false,
                 SupportsPrivateCapitalRecords = true,
                 ClassificationLabels = ["PrivateFunds"],
                 ReclassifyingProfileIds = ["private-fund-interest"]

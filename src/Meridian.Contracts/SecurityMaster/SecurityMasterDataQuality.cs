@@ -21,7 +21,10 @@ public enum DataQualityRuleSeverity
 {
     Warning,
     Error,
-    HardBlock
+    HardBlock,
+
+    /// <summary>Worth a look: a plausible mistake that may be correct. Opens no case and blocks nothing.</summary>
+    Info
 }
 
 public sealed record DataQualityRuleViolationDto(
