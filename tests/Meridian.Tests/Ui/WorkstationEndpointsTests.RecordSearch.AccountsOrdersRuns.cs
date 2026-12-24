@@ -8,8 +8,10 @@ using Meridian.Identity.Auth;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Meridian.Tests.Ui;
@@ -104,19 +106,30 @@ public sealed partial class WorkstationEndpointsTests
     [Fact]
     public async Task RecordSearch_FailedOrderReadIsDisclosedAndKeepsOtherRecords()
     {
+        // Every other source is readable, so only the order read can make the result partial.
+        using var root = new SearchProjectionDirectory();
         var account = SearchAccount("Synthetic visible");
+        await root.SeedAsync(account, "HELD", "held-1");
         var orders = Substitute.For<IOrderManager>();
-        orders.GetOpenOrders().Returns(_ => throw new InvalidOperationException("synthetic outage"));
+        var failing = true;
+        orders.GetOpenOrders().Returns(_ => failing ? throw new InvalidOperationException("synthetic outage") : (IReadOnlyList<OrderState>)[]);
+        orders.GetCompletedOrders(Arg.Any<int>()).Returns(Array.Empty<OrderState>());
         await using var app = await CreateAppAsync(services =>
         {
             services.AddSingleton(SearchAccounts(account));
             services.AddSingleton(SearchGrants(UserPermission.ViewTrades, account.AccountId));
             services.AddSingleton(orders);
+            services.AddSingleton(sp => new BrokeragePortfolioSyncService(
+                new BrokeragePortfolioSyncOptions(root.Path, TimeSpan.FromMinutes(10), "fixture"),
+                [], [], [], sp, NullLogger<BrokeragePortfolioSyncService>.Instance));
         }, currentUserPermissions: UserPermission.ViewTrades);
 
         var result = await SearchRecordsAsync(app.GetTestClient(), "synthetic");
         result.IsPartial.Should().BeTrue();
         result.Items.Should().ContainSingle().Which.RecordType.Should().Be("Account");
+
+        failing = false;
+        (await SearchRecordsAsync(app.GetTestClient(), "synthetic")).IsPartial.Should().BeFalse();
     }
 
     private static IFundProfileTenancyRegistry SearchOwnership(AccountSummaryDto foreign, params AccountSummaryDto[] owned)

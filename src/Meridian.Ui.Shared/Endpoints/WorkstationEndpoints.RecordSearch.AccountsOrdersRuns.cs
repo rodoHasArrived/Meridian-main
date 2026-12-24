@@ -21,7 +21,8 @@ public static partial class WorkstationEndpoints
         // open a page that does not show it.
         private const int RecentFillLimit = 20;
 
-        private static readonly UserPermission[] AccountPermissions = [UserPermission.ViewTrades, .. OperationsPermissions];
+        // A property: static field order is not defined across the files of a partial class.
+        private static UserPermission[] AccountPermissions => [UserPermission.ViewTrades, .. OperationsPermissions];
 
         private async Task SearchAccountsAsync(List<RankedHit> hits)
         {
