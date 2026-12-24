@@ -61,6 +61,8 @@ public static class BrushRegistry
     public static readonly SolidColorBrush Accent = FromArgb(Palette.Accent);
     public static readonly SolidColorBrush SubtleBackground = FromArgb(Palette.SubtleBackground);
     public static readonly SolidColorBrush CardBackground = FromArgb(Palette.CardBackground);
+    public static readonly SolidColorBrush PrimaryText = FromArgb(Palette.PrimaryText);
+    public static readonly SolidColorBrush Border = FromArgb(Palette.Border);
     public static readonly SolidColorBrush MutedText = FromArgb(Palette.MutedText);
     public static readonly SolidColorBrush LightText = FromArgb(Palette.LightText);
 
@@ -70,6 +72,12 @@ public static class BrushRegistry
     public static readonly SolidColorBrush WarningBackground = FromArgb(Palette.WarningBackground);
     public static readonly SolidColorBrush ErrorBackground = FromArgb(Palette.ErrorBackground);
     public static readonly SolidColorBrush InfoBackground = FromArgb(Palette.InfoBackground);
+    public static readonly SolidColorBrush SecondaryBackground = FromArgb(Palette.SecondaryBackground);
+    public static readonly SolidColorBrush NeutralBackground = FromArgb(Palette.NeutralBackground);
+
+    // For the ticker strip and floating quote window, which stay dark.
+    public static readonly SolidColorBrush DarkSurfacePositive = FromArgb(Palette.DarkSurfacePositive);
+    public static readonly SolidColorBrush DarkSurfaceNegative = FromArgb(Palette.DarkSurfaceNegative);
 
 
 

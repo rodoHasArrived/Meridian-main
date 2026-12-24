@@ -1,6 +1,7 @@
 using Meridian.Ui.Services.Services;
 using Meridian.Contracts.Configuration;
 using ProviderIdentity = Meridian.Infrastructure.Adapters.Core.ProviderIdentity;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -18,11 +19,11 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
     private const string ProviderFilterHistorical = "historical";
 
     // ---- Static brush constants (avoids FindResource in ViewModel) ----
-    private static readonly SolidColorBrush SuccessBrush = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush InfoBrush = new(Color.FromRgb(88, 166, 255));
-    private static readonly SolidColorBrush WarningBrush = new(Color.FromRgb(210, 153, 34));
-    private static readonly SolidColorBrush ErrorBrush = new(Color.FromRgb(248, 81, 73));
-    private static readonly SolidColorBrush MutedBrush = new(Color.FromRgb(139, 148, 158));
+    private static readonly SolidColorBrush SuccessBrush = BrushRegistry.Success;
+    private static readonly SolidColorBrush InfoBrush = BrushRegistry.Info;
+    private static readonly SolidColorBrush WarningBrush = BrushRegistry.Warning;
+    private static readonly SolidColorBrush ErrorBrush = BrushRegistry.Error;
+    private static readonly SolidColorBrush MutedBrush = BrushRegistry.MutedText;
 
     // ---- Backing fields ----
 
@@ -595,14 +596,14 @@ public sealed partial class AddProviderWizardViewModel : BindableBase
 /// </summary>
 public sealed class ProviderCatalogViewModel
 {
-    private static readonly Brush TierFreeBrush = CreateBrush(Color.FromArgb(40, 63, 185, 80));
-    private static readonly Brush TierLimitedBrush = CreateBrush(Color.FromArgb(40, 210, 153, 34));
-    private static readonly Brush TierPremiumBrush = CreateBrush(Color.FromArgb(40, 88, 166, 255));
-    private static readonly Brush TierFallbackBrush = CreateBrush(Color.FromArgb(40, 128, 128, 128));
-    private static readonly Brush CredentialConfiguredBrush = CreateBrush(Color.FromRgb(63, 185, 80));
-    private static readonly Brush CredentialPartialBrush = CreateBrush(Color.FromRgb(210, 153, 34));
-    private static readonly Brush CredentialMissingBrush = CreateBrush(Color.FromRgb(248, 81, 73));
-    private static readonly Brush CredentialUnknownBrush = CreateBrush(Color.FromRgb(139, 148, 158));
+    private static readonly Brush TierFreeBrush = BrushRegistry.SuccessBackground;
+    private static readonly Brush TierLimitedBrush = BrushRegistry.WarningBackground;
+    private static readonly Brush TierPremiumBrush = BrushRegistry.InfoBackground;
+    private static readonly Brush TierFallbackBrush = BrushRegistry.NeutralBackground;
+    private static readonly Brush CredentialConfiguredBrush = BrushRegistry.Success;
+    private static readonly Brush CredentialPartialBrush = BrushRegistry.Warning;
+    private static readonly Brush CredentialMissingBrush = BrushRegistry.Error;
+    private static readonly Brush CredentialUnknownBrush = BrushRegistry.MutedText;
 
     public ProviderCatalogViewModel(ProviderCatalogEntry entry, ProviderCredentialStatus? credStatus)
     {
@@ -651,11 +652,4 @@ public sealed class ProviderCatalogViewModel
     public Brush CredentialStatusBrush { get; }
     public Visibility StreamingVisibility { get; }
     public Visibility HistoricalVisibility { get; }
-
-    private static Brush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }

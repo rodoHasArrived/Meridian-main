@@ -178,8 +178,31 @@ def _score_subsystems(navigation: dict[str, Any], task: str, target_files: list[
     return best_id, titles.get(best_id), scores
 
 
-def _score_routes(navigation: dict[str, Any], task: str, subsystem_id: str | None) -> tuple[str | None, str | None, int]:
+def _targets_under(targets: list[str], prefixes: list[str]) -> int:
+    return sum(1 for target in targets if any(target == prefix or target.startswith(f"{prefix}/") for prefix in prefixes))
+
+
+def _score_routes(
+    navigation: dict[str, Any],
+    task: str,
+    subsystem_id: str | None,
+    target_files: list[str] | None = None,
+) -> tuple[str | None, str | None, int]:
+    """Pick the best task route. Mirrored by RepoNavigationCatalog.ScoreRoutes in the MCP server.
+
+    A route needs evidence of its own: a keyword in the task, a target file under one of its
+    ``startPaths``, or a target file under one of its start projects when it also claims the
+    chosen subsystem. Sharing the subsystem is not enough, because several routes share one
+    subsystem and the first declared would win (a WPF file used to get the browser route).
+    """
     task_lower = task.lower()
+    targets = _normalized_paths(target_files or [])
+    project_paths = {
+        str(project.get("name")): str(project.get("path"))
+        for collection in ("projects", "projectIndex")
+        for project in navigation.get(collection, [])
+        if isinstance(project, dict) and isinstance(project.get("name"), str) and isinstance(project.get("path"), str)
+    }
     best_id: str | None = None
     best_title: str | None = None
     best_score = 0
@@ -189,9 +212,17 @@ def _score_routes(navigation: dict[str, Any], task: str, subsystem_id: str | Non
         if not isinstance(route_id, str):
             continue
         keywords = [item for item in route.get("keywords", []) if isinstance(item, str)]
-        score = _navigation_keyword_hits(task_lower, keywords) * 4
-        if subsystem_id and subsystem_id in route.get("subsystems", []):
-            score += 3
+        keyword_hits = _navigation_keyword_hits(task_lower, keywords)
+        claims_subsystem = bool(subsystem_id) and subsystem_id in route.get("subsystems", [])
+        start_paths = _normalized_paths([item for item in route.get("startPaths", []) if isinstance(item, str)])
+        start_projects = _normalized_paths(
+            [project_paths[name] for name in route.get("startProjects", []) if isinstance(name, str) and name in project_paths]
+        )
+        path_hits = _targets_under(targets, start_paths)
+        project_hits = _targets_under(targets, start_projects)
+        if keyword_hits == 0 and path_hits == 0 and not (claims_subsystem and project_hits > 0):
+            continue
+        score = keyword_hits * 4 + path_hits * 6 + project_hits * 2 + (3 if claims_subsystem else 0)
         if score > best_score:
             best_id = route_id
             best_title = str(route.get("title", route_id))
@@ -234,7 +265,7 @@ def classify_task(
 ) -> ClassifiedTask:
     task_type = _find_task_type(task, task_type_override)
     subsystem_id, subsystem_title, subsystem_scores = _score_subsystems(navigation, task, target_files)
-    route_id, route_title, _ = _score_routes(navigation, task, subsystem_id)
+    route_id, route_title, _ = _score_routes(navigation, task, subsystem_id, target_files)
     model_class, model_route_id, max_context_tokens = _model_budget_for_task_type(policy, task_type)
 
     touched_subsystems = set()

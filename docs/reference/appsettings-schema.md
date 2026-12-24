@@ -85,7 +85,7 @@ explains the other paths.
 | Section | What it controls | Defaults worth knowing |
 | --- | --- | --- |
 | `Reconciliation:ThreeWay` | Broker, trading-book and ledger comparison: schedules, tolerances and source age | No schedules. Sources may be 30 minutes old and 5 minutes apart. Fill tolerances are 0.0001 on price and 0.01 on fees. `BrokerCostBasisConvention` is `Unknown`, so broker cost is not treated as comparable. See [Reconciliation operations](../operators/reconciliation-operations.md) |
-| `Ledger:DailyReconciliation` | Daily broker-to-ledger comparison targets | **The shipped host does not read this section today.** See [Settings the shipped host ignores](#settings-the-shipped-host-ignores) |
+| `Ledger:DailyReconciliation` | Daily broker-to-ledger comparison: run hour, retry interval and accounts | No `Targets`, so no account is compared. `UtcHour` is `23` and also sets when the daily paper-session check starts; `RetryMinutes` is `15`. **Listing targets starts scheduled comparisons at the next restart**, and an invalid section stops startup. See what a match requires, and the remaining limits, in [Ledger journal store](ledger-journal-store.md#daily-broker-to-ledger-comparison) |
 | `PrivateCapital:NoticeRecipients` | Approved recipients for capital call notices | None |
 | `IntercompanyAgreementOverview` | Size and time limits of the read-only agreement overview | 25 rows, 8 books, 60 days ahead, 10 seconds |
 | `SinglePrincipalAttestation` | Three separate gates for one-person operation | All off. See the [attestation policy](../product/history/single-principal-attestation-policy-proposal-2026-11-02.md) |
@@ -103,20 +103,21 @@ explains the other paths.
 | `DataQuery` | Limits for the SQL query workbench | On; 10,000 rows, 30 seconds, 512 MB, 2 threads. Results are kept for 30 minutes |
 | `DataReplacementCost` | Rate card for the estimated cost of rebuying stored data | List-price assumptions last checked on 2026-07-01, not a quote |
 | `QuantLab`, `QuantScript` | Script execution in the browser, and its worker limits | `QuantLab:Enabled` is `false` and production postures refuse it. In `QuantScript`, `EnableUnsafeScripts` is `false`; that check is advisory and is **not** a sandbox |
-| `Workstation:QuoteStream` | Live quote refresh rate and connection limits | **The shipped host does not read this section today** |
+| `Workstation:QuoteStream` | Live quote and report-run stream refresh rate and connection limits | At most one update every 250 ms (`CoalesceIntervalMs`), 4 streams per session (`MaxConcurrentStreamsPerSession`), latest update only for a slow client (`SubscriberChannelCapacity` is `1`) |
 | `FeatureCapabilities` | Feature switches in the desktop app | No overrides |
 
 ### Settings the shipped host ignores
 
-These settings have an option in source, but the shipped host (`src/Meridian/UiServer.cs`) does not
-load the value. They were checked on 2026-12-23. Setting one has no effect and logs no warning.
+This setting has an option in source, but the shipped host (`src/Meridian/UiServer.cs`) does not load
+it from the config file. It was checked on 2026-12-23. Setting it there has no effect and logs no warning.
 
 | Setting | What happens instead |
 | --- | --- |
-| `Ledger:DailyReconciliation` | `Targets` stays empty, so no broker account is compared automatically each day. The daily check of retained paper sessions still runs, from 23:00 UTC. Run the comparison for each account yourself, or use a `Reconciliation:ThreeWay` schedule, which does load |
-| `Workstation:QuoteStream` | Built-in values apply: at most one update every 250 ms, 4 streams per session |
-| `SinglePrincipalAttestation:EnableCashDividends` | The gate stays off |
-| `MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE` | Parsed, then never used |
+| `SinglePrincipalAttestation:EnableCashDividends` | The gate stays off. It is an approval control, so changing how it is read needs owner review |
+
+Earlier builds also ignored `Ledger:DailyReconciliation` and `Workstation:QuoteStream`. The host now
+loads both. Before you upgrade, check whether your config file already contains either section, because
+values that had no effect will start to apply.
 
 ## Alpaca option observation feeds
 

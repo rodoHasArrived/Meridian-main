@@ -1271,8 +1271,7 @@ public sealed class SecurityMasterWriteRefusalEndpointsTests
                 new SecurityMasterAggregateRebuilder(EventStore, snapshotStore),
                 new SecurityMasterOptions
                 {
-                    SnapshotIntervalVersions = 50,
-                    ResolveInactiveByDefault = true
+                    SnapshotIntervalVersions = 50
                 },
                 NullLogger<SecurityMasterService>.Instance);
         }

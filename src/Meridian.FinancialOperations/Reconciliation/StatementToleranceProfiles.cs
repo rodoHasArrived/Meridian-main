@@ -54,10 +54,10 @@ public sealed record TransactionToleranceRule(
     TimeSpan SettlementDateTolerance,
     decimal PriceTolerance)
 {
+    internal TransactionTolerance Limits => new(AbsoluteCashTolerance, SettlementDateTolerance, PriceTolerance);
+
     public bool Allows(decimal expectedAmount, decimal actualAmount, TimeSpan settlementDateDelta, decimal expectedPrice, decimal actualPrice) =>
-        Math.Abs(actualAmount - expectedAmount) <= Math.Abs(AbsoluteCashTolerance)
-        && settlementDateDelta.Duration() <= SettlementDateTolerance.Duration()
-        && Math.Abs(actualPrice - expectedPrice) <= Math.Abs(PriceTolerance);
+        Limits.Allows(expectedAmount, actualAmount, settlementDateDelta, expectedPrice, actualPrice);
 }
 
 /// <summary>

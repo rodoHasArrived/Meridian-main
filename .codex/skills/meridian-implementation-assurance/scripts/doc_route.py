@@ -20,8 +20,9 @@ ROUTES = {
     "ai": Route("docs/ai/", "AI-agent workflow, Codex, prompt, skill, or eval guidance"),
     "architecture": Route("docs/architecture/", "architecture boundary or system design guidance"),
     "engineering": Route("docs/engineering/", "developer workflow, validation, build, or test guidance"),
-    "evaluation": Route("docs/evaluations/", "analysis, assessment, option comparison, or eval report"),
-    "evaluations": Route("docs/evaluations/", "analysis, assessment, option comparison, or eval report"),
+    # docs/evaluations/ was removed; the aliases keep `--kind evaluation` working.
+    "evaluation": Route("docs/engineering/", "analysis, assessment, option comparison, or eval report (the removed docs/evaluations/ lane)"),
+    "evaluations": Route("docs/engineering/", "analysis, assessment, option comparison, or eval report (the removed docs/evaluations/ lane)"),
     "generated": Route("docs/generated/", "generated documentation output", generated=True),
     # docs/operations/ was retired on 2026-12-14; the alias keeps `--kind operations` working.
     "operations": Route("docs/operators/", "operator workflow (the retired docs/operations/ lane)"),

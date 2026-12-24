@@ -16,8 +16,9 @@ Prefer updating an existing document in the most specific section first. Create 
   - Use for operator/developer reference material (APIs, data dictionaries, configuration behavior).
 - `docs/generated/`
   - Use for generated outputs only. Do not hand-author unless the repo's workflow explicitly requires it.
-- `docs/evaluations/`
-  - Use for analysis documents, assessments, and option comparisons.
+- `docs/engineering/`
+  - Use for analysis documents, assessments, reviews, and option comparisons. The former
+    `docs/evaluations/` lane was removed; do not recreate it.
 - `docs/ai/`
   - Use for AI-agent operating instructions, prompt conventions, and AI workflow documentation.
 

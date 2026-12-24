@@ -174,7 +174,7 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
             self.assertEqual(route, actual[route["id"]])
         expected = {"accounting-operations": {"Meridian.FinancialOperations", "Meridian.Storage.Accounting", "Meridian.Ledger"},
                     "instrument-economics": {"Meridian.Instruments", "Meridian.ReferenceData"},
-                    "governed-reporting": {"Meridian.Reporting", "Meridian.Reporting.ReadModels"}}
+                    "governed-reporting": {"Meridian.Reporting", "Meridian.Reporting.ReadModels", "Meridian.Documents"}}
         for identifier, starts in expected.items():
             route = actual[identifier]
             self.assertEqual(starts, set(route["startProjects"]))
@@ -213,6 +213,47 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
         self.assertFalse(set(nav.SUBSYSTEM_SEEDS) - routed,
                          "Add a TASK_ROUTE_SEEDS entry for each subsystem without a route.")
 
+    def test_every_source_project_has_a_navigation_owner(self):
+        """Fourteen src projects, portfolio records and identity among them, once belonged to no
+        subsystem, so a task there got no route, docs or skill."""
+        owned = {path for subsystem in self.data["subsystems"] for path in subsystem["projectPaths"]}
+        source_projects = sorted({file.parent.relative_to(ROOT).as_posix()
+                                  for pattern in ("src/*/*.csproj", "src/*/*.fsproj") for file in ROOT.glob(pattern)})
+        self.assertGreater(len(source_projects), 30, "the src project glob found too little to prove anything")
+        self.assertEqual([], [path for path in source_projects if path not in owned],
+                         "Give each project a PROJECT_SEEDS entry or a FINANCIAL_ROUTES module, then refresh. "
+                         + REFRESH_NAVIGATION)
+
+    def test_a_shared_subsystem_alone_does_not_select_a_route(self):
+        """Browser and WPF share one subsystem; the first declared route used to win for any file in it."""
+        task = "fix null check"
+        cases = [(["src/Meridian.Wpf/ViewModels/ShellViewModel.cs"], "wpf-workflow"),
+                 (["src/Meridian.Risk/RiskRule.cs"], "pre-trade-risk"),
+                 (["src/Meridian.Application/SecurityMaster/Any.cs"], "security-master"),
+                 (["src/Meridian.Application/Pipeline/EventPipeline.cs"], None),
+                 ([], None)]
+        for targets, expected in cases:
+            with self.subTest(targets=targets):
+                subsystem, _, _ = self.consumer._score_subsystems(self.data, task, targets)
+                route, _, _ = self.consumer._score_routes(self.data, task, subsystem, targets)
+                self.assertEqual(expected, route)
+        # Keyword-less text in a subsystem several routes share names the subsystem and no route.
+        subsystem, _, _ = self.consumer._score_subsystems(self.data, "options chain greeks pricing", [])
+        self.assertEqual("domain-ledger-fsharp", subsystem)
+        self.assertEqual((None, None, 0), self.consumer._score_routes(self.data, "options chain greeks pricing", subsystem, []))
+
+    def test_start_paths_exist_and_sit_inside_a_start_project(self):
+        projects = {item["name"]: item["path"] for item in self.data["projects"]}
+        seen = 0
+        for route in self.data["taskRoutes"]:
+            for path in route["startPaths"]:
+                seen += 1
+                self.assertTrue((ROOT / path).is_dir(), f"{route['id']}: {path} is not a folder")
+                self.assertTrue(any(path == projects[name] or path.startswith(projects[name] + "/")
+                                    for name in route["startProjects"] if name in projects),
+                                f"{route['id']}: {path} is outside its start projects")
+        self.assertGreater(seen, 0)
+
     def test_removing_a_route_leaves_its_subsystem_unreachable_and_is_detected(self):
         seeds = [seed for seed in nav.TASK_ROUTE_SEEDS if seed["id"] != "backtesting-work"]
         with patch.object(nav, "TASK_ROUTE_SEEDS", seeds):
@@ -235,8 +276,9 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
         fixture = ROOT / "tests/scripts/fixtures/ai-navigation-routing.json"
         for case in json.loads(fixture.read_text(encoding="utf-8")):
             with self.subTest(task=case["task"]):
-                subsystem, _, scores = self.consumer._score_subsystems(self.committed, case["task"], [])
-                route, _, route_score = self.consumer._score_routes(self.committed, case["task"], subsystem)
+                targets = case.get("targetFiles", [])
+                subsystem, _, scores = self.consumer._score_subsystems(self.committed, case["task"], targets)
+                route, _, route_score = self.consumer._score_routes(self.committed, case["task"], subsystem, targets)
                 self.assertEqual(case["subsystem"], subsystem)
                 self.assertEqual(case["subsystemScore"], scores.get(subsystem))
                 self.assertEqual(case["route"], route)

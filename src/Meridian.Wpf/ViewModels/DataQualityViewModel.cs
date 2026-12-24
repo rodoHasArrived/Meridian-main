@@ -15,6 +15,7 @@ using Meridian.Contracts.Api.Quality;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -91,7 +92,7 @@ public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IP
     public string OverallGradeText { get => _overallGradeText; private set => SetProperty(ref _overallGradeText, value); }
     private string _statusText = "--";
     public string StatusText { get => _statusText; private set => SetProperty(ref _statusText, value); }
-    private Brush _scoreBrush = SuccessBrush();
+    private Brush _scoreBrush = BrushRegistry.Success;
     public Brush ScoreBrush { get => _scoreBrush; private set => SetProperty(ref _scoreBrush, value); }
     private DoubleCollection _scoreSegments = new() { 100, 100 };
     public DoubleCollection ScoreSegments { get => _scoreSegments; private set => SetProperty(ref _scoreSegments, value); }
@@ -107,11 +108,11 @@ public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IP
     public string CriticalFilesText { get => _criticalFilesText; private set => SetProperty(ref _criticalFilesText, value); }
     private string _gapsCountText = "--";
     public string GapsCountText { get => _gapsCountText; private set => SetProperty(ref _gapsCountText, value); }
-    private Brush _gapsCountBrush = SuccessBrush();
+    private Brush _gapsCountBrush = BrushRegistry.Success;
     public Brush GapsCountBrush { get => _gapsCountBrush; private set => SetProperty(ref _gapsCountBrush, value); }
     private string _errorsCountText = "--";
     public string ErrorsCountText { get => _errorsCountText; private set => SetProperty(ref _errorsCountText, value); }
-    private Brush _errorsCountBrush = SuccessBrush();
+    private Brush _errorsCountBrush = BrushRegistry.Success;
     public Brush ErrorsCountBrush { get => _errorsCountBrush; private set => SetProperty(ref _errorsCountBrush, value); }
     private string _unacknowledgedText = "--";
     public string UnacknowledgedText { get => _unacknowledgedText; private set => SetProperty(ref _unacknowledgedText, value); }
@@ -215,7 +216,7 @@ public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IP
     public string StdDevText { get => _stdDevText; private set => SetProperty(ref _stdDevText, value); }
     private string _trendIconGlyph = "\uE70E";
     public string TrendIconGlyph { get => _trendIconGlyph; private set => SetProperty(ref _trendIconGlyph, value); }
-    private Brush _trendBrush = SuccessBrush();
+    private Brush _trendBrush = BrushRegistry.Success;
     public Brush TrendBrush { get => _trendBrush; private set => SetProperty(ref _trendBrush, value); }
     private bool _isDrilldownVisible;
     public bool IsDrilldownVisible { get => _isDrilldownVisible; private set => SetProperty(ref _isDrilldownVisible, value); }
@@ -223,7 +224,7 @@ public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IP
     public string DrilldownSymbolHeader { get => _drilldownSymbolHeader; private set => SetProperty(ref _drilldownSymbolHeader, value); }
     private string _drilldownScoreText = "--";
     public string DrilldownScoreText { get => _drilldownScoreText; private set => SetProperty(ref _drilldownScoreText, value); }
-    private Brush _drilldownScoreBrush = SuccessBrush();
+    private Brush _drilldownScoreBrush = BrushRegistry.Success;
     public Brush DrilldownScoreBrush { get => _drilldownScoreBrush; private set => SetProperty(ref _drilldownScoreBrush, value); }
     private string _drilldownCompletenessText = "--";
     public string DrilldownCompletenessText { get => _drilldownCompletenessText; private set => SetProperty(ref _drilldownCompletenessText, value); }
@@ -964,20 +965,19 @@ public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IP
 
     private static Brush ToneToBrush(string tone) => tone switch
     {
-        DataQualityVisualTones.Success => SuccessBrush(),
-        DataQualityVisualTones.Info => CreateFrozenBrush(Color.FromRgb(33, 150, 243)),
-        DataQualityVisualTones.Warning => CreateFrozenBrush(Color.FromRgb(255, 193, 7)),
-        DataQualityVisualTones.Error => CreateFrozenBrush(Color.FromRgb(244, 67, 54)),
-        _ => CreateFrozenBrush(Color.FromRgb(139, 148, 158))
+        DataQualityVisualTones.Success => BrushRegistry.Success,
+        DataQualityVisualTones.Info => BrushRegistry.Info,
+        DataQualityVisualTones.Warning => BrushRegistry.Warning,
+        DataQualityVisualTones.Error => BrushRegistry.Error,
+        _ => BrushRegistry.MutedText
     };
 
     private static SolidColorBrush CloneBrush(Brush brush)
     {
-        var color = brush is SolidColorBrush solid ? solid.Color : Colors.Gray;
+        var color = brush is SolidColorBrush solid ? solid.Color : BrushRegistry.MutedText.Color;
         return CreateFrozenBrush(color);
     }
 
-    private static SolidColorBrush SuccessBrush() => CreateFrozenBrush(Color.FromRgb(63, 185, 80));
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
     {

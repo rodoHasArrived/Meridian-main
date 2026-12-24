@@ -384,9 +384,12 @@ public sealed partial class StrategyRunReadService
                     SecurityInputsHash = securityInputsHash
                 }
             };
-            completedInputHash = completed.FundAccountId.HasValue
-                ? StrategyRunEntry.ComputeAccountBoundInputHash(completed)
-                : StrategyRunEntry.ComputeRealismBoundInputHash(completed);
+            if (completed.DatasetIdentity is not null)
+                completedInputHash = StrategyRunEntry.ComputeDatasetBoundInputHash(completed);
+            else
+                completedInputHash = completed.FundAccountId.HasValue
+                    ? StrategyRunEntry.ComputeAccountBoundInputHash(completed)
+                    : StrategyRunEntry.ComputeRealismBoundInputHash(completed);
         }
 
         var sourceMix = coverage.SourceMix?
@@ -1165,10 +1168,11 @@ public sealed partial class StrategyRunReadService
             SharpeMethodology = performance.Methodology,
             StrategyVersionSha256 = Live.Designer.DesignerStrategyVersion.Read(run),
             DataProvenanceToken = run.DataProvenanceToken,
-            FundAccountId = run.FundAccountId
+            FundAccountId = run.FundAccountId,
+            Reproducibility = run.DescribeReproducibility(),
+            DatasetIdentity = run.DatasetIdentity
         };
     }
-
 
     private static StrategyRunIdentity BuildIdentity(
         StrategyRunEntry run,

@@ -569,11 +569,11 @@ public sealed class StrategyRunStore : IStrategyRepository
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
         var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
-        if (entry.FundAccountId == Guid.Empty || ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        if (entry.FundAccountId == Guid.Empty || (RequiresCanonicalInputHash(entry) &&
             !string.Equals(entry.InputHashSha256, canonicalInputHash, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidDataException(
-                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account or strategy artifact.");
+                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account, strategy artifact or sealed dataset.");
         }
         if (!string.Equals(
                 entry.InputHashSha256,
@@ -937,11 +937,11 @@ public sealed class StrategyRunStore : IStrategyRepository
         {
             throw new ArgumentException("Strategy run fund account must not be empty.", nameof(entry));
         }
-        if ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        if (RequiresCanonicalInputHash(entry) &&
             !string.IsNullOrWhiteSpace(entry.InputHashSha256) &&
             !string.Equals(entry.InputHashSha256, inputHash, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Strategy run input hash does not bind its account or strategy artifact.", nameof(entry));
+            throw new ArgumentException("Strategy run input hash does not bind its account, strategy artifact or sealed dataset.", nameof(entry));
         }
         var matchesRealismBound =
             string.Equals(entry.InputHashSha256, realismBoundInputHash, StringComparison.OrdinalIgnoreCase);
@@ -1216,6 +1216,7 @@ public sealed class StrategyRunStore : IStrategyRepository
             !string.Equals(previous.FundProfileId, current.FundProfileId, StringComparison.Ordinal) ||
             previous.FundAccountId != current.FundAccountId ||
             !string.Equals(previous.StrategyArtifactId, current.StrategyArtifactId, StringComparison.Ordinal) ||
+            !string.Equals(previous.DatasetIdentity, current.DatasetIdentity, StringComparison.Ordinal) ||
             !EvidenceLoopEquals(previous, current);
         var inputHashChanged = !string.Equals(
             previous.InputHashSha256,
@@ -1364,15 +1365,15 @@ public sealed class StrategyRunStore : IStrategyRepository
         return string.Equals(previousWithoutEvidence, currentWithoutEvidence, StringComparison.Ordinal);
     }
 
+    // These bindings must be covered by the retained digest itself, so an older digest that omits
+    // them is refused rather than accepted as a compatible form.
+    private static bool RequiresCanonicalInputHash(StrategyRunEntry entry) =>
+        entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null || entry.DatasetIdentity is not null;
+
     private static string ComputeCanonicalInputHash(StrategyRunEntry entry)
     {
-        if (entry.StrategyArtifactId is not null)
-            return StrategyRunEntry.ComputeArtifactBoundInputHash(entry);
-
-        if (entry.FundAccountId.HasValue)
-        {
-            return StrategyRunEntry.ComputeAccountBoundInputHash(entry);
-        }
+        if (RequiresCanonicalInputHash(entry))
+            return StrategyRunEntry.ComputeBoundInputHash(entry);
 
         return StrategyRunEntry.HasNonBlankEvidenceDeclarations(
             entry.OperatorAcceptanceCriteria,

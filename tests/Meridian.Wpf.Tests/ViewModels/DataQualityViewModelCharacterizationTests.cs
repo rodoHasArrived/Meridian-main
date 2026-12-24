@@ -44,7 +44,7 @@ public sealed class DataQualityViewModelCharacterizationTests
         result.AlertType.Should().Be("StaleData");
         result.Message.Should().Be("No trades received");
         result.Severity.Should().Be("Critical");
-        ((SolidColorBrush)result.SeverityBrush).Color.Should().Be(Color.FromRgb(244, 67, 54));
+        ((SolidColorBrush)result.SeverityBrush).Color.Should().Be(Meridian.Wpf.Services.BrushRegistry.Error.Color);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class DataQualityViewModelCharacterizationTests
         result.Description.Should().Be("Gap detected");
         result.Type.Should().Be("CrossedMarket");
         result.Timestamp.Should().Be("Mar 20 14:15");
-        result.SeverityColor.Color.Should().Be(Color.FromRgb(255, 193, 7));
+        result.SeverityColor.Color.Should().Be(Meridian.Wpf.Services.BrushRegistry.Warning.Color);
     }
 
     [Fact]

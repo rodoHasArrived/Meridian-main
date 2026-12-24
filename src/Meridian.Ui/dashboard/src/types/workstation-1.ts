@@ -845,8 +845,13 @@ export interface StrategyRunSummaryApiRecord {
   strategyVersionSha256?: string | null;
   dataProvenanceToken?: string | null;
   fundAccountId?: string | null;
+  reproducibility?: StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
+/** "sealed" when the input hash fixes the market data a backtest read; absent for paper and live runs. */
+export type StrategyRunReproducibility = "sealed" | "mutable";
 export interface StrategyRunRecord {
+  reproducibility?: StrategyRunReproducibility | null;
   searchText?: string | null;
   maxDrawdown?: number | null;
   trendValues?: number[] | null;
