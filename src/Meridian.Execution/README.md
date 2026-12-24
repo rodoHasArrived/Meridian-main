@@ -517,7 +517,8 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
 - **Broker connection.** For an `IBrokerageGateway`, `IOrderConnectionAuthority` can refuse a new order
   because the operator disabled or retired its connection. It is read after the placement gate and again
   as the last step before the gateway call. An amendment that is not a pure quantity reduction gets the
-  same check. Cancellation, cancel-all and recovery never do.
+  same check; a reduction that repeats the order's current price still counts as one. Cancellation,
+  cancel-all and recovery never do.
 - **Security Master identity.** `SecurityMasterGate` resolves the order's ticker through the
   canonical `ISecurityResolver.ResolveCanonicalAsync` path, active securities only. Besides an
   unregistered ticker, it refuses one claimed by more than one active security (the reason lists the

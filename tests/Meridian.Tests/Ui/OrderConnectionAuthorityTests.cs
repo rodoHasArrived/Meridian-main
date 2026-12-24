@@ -184,6 +184,27 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
         cancelled.Success.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(5, 150, null, true)]    // smaller, with the limit price the order already has
+    [InlineData(5, 151, null, false)]   // smaller, but the price moves
+    [InlineData(5, 150, 149, false)]    // smaller, but adds a stop price the order does not have
+    [InlineData(20, 150, null, false)]  // larger
+    [InlineData(null, 150, null, false)] // reduces nothing
+    public async Task DisabledConnection_AcceptsASmallerQuantitySentWithTheUnchangedPrice(
+        int? quantity, int? limitPrice, int? stopPrice, bool accepted)
+    {
+        var store = await SaveAsync(new([Connection("desk")]));
+        await using var host = await HostAsync(Authority(store));
+        (await host.Oms.PlaceOrderAsync(Order("working"))).Success.Should().BeTrue();
+        await DisableAsync(store);
+
+        var result = await host.Oms.ModifyOrderAsync("working",
+            new OrderModification { NewQuantity = quantity, NewLimitPrice = limitPrice, NewStopPrice = stopPrice });
+
+        result.Success.Should().Be(accepted);
+        host.Broker.Modified.Should().HaveCount(accepted ? 1 : 0);
+    }
+
     [Fact]
     public async Task CancelAll_NeverConsultsTheConnectionSettings()
     {

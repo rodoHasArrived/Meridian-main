@@ -338,14 +338,24 @@ public sealed partial class OrderManagementSystem
 
     /// <summary>
     /// A turned-off broker connection accepts only an amendment that purely reduces the order. Any
-    /// price or trail change can fill the order sooner, so it needs an enabled connection.
+    /// price or trail change can fill the order sooner, so it needs an enabled connection. A smaller
+    /// quantity sent with the price the order already has changes no price.
     /// </summary>
-    private string? EvaluateAmendmentConnection(OrderState state, OrderModification modification) =>
-        !RequiresRiskRevalidation(state, modification) && modification.NewTrail is null
+    private string? EvaluateAmendmentConnection(OrderState state, OrderModification modification)
+    {
+        var changes = modification.NewQuantity is { } quantity && quantity < state.Quantity
+            ? modification with
+            {
+                NewLimitPrice = modification.NewLimitPrice == state.LimitPrice ? null : modification.NewLimitPrice,
+                NewStopPrice = modification.NewStopPrice == state.StopPrice ? null : modification.NewStopPrice
+            }
+            : modification;
+        return !RequiresRiskRevalidation(state, changes) && changes.NewTrail is null
             ? null
             : _admissionPolicy.EvaluateOrderConnection() is { } refusal
                 ? $"{refusal.Reason} Only a smaller quantity is accepted for a working order while new orders are stopped."
                 : null;
+    }
 
     private ExecutionReport NormalizeBrokerOrderIdentity(ExecutionReport report) =>
         _brokerIdentities.Normalize(report, orderId => _orders.TryGetValue(orderId, out var state) ? state : null);
