@@ -337,6 +337,33 @@ public sealed partial class BrokeragePortfolioSyncService
         => await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false) is not { } link
             || DateOnly.FromDateTime(link.LinkedAt.UtcDateTime) <= date;
 
+    /// <summary>
+    /// The link in force on <paramref name="date"/>, or the first one made after it. Null when the account
+    /// was never linked or its link records cannot be read.
+    /// </summary>
+    internal async Task<WorkstationBrokerageAccountLinkDto?> GetNearestLinkAsync(Guid fundAccountId, DateOnly date, CancellationToken ct)
+    {
+        try
+        {
+            var current = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false)
+                ?? (await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false))?.Link;
+            if (current is null || DateOnly.FromDateTime(current.LinkedAt.UtcDateTime) <= date)
+                return current;
+
+            var links = (await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false)).Select(LinkOf).ToArray();
+            var nearest = links.LastOrDefault(link => DateOnly.FromDateTime(link.LinkedAt.UtcDateTime) <= date)
+                ?? links.FirstOrDefault() ?? current;
+            // Saving the same broker account again can state an environment that the earlier link did not.
+            return nearest.Environment is null && SameProvider(nearest.ProviderId, current.ProviderId)
+                && nearest.ExternalAccountId == current.ExternalAccountId ? current : nearest;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("The broker link nearest to a past date could not be read. Failure type {FailureType}", ex.GetType().Name);
+            return null;
+        }
+    }
+
     private static WorkstationBrokerageAccountLinkDto LinkOf(BrokerageAccountLinkRecordDto record)
         => new(record.FundAccountId, record.ProviderId, record.ExternalAccountId, record.DisplayName,
             record.EffectiveFrom, record.LinkedBy, record.AccountKind, record.ConnectionId)

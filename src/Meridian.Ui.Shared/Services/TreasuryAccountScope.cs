@@ -28,7 +28,8 @@ public static class TreasuryAccountScope
     /// <summary>Reads what is retained about each broker account, once for every total built from it.</summary>
     /// <param name="past">
     /// The date the total is for and each account's balance on it, when that is not now. Links are then
-    /// read as of that date, and a balance whose link is not retained stays counted and is noted.
+    /// read as of that date, and a balance whose link is not retained stays counted and is noted. An
+    /// account without a balance on the date is only described by its nearest link.
     /// </param>
     internal static async Task<TreasuryAccountEvidence> ReadEvidenceAsync(
         IReadOnlyList<FundAccountSummary> accounts,
@@ -48,6 +49,14 @@ public static class TreasuryAccountScope
             foreach (var account in accounts)
             {
                 ct.ThrowIfCancellationRequested();
+                var pastBalance = past?.Balances.GetValueOrDefault(account.AccountId);
+                if (past is not null && pastBalance is null)
+                {
+                    if (await brokerageSync.GetNearestLinkAsync(account.AccountId, past.Date, ct).ConfigureAwait(false) is { } nearest)
+                        balances[account.AccountId] = BrokerReportedAccountState.NotReported(account.AccountId, nearest, nearest.LinkedAt);
+                    continue;
+                }
+
                 var state = await brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
                 // A link made after the date says nothing about the account on it.
                 if (state is not null && past is not null
@@ -60,7 +69,7 @@ public static class TreasuryAccountScope
                 // classified by the link it was read through and not by the one in force.
                 var found = past is null
                     ? await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false)
-                    : await brokerageSync.GetBalanceOriginAsync(account.AccountId, past.Balances.GetValueOrDefault(account.AccountId), past.Date, ct).ConfigureAwait(false);
+                    : await brokerageSync.GetBalanceOriginAsync(account.AccountId, pastBalance, past.Date, ct).ConfigureAwait(false);
                 if (found is not { } origin)
                     continue;
                 if (origin.IsEarlierLink)

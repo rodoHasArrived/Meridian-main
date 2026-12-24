@@ -148,7 +148,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency),
                 IsTestBalance: IsTestBalance(latestSnapshot));
 
-            projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
+            projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId, account.EffectiveFrom,
                 reconciliationRuns, reconciliationResults));
         }
 

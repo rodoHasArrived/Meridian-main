@@ -44,7 +44,13 @@ public sealed partial class FundOperationsWorkspaceReadService
                 snapshot = LatestOf(history);
             }
 
-            rows.Add((account.Summary with { LastSnapshotDate = snapshot?.AsOfDate, IsTestBalance = IsTestBalance(snapshot) }, snapshot));
+            // An account opened after the date held nothing on it.
+            if (snapshot is null && DateOnly.FromDateTime(account.EffectiveFrom.UtcDateTime) > date)
+                continue;
+
+            // Without a balance on the date, the latest one still says whether the account is a test account.
+            var isTest = snapshot is null ? account.Summary.IsTestBalance : IsTestBalance(snapshot);
+            rows.Add((account.Summary with { LastSnapshotDate = snapshot?.AsOfDate, IsTestBalance = isTest }, snapshot));
         }
 
         var scope = currentScope;

@@ -168,6 +168,76 @@ public sealed class LinkedAccountMoneyTests : IDisposable
         past.Notes.Should().ContainSingle().Which.Should().StartWith("1 account(s) are counted although the broker link").And.EndWith(": X-BROKER.");
     }
 
+    [Theory]
+    [InlineData("paper")]
+    [InlineData("live")]
+    public async Task APastHeadline_IgnoresAnAccountOpenedLater(string environment)
+    {
+        await CreateBankWithPastBalanceAsync();
+        _clock.Now = At(2026, 12, 1);
+        var broker = await CreateAsync(FundX, "X-BROKER", AccountTypeDto.Brokerage, from: At(2026, 12, 1));
+        await RecordAsync(broker, await LinkAsync(broker, "U-1", environment), 100m, new DateOnly(2026, 12, 2));
+
+        var past = await ReadHeadlineAsync(PastDay);
+
+        past.Amount.Should().Be(40m, "the account did not exist on that day");
+        past.UnavailableReason.Should().BeNull();
+        past.Notes.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "paper")]
+    [InlineData(true, null)]
+    public async Task APastHeadline_LeavesOutAPaperAccountWithoutABalanceThen(bool linkedBefore, string? before)
+    {
+        _clock.Now = At(2026, 11, 1);
+        await CreateBankWithPastBalanceAsync();
+        var paper = await CreateAsync(FundX, "X-PAPER", AccountTypeDto.Brokerage);
+        if (linkedBefore)
+            await LinkAsync(paper, "PA-1", before);
+        _clock.Now = At(2026, 12, 1);
+        await RecordAsync(paper, await LinkAsync(paper, "PA-1", "paper"), 1_000m, new DateOnly(2026, 12, 2));
+
+        var past = await ReadHeadlineAsync(PastDay);
+
+        past.Amount.Should().Be(40m);
+        past.Notes.Should().Equal("1 paper or test account(s) are left out of the totals: X-PAPER.");
+    }
+
+    [Fact]
+    public async Task APastHeadline_LeavesOutABankTestAccountWithoutABalanceThen()
+    {
+        await CreateBankWithPastBalanceAsync();
+        var test = await CreateAsync(FundX, "X-TEST", AccountTypeDto.Bank);
+        await _accounts.RecordBalanceSnapshotAsync(new(test, Day, "USD", 1_000m, BankBalanceEvidence.ValidatedPlaidTestSource));
+
+        var past = await ReadHeadlineAsync(PastDay);
+
+        past.Amount.Should().Be(40m);
+        past.Notes.Should().Equal("1 paper or test account(s) are left out of the totals: X-TEST.");
+    }
+
+    [Theory]
+    [InlineData(null, "live")]
+    [InlineData("live", "live")]
+    [InlineData("live", "paper")]
+    public async Task APastHeadline_StaysUnavailable_WhenARealAccountHadNoBalanceThen(string? before, string after)
+    {
+        _clock.Now = At(2026, 11, 1);
+        await CreateBankWithPastBalanceAsync();
+        var broker = await CreateAsync(FundX, "X-BROKER", AccountTypeDto.Brokerage);
+        if (before is not null)
+            await LinkAsync(broker, "U-1", before);
+        _clock.Now = At(2026, 12, 1);
+        await RecordAsync(broker, await LinkAsync(broker, "U-2", after), 100m, new DateOnly(2026, 12, 2));
+
+        var past = await ReadHeadlineAsync(PastDay);
+
+        past.Amount.Should().BeNull("the account existed and what it held is unknown");
+        past.UnavailableReason.Should().Contain("lacks a balance observation");
+    }
+
     [Fact]
     public async Task APastHeadline_IncludesAnAccountClosedSince()
     {
@@ -302,6 +372,10 @@ public sealed class LinkedAccountMoneyTests : IDisposable
         => (await _workspace.GetWorkspaceAsync(new FundOperationsWorkspaceQuery(FundX,
             AsOf: day is { } date ? At(date.Year, date.Month, date.Day) : null, Currency: "USD"))).Workspace.AccountHeadline!;
 
+    private async Task CreateBankWithPastBalanceAsync()
+        => await _accounts.RecordBalanceSnapshotAsync(new(
+            await CreateAsync(FundX, "X-BANK", AccountTypeDto.Bank), PastDay, "USD", 40m, "bank"));
+
     private static DateTimeOffset At(int year, int month, int day) => new(year, month, day, 12, 0, 0, TimeSpan.Zero);
 
     // What the broker last reported for the link, as a sync retains it.
@@ -319,11 +393,12 @@ public sealed class LinkedAccountMoneyTests : IDisposable
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(retained, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
 
-    private async Task<Guid> CreateAsync(string fund, string code, AccountTypeDto type, string? id = null, Guid? entity = null)
+    private async Task<Guid> CreateAsync(string fund, string code, AccountTypeDto type, string? id = null, Guid? entity = null,
+        DateTimeOffset? from = null)
     {
         var accountId = id is null ? Guid.NewGuid() : Guid.Parse(id);
         await _accounts.CreateAccountAsync(new CreateAccountRequest(accountId, type, code, "Synthetic account", "USD",
-            new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), "tests",
+            from ?? new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), "tests",
             FundId: FundOperationsWorkspaceReadService.TranslateFundProfileId(fund), EntityId: entity));
         return accountId;
     }

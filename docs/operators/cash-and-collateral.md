@@ -74,10 +74,13 @@ They have no operator route and do not represent a broker's margin.
    Broker cash is already net of a margin debit when the broker reports negative cash, so do not take
    the margin balance off it again. Cross-fund rows give fund accounts and strategy runs side by side
    and never add them. A row with strategy runs only shows **Strategy runs only** and is not marked ready,
-   because its account figures are unknown, not zero. The cross-fund export has separate `strategyRun…`
+   because its account figures are unknown, not zero. The desktop's cross-fund item counts such rows
+   separately, and they do not block it. The cross-fund export has separate `strategyRun…`
    columns for the runs' money.
    The observed account amount for a past date uses the balances and broker links of that date, and
-   includes accounts closed since. If a link of that date is no longer on record, the balance is counted
+   includes accounts closed since. An account without a balance by then does not count if it was
+   opened later or is a paper or test account. If it is a real account that was already open, the amount is
+   unavailable. If a link of that date is no longer on record, the balance is counted
    and a note says that it may be a repeat or paper.
 3. **Check the observation time.** Balance snapshots and broker snapshots are the provider's figure
    when it was read. A brokerage sync more than 30 minutes old is `Stale`.
