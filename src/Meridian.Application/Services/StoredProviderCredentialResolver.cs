@@ -1,5 +1,7 @@
 using Meridian.Application.Config.Credentials;
 using Meridian.Contracts.Operations;
+using Meridian.Core.Config;
+using Meridian.Core.Logging;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -17,6 +19,7 @@ public sealed class StoredProviderCredentialResolver : IProviderCredentialResolv
     private readonly IProviderCredentialResolver _fallback;
     private readonly ProviderCredentialScope? _scope;
     private readonly UI.ConfigStore? _configStore;
+    private int _missingConfigurationReported;
     private readonly ProviderRouting.ProviderCredentialOwnershipPolicy _ownershipPolicy =
         ProviderRouting.ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
 
@@ -169,8 +172,14 @@ public sealed class StoredProviderCredentialResolver : IProviderCredentialResolv
         string providerId,
         CancellationToken ct)
     {
-        var scope = _scope ?? (_configStore is null ? null : ProviderRouting.ProviderRuntimeCredentialService.ResolveScope(
-            _configStore.LoadRequired(), providerId));
+        var scope = _scope;
+        if (scope is null && _configStore is not null)
+        {
+            var config = LoadOwnershipConfiguration(_configStore);
+            if (config is null)
+                return (null, null); // No ownership metadata: never guess an owner from what the vault still holds.
+            scope = ProviderRouting.ProviderRuntimeCredentialService.ResolveScope(config, providerId);
+        }
         if (scope is null && _ownershipPolicy.ProhibitsLegacy(providerId))
             return (null, null); // Authoritative missing credentials; never consult the unassigned vault or fallback.
         var stored = scope is null
@@ -179,6 +188,31 @@ public sealed class StoredProviderCredentialResolver : IProviderCredentialResolv
                 ?? throw new InvalidOperationException("Credential vault does not support scoped ownership."))
                 .ReadScopedAsync(providerId, scope, ct).ConfigureAwait(false);
         return (scope, stored);
+    }
+
+    /// <summary>
+    /// Returns null only when the configuration file does not exist. A first-run host has no
+    /// provider connections, so its providers are simply unconfigured. A lost file looks the same,
+    /// and the vault may still hold owned records, so the provider-wide record is not used either.
+    /// </summary>
+    /// <remarks>
+    /// The read itself decides: <see cref="File.Exists"/> also reports false for a file that is
+    /// present but inaccessible, and an unreadable or malformed file must fail closed (ADR-023).
+    /// </remarks>
+    private AppConfig? LoadOwnershipConfiguration(UI.ConfigStore configStore)
+    {
+        try
+        {
+            return configStore.LoadRequired();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            if (Interlocked.Exchange(ref _missingConfigurationReported, 1) == 0)
+                LoggingSetup.ForContext<StoredProviderCredentialResolver>().Warning(
+                    "Configuration file not found at {ConfigPath}; saved and environment credentials for catalog-managed providers are not used until it exists",
+                    configStore.ConfigPath);
+            return null;
+        }
     }
 
     /// <summary>

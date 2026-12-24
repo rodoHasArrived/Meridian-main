@@ -123,6 +123,14 @@ dotnet run --project src/Meridian/Meridian.csproj -- --quickstart
 `config/appsettings.json.backup-<timestamp>` and replaces it with the newly detected configuration.
 It does not prove that persistence, operator authentication, or provider connectivity is ready;
 complete [operator preflight](../operators/preflight-checklist.md) before a non-demo launch.
+A configuration file is optional for a first start: when the selected path does not exist, the host
+logs a warning and runs on defaults, including the simulated `Synthetic` data source. It uses no
+saved or environment credentials for catalog-managed providers until the file exists, because the
+file records which connection owns them; create the file and restart to use them. `/readyz` stays
+not ready while the file is absent, because its configuration check requires one. A missing file
+does not relax the [persistence requirement](#persistence-and-simulation-defaults). A file that
+exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
+
 Use `config/appsettings.sample.json` as the template when configuring manually. Keep local
 configuration, configuration backups, secrets, provider credentials, logs, and generated data out
 of commits.
