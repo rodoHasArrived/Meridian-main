@@ -623,6 +623,32 @@ class MaintainedGenerationTests(unittest.TestCase):
             and failure["return_code"] == 9 for failure in report["failed_steps"]
         ), report)
 
+    def test_missing_npm_packages_stop_generation_before_any_producer_runs(self) -> None:
+        dashboard = "src/Meridian.Ui/dashboard"
+        self.write("package.json", '{"devDependencies": {"@synthetic/viz": "1.0.0", "present": "1.0.0"}}')
+        self.write("node_modules/present/package.json", "{}")
+        self.write(f"{dashboard}/package.json", '{"dependencies": {"react": "1.0.0"}, "optionalDependencies": {"native": "1"}}')
+        steps = [generation.Step("Build UI", ("npm", "--prefix", dashboard, "run", "build")),
+                 generation.Step("Diagrams", ("npm", "run", "generate-diagrams")),
+                 generation.Step("Advisory", ("npm", "--prefix", "missing", "run", "x"), True)]
+        problems = generation.missing_packages(self.repo, steps)
+        self.assertEqual(problems, [
+            f"Build UI needs react, not installed here. Run: npm --prefix {dashboard} ci --include=optional",
+            "Diagrams needs @synthetic/viz, not installed here. Run: npm ci"])
+        stamp = self.repo / generation.STAMP
+        stamp.parent.mkdir(parents=True)
+        stamp.write_text('{"tree": "kept"}', encoding="utf-8")
+        with patch.object(sys, "argv", ["regen", "--repo", str(self.repo)]), \
+                patch.object(generation, "discover_steps", return_value=steps), \
+                patch.object(generation, "run_generation") as producers:
+            self.assertEqual(generation.main(), 2)
+        producers.assert_not_called()
+        self.assertTrue(stamp.is_file(), "nothing was generated, so an earlier stamp is still true")
+
+        self.write("node_modules/@synthetic/viz/package.json", "{}")
+        self.write(f"{dashboard}/node_modules/react/package.json", "{}")
+        self.assertEqual(generation.missing_packages(self.repo, steps), [])
+
     def test_missing_executable_becomes_a_reported_failure(self) -> None:
         def runner(root: Path, step) -> int:
             raise FileNotFoundError("fixture executable is not installed")

@@ -9,12 +9,16 @@ it failed, and one focused command per test project or test file:
     python build/python/cli/buildctl.py ci-failures                 # latest Meridian CI run for HEAD
     python build/python/cli/buildctl.py ci-failures --pr 4251       # latest run for a PR head
     python build/python/cli/buildctl.py ci-failures --run 49223431334 --run-local
+    python build/python/cli/buildctl.py ci-failures --pr 4251 --compare   # does main fail the same way?
     python build/python/cli/buildctl.py ci-failures --from-dir artifacts   # after a local scripts/ci.sh
+
+A failed step that is not a test (a build break, a ratchet, stale generated files) shows the lines it
+reported, read from the job log, and the command CI ran for it.
 
 Side effects: GitHub calls are GET requests (through `gh api` when installed, otherwise the REST API
 with GH_TOKEN/GITHUB_TOKEN). Downloaded artifact archives are cached under the git-ignored
 `artifacts/ci-failures/<run-id>/` and are read in memory; nothing is extracted, so archive paths
-can never write outside that directory. `--run-local` runs the printed commands through
+can never write outside that directory. Job logs are cached there too, redacted. `--run-local` runs the printed commands through
 `buildctl test` (same locking and profiles) or Vitest and classifies each CI failure as reproduced,
 passed locally, skipped locally or not found. A failure that passes locally is not fixed: it may
 depend on the hosted environment. The hosted gates stay authoritative.
@@ -296,11 +300,15 @@ def _classify_member(name: str) -> str | None:
         return "dotnet-summary"
     if base == "steps.tsv" and "/ci-summary/" in f"/{lower}":
         return "steps"
+    if base.endswith(".log") and "/build-logs/" in f"/{lower}":
+        return "build-log"
+    if base == "generated-repair.patch":
+        return "stale-patch"
     return None
 
 
 def _empty_evidence() -> dict:
-    return {"tests": [], "slices": [], "steps": [], "sources": [], "warnings": []}
+    return {"tests": [], "slices": [], "steps": [], "sources": [], "warnings": [], "compileErrors": [], "staleFiles": []}
 
 
 def _add_member(evidence: dict, kind: str, name: str, data: bytes, environ: dict[str, str] | None) -> None:
@@ -313,6 +321,12 @@ def _add_member(evidence: dict, kind: str, name: str, data: bytes, environ: dict
     elif kind == "steps":
         lane = PurePosixPath(name.replace("\\", "/")).parent.name
         evidence["steps"].extend(parse_steps_tsv(data.decode("utf-8", errors="replace"), lane))
+    elif kind == "build-log":
+        lines = data.decode("utf-8", errors="replace").splitlines()
+        evidence["compileErrors"].extend(_triage().compile_errors([line for line in lines if ": error " in line]))
+    elif kind == "stale-patch":
+        text = data.decode("utf-8", errors="replace")
+        evidence["staleFiles"].extend(re.findall(r"^diff --git a/.+ b/(.+)$", text, re.MULTILINE))
 
 
 def collect_zip(path: Path, evidence: dict | None = None, environ: dict[str, str] | None = None) -> dict:
@@ -385,16 +399,22 @@ def _load_sibling(module_name: str, file_name: str):
     return module
 
 
+def _triage():
+    return _load_sibling("meridian_ci_failures_triage", "ci_triage.py")
+
+
 def step_reproductions(root: Path) -> dict[str, tuple[str, ...]]:
-    """The maintained step -> focused command map used by the CI lane summary (one source)."""
+    """Step -> focused command: what scripts/ci.sh runs, overridden by the CI lane summary's own map."""
+    steps = _load_sibling("meridian_ci_failures_steps", "ci_steps.py").ci_steps(root)
+    commands = {name: (shlex.join(argv),) for name, argv in steps.items() if argv}
     path = root / "build/scripts/ci/summarize-ci-artifacts.py"
     if not path.is_file():
-        return {}
+        return commands
     try:
         module = _load_sibling("meridian_ci_failures_summarize", str(path))
     except (ImportError, OSError, SyntaxError):
-        return {}
-    return dict(getattr(module, "STEP_REPRODUCTION_COMMANDS", {}))
+        return commands
+    return {**commands, **getattr(module, "STEP_REPRODUCTION_COMMANDS", {})}
 
 
 def _project_path(root: Path, project: str) -> str | None:
@@ -521,6 +541,8 @@ def analyse(evidence: dict, root: Path, *, run: dict | None = None, jobs: list[d
         focused = list(reproductions.get(step["name"], ()))
         lane_command = f"bash scripts/ci.sh --lane {lane}" if lane.startswith("verify-") else None
         steps.append({**step, "commands": focused or ([lane_command] if lane_command else [])})
+    for step in steps:
+        _attach_artifact_diagnostic(step, evidence, root, profile_cache)
 
     hints = known_error_hints(root, sorted({f["className"] for f in tests if f["kind"] == "dotnet" and f["className"]}))
     for failure in tests:
@@ -542,6 +564,54 @@ JOB_LANES = {"verify-dotnet": ("verify-dotnet",), "verify-browser": ("verify-bro
              "verify-docs-workflows": ("verify-docs", "verify-workflows"), "integration-gate": ()}
 
 
+def _runner_path(text: str) -> str:
+    return _RUNNER_ROOT.sub("", text).replace("\\", "/")
+
+
+def _attach(step: dict, diagnostic: dict | None, root: Path, profile_cache: dict) -> None:
+    """Add a diagnostic to a failed step, and a narrower command when the diagnostic names one."""
+    if not diagnostic:
+        return
+    triage = _triage()
+    step["diagnostic"] = {"kind": diagnostic["kind"],
+                          "lines": triage.clip([_RUNNER_ROOT.sub("", redact(line)) for line in diagnostic["lines"]])}
+    if diagnostic["kind"] == "compile":
+        projects = sorted({_runner_path(e["project"]) for e in diagnostic["errors"] if e.get("project")})
+        known = [p for p in projects if not PurePosixPath(p).is_absolute() and ".." not in PurePosixPath(p).parts
+                 and (root / p).is_file()]
+        if known:
+            step["commands"] = [shlex.join([*BUILDCTL, "build", "--project", project,
+                                            *_iteration_profile(root, project, profile_cache)]) for project in known[:3]]
+        return
+    modules = []
+    for line in diagnostic["lines"]:
+        match = re.match(r"^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)", line)
+        for part in (match.group(2).split(".") if match else ()):
+            found = next((f"{d}/{part}.py" for d in SCRIPT_TEST_DIRS if (root / d / f"{part}.py").is_file()), None)
+            if found:
+                modules.append(shlex.join(["python3", "-m", "unittest", found, "-k", match.group(1)]))
+                break
+    if modules:
+        step["commands"] = list(dict.fromkeys(modules))[:5]
+
+
+SCRIPT_TEST_DIRS = ("tests/scripts", "build/scripts/tests", "build/scripts/docs/tests", "build/scripts/ai/tests")
+STALE_STEP = "Check reviewed generated documentation freshness"
+
+
+def _attach_artifact_diagnostic(step: dict, evidence: dict, root: Path, profile_cache: dict) -> None:
+    """Diagnostics an artifact already holds, so offline and local runs show them without a job log."""
+    if step["name"] == STALE_STEP and evidence.get("staleFiles"):
+        files = step["_stale"] = sorted(set(evidence["staleFiles"]))
+        step["diagnostic"] = {"kind": "stale", "lines": _triage().clip(
+            [f"{len(files)} reviewed generated file(s) are stale:", *(f"- {file}" for file in files)])}
+        step["commands"] = [shlex.join([*BUILDCTL, "regen", "--fix"])]
+    elif re.match(r"^Build .*\.NET", step["name"]) and evidence.get("compileErrors"):
+        _attach(step, _triage().diagnose([
+            f"{e['path']}({e['line'] or 0}): error {e['code']}: {e['message']}"
+            + (f" [{e['project']}]" if e.get("project") else "") for e in evidence["compileErrors"]]), root, profile_cache)
+
+
 def _js_regex_escape(text: str) -> str:
     """Escape a test title for Vitest's -t pattern (a JavaScript regular expression)."""
     return re.sub(r"[.*+?^${}()|[\]\\/]", lambda m: "\\" + m.group(0), text)
@@ -560,6 +630,7 @@ def _job_steps(jobs: list[dict] | None, tsv_lanes: set[str] | None = None) -> li
             continue
         lanes = JOB_LANES.get(str(job.get("name", "")), ())
         explained = bool(lanes) and any(lane in tsv_lanes for lane in lanes)
+        failed_before = explained
         for step in job.get("steps", []) or []:
             if step.get("conclusion") != "failure":
                 continue
@@ -567,7 +638,9 @@ def _job_steps(jobs: list[dict] | None, tsv_lanes: set[str] | None = None) -> li
             if explained and re.match(r"^Run .* lane$", name):
                 continue
             steps.append({"lane": lanes[0] if len(lanes) == 1 else "", "name": name,
-                          "exitCode": "failure", "job": job.get("name")})
+                          "exitCode": "failure", "job": job.get("name"), "followOn": failed_before,
+                          "startedAt": step.get("started_at"), "completedAt": step.get("completed_at")})
+            failed_before = True
     return steps
 
 
@@ -629,10 +702,17 @@ def render(report: dict) -> list[str]:
         lines.append("Failed steps:")
         for step in report["steps"]:
             lane = f"{step['lane']}: " if step.get("lane") else (f"{step['job']}: " if step.get("job") else "")
-            lines.append(f"  {lane}{step['name']}")
+            suffix = "  (ran after a failure above; usually clears with it)" if step.get("followOn") else ""
+            lines.append(f"  {lane}{step['name']}{suffix}")
+            lines += [f"    | {line}" for line in (step.get("diagnostic") or {}).get("lines", [])]
             for command in step["commands"]:
                 lines.append(f"    {command}")
         lines.append("")
+    if "comparison" in report:
+        lines += [*render_comparison(report["comparison"], run), ""]
+    elif report["status"] == "failed" and run and run.get("headBranch") != "main":
+        lines += ["Not sure this branch caused it? Rerun with --compare to look for the same failure on main and "
+                  "other branches.", ""]
     if "openPullRequests" in report:
         prs = report["openPullRequests"]
         lines.append("Open pull requests mentioning these failures (text search, not verified fixes; "
@@ -688,7 +768,8 @@ class GitHub:
                     request = urllib.request.Request(f"https://api.github.com/{path}", headers={
                         "Accept": "application/vnd.github+json", "User-Agent": "meridian-buildctl-ci-failures"})
                     if self._source.token:
-                        request.add_header("Authorization", f"Bearer {self._source.token}")
+                        # Unredirected: the archive is served from another host, which must not get the token.
+                        request.add_unredirected_header("Authorization", f"Bearer {self._source.token}")
                     try:
                         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # noqa: S310
                             shutil.copyfileobj(response, stream)
@@ -699,6 +780,219 @@ class GitHub:
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+
+
+    def job_log(self, job_id: int) -> str:
+        """The plain-text log of one finished job."""
+        path = f"repos/{self.repo}/actions/jobs/{int(job_id)}/logs"
+        if self._source.gh:
+            result = subprocess.run([self._source.gh, "api", "-X", "GET", path], capture_output=True,
+                                    timeout=REQUEST_TIMEOUT_SECONDS, check=False)
+            if result.returncode != 0:
+                error = self._overlap._redact(result.stderr.decode("utf-8", "replace").strip())[:300]
+                raise GitHubUnavailable(f"log of job {job_id} is unavailable: {error}")
+            return result.stdout.decode("utf-8", "replace")
+        request = urllib.request.Request(f"https://api.github.com/{path}", headers={
+            "Accept": "application/vnd.github+json", "User-Agent": "meridian-buildctl-ci-failures"})
+        if self._source.token:
+            request.add_unredirected_header("Authorization", f"Bearer {self._source.token}")
+        try:
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # noqa: S310
+                return response.read(MAX_MEMBER_BYTES).decode("utf-8", "replace")
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise GitHubUnavailable(f"log of job {job_id} is unavailable: {self._overlap._redact(str(exc))}") from exc
+
+
+def cached_job_log(client, cache_dir: Path, job: dict) -> str:
+    """A finished job's log, kept redacted beside the run's artifacts (finished logs do not change)."""
+    path = cache_dir / f"job-{int(job['id'])}.log"
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    text = redact(client.job_log(int(job["id"])))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return text
+
+
+def _job_name(step: dict) -> str:
+    return step.get("job") or next((job for job, lanes in JOB_LANES.items() if step.get("lane") in lanes), "")
+
+
+def _explained_by_tests(step: dict, report: dict) -> bool:
+    """A test step needs no log excerpt when its own job's artifact already lists the failed tests."""
+    prefixes = tuple(prefix for job, prefix in JOB_ARTIFACTS if job == _job_name(step))
+    return bool(prefixes) and bool(re.search(r"\btests?\b", step["name"], re.IGNORECASE)) and any(
+        str(test["source"]).startswith(prefixes) for test in report["tests"])
+
+
+def _step_diagnostic(log: str, step: dict, known: frozenset[str], *, failed_only: bool = False) -> dict | None:
+    triage = _triage()
+    section = triage.step_section(log, step["name"], known, failed_only=failed_only) \
+        or triage.window_section(log, step.get("startedAt"), step.get("completedAt"))
+    return triage.diagnose(section)
+
+
+def explain_steps(report: dict, client, root: Path, jobs: list[dict], cache_dir: Path) -> None:
+    """Attach what each failed step printed, for failures no test result explains."""
+    by_name = {str(job.get("name")): job for job in jobs if job.get("conclusion") == "failure"}
+    known = frozenset(_load_sibling("meridian_ci_failures_steps", "ci_steps.py").ci_steps(root))
+    profile_cache: dict = {}
+    for step in report["steps"]:
+        job = by_name.get(_job_name(step))
+        if job is None or step.get("followOn") or _explained_by_tests(step, report):
+            continue
+        try:
+            found = _step_diagnostic(cached_job_log(client, cache_dir, job), step, known)
+        except GitHubUnavailable as exc:
+            report["warnings"].append(str(exc))
+            continue
+        if found:
+            step["_raw"] = found
+            if not step.get("diagnostic"):
+                _attach(step, found, root, profile_cache)
+
+
+MAX_COMPARED_TESTS = 25
+
+
+def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
+    """Look for this run's failures in recent failed runs of main and other branches."""
+    triage = _triage()
+    run = report["run"]
+    base = f"repos/{client.repo}/actions"
+    created = triage._time(run.get("createdAt"))
+    window = ""
+    if created:
+        window = f"&created={(created - triage.COMPARE_WINDOW).date()}..{(created + triage.COMPARE_WINDOW).date()}"
+    failed = (client.get(f"{base}/workflows/{WORKFLOW_FILE}/runs?status=failure&per_page=100{window}") or {})
+    recent = (client.get(f"{base}/workflows/{WORKFLOW_FILE}/runs?branch=main&per_page=50") or {}).get("workflow_runs") or []
+    # Superseded main runs are cancelled, so they say nothing about main.
+    finished = next((r for r in recent if r.get("conclusion") in ("success", "failure")), None)
+    main = finished and {"id": finished["id"], "sha": finished.get("head_sha"), "conclusion": finished["conclusion"],
+                         "createdAt": finished.get("created_at"), "url": finished.get("html_url")}
+    # Merges after that run were never judged: their runs are waiting, or were cancelled by the next merge.
+    unjudged = recent.index(finished) if finished else len(recent)
+    known = frozenset(_load_sibling("meridian_ci_failures_steps", "ci_steps.py").ci_steps(root))
+    others = []
+    for other in triage.candidate_runs(failed.get("workflow_runs") or [], run, limit):
+        jobs = (client.get(f"{base}/runs/{other['id']}/jobs?per_page=100") or {}).get("jobs", [])
+        others.append((other, {j["name"]: j for j in jobs if j.get("conclusion") == "failure"}))
+
+    logs: dict[int, str | None] = {}
+
+    def log_of(other: dict, job: dict) -> str:
+        if job["id"] not in logs:
+            try:
+                logs[job["id"]] = cached_job_log(client, root / CACHE_RELATIVE / str(other["id"]), job)
+            except GitHubUnavailable as exc:
+                report["warnings"].append(str(exc))
+                logs[job["id"]] = None
+        return logs[job["id"]] or ""
+
+    def add(label: str, job_names: list[str], examine) -> None:
+        matches, related = [], 0
+        for other, failed_jobs in others:
+            found = {examine(other, failed_jobs[name]) for name in job_names if name in failed_jobs}
+            if "same" in found:
+                matches.append({"runId": other["id"], "branch": other.get("head_branch"),
+                                "createdAt": other.get("created_at"), "url": other.get("html_url")})
+            elif "different" in found:
+                related += 1
+        result = triage.verdict(matches, main, run.get("headBranch"), related)
+        unread = any(name in failed_jobs and logs.get(failed_jobs[name]["id"], "") is None
+                     for _, failed_jobs in others for name in job_names)
+        if not matches and (unread or not others):
+            result = "not-compared"  # absence is evidence only when every relevant log was read
+        rows.append({"failure": label, "verdict": result, "matches": matches, "sameCheckOtherCause": related})
+
+    def clean(line: str) -> str:
+        return _RUNNER_ROOT.sub("", triage.strip_line(line))
+
+    def stale_files(other: dict, job: dict) -> set[str]:
+        """The docs artifact names the stale files; the log does not. Read only when that step failed."""
+        if not _step_diagnostic(log_of(other, job), {"name": STALE_STEP}, known, failed_only=True):
+            return set()
+        try:
+            evidence = fetch_evidence(client, root, _run_record(other), [job], include_integrations=False,
+                                      cache_dir=root / CACHE_RELATIVE / str(other["id"]))
+        except CiFailuresError as exc:
+            report["warnings"].append(str(exc))
+            return set()
+        return set(evidence["staleFiles"])
+
+    rows: list[dict] = []
+    if len(report["tests"]) > MAX_COMPARED_TESTS:
+        report["warnings"].append(f"Compared the first {MAX_COMPARED_TESTS} of {len(report['tests'])} failed tests.")
+    for test in report["tests"][:MAX_COMPARED_TESTS]:
+        names = [job for job, prefix in JOB_ARTIFACTS if str(test["source"]).startswith(prefix)] \
+            or (["verify-browser"] if test["kind"] == "browser" else ["verify-dotnet", "integration-gate"])
+        add(test["testName"], names, lambda other, job, test=test: triage.compare_test(log_of(other, job), test, clean))
+    for step in report["steps"]:
+        own = step.get("_raw")
+        if not own:
+            continue
+        if step["name"] == STALE_STEP and step.get("_stale"):
+            def same_files(other: dict, job: dict, mine=set(step["_stale"])) -> str | None:
+                theirs = stale_files(other, job)
+                return ("same" if mine & theirs else "different") if theirs else None
+            add(step["name"], [_job_name(step)], same_files)
+        elif own["kind"] == "compile":
+            # One build break reaches several jobs, so look for it in all of them.
+            add(step["name"], list(JOB_LANES), lambda other, job, own=own: triage.compare_step(own, {
+                "kind": "compile", "errors": triage.compile_errors(
+                    [triage.strip_line(x) for x in log_of(other, job).splitlines() if ": error " in x])}))
+        elif own["kind"] == "finding" and step["name"] != STALE_STEP and any(map(triage.is_specific, own["lines"])):
+            add(step["name"], [_job_name(step)], lambda other, job, own=own, step=step: triage.compare_step(
+                own, _step_diagnostic(log_of(other, job), {"name": step["name"]}, known, failed_only=True)))
+        else:
+            rows.append({"failure": step["name"], "verdict": "not-comparable", "matches": [], "sameCheckOtherCause": 0})
+    contained = None
+    if main and main["sha"] and run.get("headSha"):
+        code = subprocess.run(["git", "merge-base", "--is-ancestor", main["sha"], str(run["headSha"])], cwd=root,
+                              capture_output=True, check=False).returncode
+        contained = {0: True, 1: False}.get(code)
+    return {"rows": rows, "main": main, "mainRunsUnjudged": unjudged, "runContainsMain": contained,
+            "runsCompared": [{"runId": other["id"], "branch": other.get("head_branch")} for other, _ in others]}
+
+
+def render_comparison(comparison: dict, run: dict | None) -> list[str]:
+    main = comparison["main"]
+    lines = [f"Same failure elsewhere ({len(comparison['runsCompared'])} failed run(s) from the same days compared, "
+             "at most one per branch, three for main):"]
+    if main:
+        lines.append(f"  main now: {main['conclusion']} @ {str(main['sha'])[:12]} (latest finished run, {main['createdAt']})")
+    unjudged = comparison.get("mainRunsUnjudged", 0)
+    own = "Treat it as this branch's failure."
+    if unjudged:
+        lines.append(f"  {unjudged} newer main run(s) have no result yet, so main may already be broken by those merges.")
+        own = ("If this branch does not touch the failing code, reproduce it on origin/main first: "
+               "a merge there may be the cause.")
+    advice = {
+        "seen-on-main": "main failed the same way. Fix it once: look for an open fix (--find-prs) before writing one here.",
+        "main-recovered": "main failed the same way and is green again. "
+                          + ("The branch already contains that commit, so rerun before changing code."
+                             if comparison.get("runContainsMain") else "Merge current origin/main, then rerun."),
+        "seen-on-other-branches": "Other branches failed the same way, so this change is probably not the only cause "
+                                  "(shared base, date-dependent test or flake).",
+        "same-check-other-cause": "The same check failed elsewhere for a different reason. Treat this one as this branch's failure.",
+        "only-here": f"Not seen in the runs compared. {own}",
+        "not-compared": "No failed run to compare with, or a log could not be read (see warnings). This says nothing either way.",
+        "not-comparable": "Its output does not name what failed, so it was not compared.",
+    }
+    for row in comparison["rows"]:
+        lines.append(f"  [{row['verdict']}] {row['failure']}")
+        if row["matches"]:
+            shown = ", ".join(f"{m['branch']} (run {m['runId']})" for m in row["matches"][:4])
+            extra = f", and {len(row['matches']) - 4} more" if len(row["matches"]) > 4 else ""
+            lines.append(f"    also failed on: {shown}{extra}")
+        lines.append(f"    {advice[row['verdict']]}")
+    lines.append("  A match shows where a failure was seen, not what caused it.")
+    return lines
 
 
 def _git(root: Path, *arguments: str) -> str:
@@ -744,7 +1038,7 @@ def resolve_run(client: GitHub, root: Path, args: argparse.Namespace) -> dict:
 def _run_record(run: dict) -> dict:
     return {"id": run["id"], "attempt": run.get("run_attempt"), "event": run.get("event"),
             "headBranch": run.get("head_branch"), "headSha": run.get("head_sha"), "status": run.get("status"),
-            "conclusion": run.get("conclusion"), "url": run.get("html_url"),
+            "conclusion": run.get("conclusion"), "url": run.get("html_url"), "createdAt": run.get("created_at"),
             "pullRequests": sorted(int(pr["number"]) for pr in run.get("pull_requests") or [] if "number" in pr)}
 
 
@@ -993,6 +1287,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help="Also download the integration artifact (~65 MB) when integration-gate passed")
     parser.add_argument("--find-prs", action="store_true",
                         help="Search open pull requests that mention the failing tests or steps (read-only)")
+    parser.add_argument("--compare", action="store_true",
+                        help="Look for the same failures on main and other branches (read-only)")
+    parser.add_argument("--compare-runs", type=int, default=12, metavar="N",
+                        help="Failed runs --compare reads, 1-40 (default: 12)")
     parser.add_argument("--run-local", action="store_true",
                         help="Rerun the focused commands here and classify each CI failure")
     parser.add_argument("--fresh", action="store_true", help="Use fresh isolated build outputs for .NET reruns")
@@ -1001,7 +1299,12 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def cmd_ci_failures(args: argparse.Namespace, repo_root: Path) -> int:
+    compare = getattr(args, "compare", False)
     try:
+        if compare and (args.from_dir or args.artifact_zip):
+            raise CiFailuresError("--compare needs a GitHub run; it cannot be used with --from-dir or --artifact-zip.")
+        if compare and not 1 <= getattr(args, "compare_runs", 12) <= 40:
+            raise CiFailuresError("--compare-runs must be between 1 and 40.")
         jobs: list[dict] = []
         run = None
         if args.from_dir or args.artifact_zip:
@@ -1021,6 +1324,13 @@ def cmd_ci_failures(args: argparse.Namespace, repo_root: Path) -> int:
             evidence = fetch_evidence(client, repo_root, run, jobs, include_integrations=args.include_integrations,
                                       cache_dir=cache_dir)
         report = analyse(evidence, repo_root, run=run, jobs=jobs, fresh=args.fresh)
+        if run is not None and report["steps"]:
+            explain_steps(report, client, repo_root, jobs, cache_dir)
+        if compare and report["status"] == "failed":
+            report["comparison"] = compare_runs(report, client, repo_root, getattr(args, "compare_runs", 12))
+        for step in report["steps"]:
+            step.pop("_raw", None)
+            step.pop("_stale", None)
         if getattr(args, "find_prs", False) and report["status"] == "failed":
             if run is None:
                 overlap = _load_sibling("meridian_ci_failures_pr_overlap", "pr_overlap.py")
