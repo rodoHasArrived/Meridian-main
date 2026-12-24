@@ -152,10 +152,9 @@ public sealed partial class PlaidWorkstationService
             ct).ConfigureAwait(false);
 
         _logger.LogWarning(
-            "Plaid transfer for payment {PendingPaymentId} was resolved as {Outcome} by {Actor}; confirmed by Plaid: {PlaidConfirmed}",
+            "Plaid transfer for payment {PendingPaymentId} was resolved as {Outcome}; confirmed by Plaid: {PlaidConfirmed}. The retained resolution names the operator.",
             pendingPaymentId,
             request.Outcome,
-            actor,
             plaidConfirmed);
         return await GetTransferAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
     }
