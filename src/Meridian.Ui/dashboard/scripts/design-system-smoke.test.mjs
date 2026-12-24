@@ -123,6 +123,13 @@ test("the synthetic operator can sign in read-only and holds no permission", () 
   assert.equal(readOnlySmokeResponse("/api/auth/me/extra", "GET"), null);
 });
 
+test("the investigations list the shell reads on every page load is empty and read-only", () => {
+  const endpoint = "/api/workstation/operator/investigations";
+  assert.deepEqual(readOnlySmokeResponse(endpoint, "GET")?.body, []);
+  assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
+  assert.equal(readOnlySmokeResponse(endpoint + "/inv-1", "GET"), null);
+});
+
 test("command-palette symbol support is limited to its exact read-only query", () => {
   const endpoint = "/api/symbols/search?query=portfolio";
   const response = readOnlySmokeResponse(endpoint, "GET");

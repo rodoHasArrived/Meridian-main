@@ -118,6 +118,18 @@ test("legacy fixture reads require an exact path and known supporting fixtures a
   resolver.assertNoUnexpectedRequests();
 });
 
+test("every capture answers the investigations list the shell reads on page load", async () => {
+  const fixtures = JSON.parse(await readFile(path.join(repoRoot, "scripts/dev/web-screenshot-fixtures.json"), "utf8"));
+  const endpoint = "/api/workstation/operator/investigations";
+  for (const scenarioId of [undefined, "accounting.normal"]) {
+    const resolver = createScreenshotApiResolver(source.module, fixtures.routes, { scenarioId, strict: true });
+    const response = resolver.resolve(endpoint);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, []);
+    assert.throws(() => resolver.resolve(endpoint, "POST"));
+  }
+});
+
 test("the shell's declared first-run endpoint receives the retained screenshot workspace", async () => {
   const endpoints = await readFile(path.join(repoRoot, "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts"), "utf8");
   const statusPath = endpoints.match(/\bfirstRunStatus:\s*"([^"]+)"/)?.[1];
