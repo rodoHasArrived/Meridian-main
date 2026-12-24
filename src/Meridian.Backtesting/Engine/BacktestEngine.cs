@@ -67,11 +67,20 @@ public sealed partial class BacktestEngine(
     /// <param name="strategy">Strategy implementation to drive.</param>
     /// <param name="progress">Optional real-time progress notifications.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<BacktestResult> RunAsync(
+    public Task<BacktestResult> RunAsync(
         BacktestRequest request,
         IBacktestStrategy strategy,
         IProgress<BacktestProgressEvent>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(request, strategy, progress, studyInputs: null, ct);
+
+    /// <summary>Runs one backtest of a study, reading its stored bars through <paramref name="studyInputs"/> when given.</summary>
+    internal async Task<BacktestResult> RunAsync(
+        BacktestRequest request,
+        IBacktestStrategy strategy,
+        IProgress<BacktestProgressEvent>? progress,
+        StudyReplayInputs? studyInputs,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
@@ -170,7 +179,7 @@ public sealed partial class BacktestEngine(
         // 1. Discover universe
         stageTimer.Transition(BacktestStage.ValidatingCoverage);
         var universe = await UniverseDiscovery.DiscoverAsync(
-            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct)
+            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct, studyInputs)
             .ConfigureAwait(false);
         var replayIdentityAsOf = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
@@ -228,7 +237,7 @@ public sealed partial class BacktestEngine(
             if (successorSymbols.Length > 0)
             {
                 var successors = await UniverseDiscovery.DiscoverAsync(
-                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct).ConfigureAwait(false);
+                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct, studyInputs).ConfigureAwait(false);
                 var missing = successorSymbols.Where(symbol => !successors.Contains(symbol)).ToArray();
                 if (missing.Length > 0)
                     throw new InvalidOperationException($"Corporate-action successors require historical replay data: {string.Join(", ", missing)}.");
@@ -303,7 +312,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
         {
-            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
+            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, studyInputs: studyInputs).ConfigureAwait(false);
             await rawCapture.CaptureAsync(streams, symbolOrder, ct).ConfigureAwait(false);
             streams = [rawCapture.ReadAsync(ct)];
         }
@@ -375,9 +384,9 @@ public sealed partial class BacktestEngine(
         var streamRequest = warmupStart is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs).ConfigureAwait(false);
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
-            request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, ct).ConfigureAwait(false));
+            request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, studyInputs, ct).ConfigureAwait(false));
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -649,17 +658,14 @@ public sealed partial class BacktestEngine(
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
         BacktestInputEvidence? inputEvidence = null,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
-        List<CorporateActionPlanEvidence>? evidence = null)
+        List<CorporateActionPlanEvidence>? evidence = null,
+        StudyReplayInputs? studyInputs = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            ReadStoredEventsAsync(new JsonlReplayer(root, symbols, request.From, request.To)
-            {
-                OrderByReceipt = true,
-                VerifiedPartitions = verifiedPartitions
-            }, inputEvidence, token);
+            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -693,14 +699,6 @@ public sealed partial class BacktestEngine(
             streams.Add(source);
         }
         return Task.FromResult<IReadOnlyList<IAsyncEnumerable<MarketEvent>>>(streams);
-    }
-
-    private static async IAsyncEnumerable<MarketEvent> ReadStoredEventsAsync(
-        JsonlReplayer replayer, BacktestInputEvidence? inputEvidence, [EnumeratorCancellation] CancellationToken ct)
-    {
-        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
-            yield return evt;
-        inputEvidence?.RecordExcluded(replayer.NonDailyBarsExcluded);
     }
 
     /// <summary>

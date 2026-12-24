@@ -117,7 +117,11 @@ the unchanged tree before blaming your change, and report them as pre-existing.
    summaries under `artifacts/ci-summary/` include a reproduction command. For test failures,
    `python build/python/cli/buildctl.py ci-failures --pr <n>` reads the run's TRX and Vitest
    artifacts and prints each failing test with a focused `buildctl test` or `vitest` command
-   (`--run-local` reruns them here; `--find-prs` searches open PRs when `main` is red).
+   (`--run-local` reruns them here; `--find-prs` searches open PRs when `main` is red). For build
+   breaks, ratchets and stale generated files it prints what the step reported. Before changing
+   code, add `--compare`: it says whether `main` or other branches fail the same way, and whether
+   merging current `main` clears it. `buildctl.py push-readiness --merge-preview` runs CI's source
+   checks on the merge with `origin/main` before you push.
 2. Reproduce with the narrowest command: `bash scripts/ci.sh --lane verify-dotnet`,
    `--lane verify-browser`, `--lane verify-docs` or `--lane verify-workflows`.
 3. If local machine limits, restore failures or MSBuild locks get in the way, dispatch the hosted

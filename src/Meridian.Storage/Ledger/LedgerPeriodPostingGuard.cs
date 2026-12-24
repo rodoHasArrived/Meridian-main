@@ -31,7 +31,7 @@ public static class LedgerPeriodPostingGuard
         ArgumentNullException.ThrowIfNull(entry.Entry);
         ArgumentNullException.ThrowIfNull(period);
 
-        var postingDate = DateOnly.FromDateTime(entry.Entry.Timestamp.UtcDateTime);
+        var postingDate = LedgerPostingAccountingDate.For(entry);
         if (postingDate < period.StartDate || postingDate > period.EndDate)
         {
             throw new LedgerValidationException(

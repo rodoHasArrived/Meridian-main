@@ -409,6 +409,30 @@ history can reopen or a new capture can be created. Native forecast requests sel
 Captured exceptions enter existing reconciliation casework. Later source-clearing evidence does not
 automatically resolve, sign off or reopen a governed case; use the existing casework commands.
 
+## Record and use an exercise notice
+
+Use this when an issuer calls a bond, or a holder puts it, and you hold the notice. An approved notice
+lets a cash-flow scenario treat the exercise as noticed instead of hypothetical. Recording and approving
+post nothing and redeem nothing.
+
+You need **Modify Security Master** to record or decide. Two operators are required.
+
+1. Open **Portfolio → Asset detail**, select the security, then **Cash-flow scenarios**.
+2. Select **Preview scenario**. This loads the call and put dates from the retained terms.
+3. Under **Exercise notices**, select **Record a notice**. Enter the dates, the price per 100 and, if
+   stated, the amount. Choose the source document to fill in its SHA-256. The file is not uploaded, so keep it.
+4. A different operator opens the item from the operator inbox, checks their copy of the document, and
+   selects **Approve notice** or **Reject notice**. A rejection needs a reason. A decision is final.
+5. Preview again. When **Retained terms** says **Matches**, select **Use in scenario**, then **Preview scenario**.
+   The exercise result names the approved notice.
+
+| What you see | What to do |
+| --- | --- |
+| **Differs** under Retained terms | Compare the document with the retained terms. Correct whichever is wrong; a wrong notice is rejected and recorded again. |
+| The knowledge cutoff moved | The scenario's cutoff was before the approval, so it moved to the approval time. To see what was known earlier, set it back and clear the exercise. |
+| `NoticeEvidenceUnverified` | Read the reason shown. Your selection is kept, so you can correct it and preview again. |
+| **Exercise notices unavailable** | A retained record could not be read. Repair or restore `exercise-notices` under the data root before relying on the list. |
+
 ## Explain risk and performance
 
 Risk uses actual face/factors with security, issuer, currency and maturity coverage. Parallel rates,

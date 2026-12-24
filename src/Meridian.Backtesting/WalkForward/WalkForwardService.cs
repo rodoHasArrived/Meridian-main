@@ -33,17 +33,13 @@ public sealed class WalkForwardService : IWalkForwardService
     private readonly ILogger<WalkForwardService> _logger;
     private readonly IBatchBacktestService _batchService;
     private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
-    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> _runExecutor;
+    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? _runExecutor;
 
     public WalkForwardService(
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory)
-        : this(
-            logger,
-            batchService,
-            engineFactory,
-            static (engine, runRequest, strategy, ct) => engine.RunAsync(runRequest, strategy, null, ct))
+        : this(logger, batchService, engineFactory, runExecutor: null)
     {
     }
 
@@ -51,12 +47,12 @@ public sealed class WalkForwardService : IWalkForwardService
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory,
-        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> runExecutor)
+        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? runExecutor)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _batchService = batchService ?? throw new ArgumentNullException(nameof(batchService));
         _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
-        _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
+        _runExecutor = runExecutor;
     }
 
     /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
@@ -165,6 +161,9 @@ public sealed class WalkForwardService : IWalkForwardService
             "Walk-forward sweep: {Windows} windows ({TrainingDays}d train / {TestDays}d test, anchored={Anchored}), {GridSize} parameter sets, objective {Objective}",
             windows.Count, request.TrainingDays, request.TestDays, request.AnchoredTraining, request.ParameterGrid.Count, request.Objective);
 
+        // Every window reads part of one range, so the stored bars are read once for the study.
+        var studyInputs = new StudyReplayInputs(
+            WarmupStart(windows[0].TrainFrom, request.EffectiveWarmupDays) ?? windows[0].TrainFrom, request.BaseRequest.To);
         foreach (var window in windows)
         {
             ct.ThrowIfCancellationRequested();
@@ -174,6 +173,7 @@ public sealed class WalkForwardService : IWalkForwardService
                     windows.Count,
                     objective,
                     parameterGridIndex,
+                    studyInputs,
                     progress,
                     ct)
                 .ConfigureAwait(false);
@@ -194,6 +194,7 @@ public sealed class WalkForwardService : IWalkForwardService
         int windowCount,
         Func<BacktestMetrics, double> objective,
         ParameterGridIndex parameterGridIndex,
+        StudyReplayInputs studyInputs,
         IProgress<WalkForwardProgress>? progress,
         CancellationToken ct)
     {
@@ -224,7 +225,8 @@ public sealed class WalkForwardService : IWalkForwardService
             ParameterGrid = request.ParameterGrid,
             MaxConcurrency = request.MaxConcurrency,
             StrategyDescriptor = request.StrategyDescriptor,
-            StrategyFactory = request.StrategyFactory
+            StrategyFactory = request.StrategyFactory,
+            StudyInputs = studyInputs
         };
         var batch = await BacktestDependencyRunner.RunAsync(
                 () => _batchService.RunBatchAsync(batchRequest, batchProgress!, ct),
@@ -294,7 +296,9 @@ public sealed class WalkForwardService : IWalkForwardService
                     {
                         var engine = _engineFactory(testRequest);
                         var strategy = request.StrategyFactory(selected.Parameters);
-                        return _runExecutor(engine, testRequest, strategy, ct);
+                        return _runExecutor is null
+                            ? engine.RunAsync(testRequest, strategy, progress: null, studyInputs, ct)
+                            : _runExecutor(engine, testRequest, strategy, ct);
                     },
                     ct,
                     ex => _logger.LogWarning(

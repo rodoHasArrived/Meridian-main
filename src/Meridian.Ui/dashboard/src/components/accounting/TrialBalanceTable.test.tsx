@@ -63,6 +63,37 @@ describe("TrialBalanceTable", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByRole("dialog", { name: "Amount passport" })).toHaveTextContent("trial-balance:cash");
   });
+  it("opens the scoped Number Passport by default when the server issues one for the row", () => {
+    const scope = { tenantId: "tenant", companyId: "company", fundProfileId: "fund", ledgerBookId: "book", periodId: "period" };
+    const cash = { ...row("cash", "Cash", "Asset", 100), accountName: "Cash", balanceProofSubjectId: "trial-balance:cash",
+      balanceProofScope: scope, balanceProofCurrency: "USD", journalEntryIds: ["journal-cash"], ledgerEntryIds: ["line-cash"],
+      balanceAmountPassport: {
+        identity: { subjectKind: "ledger-amount", subjectId: "trial-balance:cash", scope: { ...scope, basis: "Primary" },
+          asOf: "2026-12-24T10:00:00.0000000+00:00", revision: "42" },
+        currency: "USD", unit: "currency", origin: "calculated", isZero: false, exactValue: "100"
+      } as const };
+    render(<TrialBalanceTable rows={[cash]} />);
+
+    const control = screen.getByRole("button", { name: "Open Amount passport for Cash net balance: 100.00 USD · Data condition unavailable" });
+    expect(control).toHaveAttribute("aria-haspopup", "dialog");
+    expect(control).toHaveTextContent("100.00 USD");
+    // The scoped trigger, not the population proof drawer, owns the control.
+    expect(control.getAttribute("title")).toMatch(/^Amount passport · /);
+  });
+  it("says the passport is unavailable rather than opening one whose amount differs from the row", () => {
+    const cash = { ...row("cash", "Cash", "Asset", 100), accountName: "Cash", balanceProofSubjectId: "trial-balance:cash",
+      balanceProofScope: { tenantId: "tenant", companyId: "company", fundProfileId: "fund", ledgerBookId: "book", periodId: "period" },
+      balanceProofCurrency: "USD", journalEntryIds: ["journal-cash"], ledgerEntryIds: ["line-cash"],
+      balanceAmountPassport: {
+        identity: { subjectKind: "ledger-amount", subjectId: "trial-balance:cash", scope: { tenantId: "tenant", companyId: "company", basis: "Primary" },
+          asOf: "2026-12-24T10:00:00Z", revision: "42" },
+        currency: "USD", unit: "currency", origin: "calculated", isZero: false, exactValue: "99"
+      } as const };
+    render(<TrialBalanceTable rows={[cash]} />);
+
+    expect(screen.getAllByText("Amount passport unavailable").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Open Amount passport for Cash/ })).not.toBeInTheDocument();
+  });
   it("renders grouped sections, debit and credit totals, and selected row", () => {
     render(
       <TrialBalanceTable
