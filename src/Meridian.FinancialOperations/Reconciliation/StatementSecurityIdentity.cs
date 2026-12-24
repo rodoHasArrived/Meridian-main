@@ -14,12 +14,16 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// given one shared label per security before the matcher runs. An identifier that is ambiguous or
 /// could not be read keeps its text and matches only the same text, never a security it named on
 /// another date. An unknown identifier is compared as text too, including with the same text that
-/// was resolved on another date.
+/// was resolved on another date. An identifier recorded only from a later day, as every load records it,
+/// names the one security ever recorded with it, and the run retains that this was assumed.
 /// </summary>
 internal static class StatementSecurityIdentity
 {
     // Advances the comparison policy only for runs that used the Security Master.
     private const string PolicySuffix = "+security-identity-v1";
+
+    /// <summary>Most Security Master reads one run may make; identifiers after that are compared as text.</summary>
+    internal const int MaxLookups = 5_000;
 
     /// <summary>
     /// Resolves every identifier in the statement and the book. Returns null, meaning "compare as
@@ -38,6 +42,7 @@ internal static class StatementSecurityIdentity
             .Where(key => key.Identifier.Length > 0).Distinct()
             .OrderBy(key => key.Identifier, StringComparer.Ordinal).ThenBy(key => key.AsOf).ToArray();
         var resolved = new List<StatementSecurityResolution>(wanted.Length);
+        var lookups = new Lookups(securities);
         var available = true;
         foreach (var (identifier, asOf) in wanted)
         {
@@ -46,7 +51,12 @@ internal static class StatementSecurityIdentity
             {
                 try
                 {
-                    resolved.Add(await ResolveOneAsync(securities, identifier, asOf, ct).ConfigureAwait(false));
+                    resolved.Add(await ResolveOneAsync(lookups, identifier, asOf, ct).ConfigureAwait(false));
+                    continue;
+                }
+                catch (LookupLimitException)
+                {
+                    resolved.Add(new(identifier, asOf, Statuses.NotChecked, null, null, []));
                     continue;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -60,6 +70,12 @@ internal static class StatementSecurityIdentity
             }
 
             resolved.Add(new(identifier, asOf, Statuses.Unavailable, null, null, []));
+        }
+
+        if (resolved.Count(static item => item.Status == Statuses.NotChecked) is var skipped and > 0)
+        {
+            logger?.LogWarning("Statement matching needs more than {MaxLookups} Security Master lookups; {UncheckedCount} identifiers are compared as text",
+                MaxLookups, skipped);
         }
 
         return resolved;
@@ -141,24 +157,27 @@ internal static class StatementSecurityIdentity
         {
             if (item.StatementRow is { } compared && original.TryGetValue(compared.SourceRowNumber, out var imported))
                 item = item with { StatementRow = imported };
-            if (item.EngineResult.MatchTier != StatementMatchTier.Unmatched || item.EngineResult.Kind == StatementMatchKind.Cash)
+            var engine = item.EngineResult;
+            if (engine.Kind == StatementMatchKind.Cash || engine.MatchTier != StatementMatchTier.Unmatched)
                 return item;
 
             var key = item.StatementRow is { } row ? Key(row.Symbol, row.TradeDate)
-                : item.EngineResult.InternalEvidenceReference is { } reference && book.TryGetValue(reference, out var known) ? known
+                : engine.InternalEvidenceReference is { } reference && book.TryGetValue(reference, out var known) ? known
                 : default;
             if (key.Identifier is not { Length: > 0 } || !byKey.TryGetValue(key, out var resolution) || Reason(resolution) is not { } reason)
                 return item;
 
-            var explanation = string.IsNullOrWhiteSpace(item.EngineResult.Explanation) ? reason : $"{item.EngineResult.Explanation} {reason}";
+            var explanation = string.IsNullOrWhiteSpace(engine.Explanation) ? reason : $"{engine.Explanation} {reason}";
+            // Only a missing or contested mapping can be corrected by adding one. A Security Master that was not
+            // read, or an identifier recorded for other dates, is explained and nothing more.
+            var mapping = resolution.Status is Statuses.Ambiguous or Statuses.NotFound;
             return item with
             {
-                // An unreadable Security Master says nothing about the mapping, so it is only explained.
-                Record = resolution.Status == Statuses.Unavailable ? item.Record : item.Record with
+                Record = !mapping ? item.Record : item.Record with
                 {
                     Classification = item.Record.Classification ?? ReconciliationBreakClassifications.SecurityMapping
                 },
-                EngineResult = item.EngineResult with { Explanation = explanation },
+                EngineResult = engine with { Explanation = explanation },
                 MatchEvidence = item.MatchEvidence with { Explanation = explanation }
             };
         }
@@ -185,60 +204,129 @@ internal static class StatementSecurityIdentity
         };
     }
 
-    private static async Task<StatementSecurityResolution> ResolveOneAsync(ISecurityResolver securities,
+    private static async Task<StatementSecurityResolution> ResolveOneAsync(Lookups lookups,
         string identifier, DateOnly asOf, CancellationToken ct)
     {
-        foreach (var kind in Kinds(identifier))
+        // A row states a date, not a time. Noon UTC falls after a change that took effect that
+        // day; the previous day covers a row that still names the identifier that just ended.
+        var noon = new DateTimeOffset(asOf.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+        var kinds = Kinds(identifier);
+        foreach (var kind in kinds)
         {
-            // A row states a date, not a time. Noon UTC falls after a change that took effect that
-            // day; the previous day covers a row that still names the identifier that just ended.
-            var noon = new DateTimeOffset(asOf.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
-            var found = await ClaimAsync(securities, kind, identifier, noon, ct).ConfigureAwait(false);
+            var found = await lookups.OnAsync(kind, identifier, noon, ct).ConfigureAwait(false);
             if (found.Status == SecurityResolutionStatus.NotFound && asOf > DateOnly.MinValue)
-                found = await ClaimAsync(securities, kind, identifier, noon.AddDays(-1), ct).ConfigureAwait(false);
+                found = await lookups.OnAsync(kind, identifier, noon.AddDays(-1), ct).ConfigureAwait(false);
             if (found.Status == SecurityResolutionStatus.Resolved && found.SecurityId is { } id)
                 return new(identifier, asOf, Statuses.Resolved, kind.ToString(), id, []);
             if (found.Status == SecurityResolutionStatus.Ambiguous)
                 return new(identifier, asOf, Statuses.Ambiguous, kind.ToString(), null, found.CandidateSecurityIds.Order().ToArray());
         }
 
+        // Nothing is recorded for the date. Every load dates an identifier from itself, so look at the other dates.
+        foreach (var kind in kinds)
+        {
+            if (await lookups.WindowsAsync(kind, identifier, ct).ConfigureAwait(false) is not { Count: > 0 } windows)
+                continue;
+            DateOnly? recordedFrom = windows.Min(static window => window.ValidFrom) is { } first ? DateOnly.FromDateTime(first.UtcDateTime) : null;
+            // A ticker passes from one security to another, so it needs a record that leaves no room for an
+            // earlier holder. The other kinds stay with one security for good.
+            var claims = SecurityIdentityClaims.AtAnyTime(windows);
+            var assumed = kind == SecurityIdentifierKind.Ticker
+                ? SecurityIdentityClaims.RecordedOnlyAfter(windows, noon)?.Claim
+                : claims is [var only] ? only : null;
+            return new(identifier, asOf, assumed is null ? Statuses.NotRecordedOnDate : Statuses.AssumedFromCurrentRecord, kind.ToString(),
+                assumed is null ? null : SecurityIdentityClaims.CurrentId(windows, assumed), assumed is null ? [.. claims.Select(static claim => claim.SecurityId)] : [])
+            { RecordedFrom = recordedFrom };
+        }
+
         return new(identifier, asOf, Statuses.NotFound, null, null, []);
     }
 
     /// <summary>
-    /// Counts retired claimants too, because an old row may belong to one. A single claimant is then
-    /// followed to the security it was merged into.
+    /// The Security Master reads of one run. A resolver that lists an identifier's recorded windows is asked
+    /// once per identifier, however many dates name it; one that answers single dates is asked per date.
     /// </summary>
-    private static async Task<SecurityCanonicalResolution> ClaimAsync(ISecurityResolver securities,
-        SecurityIdentifierKind kind, string identifier, DateTimeOffset asOf, CancellationToken ct)
+    private sealed class Lookups(ISecurityResolver securities)
     {
-        var claim = await securities.ResolveCanonicalAsync(new ResolveSecurityRequest(kind, identifier, null, asOf), ct).ConfigureAwait(false);
-        if (claim.Status != SecurityResolutionStatus.Resolved)
-            return claim;
-        var active = await securities.ResolveCanonicalAsync(new ResolveSecurityRequest(kind, identifier, null, asOf, ActiveOnly: true), ct).ConfigureAwait(false);
-        return active.Status == SecurityResolutionStatus.Resolved ? active : claim;
+        private readonly Dictionary<(SecurityIdentifierKind Kind, string Identifier), IReadOnlyList<SecurityIdentityClaimWindow>?> _windows = [];
+        private readonly Dictionary<(SecurityIdentifierKind Kind, string Identifier, DateTimeOffset AsOf), SecurityCanonicalResolution> _dated = [];
+        private bool _listsWindows = true;
+        private int _reads;
+
+        public async Task<IReadOnlyList<SecurityIdentityClaimWindow>?> WindowsAsync(SecurityIdentifierKind kind, string identifier, CancellationToken ct)
+        {
+            if (!_listsWindows)
+                return null;
+            if (_windows.TryGetValue((kind, identifier), out var known))
+                return known;
+            CountRead();
+            var windows = await securities.FindClaimWindowsAsync(kind, identifier, ct).ConfigureAwait(false);
+            _listsWindows = windows is not null;
+            return _windows[(kind, identifier)] = windows;
+        }
+
+        /// <summary>
+        /// Counts retired claimants too, because an old row may belong to one. A single claimant is then
+        /// followed to the security it was merged into.
+        /// </summary>
+        public async Task<SecurityCanonicalResolution> OnAsync(SecurityIdentifierKind kind, string identifier, DateTimeOffset asOf, CancellationToken ct)
+        {
+            if (await WindowsAsync(kind, identifier, ct).ConfigureAwait(false) is { } windows)
+            {
+                var claims = SecurityIdentityClaims.InWindow(windows, asOf, asOf);
+                return claims is [var only]
+                    ? SecurityCanonicalResolution.Resolve(SecurityIdentityClaims.CurrentId(windows, only))
+                    : SecurityCanonicalResolution.FromClaims(claims, activeOnly: false);
+            }
+
+            if (_dated.TryGetValue((kind, identifier, asOf), out var known))
+                return known;
+            CountRead();
+            var claim = await securities.ResolveCanonicalAsync(new ResolveSecurityRequest(kind, identifier, null, asOf), ct).ConfigureAwait(false);
+            if (claim.Status == SecurityResolutionStatus.Resolved)
+            {
+                CountRead();
+                var active = await securities.ResolveCanonicalAsync(new ResolveSecurityRequest(kind, identifier, null, asOf, ActiveOnly: true), ct).ConfigureAwait(false);
+                if (active.Status == SecurityResolutionStatus.Resolved)
+                    claim = active;
+            }
+
+            return _dated[(kind, identifier, asOf)] = claim;
+        }
+
+        private void CountRead()
+        {
+            if (_reads >= MaxLookups)
+                throw new LookupLimitException();
+            _reads++;
+        }
     }
 
-    private static IEnumerable<SecurityIdentifierKind> Kinds(string identifier)
-    {
-        if (SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.Cusip, identifier, out _))
-            yield return SecurityIdentifierKind.Cusip;
-        if (SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.Isin, identifier, out _))
-            yield return SecurityIdentifierKind.Isin;
-        yield return SecurityIdentifierKind.Ticker;
-    }
+    private sealed class LookupLimitException : Exception;
+
+    private static IReadOnlyList<SecurityIdentifierKind> Kinds(string identifier) =>
+    [
+        .. new[] { SecurityIdentifierKind.Cusip, SecurityIdentifierKind.Isin }.Where(kind => SecurityIdentifierNormalizer.TryValidateFormat(kind, identifier, out _)),
+        SecurityIdentifierKind.Ticker
+    ];
 
     private static string? Reason(StatementSecurityResolution item)
     {
-        var date = item.AsOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var date = Day(item.AsOf);
         return item.Status switch
         {
             Statuses.Ambiguous => string.Create(CultureInfo.InvariantCulture,
                 $"Security mapping: {item.IdentifierKind} '{item.Identifier}' names {item.CandidateSecurityIds.Count} securities on {date}, so it was compared as text."),
             Statuses.NotFound => $"Security mapping: '{item.Identifier}' is not in the Security Master on {date}, so it was compared as text.",
+            Statuses.NotRecordedOnDate => string.Create(CultureInfo.InvariantCulture,
+                $"{item.IdentifierKind} '{item.Identifier}' is recorded in the Security Master, but for no security on {date} ({(item.RecordedFrom is { } from ? $"it is recorded from {Day(from)}" : "its dates are open")}, for {item.CandidateSecurityIds.Count} {(item.CandidateSecurityIds.Count == 1 ? "security" : "securities")}), so it was compared as text."),
+            Statuses.NotChecked => string.Create(CultureInfo.InvariantCulture,
+                $"The run reached its limit of {MaxLookups} Security Master lookups, so '{item.Identifier}' was compared as text."),
             Statuses.Unavailable => $"The Security Master could not be read, so '{item.Identifier}' was compared as text.",
             _ => null
         };
+
+        static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     private static Dictionary<(string Identifier, DateOnly AsOf), StatementSecurityResolution> Index(
@@ -247,7 +335,7 @@ internal static class StatementSecurityIdentity
 
     /// <summary>The Security Master named several securities or could not answer, so none may be assumed.</summary>
     private static bool IsUnsettled(StatementSecurityResolution item)
-        => item.SecurityId is null && item.Status is (Statuses.Ambiguous or Statuses.Unavailable);
+        => item.SecurityId is null && item.Status is (Statuses.Ambiguous or Statuses.Unavailable or Statuses.NotChecked);
 
     private static bool IsCash(CanonicalStatementRow row)
         => row.ActivityType.Trim().ToLowerInvariant() is "cash" or "cashbalance";

@@ -1,0 +1,139 @@
+using FluentAssertions;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.Domain.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
+
+namespace Meridian.Tests.Reconciliation;
+
+/// <summary>
+/// Statements for dates the Security Master has no record of. Every bulk import and provider feed dates an
+/// identifier from its load, so this is the normal case for a statement older than the load.
+/// </summary>
+public sealed partial class StatementSecurityIdentityTests
+{
+    private static readonly DateOnly Loaded = MonthEnd.AddDays(1);
+
+    [Fact]
+    public async Task IdentifiersLoadedAfterTheStatement_NameTheOnlySecurityRecordedWithThem()
+    {
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), LoadedLater());
+
+        result.Breaks.Should().BeEmpty();
+        (await ArtifactAsync(result)).SecurityResolutions.Should().HaveCount(2).And.OnlyContain(item =>
+            item.Status == "AssumedFromCurrentRecord" && item.SecurityId == Apple && item.RecordedFrom == Loaded);
+    }
+
+    [Fact]
+    public async Task AssumedIdentity_ReplaysAsRetained_AfterTheSecurityMasterChanged()
+    {
+        var request = Request(await WriteAsync("assumed.csv", Position("037833100")));
+        var interrupted = async () => await Workflow(Book("AAPL"), LoadedLater(), new FailOnce()).CreateAsync(request);
+        await interrupted.Should().ThrowAsync<InvalidOperationException>();
+        var contested = LoadedLater();
+        contested.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", MetaPlatforms, Loaded, null));
+
+        var recovered = await Workflow(Book("AAPL"), contested).CreateAsync(request);
+
+        recovered.Breaks.Should().BeEmpty("the retained comparison used the only record there was then");
+        (await Workflow(Book("AAPL"), contested).PreviewMatchingAsync(recovered))!.AgreesWithRetainedRun.Should().BeFalse();
+        (await Workflow(Book("AAPL"), LoadedLater()).PreviewMatchingAsync(recovered))!.AgreesWithRetainedRun.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("several")]
+    [InlineData("renamed")]
+    [InlineData("ended")]
+    public async Task LaterTickerRecord_IsNotUsed_WhenItMayNotReachBackThatFar(string record)
+    {
+        var master = LoadedLater();
+        master.Claims.RemoveAll(claim => claim.Kind == SecurityIdentifierKind.Ticker);
+        master.Claims.Add((SecurityIdentifierKind.Ticker, "AAPL", Apple, record == "ended" ? new DateOnly(2020, 1, 1) : Loaded, record == "ended" ? new DateOnly(2021, 1, 1) : null));
+        if (record == "several")
+            master.Claims.Add((SecurityIdentifierKind.Ticker, "AAPL", MetaPlatforms, Loaded.AddDays(30), null));
+        if (record == "renamed")
+            master.FollowAnotherValue.Add((SecurityIdentifierKind.Ticker, "AAPL"));
+
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), master);
+
+        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.Classification == null,
+            "the identifier is recorded, so there is no missing mapping to add");
+        result.Cases.Select(item => item.Rationale).Should().ContainSingle(text =>
+            text.Contains("'AAPL' is recorded in the Security Master, but for no security on 2026-05-29"));
+        (await ArtifactAsync(result)).SecurityResolutions!.Single(item => item.Identifier == "AAPL")
+            .Should().Match<StatementSecurityResolution>(item => item.Status == "NotRecordedOnDate" && item.SecurityId == null);
+    }
+
+    [Fact]
+    public async Task ContestedCusip_LoadedLater_IsNotGuessed()
+    {
+        var master = LoadedLater();
+        master.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", MetaPlatforms, Loaded, null));
+
+        (await RunAsync(Position("037833100"), Book("AAPL"), master)).Breaks.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DuplicateMergedIntoItsSurvivor_IsOneSecurity(bool listsWindows)
+    {
+        var master = Master();
+        master.ListsWindows = listsWindows;
+        var duplicate = Guid.Parse("a0000000-0000-0000-0000-000000000009");
+        master.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", duplicate, null, null));
+        master.Merged[duplicate] = Apple;
+
+        (await RunAsync(Position("037833100"), Book("AAPL"), master)).Breaks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IdentifierOnlyTheRetiredDuplicateCarried_NamesTheSurvivor()
+    {
+        var master = Master();
+        var duplicate = Guid.Parse("a0000000-0000-0000-0000-000000000009");
+        master.Claims.RemoveAll(claim => claim.Kind == SecurityIdentifierKind.Cusip);
+        master.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", duplicate, null, null));
+        master.Merged[duplicate] = Apple;
+
+        (await RunAsync(Position("037833100"), Book("AAPL"), master)).Breaks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OneIdentifierOnManyDates_IsReadOnce()
+    {
+        var master = Master();
+        var book = new InternalReconciliationPopulations([], [], [.. Enumerable.Range(0, 20).Select(day => new InternalLedgerTransaction(
+            $"i-{day}", null, "EXT-1", "AAPL", "USD", new DateOnly(2026, 5, 1).AddDays(day), new DateOnly(2026, 5, 2).AddDays(day), "trade", 5m, -1000m, $"internal:{day}"))]);
+
+        await RunAsync(Position("037833100"), book, master);
+
+        master.Reads.Should().Be(2, "one read for the CUSIP and one for the ticker, however many dates name them");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MoreLookupsThanTheLimit_CompareTheRestAsText(bool listsWindows)
+    {
+        var master = new StubMaster { ListsWindows = listsWindows };
+        var rows = Enumerable.Range(0, StatementSecurityIdentity.MaxLookups + 5).Select(index => new CanonicalStatementRow(
+            "run", index + 1, "EXT-1", $"T{index:D5}", 1m, 1m, 1m, "position", MonthEnd, "hash")).ToArray();
+
+        var resolved = await StatementSecurityIdentity.ResolveAsync(master, rows, new InternalReconciliationPopulations([], [], []), null, CancellationToken.None);
+
+        master.Reads.Should().BeLessThanOrEqualTo(StatementSecurityIdentity.MaxLookups);
+        resolved.Should().HaveCount(rows.Length);
+        resolved![0].Status.Should().Be("NotFound");
+        resolved[^1].Status.Should().Be("NotChecked");
+    }
+
+    private static StubMaster LoadedLater() => new()
+    {
+        Claims =
+        {
+            (SecurityIdentifierKind.Ticker, "AAPL", Apple, Loaded, null),
+            (SecurityIdentifierKind.Cusip, "037833100", Apple, Loaded, null)
+        }
+    };
+}

@@ -9,7 +9,7 @@ using Meridian.Storage.Archival;
 namespace Meridian.Tests.Reconciliation;
 
 /// <summary>Statement rows and book records that name one security by different identifiers.</summary>
-public sealed class StatementSecurityIdentityTests : IDisposable
+public sealed partial class StatementSecurityIdentityTests : IDisposable
 {
     private const string Header =
         "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency,feesCommission,externalTransactionId";
@@ -284,20 +284,49 @@ public sealed class StatementSecurityIdentityTests : IDisposable
     private sealed class StubMaster : ISecurityResolver
     {
         public List<(SecurityIdentifierKind Kind, string Value, Guid SecurityId, DateOnly? From, DateOnly? To)> Claims { get; } = [];
+        public Dictionary<Guid, Guid> Merged { get; } = [];
+        public HashSet<(SecurityIdentifierKind Kind, string Value)> FollowAnotherValue { get; } = [];
         public bool Fail { get; set; }
+
+        /// <summary>False answers one date at a time, as a resolver without claim windows does.</summary>
+        public bool ListsWindows { get; set; } = true;
+        public int Reads { get; private set; }
 
         public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<SecurityCanonicalResolution> ResolveCanonicalAsync(ResolveSecurityRequest request, CancellationToken ct = default)
         {
+            Read();
+            var claims = SecurityIdentityClaims.InWindow(Windows(request.IdentifierKind, request.IdentifierValue), request.AsOfUtc!.Value, request.AsOfUtc.Value);
+            return Task.FromResult(SecurityCanonicalResolution.FromClaims(claims, request.ActiveOnly));
+        }
+
+        public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        {
+            if (!ListsWindows)
+                return Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(null);
+            Read();
+            return Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(Windows(kind, value));
+        }
+
+        private void Read()
+        {
+            Reads++;
             if (Fail)
                 throw new TimeoutException("Synthetic outage.");
-            var date = DateOnly.FromDateTime(request.AsOfUtc!.Value.UtcDateTime);
-            return Task.FromResult(SecurityCanonicalResolution.FromClaims(Claims
-                .Where(claim => claim.Kind == request.IdentifierKind && claim.Value == request.IdentifierValue
-                    && (claim.From is null || claim.From <= date) && (claim.To is null || date < claim.To))
-                .Select(claim => new SecurityIdentityClaim(claim.SecurityId, true)).ToArray(), request.ActiveOnly));
         }
+
+        private SecurityIdentityClaimWindow[] Windows(SecurityIdentifierKind kind, string value) =>
+        [
+            .. Claims.Where(claim => claim.Kind == kind && claim.Value == SecurityIdentifierNormalizer.NormalizeValue(kind, value))
+                .Select(claim => new SecurityIdentityClaimWindow(claim.SecurityId, !Merged.ContainsKey(claim.SecurityId), At(claim.From), At(claim.To))
+                {
+                    MergedInto = Merged.TryGetValue(claim.SecurityId, out var survivor) ? new(survivor, true) : null,
+                    FollowsAnotherValue = FollowAnotherValue.Contains((kind, claim.Value))
+                })
+        ];
+
+        private static DateTimeOffset? At(DateOnly? date) => date is { } day ? new(day, TimeOnly.MinValue, TimeSpan.Zero) : null;
     }
 }
