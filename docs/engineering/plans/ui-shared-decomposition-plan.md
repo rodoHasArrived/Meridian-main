@@ -130,6 +130,9 @@ Each phase is one or more PRs, and each must leave `Meridian CI / quality-gate` 
   `EndpointAuthorization` stay in `Ui.Shared`. Services that call `EndpointAuthorization` directly
   get an abstraction for it, or stay behind until they do.
 - Keep namespaces, so this is a move plus `.csproj` change only.
+- The moved operations-continuity types (`ApprovalState`, `OperationsContinuityWorkflowDto` and
+  similar) turned out to have no callers and were removed on 2026-12-23. The contracts in use are
+  in `Meridian.Contracts.Workstation`.
 - Success measure: the inventory's "Movable files that reference the adapter layer" list shrinks to
   the files that genuinely need HTTP types.
 

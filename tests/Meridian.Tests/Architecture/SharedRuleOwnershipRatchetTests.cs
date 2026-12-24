@@ -9,7 +9,7 @@ namespace Meridian.Tests.Architecture;
 /// <para>
 /// The scan is a tripwire, not a proof: it finds the spellings the removed copies used, not every
 /// way the rule could be rewritten. See <c>docs/engineering/dead-code-inventory.md</c>
-/// (2026-12-21 second pass, 2026-12-22 pass) for what each owner replaced.
+/// (2026-12-21 second pass, 2026-12-22 pass, 2026-12-23 pass) for what each owner replaced.
 /// </para>
 /// </summary>
 [Trait("Category", "Architecture")]
@@ -46,6 +46,10 @@ public sealed class SharedRuleOwnershipRatchetTests
         { "FileStream? OpenHistory()", "src/Meridian.Strategies/Storage/JsonlHistoryFile.cs" },
         // The "--key value" command-line reader.
         { "string? GetArgValue(string[] args", "src/Meridian.Platform/Runtime/CliModeResolver.cs" },
+        // Types that once had a same-named second declaration in Ui.Shared or Workstation.Abstractions.
+        { "class BackfillCoordinator : ", "src/Meridian.Application/Backfill/BackfillCoordinator.cs" },
+        { "class ImmutableAuditLogService", "src/Meridian.Audit/Compliance/ComplianceServices.cs" },
+        { "record OperationsContinuityWorkflowDto(", "src/Meridian.Contracts/Workstation/OperationsContinuityDtos.cs" },
     };
 
     [Theory]

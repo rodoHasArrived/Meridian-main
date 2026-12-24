@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using BackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using BackfillRoutingRuntime = Meridian.Application.Backfill.BackfillRoutingRuntime;
 
