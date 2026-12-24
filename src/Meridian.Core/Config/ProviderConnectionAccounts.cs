@@ -71,6 +71,10 @@ public static class ProviderConnectionAccounts
         }
     }
 
+    /// <summary>An institution's own account name when it can be retained as a label; otherwise null.</summary>
+    public static string? LabelOrNull(string? name)
+        => string.IsNullOrWhiteSpace(name) || !IsPlainText(name.Trim()) ? null : name.Trim();
+
     private static bool IsPlainText(string value)
         => value.Length <= MaximumTextLength && !value.Any(char.IsControl);
 

@@ -167,6 +167,8 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace : Observabl
         Findings.Clear();
         Profiles.Clear();
         SelectedConfirmation = null;
+        Settlements.Clear();
+        SelectedSettlement = null;
         SummaryText = "";
         ClearClosePolicy();
         RetireIdentity();
@@ -255,6 +257,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace : Observabl
         ResolveCommand?.NotifyCanExecuteChanged();
         _draftAdjustment?.NotifyCanExecuteChanged();
         NotifyClosePolicyCommands();
+        NotifySettlementCommands();
     }
 }
 

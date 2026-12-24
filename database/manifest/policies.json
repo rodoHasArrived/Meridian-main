@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 335,
-    "warning": 335
+    "total": 340,
+    "warning": 340
   },
   "failed": false,
   "findings": [
@@ -350,6 +350,16 @@
     {
       "details": {
         "schema": "fund_structure",
+        "table": "entity_master_link_proposal"
+      },
+      "message": "Business table fund_structure.entity_master_link_proposal does not have a table comment.",
+      "object": "fund_structure.entity_master_link_proposal",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "fund_structure",
         "table": "fund"
       },
       "message": "Business table fund_structure.fund does not have a table comment.",
@@ -454,6 +464,16 @@
       },
       "message": "Business table fund_structure.legal_entity does not have a table comment.",
       "object": "fund_structure.legal_entity",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "fund_structure",
+        "table": "legal_entity_master_link"
+      },
+      "message": "Business table fund_structure.legal_entity_master_link does not have a table comment.",
+      "object": "fund_structure.legal_entity_master_link",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -874,6 +894,16 @@
       },
       "message": "Business table ledger.intercompany_proposals does not have a table comment.",
       "object": "ledger.intercompany_proposals",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "ledger",
+        "table": "intercompany_settlement_records"
+      },
+      "message": "Business table ledger.intercompany_settlement_records does not have a table comment.",
+      "object": "ledger.intercompany_settlement_records",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -2369,6 +2399,20 @@
     {
       "details": {
         "columns": [
+          "entity_id"
+        ],
+        "constraint": "entity_master_link_proposal_entity_id_fkey",
+        "schema": "fund_structure",
+        "table": "entity_master_link_proposal"
+      },
+      "message": "Foreign key fund_structure.entity_master_link_proposal.entity_master_link_proposal_entity_id_fkey is not covered by a left-prefix index.",
+      "object": "fund_structure.entity_master_link_proposal.entity_master_link_proposal_entity_id_fkey",
+      "rule_id": "foreign-key-must-be-indexed",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "columns": [
           "tenant_id",
           "agreement_id",
           "aggregate_version"
@@ -2379,6 +2423,20 @@
       },
       "message": "Foreign key fund_structure.intercompany_agreement.intercompany_agreement_snapshot_pointer is not covered by a left-prefix index.",
       "object": "fund_structure.intercompany_agreement.intercompany_agreement_snapshot_pointer",
+      "rule_id": "foreign-key-must-be-indexed",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "columns": [
+          "entity_id"
+        ],
+        "constraint": "legal_entity_master_link_entity_id_fkey",
+        "schema": "fund_structure",
+        "table": "legal_entity_master_link"
+      },
+      "message": "Foreign key fund_structure.legal_entity_master_link.legal_entity_master_link_entity_id_fkey is not covered by a left-prefix index.",
+      "object": "fund_structure.legal_entity_master_link.legal_entity_master_link_entity_id_fkey",
       "rule_id": "foreign-key-must-be-indexed",
       "severity": "warning"
     },
@@ -3722,5 +3780,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "f00af382616cb492ead6b3d0e39ce729cca7652da0ead011e1ecd33a2ac85909"
+  "fingerprint": "0a75bd9d5fa2d2ab4152b08a50151e4b84bc366bbddba196d84f3b35b5251f28"
 }

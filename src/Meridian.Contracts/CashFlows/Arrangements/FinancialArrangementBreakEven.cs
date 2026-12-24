@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Calendars;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -89,7 +90,7 @@ public static class FinancialArrangementBreakEvenSolver
         "Break-even equates discounted payments: each payment on or after the common start date is discounted at one user-supplied "
         + "annual-compounded rate over Act/365F years (the comparison's analytical present value), excluding the identical principal advance and "
         + "non-cash capitalized interest. A rate or spread is searched between 0% and 100% by bisection over full re-calculations of the "
-        + "alternative and is monotone non-decreasing there; an upfront fee is the start-date present-value gap rounded to the cent. "
+        + "alternative and is monotone non-decreasing there; an upfront fee is the start-date present-value gap rounded to the currency's minor unit. "
         + "The solved definition is re-calculated and its residual reported. Analytical only: not fair value, no credit, curve or optionality adjustment.";
 
     public static FinancialArrangementBreakEven Solve(FinancialArrangementBreakEvenRequest request,
@@ -161,6 +162,7 @@ public static class FinancialArrangementBreakEvenSolver
         var asOf = baseline.StartDate;
         var r = discount!.Value;
         var evaluations = 0;
+        var decimals = CurrencyMinorUnits.GetPrecision(alternative.Currency);
         (decimal? Pv, FinancialArrangementPreview Preview) Evaluate(FinancialArrangementDefinition definition)
         {
             evaluations++;
@@ -193,11 +195,11 @@ public static class FinancialArrangementBreakEvenSolver
         if (term == ArrangementBreakEvenTerm.UpfrontFee)
         {
             // A start-date fee is undiscounted at the start-date as-of, so the fee is the gap itself.
-            var gap = decimal.Round(target - statedPv, 2, MidpointRounding.AwayFromZero);
+            var gap = decimal.Round(target - statedPv, decimals, MidpointRounding.AwayFromZero);
             if (gap < 0)
             {
                 Add("BreakEvenNoNonnegativeFee", ArrangementDiagnosticSeverity.Error, "term",
-                    $"At stated terms the alternative's discounted payments already exceed the baseline's by {-gap:N2}; no nonnegative upfront fee equalizes them.");
+                    $"At stated terms the alternative's discounted payments already exceed the baseline's by {(-gap).ToString($"N{decimals}")}; no nonnegative upfront fee equalizes them.");
                 return Refused(asOf, r, target, statedPv, stated, unit, evaluations);
             }
             solved = gap;
@@ -263,13 +265,13 @@ public static class FinancialArrangementBreakEvenSolver
         if (!Calculated(achieved, "Alternative"))
             return Refused(asOf, r, target, statedPv, stated, unit, evaluations);
         var residual = achieved.Pv!.Value - target;
-        // A solved fee is rounded to the cent and a solved rate to sixteen decimals of a fraction; a cent per cash date
-        // bounds the residual. A result outside the bound is blocking, so it is never offered as solved terms.
-        var tolerance = 0.01m * Math.Max(1, achieved.Preview.CashFlows
+        // A solved fee is rounded to the currency's minor unit and a solved rate to sixteen decimals of a fraction; one minor
+        // unit per cash date bounds the residual. A result outside the bound is blocking, so it is never offered as solved terms.
+        var tolerance = new decimal(1, 0, 0, false, (byte)decimals) * Math.Max(1, achieved.Preview.CashFlows
             .Where(l => l.Component is not (ArrangementCashFlowComponent.CapitalizedInterest or ArrangementCashFlowComponent.Drawdown)).Select(l => l.Date).Distinct().Count());
         if (Math.Abs(residual) > tolerance)
             Add("BreakEvenResidualAboveTolerance", ArrangementDiagnosticSeverity.Error, "term",
-                $"The solved definition misses the baseline by {residual:N4}, more than the {tolerance:N2} bound of a cent per cash date; inspect the alternative for discontinuities.");
+                $"The solved definition misses the baseline by {residual.ToString($"N{decimals + 2}")}, more than the {tolerance.ToString($"N{decimals}")} bound of one minor unit of the currency per cash date; inspect the alternative for discontinuities.");
         Add("BreakEvenIsAnalytical", ArrangementDiagnosticSeverity.Info, "methodology",
             "The solved value equalizes discounted payments at the stated discount rate only; it is not a price, offer or fair value.");
         return new(term, unit, stated, solved, solved - stated, asOf, r, target, statedPv, achieved.Pv, residual, tolerance,

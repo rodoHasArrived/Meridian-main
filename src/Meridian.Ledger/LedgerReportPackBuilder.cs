@@ -13,6 +13,10 @@ namespace Meridian.Ledger;
 /// </summary>
 public static class LedgerReportPackBuilder
 {
+    /// <param name="occurrenceTimes">
+    /// When each journal really occurred, for those placed in the ledger on another accounting date (see
+    /// <see cref="JournalAccountingDate.PlaceOnAccountingDate"/>). The ledger detail shows this time.
+    /// </param>
     public static LedgerFinancialReportPack Build(
         IReadOnlyLedger ledger,
         LedgerReportPackRequest request,
@@ -20,7 +24,8 @@ public static class LedgerReportPackBuilder
         string? financialAccountId = null,
         IReadOnlyList<LedgerTaxLotReliefProjection>? taxLotReliefProjections = null,
         IReadOnlyList<CanonicalCorporateActionLotReport>? corporateActionLotReports = null,
-        LedgerStatementControlPack? priorStatementControl = null)
+        LedgerStatementControlPack? priorStatementControl = null,
+        IReadOnlyDictionary<Guid, DateTimeOffset>? occurrenceTimes = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(request);
@@ -73,7 +78,7 @@ public static class LedgerReportPackBuilder
             var content = JsonSerializer.Serialize(preparerAttestations, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             artifacts.Add(new("accounting-preparer-attestations.json", "application/json", content, Sha256Digest.ComputeUtf8(content)));
         }
-        artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines));
+        artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines, occurrenceTimes));
         artifacts.Add(CreateProfitAndLossAttributionArtifact(activityLines));
 
         var canonicalEvidence = (taxLotReliefProjections ?? [])
@@ -498,7 +503,8 @@ public static class LedgerReportPackBuilder
             .ToArray();
     }
 
-    private static LedgerReportPackArtifact CreateGeneralLedgerDetailArtifact(IReadOnlyList<GeneralLedgerLine> lines)
+    private static LedgerReportPackArtifact CreateGeneralLedgerDetailArtifact(IReadOnlyList<GeneralLedgerLine> lines,
+        IReadOnlyDictionary<Guid, DateTimeOffset>? occurrenceTimes)
     {
         var builder = new StringBuilder();
         builder.AppendLine(
@@ -506,7 +512,9 @@ public static class LedgerReportPackBuilder
             "AccountName,AccountType,Symbol,FinancialAccountId,Debit,Credit");
         foreach (var (entry, line) in lines)
         {
-            builder.Append(entry.Timestamp.ToString("O", CultureInfo.InvariantCulture)).Append(',');
+            var occurred = occurrenceTimes is not null && occurrenceTimes.TryGetValue(entry.JournalEntryId, out var at)
+                ? at : entry.Timestamp;
+            builder.Append(occurred.ToString("O", CultureInfo.InvariantCulture)).Append(',');
             builder.Append(entry.JournalEntryId.ToString("D")).Append(',');
             builder.Append(line.EntryId.ToString("D")).Append(',');
             builder.Append(EscapeCsv(entry.Description)).Append(',');

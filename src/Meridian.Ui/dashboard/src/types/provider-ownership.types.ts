@@ -24,6 +24,55 @@ export interface ProviderConnectionAccount {
   enabled: boolean;
 }
 
+export type ProviderConnectionAccountDiscoveryStatus =
+  | "NotReadable"
+  | "Found"
+  | "NoAccounts"
+  | "DifferentLogin"
+  | "InvalidResponse"
+  | "Unavailable";
+
+/** An account the connection lists, its login reaches, or both. */
+export interface ProviderConnectionDiscoveredAccount extends ProviderConnectionAccount {
+  /** The account the connection was created for. It cannot leave the list. */
+  isConnectionAccount: boolean;
+  listed: boolean;
+  /** Whether the login reported it just now; null when nothing was read. */
+  reported: boolean | null;
+  reportedStatus: string | null;
+  currency: string | null;
+}
+
+/** The accounts one connection's login reaches, beside those it lists. Unlisted accounts appear only when status is Found. */
+export interface ProviderConnectionAccountDiscovery {
+  connectionId: string;
+  status: ProviderConnectionAccountDiscoveryStatus;
+  detail: string;
+  checkedAt: string;
+  accounts: ProviderConnectionDiscoveredAccount[];
+}
+
+export interface SetProviderConnectionAccountsRequest {
+  accounts: ProviderConnectionAccount[];
+  /** The list the operator was shown; the save is refused when it has changed since. */
+  expectedAccounts: ProviderConnectionAccount[];
+}
+
+/** Credentials for one read-only request. The server neither saves nor logs them. */
+export interface ProviderAccountLookupRequest {
+  providerId: string;
+  credentials: Record<string, string>;
+  environment: string;
+}
+
+export interface ProviderAccountLookupResult {
+  providerId: string;
+  status: "Verified" | "Rejected" | "Unavailable";
+  message: string;
+  environment: string | null;
+  externalAccountId: string | null;
+}
+
 export interface BindProviderRuntimeCredentialRequest {
   providerId: string;
 }

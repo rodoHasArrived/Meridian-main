@@ -42,7 +42,8 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
             normalized.Notes,
             version,
             normalized.UpdatedBy!,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            normalized.CounterpartyEntityId);
 
         await using (var command = connection.CreateCommand())
         {
@@ -51,10 +52,10 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
                 $"""
                 insert into {_options.Schema}.otc_master_agreements (
                     agreement_id, counterparty, counterparty_lei, our_entity, our_entity_id, agreement_type,
-                    agreement_date, governing_law, notes, version, updated_by, updated_at)
+                    agreement_date, governing_law, notes, version, updated_by, updated_at, counterparty_entity_id)
                 values (
                     @id, @counterparty, @lei, @our_entity, @our_entity_id, @type,
-                    @date, @law, @notes, @version, @updated_by, @updated_at)
+                    @date, @law, @notes, @version, @updated_by, @updated_at, @counterparty_entity_id)
                 on conflict (agreement_id) do update set
                     counterparty = excluded.counterparty,
                     counterparty_lei = excluded.counterparty_lei,
@@ -66,7 +67,8 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
                     notes = excluded.notes,
                     version = excluded.version,
                     updated_by = excluded.updated_by,
-                    updated_at = excluded.updated_at;
+                    updated_at = excluded.updated_at,
+                    counterparty_entity_id = excluded.counterparty_entity_id;
                 """;
             command.Parameters.AddWithValue("id", dto.AgreementId);
             command.Parameters.AddWithValue("counterparty", dto.Counterparty);
@@ -80,11 +82,31 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
             command.Parameters.AddWithValue("version", dto.Version);
             command.Parameters.AddWithValue("updated_by", dto.UpdatedBy);
             command.Parameters.AddWithValue("updated_at", dto.UpdatedAt.UtcDateTime);
+            command.Parameters.Add(new NpgsqlParameter("counterparty_entity_id", NpgsqlDbType.Uuid) { Value = (object?)dto.CounterpartyEntityId ?? DBNull.Value });
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return dto;
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListNettingSetIdsAsync(Guid masterAgreementId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            select netting_set_id
+            from {_options.Schema}.otc_netting_sets
+            where master_agreement_id = @master
+            order by netting_set_id;
+            """;
+        command.Parameters.AddWithValue("master", masterAgreementId);
+        var ids = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            ids.Add(reader.GetGuid(0));
+        return ids;
     }
 
     public async Task<OtcMasterAgreementDto?> GetMasterAgreementAsync(Guid agreementId, CancellationToken ct = default)
@@ -428,7 +450,7 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
         command.CommandText =
             $"""
             select agreement_id, counterparty, counterparty_lei, our_entity, our_entity_id, agreement_type,
-                   agreement_date, governing_law, notes, version, updated_by, updated_at
+                   agreement_date, governing_law, notes, version, updated_by, updated_at, counterparty_entity_id
             from {_options.Schema}.otc_master_agreements
             {whereClause}
             order by counterparty, agreement_date, agreement_id;
@@ -452,7 +474,8 @@ public sealed partial class PostgresOtcContractStore : IOtcContractStore
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.GetInt64(9),
                 reader.GetString(10),
-                Utc(reader.GetDateTime(11))));
+                Utc(reader.GetDateTime(11)),
+                reader.IsDBNull(12) ? null : reader.GetGuid(12)));
         }
 
         return rows;
