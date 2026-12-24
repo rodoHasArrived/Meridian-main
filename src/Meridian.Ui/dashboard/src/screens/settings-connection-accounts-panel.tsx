@@ -107,7 +107,8 @@ export function ConnectionAccountsPanel({ displayName, connection, onChanged, ap
       }));
       setPicks({});
       setMessage(`Account list saved. Account sync is on for ${kept.filter(account => account.enabled).length} of ${kept.length} listed accounts.`);
-      await onChanged?.();
+      // The list is saved; a failed page refresh must not report otherwise.
+      void Promise.resolve(onChanged?.()).catch(() => undefined);
     } catch (failure) {
       if (currentId.current !== connectionId) return;
       setError({ title: "Account list not saved", detail: describeApiError(failure, "The account list was not saved. Find the accounts again before retrying.").summary });

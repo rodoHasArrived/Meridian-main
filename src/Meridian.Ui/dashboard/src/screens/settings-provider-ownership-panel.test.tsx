@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as ownershipApi from "@/lib/api/provider-ownership.api";
 import { ProviderOwnershipPanel } from "./settings-provider-ownership-panel";
@@ -156,6 +156,27 @@ describe("provider ownership panel", () => {
       connection: { connectionId: "paper-c", providerFamilyId: "alpaca", displayName: "Paper C", externalAccountId: "PA-9", connectionType: "Brokerage" },
       environment: "paper"
     });
+    lookUp.mockRestore();
+  });
+
+  it("clears an account found in one environment when the environment changes, but keeps a typed one", async () => {
+    const lookUp = vi.spyOn(ownershipApi, "lookUpProviderAccount").mockResolvedValue({
+      providerId: "alpaca", status: "Verified", message: "Belongs to PA-9.", environment: "paper", externalAccountId: "PA-9" });
+    render(<ProviderOwnershipPanel providerId="alpaca" displayName="Alpaca" connection={null}
+      credentialFields={[{ name: "KeyId", label: "Key ID", required: true, inputKind: "Password" }]} />);
+    const account = screen.getByLabelText("Alpaca new connection account");
+    const environment = screen.getByLabelText("Alpaca new connection environment");
+    expect(within(environment).getAllByRole("option", { hidden: true }).map(option => option.textContent)).toEqual(["Paper", "Live"]);
+    fireEvent.change(screen.getByLabelText("Account lookup Key ID"), { target: { value: "key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find account", hidden: true }));
+    await waitFor(() => expect(account).toHaveValue("PA-9"));
+
+    fireEvent.change(environment, { target: { value: "live" } });
+    expect(account).toHaveValue("");
+
+    fireEvent.change(account, { target: { value: "typed" } });
+    fireEvent.change(environment, { target: { value: "paper" } });
+    expect(account).toHaveValue("typed");
     lookUp.mockRestore();
   });
 });

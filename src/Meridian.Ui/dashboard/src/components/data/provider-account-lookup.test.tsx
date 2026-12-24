@@ -50,8 +50,26 @@ describe("provider account lookup", () => {
     fireEvent.click(find());
     rerender(<ProviderAccountLookup providerId="alpaca" environment="live" fields={fields} onFound={onFound} lookUp={lookUp} />);
     answer(result);
+    fireEvent.click(screen.getByRole("checkbox", { name: /live provider account/, hidden: true }));
 
     await waitFor(() => expect(find()).toBeEnabled());
     expect(onFound).not.toHaveBeenCalled();
+  });
+
+  it("sends live credentials only after the operator confirms they are live, and asks again after a change", async () => {
+    const lookUp = vi.fn().mockResolvedValue({ ...result, environment: "live" });
+    const props = { providerId: "alpaca", fields, onFound: vi.fn(), lookUp };
+    const { rerender } = render(<ProviderAccountLookup {...props} environment="live" />);
+    enter();
+    expect(find()).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /live provider account/, hidden: true }));
+    expect(find()).toBeEnabled();
+    rerender(<ProviderAccountLookup {...props} environment="paper" />);
+    expect(screen.queryByRole("checkbox", { hidden: true })).not.toBeInTheDocument();
+    rerender(<ProviderAccountLookup {...props} environment="live" />);
+    expect(find()).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { hidden: true }));
+    fireEvent.click(find());
+    await waitFor(() => expect(lookUp).toHaveBeenCalledTimes(1));
   });
 });

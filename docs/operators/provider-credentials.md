@@ -310,6 +310,7 @@ Both clients call the shared `/api/provider-routing/templates` routes, which req
    For Alpaca in the browser, you can open **Find the account number from its credentials** instead
    of typing the number. Meridian uses the credentials for one read-only request, fills in the
    account, and carries them into the vault step so you enter them once. The lookup saves nothing.
+   For live credentials, confirm that they are live first.
 4. Run **Test**. Alpaca verifies the account; Tiingo, Polygon, and OpenFIGI request a sample with the
    draft's credentials. Credential-free providers and adapters without scoped verification report
    what their setup check covers. Saving requires a passing test of the current credentials.

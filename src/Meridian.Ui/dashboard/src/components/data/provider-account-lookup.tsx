@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
@@ -22,22 +23,26 @@ export interface ProviderAccountLookupProps {
  */
 export function ProviderAccountLookup({ providerId, environment, fields, disabled = false, onFound, lookUp = lookUpProviderAccount }: ProviderAccountLookupProps) {
   const [values, setValues] = useState<Record<string, string>>({});
+  const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const request = useRef<AbortController | null>(null);
   const complete = fields.every(field => !field.required || values[field.name]?.trim());
+  // Setup asks for the same acknowledgement before it tests live credentials.
+  const needsAcknowledgement = environment.trim().toLowerCase() === "live" && !acknowledged;
 
   // An answer about another provider or environment names another account; it is dropped, not applied.
   useEffect(() => {
     setError(null);
     setMessage("");
     setBusy(false);
+    setAcknowledged(false);
     return () => { request.current?.abort(); };
   }, [providerId, environment]);
 
   async function find() {
-    if (busy || !complete) return;
+    if (busy || !complete || needsAcknowledgement) return;
     const controller = new AbortController();
     request.current = controller;
     const credentials = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
@@ -76,8 +81,10 @@ export function ProviderAccountLookup({ providerId, environment, fields, disable
               }} />
           </label>)}
         </div>
-        <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy || disabled || !complete} aria-busy={busy}
-          disabledReason={busy ? "Wait for the current lookup to finish." : disabled ? "Wait for the current request to finish." : "Enter the required credentials first."}
+        {environment.trim().toLowerCase() === "live" ? <Checkbox checked={acknowledged} disabled={busy || disabled}
+          onCheckedChange={setAcknowledged} label="Look up the account with credentials for a live provider account." /> : null}
+        <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy || disabled || !complete || needsAcknowledgement} aria-busy={busy}
+          disabledReason={busy ? "Wait for the current lookup to finish." : disabled ? "Wait for the current request to finish." : !complete ? "Enter the required credentials first." : "Confirm that these are live credentials first."}
           onClick={() => void find()}>{busy ? "Finding account…" : "Find account"}</Button>
         <p className="text-muted-foreground">Makes one read-only request to the provider ({environment || "default environment"}). The lookup does not save the credentials.</p>
         {error ? <StatusBanner tone="warning" role="alert" title="Account not found" detail={error} /> : null}

@@ -91,6 +91,20 @@ describe("connection accounts panel", () => {
     expect(sync("DU-3")).toBeChecked();
   });
 
+  it("still says the list is saved when the page cannot refresh afterwards", async () => {
+    const save = vi.fn().mockImplementation(async (_id: string, request: { accounts: ProviderConnectionAccount[] }) => connection(request.accounts));
+    const onChanged = vi.fn().mockRejectedValue(new Error("offline"));
+    render(<ConnectionAccountsPanel displayName="IB" connection={connection()} onChanged={onChanged} api={{ discover: vi.fn().mockResolvedValue(found()), save }} />);
+    fireEvent.click(button("Find accounts"));
+    await waitFor(() => expect(sync("DU-2")).toBeInTheDocument());
+    fireEvent.click(sync("DU-2"));
+    fireEvent.click(button("Save accounts"));
+
+    expect(await screen.findByText(/^Account list saved\./)).toBeInTheDocument();
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByText("Account list not saved")).not.toBeInTheDocument();
+  });
+
   it("drops an answer for a connection that is no longer selected", async () => {
     let answer: (value: ProviderConnectionAccountDiscovery) => void = () => undefined;
     const discover = vi.fn().mockReturnValue(new Promise<ProviderConnectionAccountDiscovery>(resolve => { answer = resolve; }));

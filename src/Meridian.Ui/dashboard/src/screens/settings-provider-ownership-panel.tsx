@@ -65,6 +65,13 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
   const apply = api.apply ?? applyProviderRuntimeCredential;
 
   const [newConnection, setNewConnection] = useState(blankConnection);
+  const [foundAccount, setFoundAccount] = useState<string | null>(null);
+  // An account found in one environment is not the account in another, so it does not survive the change.
+  const setEnvironment = (environment: string) => {
+    setNewConnection(prev => ({ ...prev, environment,
+      externalAccountId: foundAccount !== null && prev.externalAccountId === foundAccount ? "" : prev.externalAccountId }));
+    setFoundAccount(null);
+  };
   const [status, setStatus] = useState<ProviderCredentialStoreStatus | null>(null);
   const [migrationId, setMigrationId] = useState<string>(() => newMigrationId());
   const [receipt, setReceipt] = useState<ProviderCredentialMigrationReceipt | null>(null);
@@ -142,8 +149,15 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
               onChange={(e) => setNewConnection((prev) => ({ ...prev, externalAccountId: e.target.value }))} />
           </label>
           <label className="grid gap-1 font-medium text-muted-foreground">Credential environment
-            <Input value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
-              onChange={(e) => setNewConnection((prev) => ({ ...prev, environment: e.target.value }))} />
+            {/* The server reads any other Alpaca environment as paper, so only the two real ones are offered. */}
+            {supportsAccountLookup(providerId)
+              ? <Select value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
+                onChange={(e) => setEnvironment(e.target.value)}>
+                <option value="paper">Paper</option>
+                <option value="live">Live</option>
+              </Select>
+              : <Input value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
+                onChange={(e) => setEnvironment(e.target.value)} />}
           </label>
           {hasBrokerageAccounts(providerId) ? <label className="grid gap-1 font-medium text-muted-foreground">Used for
             <Select value={newConnection.connectionType} disabled={busy !== null} aria-label={`${displayName} new connection use`}
@@ -158,7 +172,10 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
         </form>
         {supportsAccountLookup(providerId) && credentialFields.length > 0 ? <ProviderAccountLookup
           providerId={providerId} environment={newConnection.environment.trim()} fields={credentialFields} disabled={busy !== null}
-          onFound={account => setNewConnection(prev => ({ ...prev, externalAccountId: account, connectionType: "Brokerage" }))} /> : null}
+          onFound={account => {
+            setFoundAccount(account);
+            setNewConnection(prev => ({ ...prev, externalAccountId: account, connectionType: "Brokerage" }));
+          }} /> : null}
 
         <p className="font-medium text-muted-foreground" aria-label={`${displayName} ownership connection`}>
           Owned connection: {selected ? `${selected.displayName} · ${selected.externalAccountId} · ${selected.credentialEnvironment}` : "none selected"}

@@ -49,7 +49,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var providerId = ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId);
         var opensLogins = _services.GetService<IConnectionBrokerageSyncSource>()?.Supports(providerId) == true;
         if (!opensLogins && !_catalogs.ContainsKey(providerId))
-            return new(notReadable, "This host cannot list accounts for this provider. Enter them by hand.");
+            return new(notReadable, "This host cannot list accounts for this provider, and accounts cannot be typed in here. The operator guide says how to save the list without the browser.");
         if (!TryResolveBrokerRuntime(providerId, tenantId, out var runtime, connection.ConnectionId))
             return new(notReadable, "This host may not read this connection. It must be enabled, set up for a brokerage account, "
                 + "and, when it is the host's runtime credential, already applied to the running host.");
