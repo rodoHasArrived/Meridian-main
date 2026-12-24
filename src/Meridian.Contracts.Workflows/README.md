@@ -51,11 +51,16 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 ## Roadmap traceability
 
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS-WORKFLOWS -->
+| Roadmap item | Title |
+| --- | --- |
+| `W5-ACCT-001` | Accounting records and operational evidence |
+| `W4-RPT-001` | Governed report pack readiness |
 <!-- source-roadmap-traceability:end -->
 
 ## TODO checklist
 
 <!-- source-todos:begin module=SRC-CONTRACTS-WORKFLOWS -->
+- No registry-backed TODOs are open for this module.
 <!-- source-todos:end -->
 
 ## Change rules
