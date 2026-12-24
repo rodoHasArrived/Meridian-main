@@ -78,7 +78,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
     }
   };
 
-  const text = (field: "firstRunOn" | "endsOn" | "accrueFrom" | "ratePercent" | "highWaterMark" | "highWaterMarkDate" | "hurdleAmount" | "annualAmount" | "expenseId" | "fundAccountId", label: string, help?: string, type?: string) => (
+  const text = (field: "firstRunOn" | "endsOn" | "accrueFrom" | "ratePercent" | "highWaterMark" | "hurdleAmount" | "annualAmount" | "expenseId" | "fundAccountId", label: string, help?: string, type?: string) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`ff-${field}`}>{label}</Label>
       <Input id={`ff-${field}`} type={type} value={form[field]} onChange={(event) => change({ [field]: event.target.value })} aria-describedby={help ? `ff-${field}-help` : undefined} />
@@ -116,7 +116,6 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {expense ? text("expenseId", "Expense name", "Such as audit or administration. Each name has its own schedule.") : text("ratePercent", performance ? "Performance fee rate (%)" : "Annual rate (%)")}
           {expense ? text("annualAmount", `Annual amount (${book.currency})`) : null}
           {performance ? text("highWaterMark", `High-water mark (${book.currency})`, "The fund's total net assets to beat, not a price per unit.") : null}
-          {performance ? text("highWaterMarkDate", "High-water mark date", "The day whose closing net assets set the mark. Performance counts from there.", "date") : null}
           {performance ? text("hurdleAmount", `Hurdle amount (${book.currency})`, "Enter 0 when the agreement has none.") : null}
           {performance ? null : (
             <div className="flex flex-col gap-1.5">

@@ -13,7 +13,7 @@ public sealed record FundFeeScheduleInput(string FundProfileId, Guid LedgerBookI
     RecurringJournalCadence Cadence, DateOnly FirstRunOn, IReadOnlyList<JournalEvidenceReference> Evidence,
     decimal? RatePercent = null, int? YearBasisDays = null, decimal? HighWaterMark = null, decimal? HurdleAmount = null,
     bool Crystallize = false, decimal? AnnualAmount = null, string? ExpenseId = null, DateOnly? AccrueFrom = null,
-    DateOnly? EndsOn = null, string? FundAccountId = null, DateOnly? HighWaterMarkDate = null);
+    DateOnly? EndsOn = null, string? FundAccountId = null);
 
 /// <summary>What a fee calculation would draft: zero when nothing is due.</summary>
 public sealed record FundFeeAmount(decimal Amount, bool Reduces, string Basis);
@@ -51,7 +51,6 @@ public sealed class FundFeeScheduleService(
     public const string FundExpense = "fund-expense-accrual";
     public const string AccrueFromInput = "accrueFrom";
     private const string ExpenseIdInput = "expenseId";
-    private const string HighWaterMarkDateTerm = "highWaterMarkDate";
     private const int FutureRuns = 12;
     private const int MaximumRuns = 240;
 
@@ -272,8 +271,8 @@ public sealed class FundFeeScheduleService(
             }
 
             if (amount is { Reduces: true })
-                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee booked after the high-water mark date. "
-                    + "If that fee was crystallized under earlier terms, the high-water mark date must not be before the day it was booked.");
+                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee already payable in the ledger. "
+                    + "If that fee was crystallized under earlier terms, post its payment before this run.");
             rows.Add(new(date, start, amount?.Amount, amount?.Reduces ?? false, certainty, amount?.Basis, blocker, periodMissing));
         }
 
@@ -316,7 +315,7 @@ public sealed class FundFeeScheduleService(
         if (kind != FundExpense && !settled)
             warnings.Add($"The first run waits until the earlier schedule's {through:yyyy-MM-dd} run is posted, because it is measured from that balance.");
         if (kind == PerformanceFee)
-            warnings.Add("Performance fee booked after the high-water mark date is deducted from the first run. If the earlier schedule crystallized a fee, that posted journal sets the high-water mark instead of these terms.");
+            warnings.Add("Any performance fee still payable when the first run is calculated is deducted from it. If the earlier fee was crystallized, post its payment first; otherwise the new fee is understated.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
         return (settled, through);
@@ -349,7 +348,6 @@ public sealed class FundFeeScheduleService(
             case PerformanceFee:
                 terms["performanceFeeRate"] = Rate(input.RatePercent);
                 terms["highWaterMark"] = input.HighWaterMark is >= 0m and var mark ? mark : throw new ArgumentException("Enter the high-water mark as zero or more.");
-                terms[HighWaterMarkDateTerm] = MarkDate(input);
                 terms["hurdleAmount"] = input.HurdleAmount is >= 0m and var hurdle ? hurdle : throw new ArgumentException("Enter the hurdle amount as zero or more.");
                 terms["crystallize"] = input.Crystallize ? 1m : 0m;
                 break;
@@ -491,16 +489,9 @@ public sealed class FundFeeScheduleService(
         return new(item.ScheduleId, item.Version, calculation.Kind, item.Scope.EntityId, item.Schedule.Cadence.ToString(), item.Schedule.MonthEnd, item.Schedule.AnchorDate,
             ActualLastRun(session, item), accrueFrom,
             new(Term(calculation.Kind == PerformanceFee ? "performanceFeeRate" : "annualRate") * 100m, Term("yearBasisDays"), Term("highWaterMark"),
-                Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput),
-                DateOnly.TryParseExact(Term(HighWaterMarkDateTerm)?.ToString("0", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var markDate) ? markDate : null),
+                Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)),
             item.Schedule.CreatedBy, item.Schedule.CreatedAtUtc, stop?.Actor, stop?.ActivatedAtUtc, stop?.Reason);
     }
-
-    /// <summary>The close the high-water mark was measured at, as the calculation reads it: performance counts from there.</summary>
-    private static decimal MarkDate(FundFeeScheduleInput input)
-        => input.HighWaterMarkDate is { Year: >= 1900 } date && date < input.FirstRunOn
-            ? date.Year * 10_000 + date.Month * 100 + date.Day
-            : throw new ArgumentException("Enter the date the high-water mark was measured at, before the first run.");
 
     private DateTimeOffset Now() => (clock ?? TimeProvider.System).GetUtcNow();
     private static bool Same(string? left, string? right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);

@@ -14,7 +14,6 @@ public sealed record FundFeeWorkbenchDto(
     IReadOnlyList<FundFeeRunDto> Runs);
 
 /// <summary>The terms a schedule was retained with. Rates are percentages; only the terms its kind uses are present.</summary>
-/// <param name="HighWaterMarkDate">The close the high-water mark was measured at. A performance fee counts from there.</param>
 public sealed record FundFeeTermsDto(
     decimal? RatePercent,
     decimal? YearBasisDays,
@@ -22,8 +21,7 @@ public sealed record FundFeeTermsDto(
     decimal? HurdleAmount,
     bool Crystallize,
     decimal? AnnualAmount,
-    string? ExpenseId,
-    DateOnly? HighWaterMarkDate = null);
+    string? ExpenseId);
 
 /// <param name="Kind">The posting calculation: management-fee-accrual, performance-fee-accrual or fund-expense-accrual.</param>
 /// <param name="MonthEnd">Runs fall on month ends. False only for schedules created through the general recurring-journal API.</param>

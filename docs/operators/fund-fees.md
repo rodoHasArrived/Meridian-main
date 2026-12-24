@@ -13,7 +13,7 @@ journal for each run. A person approves and posts it in the journal workbench; t
 | Charge | How each run is calculated |
 | --- | --- |
 | Management fee | Annual rate × net assets at the close of the day before the accrual starts × days ÷ year basis |
-| Performance fee | Rate × performance above the high-water mark and hurdle, less the performance fee booked since the mark date. Performance is net assets at the mark date plus income since, so money paid in or out earns no fee. It takes fee back when performance falls |
+| Performance fee | Rate × net assets above the high-water mark and hurdle, less the performance fee already payable. It takes fee back when net assets fall |
 | Fund expense | Annual amount × days ÷ year basis |
 
 Net assets are the ledger's assets less its liabilities, so post the period's other journals first.
@@ -61,9 +61,8 @@ Terms cannot be edited, because a posted fee keeps the terms it was calculated w
 
 A schedule entered by mistake can end before any run, as long as no run has a journal.
 
-A performance fee also needs the **High-water mark date**: the day whose closing net assets set the mark. It
-must be before the first run. Fee booked after that date is deducted from the next run. **After a schedule
-crystallizes a fee**, its posted journal sets the next mark, whether or not the fee has been paid.
+**After a performance fee is crystallized**, post its payment before the first run under the new high-water
+mark. An unpaid fee is deducted from the new one, so that run would charge too little or take fee back.
 
 ## Follow a run
 
@@ -80,7 +79,7 @@ crystallizes a fee**, its posted journal sets the next mark, whether or not the 
 
 - Runs fall on month ends, monthly or less often. Daily accruals are not offered here.
 - The high-water mark and hurdle are amounts for the whole fund. They are not tracked per investor or share
-  class. The mark moves only when a posted journal crystallizes a fee.
+  class, and the mark does not advance by itself.
 - A minus amount takes back fee accrued earlier. It is not a refund payment.
 - Paying a fee is a separate journal.
 - A book with an enabled monthly fee schedule, created through the API, must disable it first.
