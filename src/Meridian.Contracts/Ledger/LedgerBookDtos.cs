@@ -339,6 +339,13 @@ public sealed record LedgerPeriodTrialBalanceLineDto(
     public string? BalanceProofSubjectId { get; init; }
     public LedgerAmountScopeDto? BalanceProofScope { get; init; }
     public string? BalanceProofCurrency { get; init; }
+
+    /// <summary>
+    /// The Number Passport handle for this row's net balance, issued only when the row is bound to a
+    /// single-basis population. Omitted otherwise, so the row shows that no passport is available.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Workstation.AmountPassportReferenceDto? BalanceAmountPassport { get; init; }
 }
 
 public sealed record LedgerPeriodSummaryDto(

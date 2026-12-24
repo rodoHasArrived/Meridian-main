@@ -102,7 +102,7 @@ public sealed class StrategyRunTools(LedgerApiClient api)
             RunRoute(runId), new Dictionary<string, string?> { ["maxAgeDays"] = OptionalAge(maxAgeDays) }, ct);
 
     [McpServerTool(Name = "get_strategy_run_review_queue")]
-    [Description("List the paper and live runs that need a reviewer, most pressing first, with counts for every deployed run read. States: adverse-review (the latest deciding review concludes against the run; for a paper run a live promotion is held), review-superseded (the run or its research changed since the review), awaiting-review (the run ended and nobody reviewed it), review-stale (older than maxAgeDays), observing (more observation was asked for). An adverse item reports what was started for the strategy since the review (none, research-since, deployed-since); a later run does not by itself answer the review. Urgency orders attention and is not a risk measure. A run that is not listed has not been found sound, and an unreviewed run with no recorded end is counted but not listed. When storeUnreadableReason is set, say so first: every live promotion is held until the store is restored. Reading the queue changes nothing.")]
+    [Description("List the paper and live runs that need a reviewer, most pressing first, with counts for every deployed run read. States: adverse-review (the latest deciding review concludes against the run; for a paper run a live promotion is held), review-superseded (the run or its research changed since the review), awaiting-review (the run ended and nobody reviewed it), review-stale (older than maxAgeDays), observing (more observation was asked for), running-attention (the run is still open and its monitoring reading asks for attention; runningFindings says why), running-review-due (open longer than maxAgeDays with no review). An adverse item reports what was started for the strategy since the review (none, research-since, deployed-since); a later run does not by itself answer the review. Urgency orders attention and is not a risk measure. A run that is not listed has not been found sound, and an open, unreviewed run whose monitoring reading asks for nothing is counted but not listed. When storeUnreadableReason is set, say so first: every live promotion is held until the store is restored. Reading the queue changes nothing.")]
     public Task<string> GetStrategyRunReviewQueueAsync(
         [Description("Optional age limit in days, 1 to 3650; without it no review is listed as stale")] int? maxAgeDays = null,
         [Description("Maximum items, 1 to 200 (default 50); counts are not cut")] int limit = 50,
@@ -116,6 +116,15 @@ public sealed class StrategyRunTools(LedgerApiClient api)
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
         }, ct);
     }
+
+    [McpServerTool(Name = "get_strategy_run_monitoring")]
+    [Description("Read what a paper or live run has done so far, while it runs or afterwards: whether the trading engine is running it (activity: active, paused, not-loaded, ended, unknown), its fills, turnover, fill size and largest fall beside the ranges from the backtest it descends from, its largest fall beside the loss tolerance of the deployment draft its promotion cited, and findings with a severity (act: a stated limit was passed; review: something to look at; information). A finding's since is when it arose; one without since is an operational condition a review does not clear. A null figure was not measured, not zero. Falls are measured between day closes, not during a day. Figures are the engine's own and are not reconciled ledger balances. Exceeding a tolerance stops nothing by itself. This tool cannot pause, stop or change a run.")]
+    public Task<string> GetStrategyRunMonitoringAsync(
+        [Description("Paper or live run identifier")] string runId,
+        [Description("Optional moment to read the run at, from the observations retained by then")] DateTimeOffset? asOf = null,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy run monitoring", "api/workstation/runs/{runId}/monitoring", RunRoute(runId),
+            new Dictionary<string, string?> { ["asOf"] = asOf?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) }, ct);
 
     [McpServerTool(Name = "get_strategy_run_deployment_drafts")]
     [Description("Read the deployment drafts that concern a run: approvedUnder is the draft wording the promotion that created this paper or live run cited (planned capital, loss tolerance, feed, schedule, who wrote it, and whether the draft was revised afterwards), and draftsFromThisRun lists the drafts written to promote this run further. A draft is a record for the approver: the run kept its source run's parameters and fund account, and planned capital, feed and schedule are not enforced. A run with no approvedUnder was promoted without citing a draft, which is allowed. This tool cannot write a draft.")]

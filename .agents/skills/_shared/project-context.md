@@ -237,7 +237,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
   `get_strategy_run_review_packet`. To read the reviews retained for a run or ask which deployed runs
   need a reviewer, use `get_strategy_run_reviews` or `get_strategy_run_review_queue`; neither can
-  record a review. To read the deployment draft a run was approved under, or whether a draft can
+  record a review. To read what a run has done so far, while it runs, use
+  `get_strategy_run_monitoring`; it cannot pause or stop a run. To read the deployment draft a run was approved under, or whether a draft can
   be cited by a promotion, use `get_strategy_run_deployment_drafts` or
   `get_strategy_deployment_draft`; neither can write a draft. They are GET-only through the operator's session; none starts,
   stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
