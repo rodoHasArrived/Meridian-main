@@ -920,8 +920,8 @@ The browser editor is under **Settings → Operations**.
 | POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
 | POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
 | PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`); a loosening is held as `pending` instead | `ModifyConfig` |
-| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/approve` | Approve the pending loosening (`proposedVersion`, `reason`, optional `effectiveFrom`, `acknowledgeEarlierPeriods`). The approver must not be its maker | `ModifyConfig` |
-| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw` | Discard the pending loosening (`proposedVersion`, `reason`) | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/approve` | Approve the pending loosening (`proposedVersion`, `proposalId`, `reason`, optional `effectiveFrom`, `acknowledgeEarlierPeriods`). The approver must not be its maker | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw` | Discard the pending loosening (`proposedVersion`, `proposalId`, `reason`) | `ModifyConfig` |
 
 Behavior:
 
@@ -933,7 +933,8 @@ Behavior:
   `acknowledgeLoosening` is `true`. Even then it is not saved: the profile returns with `pending` set,
   and the current version is unchanged until another user approves it. Approval by its maker is
   `self_approval` (`403`); a second loosening while one waits is `pending_revision_exists` (`409`); an
-  approval after the profile changed is `stale_pending_revision` (`409`); acting with nothing pending is
+  approval after the profile changed is `stale_pending_revision` (`409`), and so is a decision whose
+  `proposalId` is missing or is not the waiting proposal's (`pending.proposalId`); acting with nothing pending is
   `no_pending_revision` (`404`). An approved version records `approvedBy`, `approvedAtUtc` and
   `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
   `effectiveFrom` before the approval date needs `acknowledgeEarlierPeriods` (`effective_date_in_past`, `400`).
@@ -943,6 +944,9 @@ Behavior:
   `absorbedVarianceCap` (non-negative base-currency amount, default none).
 - A position rule may carry `basisPointMarketValueTolerance` (0 to 10,000, default none). The larger of it
   and `marketValueTolerance` applies, and a stated price may differ by the same basis points.
+- A run's `matchSummary` states `toleranceAbsorbedByCurrency`. `toleranceAbsorbedTotal` and
+  `toleranceAbsorbedLargest` are in `toleranceAbsorbedCurrency`, and are null when the differences are not
+  known to share one currency.
 - Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
   rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
 - `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and

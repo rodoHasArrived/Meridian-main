@@ -802,10 +802,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   market value, as `RetainedInternalReconciliationPopulationProvider` currently does for every position,
   positions match on quantity whether or not a rate exists.
 - `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
-  total and largest money difference) and builds the `TOLERANCE_AGGREGATE_EXCEEDED` review break when
-  the profile's `AbsorbedVarianceCap` is exceeded (reconciliation-008).
+  total and largest money difference), separately per comparison currency, and picks the review break:
+  `TOLERANCE_AGGREGATE_EXCEEDED` when the profile's `AbsorbedVarianceCap` is exceeded, or
+  `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when a missing FX rate stops the limit being checked
+  (reconciliation-008).
 - `Reconciliation/StatementToleranceProfileStore.cs` - versioned tolerance profiles. A loosening waits
-  as a pending revision until a second person approves it with an effective date; statement runs
+  as a pending revision until a second person approves it with an effective date. A decision names the
+  exact proposal by its content digest (`ProposalId`), not only its version number. Statement runs
   resolve the version in force for their period end (reconciliation-007).
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by
   every statement connector and by `StatementImportService`, with the named diagnostic codes each

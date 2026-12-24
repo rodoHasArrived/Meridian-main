@@ -257,6 +257,7 @@ export function SettingsStatementToleranceProfilesSection() {
     return decide(
       () => approveStatementToleranceRevision(profile.profileId, {
         proposedVersion: pending.proposedVersion,
+        proposalId: pending.proposalId,
         reason: decision.reason,
         effectiveFrom: decision.effectiveFrom,
         acknowledgeEarlierPeriods: decision.acknowledgeEarlierPeriods
@@ -267,7 +268,7 @@ export function SettingsStatementToleranceProfilesSection() {
 
   function withdraw(profile: StatementToleranceProfile, pending: StatementTolerancePendingRevision, withdrawReason: string) {
     return decide(
-      () => withdrawStatementToleranceRevision(profile.profileId, { proposedVersion: pending.proposedVersion, reason: withdrawReason }),
+      () => withdrawStatementToleranceRevision(profile.profileId, { proposedVersion: pending.proposedVersion, proposalId: pending.proposalId, reason: withdrawReason }),
       updated => `Withdrew proposed version ${pending.proposedVersion} of ${updated.profileId}. Version ${updated.current.version} stays in use.`,
       "The loosening was not withdrawn.");
   }
@@ -463,7 +464,7 @@ function ProfileDetail({ profile, busy, onRevise, onApprove, onWithdraw }: {
         <Button type="button" variant="secondary" disabled={busy || pending !== null} onClick={onRevise}>Revise profile</Button>
       </div>
       {pending ? (
-        <PendingRevisionPanel key={`${profile.profileId}-${pending.proposedVersion}`} profileId={profile.profileId} pending={pending} busy={busy}
+        <PendingRevisionPanel key={`${profile.profileId}-${pending.proposalId}`} profileId={profile.profileId} pending={pending} busy={busy}
           onApprove={decision => onApprove(pending, decision)} onWithdraw={reason => onWithdraw(pending, reason)} />
       ) : null}
       <RulesTables rules={profile.current.rules} label={`${profile.profileId} current thresholds`} />

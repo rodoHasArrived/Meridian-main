@@ -338,7 +338,8 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "StatementItemCount", "MatchedItemCount", "AutoMatchedItemCount", "ManualMatchedItemCount",
             "ReviewRequiredItemCount", "BreakCount", "PositionBreakCount", "CashBreakCount",
             "TransactionBreakCount", "HighestUnresolvedTier", "MatchedNotional", "UnmatchedNotional", "BaseCurrency",
-            "ToleranceAbsorbedCount", "ToleranceAbsorbedTotal", "ToleranceAbsorbedLargest");
+            "ToleranceAbsorbedCount", "ToleranceAbsorbedTotal", "ToleranceAbsorbedLargest",
+            "ToleranceAbsorbedCurrency", "ToleranceAbsorbedByCurrency");
 
         AssertMembers(typeof(StatementBreakDto),
             "BreakId", "BreakType", "Severity", "MatchTier", "StatementReference", "Description",

@@ -49,7 +49,7 @@ function profile(id: string, versions: Array<[number, number, string, string]>, 
 
 function pendingRevision(): StatementTolerancePendingRevision {
   return {
-    proposedVersion: 3, baseVersion: 2, rules: { ...rules(5), candidateDateWindowDays: 5 },
+    proposedVersion: 3, proposalId: "proposal-a", baseVersion: 2, rules: { ...rules(5), candidateDateWindowDays: 5 },
     proposedBy: "analyst@example.test", proposedAtUtc: "2026-12-04T10:00:00Z", reason: "Custodian rounds cash",
     changes: [
       { category: "Cash", ruleId: "cash", setting: "absoluteCashTolerance", unit: "base currency", before: 1, after: 5, direction: "Looser" },
@@ -235,7 +235,7 @@ describe("SettingsStatementToleranceProfilesSection", () => {
     fireEvent.change(within(panel).getByLabelText("Reason for approving or withdrawing"), { target: { value: "Checked with custodian" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Approve loosening" }));
     await waitFor(() => expect(approveStatementToleranceRevision).toHaveBeenCalledWith("custody-cash", {
-      proposedVersion: 3, reason: "Checked with custodian", effectiveFrom: null, acknowledgeEarlierPeriods: false
+      proposedVersion: 3, proposalId: "proposal-a", reason: "Checked with custodian", effectiveFrom: null, acknowledgeEarlierPeriods: false
     }));
     expect(await screen.findByText(/Approved custody-cash version 3. It applies to statement periods ending on or after 2026-12-31/)).toBeInTheDocument();
     expect(getStatementToleranceProfileCatalog).toHaveBeenCalledTimes(2);
@@ -259,7 +259,7 @@ describe("SettingsStatementToleranceProfilesSection", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Approve loosening" }));
 
     await waitFor(() => expect(approveStatementToleranceRevision).toHaveBeenCalledWith("custody-cash", {
-      proposedVersion: 3, reason: "Backdate", effectiveFrom: earlier, acknowledgeEarlierPeriods: true
+      proposedVersion: 3, proposalId: "proposal-a", reason: "Backdate", effectiveFrom: earlier, acknowledgeEarlierPeriods: true
     }));
   });
 
@@ -278,6 +278,23 @@ describe("SettingsStatementToleranceProfilesSection", () => {
     expect(await screen.findByText(text, { exact: false })).toBeInTheDocument();
   });
 
+  it("clears a half-written decision when another proposal replaces the one on screen", async () => {
+    await renderLoaded([], pendingRevision());
+    vi.mocked(approveStatementToleranceRevision).mockRejectedValue(refusal(409, "stale_pending_revision"));
+    const replaced = { ...pendingRevision(), proposalId: "proposal-b", rules: rules(500), reason: "Much wider" };
+    vi.mocked(getStatementToleranceProfileCatalog).mockResolvedValue({
+      ...catalog(), profiles: [catalog().profiles[0]!, { ...custodyCash(), pending: replaced }]
+    });
+    fireEvent.click(screen.getByRole("row", { name: /custody-cash/ }));
+    const panel = screen.getByRole("region", { name: "custody-cash loosening waiting for approval" });
+    fireEvent.change(within(panel).getByLabelText("Reason for approving or withdrawing"), { target: { value: "Looks right" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Approve loosening" }));
+
+    expect(await screen.findByText(/Much wider/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason for approving or withdrawing")).toHaveValue("");
+    expect(approveStatementToleranceRevision).toHaveBeenCalledTimes(1);
+  });
+
   it("withdraws a pending loosening with a reason", async () => {
     await renderLoaded([], pendingRevision());
     vi.mocked(withdrawStatementToleranceRevision).mockResolvedValue(custodyCash());
@@ -286,7 +303,7 @@ describe("SettingsStatementToleranceProfilesSection", () => {
     fireEvent.change(within(panel).getByLabelText("Reason for approving or withdrawing"), { target: { value: "Not needed" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Withdraw loosening" }));
 
-    await waitFor(() => expect(withdrawStatementToleranceRevision).toHaveBeenCalledWith("custody-cash", { proposedVersion: 3, reason: "Not needed" }));
+    await waitFor(() => expect(withdrawStatementToleranceRevision).toHaveBeenCalledWith("custody-cash", { proposedVersion: 3, proposalId: "proposal-a", reason: "Not needed" }));
     expect(await screen.findByText("Withdrew proposed version 3 of custody-cash. Version 2 stays in use.")).toBeInTheDocument();
   });
 

@@ -67,6 +67,8 @@ export interface StatementToleranceProfileVersion {
 /** A loosening waiting for a second person to approve or withdraw it; the current version stays in use. */
 export interface StatementTolerancePendingRevision {
   proposedVersion: number;
+  /** Digest of this exact proposal; send it back to approve or withdraw it. */
+  proposalId: string;
   baseVersion: number;
   rules: StatementToleranceRules;
   proposedBy: string;
@@ -110,12 +112,13 @@ export interface ReviseStatementToleranceProfileRequest {
 
 /**
  * Approves the pending loosening. Refused with 403 `self_approval` when the approver proposed it, 409
- * `stale_pending_revision` when `proposedVersion` no longer matches, 404 `no_pending_revision`, and
+ * `stale_pending_revision` when `proposedVersion` or `proposalId` no longer matches, 404 `no_pending_revision`, and
  * 400 `effective_date_in_past` when `effectiveFrom` is before today without `acknowledgeEarlierPeriods`.
  * A null `effectiveFrom` means today.
  */
 export interface ApproveStatementToleranceRevisionRequest {
   proposedVersion: number;
+  proposalId: string;
   reason: string;
   effectiveFrom?: string | null;
   acknowledgeEarlierPeriods?: boolean;
@@ -123,6 +126,7 @@ export interface ApproveStatementToleranceRevisionRequest {
 
 export interface WithdrawStatementToleranceRevisionRequest {
   proposedVersion: number;
+  proposalId: string;
   reason: string;
 }
 

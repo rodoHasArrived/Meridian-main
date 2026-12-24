@@ -103,7 +103,16 @@ public sealed record StatementTolerancePendingRevisionDto(
     string ProposedBy,
     DateTimeOffset ProposedAtUtc,
     string Reason,
-    IReadOnlyList<StatementToleranceChangeDto> Changes);
+    IReadOnlyList<StatementToleranceChangeDto> Changes)
+{
+    /// <summary>
+    /// Digest of this exact proposal: its thresholds, maker, time and reason. Approving or withdrawing
+    /// must send it back, so a decision never lands on a proposal that replaced the one on screen under
+    /// the same <see cref="ProposedVersion"/>. Computed on every read and never stored.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProposalId { get; init; }
+}
 
 /// <summary>A host-scoped tolerance profile with its version history, newest first.</summary>
 public sealed record StatementToleranceProfileDto(
@@ -146,20 +155,23 @@ public sealed record ReviseStatementToleranceProfileRequest(
     bool AcknowledgeLoosening = false);
 
 /// <summary>
-/// Approves a pending loosening. The approver must not be its maker. <see cref="EffectiveFrom"/> is the first
+/// Approves the pending loosening named by <see cref="ProposalId"/>, copied from
+/// <see cref="StatementTolerancePendingRevisionDto.ProposalId"/>. The approver must not be its maker. <see cref="EffectiveFrom"/> is the first
 /// statement period end the new version applies to; null means the approval date. An earlier date reaches
 /// periods that have already ended, so it must be confirmed with <see cref="AcknowledgeEarlierPeriods"/> and is
 /// recorded in the audit trail.
 /// </summary>
 public sealed record ApproveStatementToleranceRevisionRequest(
     int ProposedVersion,
+    string ProposalId,
     string Reason,
     DateOnly? EffectiveFrom = null,
     bool AcknowledgeEarlierPeriods = false);
 
-/// <summary>Withdraws a pending loosening without saving it.</summary>
+/// <summary>Withdraws the pending loosening named by <see cref="ProposalId"/> without saving it.</summary>
 public sealed record WithdrawStatementToleranceRevisionRequest(
     int ProposedVersion,
+    string ProposalId,
     string Reason);
 
 /// <summary>Proposed thresholds for an existing or new profile. Previewing saves nothing.</summary>

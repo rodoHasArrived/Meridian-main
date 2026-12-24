@@ -452,7 +452,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = checkpoint.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(matchArtifact, imported.Import, ct).ConfigureAwait(false),
             AutoMatchedStatementCount = matchArtifact.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
-            ToleranceAbsorbed = matchArtifact.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups) : null,
+            ToleranceAbsorbed = matchArtifact.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups, matchArtifact.MatchGroupAllocations) : null,
             CaseMatchEvidence = matchArtifact.CaseMatchEvidence
         };
     }
@@ -1003,7 +1003,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
-            ToleranceAbsorbed = verifiedMatch?.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups) : null,
+            ToleranceAbsorbed = verifiedMatch?.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups, verifiedMatch.MatchGroupAllocations) : null,
             CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
         };
     }

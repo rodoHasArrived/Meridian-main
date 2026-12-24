@@ -821,7 +821,9 @@ public class ReconciliationApiService : IReconciliationApiService
             {
                 ToleranceAbsorbedCount = result.ToleranceAbsorbed?.Count,
                 ToleranceAbsorbedTotal = result.ToleranceAbsorbed?.Total,
-                ToleranceAbsorbedLargest = result.ToleranceAbsorbed?.Largest
+                ToleranceAbsorbedLargest = result.ToleranceAbsorbed?.Largest,
+                ToleranceAbsorbedCurrency = result.ToleranceAbsorbed?.Currency,
+                ToleranceAbsorbedByCurrency = result.ToleranceAbsorbed?.ByCurrency
             },
             Breaks: breaks.Select(item => WithBankEvidence(ToStatementBreakDto(item, casesByBreakId),
                 result.CaseMatchEvidence?.GetValueOrDefault(item.BreakId)?.BankActivity)).ToList(),

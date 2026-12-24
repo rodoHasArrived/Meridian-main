@@ -187,7 +187,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         {
             var profile = TryFind(state, profileId)
                 ?? throw new StatementToleranceProfileException("unknown_profile", "Choose an existing tolerance profile.");
-            var pending = RequirePending(profile, request.ProposedVersion);
+            var pending = RequirePending(profile, request.ProposedVersion, request.ProposalId);
             if (string.Equals(pending.ProposedBy.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase))
                 throw new StatementToleranceProfileException("self_approval",
                     "You proposed this loosening, so someone else must approve it.");
@@ -230,7 +230,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         {
             var profile = TryFind(state, profileId)
                 ?? throw new StatementToleranceProfileException("unknown_profile", "Choose an existing tolerance profile.");
-            var pending = RequirePending(profile, request.ProposedVersion);
+            var pending = RequirePending(profile, request.ProposedVersion, request.ProposalId);
             var now = _clock();
             return (state with
             {
@@ -240,15 +240,26 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         }, ct);
     }
 
-    private static StatementTolerancePendingRevisionDto RequirePending(StoredProfile profile, int proposedVersion)
+    private static StatementTolerancePendingRevisionDto RequirePending(StoredProfile profile, int proposedVersion, string? proposalId)
     {
         if (profile.Pending is not { } pending)
             throw new StatementToleranceProfileException("no_pending_revision", "No loosening is waiting for approval on this profile.");
         if (pending.ProposedVersion != proposedVersion)
             throw new StatementToleranceProfileException("stale_pending_revision",
                 $"The waiting loosening is version {pending.ProposedVersion}; reload before acting on it.");
+        // A withdrawn proposal can be replaced by another with the same version number, so the number alone
+        // does not say which thresholds the caller reviewed.
+        if (!string.Equals(ProposalIdFor(profile.ProfileId, pending), proposalId, StringComparison.Ordinal))
+            throw new StatementToleranceProfileException("stale_pending_revision",
+                "The waiting loosening is not the one you reviewed. Reload, check its thresholds, then decide.");
         return pending;
     }
+
+    private static string ProposalIdFor(string profileId, StatementTolerancePendingRevisionDto pending) =>
+        Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
+            new ProposalContent(profileId, pending with { ProposalId = null }), JsonOptions));
+
+    private sealed record ProposalContent(string ProfileId, StatementTolerancePendingRevisionDto Revision);
 
     /// <summary>
     /// Compares proposed thresholds with the profile's current version (or with nothing for a new id) and
@@ -641,7 +652,11 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
                 profile.IsBuiltIn,
                 profile.Versions[^1],
                 profile.Versions.Reverse().ToArray())
-            { Pending = profile.Pending })
+            {
+                Pending = profile.Pending is { } pending
+                    ? pending with { ProposalId = ProposalIdFor(profile.ProfileId, pending) }
+                    : null
+            })
             .ToArray(),
         notes);
 

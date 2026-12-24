@@ -1,19 +1,41 @@
 using System.Globalization;
+using Meridian.Contracts.Reconciliation;
+using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
 /// <summary>
-/// What a statement run accepted inside tolerance: how many matches differed, and by how much in total.
-/// Each difference is small enough to match on its own, so without this total a run can absorb many of
-/// them unseen (reconciliation-008).
+/// What a statement run accepted inside tolerance: how many matches differed, and by how much in each
+/// currency. Each difference is small enough to match on its own, so without this a run can absorb many
+/// of them unseen (reconciliation-008).
 /// </summary>
-/// <param name="Count">Within-tolerance matches with a nonzero monetary difference.</param>
-/// <param name="Total">Sum of their absolute monetary differences, in the run's comparison currency.</param>
-/// <param name="Largest">The largest single absolute monetary difference.</param>
-public sealed record StatementToleranceAbsorptionSummary(int Count, decimal Total, decimal Largest)
+/// <param name="ByCurrency">One entry per comparison currency, ordered by code. Amounts in different
+/// currencies are never added together: a match with no FX rate stays in its own currency.</param>
+public sealed record StatementToleranceAbsorptionSummary(IReadOnlyList<StatementToleranceAbsorbedAmountDto> ByCurrency)
 {
-    public static StatementToleranceAbsorptionSummary None { get; } = new(0, 0m, 0m);
+    public static StatementToleranceAbsorptionSummary None { get; } = new([]);
+
+    /// <summary>Within-tolerance matches with a nonzero monetary difference, in any currency.</summary>
+    public int Count => ByCurrency.Sum(static item => item.Count);
+
+    /// <summary>The currency of <see cref="Total"/> and <see cref="Largest"/>; null when they state no single one.</summary>
+    public string? Currency => ByCurrency is [{ } only] ? only.Currency : null;
+
+    /// <summary>Sum of the absolute differences. Zero when nothing was absorbed; null when they are not known to share one currency.</summary>
+    public decimal? Total => ByCurrency.Count == 0 ? 0m : Currency is null ? null : ByCurrency[0].Total;
+
+    /// <summary>The largest single absolute difference, null on the same terms as <see cref="Total"/>.</summary>
+    public decimal? Largest => ByCurrency.Count == 0 ? 0m : Currency is null ? null : ByCurrency[0].Largest;
+
+    /// <summary>What was absorbed in <paramref name="currency"/>; a zero entry when nothing was.</summary>
+    public StatementToleranceAbsorbedAmountDto In(string currency) =>
+        ByCurrency.FirstOrDefault(item => string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase))
+        ?? new StatementToleranceAbsorbedAmountDto(currency, 0, 0m, 0m);
+
+    /// <summary>What was absorbed in every other, or an unstated, currency.</summary>
+    public IReadOnlyList<StatementToleranceAbsorbedAmountDto> OutsideOf(string currency) =>
+        ByCurrency.Where(item => !string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase)).ToArray();
 }
 
 public static class StatementToleranceAbsorption
@@ -21,38 +43,57 @@ public static class StatementToleranceAbsorption
     /// <summary>Break code for a run whose total accepted inside tolerance exceeds the profile's limit.</summary>
     public const string AggregateExceededBreakCode = "TOLERANCE_AGGREGATE_EXCEEDED";
 
-    /// <summary>Rule id recorded on that break.</summary>
+    /// <summary>
+    /// Break code for a run whose limit could not be checked, because some differences have no FX rate to
+    /// the currency the limit is in.
+    /// </summary>
+    public const string AggregateNotComparableBreakCode = "TOLERANCE_AGGREGATE_NOT_COMPARABLE";
+
+    /// <summary>Rule id recorded on either break.</summary>
     public const string AggregateRuleId = "statement-tolerance-aggregate-v1";
 
-    /// <summary>Break category recorded on that break.</summary>
+    /// <summary>Break category recorded on either break.</summary>
     public const string AggregateCategory = "tolerance-aggregate";
 
     /// <summary>
-    /// Sums the monetary differences of within-tolerance match groups. A position contributes its market
-    /// value difference, cash and transactions their amount difference; quantity differences are in units
-    /// and are not added to money.
+    /// Sums the monetary differences of within-tolerance match groups, separately for each comparison
+    /// currency. A position contributes its market value difference, cash and transactions their amount
+    /// difference; quantity differences are in units and are not added to money.
     /// </summary>
-    public static StatementToleranceAbsorptionSummary Summarize(IEnumerable<StatementRunMatchGroupRecord>? groups)
+    /// <param name="groups">The run's match groups; exact matches are ignored.</param>
+    /// <param name="evidence">The run's retained match evidence by group id, which states the currency each
+    /// group was compared in. A group without it is reported under an unstated (null) currency.</param>
+    public static StatementToleranceAbsorptionSummary Summarize(
+        IEnumerable<StatementRunMatchGroupRecord>? groups,
+        IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? evidence)
     {
         if (groups is null)
             return StatementToleranceAbsorptionSummary.None;
 
-        var count = 0;
-        var total = 0m;
-        var largest = 0m;
-        foreach (var group in groups)
-        {
-            if (!string.Equals(group.MatchTier, nameof(StatementMatchTier.Tolerance), StringComparison.Ordinal))
-                continue;
-            var difference = Math.Abs(MonetaryVariance(group) ?? 0m);
-            if (difference == 0m)
-                continue;
-            count++;
-            total += difference;
-            largest = Math.Max(largest, difference);
-        }
+        var absorbed = groups
+            .Where(static group => string.Equals(group.MatchTier, nameof(StatementMatchTier.Tolerance), StringComparison.Ordinal))
+            .Select(group => (Currency: ComparisonCurrency(evidence?.GetValueOrDefault(group.MatchGroupId)),
+                Difference: Math.Abs(MonetaryVariance(group) ?? 0m)))
+            .Where(static item => item.Difference != 0m)
+            .GroupBy(static item => item.Currency, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => new StatementToleranceAbsorbedAmountDto(group.Key, group.Count(),
+                group.Sum(static item => item.Difference), group.Max(static item => item.Difference)))
+            .ToArray();
+        return absorbed.Length == 0 ? StatementToleranceAbsorptionSummary.None : new(absorbed);
+    }
 
-        return count == 0 ? StatementToleranceAbsorptionSummary.None : new(count, total, largest);
+    /// <summary>The one currency both sides were compared in, or null when the evidence states none or several.</summary>
+    private static string? ComparisonCurrency(RetainedStatementMatchEvidence? evidence)
+    {
+        if (evidence is null)
+            return null;
+        var currencies = evidence.SourceAllocations.Concat(evidence.LedgerAllocations)
+            .Select(static allocation => allocation.Currency)
+            .Where(static currency => !string.IsNullOrWhiteSpace(currency))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return currencies is [{ } only] ? only : null;
     }
 
     /// <summary>The monetary difference a within-tolerance group absorbed, or null when it states none.</summary>
@@ -61,11 +102,34 @@ public static class StatementToleranceAbsorption
             ? group.MarketValueVariance
             : group.AmountVariance;
 
-    /// <summary>True when the profile sets a limit and the run's total exceeds it.</summary>
-    public static bool Exceeds(StatementToleranceAbsorptionSummary summary, decimal? cap) =>
-        cap is { } limit && summary.Total > limit;
+    /// <summary>
+    /// The review break a run needs for its limit, or null when the limit is unset or shown to hold.
+    /// Differences that cannot be converted to <paramref name="currency"/> leave the limit unproven, so
+    /// they go to review instead of being ignored or added in as if they were in that currency.
+    /// </summary>
+    public static string? BreakCodeFor(StatementToleranceAbsorptionSummary summary, decimal? cap, string currency)
+    {
+        if (cap is not { } limit)
+            return null;
+        if (summary.In(currency).Total > limit)
+            return AggregateExceededBreakCode;
+        return summary.OutsideOf(currency).Count > 0 ? AggregateNotComparableBreakCode : null;
+    }
 
-    public static string Describe(StatementToleranceAbsorptionSummary summary, decimal cap, string currency) =>
-        string.Create(CultureInfo.InvariantCulture,
-            $"{summary.Count} matches were accepted inside tolerance with differences totalling {summary.Total:0.##########} {currency}, above this profile's limit of {cap:0.##########} {currency}. The largest single difference is {summary.Largest:0.##########} {currency}. Review the cited matches before relying on them.");
+    public static string Describe(StatementToleranceAbsorptionSummary summary, decimal cap, string currency)
+    {
+        var comparable = summary.In(currency);
+        var others = summary.OutsideOf(currency);
+        var parts = new List<string>(4);
+        if (comparable.Total > cap)
+            parts.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{comparable.Count} matches were accepted inside tolerance with differences totalling {comparable.Total:0.##########} {currency}, above this profile's limit of {cap:0.##########} {currency}. The largest single difference is {comparable.Largest:0.##########} {currency}."));
+        else
+            parts.Add(string.Create(CultureInfo.InvariantCulture,
+                $"This profile's limit of {cap:0.##########} {currency} on differences accepted inside tolerance could not be checked. Matches compared in {currency} differ by {comparable.Total:0.##########} {currency} in total."));
+        if (others.Count > 0)
+            parts.Add($"Not included, because they could not be converted to {currency}: {string.Join("; ", others.Select(static item => string.Create(CultureInfo.InvariantCulture, $"{item.Total:0.##########} {item.Currency ?? "in an unstated currency"} across {item.Count} {(item.Count == 1 ? "match" : "matches")}")))}.");
+        parts.Add("Review the cited matches before relying on them.");
+        return string.Join(" ", parts);
+    }
 }

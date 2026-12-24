@@ -89,7 +89,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Too many breaks", AcknowledgeLoosening: true), "a");
         confirmed.Current.Version.Should().Be(1, "a confirmed loosening waits for a second person");
         confirmed.Pending!.ProposedVersion.Should().Be(2);
-        await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, "Reviewed"), "b");
+        await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Reviewed"), "b");
 
         var tightened = await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(2, Rules(cash: 10m), "Narrow again"), "a");
         tightened.Current.Version.Should().Be(3, "narrowing needs no confirmation or approval");
@@ -183,7 +183,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
 
         await store.ReviseAsync("statement-loose",
             new ReviseStatementToleranceProfileRequest(3, Rules(cash: 1m, days: 5m), "Correct negative amount", AcknowledgeLoosening: true), "controller");
-        var next = await store.ApproveAsync("statement-loose", new ApproveStatementToleranceRevisionRequest(4, "Checked"), "reviewer");
+        var next = await store.ApproveAsync("statement-loose", new ApproveStatementToleranceRevisionRequest(4, await WaitingProposal(store), "Checked"), "reviewer");
         next.Current.Version.Should().Be(4);
     }
 
@@ -245,7 +245,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         (await store.GetProfileAsync("custody-cash")).CashRules[0].AbsoluteCashTolerance.Should().Be(1m,
             "a pending loosening reaches no run");
 
-        var selfApproval = () => store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, "Mine"), "MAKER");
+        var selfApproval = async () => await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Mine"), "MAKER");
         (await selfApproval.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("self_approval");
 
         var second = () => store.ReviseAsync("custody-cash",
@@ -253,7 +253,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         (await second.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("pending_revision_exists");
 
         _now = _now.AddHours(2);
-        var approved = await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, "Reviewed the breaks"), "checker");
+        var approved = await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Reviewed the breaks"), "checker");
 
         approved.Pending.Should().BeNull();
         approved.Current.Version.Should().Be(2);
@@ -264,6 +264,49 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
             .Should().Equal("ApprovedLoosening", "ProposedLoosening", "Created");
     }
 
+    /// <summary>The id of the proposal now waiting; "none" when nothing is.</summary>
+    private static async Task<string> WaitingProposal(StatementToleranceProfileStore store) =>
+        (await store.GetCatalogAsync()).Profiles.Select(static profile => profile.Pending?.ProposalId)
+            .FirstOrDefault(static id => id is not null) ?? "none";
+
+    [Fact]
+    public async Task Decision_IsRefusedWhenAnotherProposalReplacedTheReviewedOne()
+    {
+        // The approver opens a proposal for 5. It is withdrawn and 500 is proposed under the same version number.
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "maker");
+        var reviewed = (await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 5m), "Wider", AcknowledgeLoosening: true), "maker")).Pending!;
+        await store.WithdrawAsync("custody-cash", new WithdrawStatementToleranceRevisionRequest(2, reviewed.ProposalId!, "Mistake"), "maker");
+        var replacement = (await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 500m), "Wider", AcknowledgeLoosening: true), "maker")).Pending!;
+        replacement.ProposedVersion.Should().Be(reviewed.ProposedVersion, "the version number alone cannot tell them apart");
+
+        foreach (var id in new[] { reviewed.ProposalId!, null!, "" })
+        {
+            var approve = () => store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, id, "Looks right"), "checker");
+            (await approve.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("stale_pending_revision");
+            var withdraw = () => store.WithdrawAsync("custody-cash", new WithdrawStatementToleranceRevisionRequest(2, id, "Not needed"), "checker");
+            (await withdraw.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("stale_pending_revision");
+        }
+
+        (await store.GetProfileAsync("custody-cash")).CashRules[0].AbsoluteCashTolerance.Should().Be(1m);
+        var approved = await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, replacement.ProposalId!, "Reviewed 500"), "checker");
+        approved.Current.Rules.CashRules[0].AbsoluteCashTolerance.Should().Be(500m);
+    }
+
+    [Fact]
+    public async Task ProposalId_IsTheSameAfterARestart()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1.50m), "Start"), "maker");
+        var proposed = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 5.00m), "Wider", AcknowledgeLoosening: true), "maker");
+
+        (await WaitingProposal(Store())).Should().Be(proposed.Pending!.ProposalId);
+    }
+
     [Fact]
     public async Task ApprovedLoosening_AppliesOnlyFromItsEffectiveDate()
     {
@@ -272,7 +315,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Wider", AcknowledgeLoosening: true), "maker");
         await store.ApproveAsync("custody-cash",
-            new ApproveStatementToleranceRevisionRequest(2, "From next month", new DateOnly(2027, 1, 1)), "checker");
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "From next month", new DateOnly(2027, 1, 1)), "checker");
 
         (await store.GetProfileAsync("custody-cash", new DateOnly(2026, 12, 31))).Version.Should().Be(1,
             "a December statement keeps the thresholds in force before the loosening");
@@ -288,12 +331,12 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Wider", AcknowledgeLoosening: true), "maker");
 
-        var unconfirmed = () => store.ApproveAsync("custody-cash",
-            new ApproveStatementToleranceRevisionRequest(2, "November too", new DateOnly(2026, 11, 1)), "checker");
+        var unconfirmed = async () => await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "November too", new DateOnly(2026, 11, 1)), "checker");
         (await unconfirmed.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("effective_date_in_past");
 
         await store.ApproveAsync("custody-cash",
-            new ApproveStatementToleranceRevisionRequest(2, "November too", new DateOnly(2026, 11, 1), AcknowledgeEarlierPeriods: true), "checker");
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "November too", new DateOnly(2026, 11, 1), AcknowledgeEarlierPeriods: true), "checker");
         (await store.GetProfileAsync("custody-cash", new DateOnly(2026, 11, 30))).Version.Should().Be(2);
         (await store.GetAuditAsync())[0].Reason.Should().Contain("periods that had already ended");
     }
@@ -307,13 +350,13 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Wider", AcknowledgeLoosening: true), "maker");
         await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, Rules(cash: 2m), "Tighten meanwhile"), "other");
 
-        var stale = () => store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, "Late"), "checker");
+        var stale = async () => await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Late"), "checker");
         (await stale.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("stale_pending_revision");
 
-        var withdrawn = await store.WithdrawAsync("custody-cash", new WithdrawStatementToleranceRevisionRequest(2, "Superseded"), "maker");
+        var withdrawn = await store.WithdrawAsync("custody-cash", new WithdrawStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Superseded"), "maker");
         withdrawn.Pending.Should().BeNull();
         withdrawn.Current.Version.Should().Be(2);
-        var none = () => store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, "Nothing"), "checker");
+        var none = async () => await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "Nothing"), "checker");
         (await none.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("no_pending_revision");
     }
 
@@ -360,7 +403,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         held.Current.Version.Should().Be(1);
         held.Pending!.Changes.Should().ContainSingle(change => change.Setting == "basisPointMarketValueTolerance" && change.Direction == "Looser");
 
-        await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(held.Pending.ProposedVersion, "Agreed"), "checker");
+        await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(held.Pending.ProposedVersion, held.Pending.ProposalId!, "Agreed"), "checker");
         (await Store().GetProfileAsync("custody-cash")).PositionRules.Should().ContainSingle()
             .Which.BasisPointMarketValueTolerance.Should().Be(10m, "a reloaded store keeps the setting");
 
@@ -391,7 +434,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 5m), "Wider", AcknowledgeLoosening: true), "maker");
         await store.ApproveAsync("custody-cash",
-            new ApproveStatementToleranceRevisionRequest(2, "From January", new DateOnly(2027, 1, 1)), "checker");
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "From January", new DateOnly(2027, 1, 1)), "checker");
 
         var tightened = await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(2, Rules(cash: 4.99m), "Slightly tighter"), "maker");
@@ -413,7 +456,7 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         await store.ReviseAsync("custody-cash",
             new ReviseStatementToleranceProfileRequest(1, Rules(cash: 3m), "Wider", AcknowledgeLoosening: true), "maker");
         await store.ApproveAsync("custody-cash",
-            new ApproveStatementToleranceRevisionRequest(2, "From March", new DateOnly(2027, 3, 1)), "checker");
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "From March", new DateOnly(2027, 3, 1)), "checker");
         var before = new Dictionary<DateOnly, decimal>();
         DateOnly[] periods = [new(2026, 12, 31), new(2027, 2, 28), new(2027, 3, 31), new(2027, 6, 30)];
         foreach (var period in periods)

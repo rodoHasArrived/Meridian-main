@@ -194,22 +194,25 @@ internal static class StatementRunMatcher
             }
         }
 
-        // Every within-tolerance match was small enough on its own; their total may not be.
-        var absorbed = StatementToleranceAbsorption.Summarize(matchGroups);
-        if (StatementToleranceAbsorption.Exceeds(absorbed, toleranceProfile.AbsorbedVarianceCap))
-            breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, matchGroups, absorbed,
+        // Every within-tolerance match was small enough on its own; their total may not be. The limit is
+        // in the base currency, so it can judge only the differences compared in that currency.
+        var absorbed = StatementToleranceAbsorption.Summarize(matchGroups, groupAllocations);
+        if (StatementToleranceAbsorption.BreakCodeFor(absorbed, toleranceProfile.AbsorbedVarianceCap, normalizedBase) is { } absorbedBreakCode)
+            breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, absorbedBreakCode, matchGroups, absorbed,
                 toleranceProfile.AbsorbedVarianceCap!.Value, normalizedBase, createdAtUtc, matchEvidence, ref breakOrdinal));
 
         return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
     }
 
     /// <summary>
-    /// One review break for a run whose total accepted inside tolerance exceeds the profile's limit. It
+    /// One review break for a run whose total accepted inside tolerance exceeds the profile's limit, or
+    /// cannot be checked against it. Its amount is the part stated in the limit's currency. It
     /// cites every absorbed match on both sides and changes none of them: the matches stay matched, and
     /// nothing posts.
     /// </summary>
     private static StatementRunBreak BuildAbsorbedVarianceBreak(
         string importId,
+        string breakCode,
         IReadOnlyList<StatementRunMatchGroupRecord> matchGroups,
         StatementToleranceAbsorptionSummary absorbed,
         decimal cap,
@@ -234,22 +237,22 @@ internal static class StatementRunMatcher
             [StatementToleranceAbsorption.AggregateRuleId],
             null,
             null,
-            new StatementMatchVariance(Amount: absorbed.Total),
+            new StatementMatchVariance(Amount: absorbed.In(currency).Total),
             new StatementMatchTolerance(Amount: cap),
             StatementToleranceAbsorption.Describe(absorbed, cap, currency))
         {
-            BreakCode = StatementToleranceAbsorption.AggregateExceededBreakCode,
+            BreakCode = breakCode,
             BrokerEvidenceReferences = statementReferences,
             InternalEvidenceReferences = internalReferences
         };
         var record = new ReconciliationBreakRecord(
-            BreakId: BuildBreakId(importId, breakOrdinal++, sourceReference, StatementToleranceAbsorption.AggregateExceededBreakCode),
+            BreakId: BuildBreakId(importId, breakOrdinal++, sourceReference, breakCode),
             RunId: importId,
             ImportId: importId,
             SourceReference: sourceReference,
-            BreakCode: StatementToleranceAbsorption.AggregateExceededBreakCode,
+            BreakCode: breakCode,
             Category: StatementToleranceAbsorption.AggregateCategory,
-            Delta: absorbed.Total,
+            Delta: absorbed.In(currency).Total,
             Tolerance: cap,
             ToleranceBreached: true,
             CreatedAtUtc: createdAtUtc,

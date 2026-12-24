@@ -156,8 +156,9 @@ schedule that names an unknown profile is refused when the schedule is saved.
    new thresholds should apply to it.
 
 If a save returns `stale_version`, someone else added a version first: reload and preview again. If an
-approval returns `stale_pending_revision`, the profile changed after the loosening was proposed:
-withdraw it and propose it again against the current version.
+approval or withdrawal returns `stale_pending_revision`, reload first. If a different proposal is now
+waiting, review its thresholds before deciding; your earlier decision was not applied. If the profile
+changed after the loosening was proposed, withdraw it and propose it again against the current version.
 
 **Profile-wide settings.** Two settings sit beside the rules:
 
@@ -169,7 +170,10 @@ withdraw it and propose it again against the current version.
   within-tolerance matches. Each run's detail shows that total, how many matches made it up and the
   largest one. A run above the limit raises one `TOLERANCE_AGGREGATE_EXCEEDED` break that cites every
   absorbed match; the matches stay matched and nothing posts. Raising or removing the limit is a
-  loosening.
+  loosening. Totals are kept per currency: a match with no FX rate to the base currency stays in its own
+  currency and is never added to the base-currency total. When a limit is set and some differences cannot
+  be converted, the run raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` instead, because the limit could not
+  be checked. Load the missing rate and rerun, or review the cited matches.
 
 **Position value.** A position rule can allow a value difference as a fixed amount, as basis points of
 Meridian's value (`basisPointMarketValueTolerance`), or both; the larger applies. For example, `1` and
