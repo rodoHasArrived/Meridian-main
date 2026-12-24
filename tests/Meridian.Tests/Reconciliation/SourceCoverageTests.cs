@@ -136,7 +136,8 @@ public sealed class SourceCoverageTests
             var before = (await service.ReadAsync(scope, "tenant", "company", default))!;
 
             var july = june.Scope with { AccountingPeriodId = Guid.NewGuid(), AsOfDate = new DateOnly(2026, 7, 31) };
-            (await schedules.AdvancePeriodAsync("daily", june.Scope, new(new DateOnly(2026, 7, 1), july))).Should().NotBeNull();
+            var moved = await schedules.AdvancePeriodAsync("daily", june.Scope, new(new DateOnly(2026, 7, 1), july));
+            moved.Should().NotBeNull();
 
             var after = (await service.ReadAsync(scope, "tenant", "company", default))!;
             after.Rows.Single().Exceptions.Should().NotContain(e => e.Kind == "ChangedMapping");
@@ -145,6 +146,12 @@ public sealed class SourceCoverageTests
             target.AccountingScope.Should().Be(june.Scope);
             target.PeriodStart.Should().Be(Start);
             target.PeriodEnd.Should().Be(june.Scope.AsOfDate);
+
+            await schedules.UpsertAsync(moved! with { RollForward = false });
+            var stopped = (await service.ReadAsync(scope, "tenant", "company", default))!;
+            stopped.Id.Should().Be(before.Id, "turning the automatic move off does not undo the moves already made");
+            (await service.BackfillTargetAsync(stopped, stopped.Rows.Single().Exceptions.Single(e => e.Kind == "Gap").Id, default))
+                .AccountingScope.Should().Be(june.Scope);
 
             // Anything other than the period still has to match.
             await schedules.UpsertAsync(schedule with

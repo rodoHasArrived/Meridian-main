@@ -27,7 +27,10 @@ public sealed record StatementFetchSchedule(
     DateOnly? PeriodEnd = null,
     StatementAccountingScope? AccountingScope = null,
     bool RollForward = false,
-    string? RollForwardNote = null)
+    string? RollForwardNote = null,
+    // First day of the earliest period this schedule has moved on from; null until it moves. It outlives
+    // the RollForward setting, because the periods already left stay bound to this schedule.
+    DateOnly? RolledFrom = null)
 {
     /// <summary>
     /// Days after a period ends before a rolling schedule leaves it, so late and corrected activity
@@ -76,8 +79,9 @@ public interface IStatementFetchScheduleStore
 
     /// <summary>
     /// Moves a rolling schedule to <paramref name="next"/> and clears its run history. Only the period,
-    /// the run history and <paramref name="note"/> change. Returns null, and changes nothing, when the
-    /// schedule was deleted, disabled, told to stop rolling or moved to another scope since it was read.
+    /// the run history, <paramref name="note"/> and the record of where it moved from change. Returns null,
+    /// and changes nothing, when the schedule was deleted, disabled, told to stop rolling or moved to
+    /// another scope since it was read.
     /// </summary>
     Task<StatementFetchSchedule?> AdvancePeriodAsync(
         string scheduleId,
@@ -143,22 +147,26 @@ public sealed class FileStatementFetchScheduleStore
             LastRunAtUtc = null,
             LastRunStatus = null,
             LastAttemptAtUtc = null,
-            RollForwardNote = null
+            RollForwardNote = null,
+            RolledFrom = null
         };
 
         return await UpdateSnapshotAsync(snapshot =>
         {
             var existing = snapshot.Schedules.FirstOrDefault(candidate =>
                 string.Equals(candidate.ScheduleId, normalized.ScheduleId, StringComparison.OrdinalIgnoreCase));
+            var edited = existing is not null && KeepsPeriodsLeft(existing, normalized)
+                ? normalized with { RolledFrom = existing.RolledFrom }
+                : normalized;
             var retainedSchedule = existing is not null && HasSameRunAuthority(existing, normalized)
-                ? normalized with
+                ? edited with
                 {
                     LastRunAtUtc = existing.LastRunAtUtc,
                     LastRunStatus = existing.LastRunStatus,
                     LastAttemptAtUtc = existing.LastAttemptAtUtc,
                     RollForwardNote = existing.RollForwardNote
                 }
-                : normalized;
+                : edited;
 
             var retained = snapshot.Schedules
                 .Where(candidate => !string.Equals(candidate.ScheduleId, retainedSchedule.ScheduleId, StringComparison.OrdinalIgnoreCase))
@@ -205,7 +213,8 @@ public sealed class FileStatementFetchScheduleStore
                     LastRunAtUtc = null,
                     LastRunStatus = null,
                     LastAttemptAtUtc = null,
-                    RollForwardNote = note
+                    RollForwardNote = note,
+                    RolledFrom = existing.RolledFrom ?? existing.PeriodStart
                 };
                 Validate(advanced);
                 return advanced;
@@ -326,18 +335,29 @@ public sealed class FileStatementFetchScheduleStore
         }
     }
 
+    // An edit keeps the periods already left while the schedule reads the same account into the same book
+    // and is not moved back before them.
+    private static bool KeepsPeriodsLeft(StatementFetchSchedule existing, StatementFetchSchedule updated)
+        => HasSameSource(existing, updated)
+           && updated.PeriodStart >= existing.RolledFrom
+           && SameText(existing.AccountingScope?.FundProfileId, updated.AccountingScope?.FundProfileId)
+           && existing.AccountingScope?.LedgerBookId == updated.AccountingScope?.LedgerBookId;
+
+    private static bool HasSameSource(StatementFetchSchedule existing, StatementFetchSchedule updated)
+        => SameText(existing.ExternalAccountId, updated.ExternalAccountId)
+           && SameText(existing.FundAccountId, updated.FundAccountId)
+           && SameText(existing.SourceInstitution, updated.SourceInstitution)
+           && SameText(existing.TenantId, updated.TenantId)
+           && SameText(existing.CompanyId, updated.CompanyId);
+
     private static bool HasSameRunAuthority(
         StatementFetchSchedule existing,
         StatementFetchSchedule updated)
-        => SameText(existing.ConnectorId, updated.ConnectorId)
-           && SameText(existing.ExternalAccountId, updated.ExternalAccountId)
-           && SameText(existing.FundAccountId, updated.FundAccountId)
-           && SameText(existing.SourceInstitution, updated.SourceInstitution)
+        => HasSameSource(existing, updated)
+           && SameText(existing.ConnectorId, updated.ConnectorId)
            && SameText(existing.MappingProfileId, updated.MappingProfileId)
            && SameText(existing.ToleranceProfileId, updated.ToleranceProfileId)
            && SameText(existing.SourceKind, updated.SourceKind)
-           && SameText(existing.TenantId, updated.TenantId)
-           && SameText(existing.CompanyId, updated.CompanyId)
            && existing.PeriodStart == updated.PeriodStart
            && existing.PeriodEnd == updated.PeriodEnd
            && Equals(existing.AccountingScope, updated.AccountingScope);

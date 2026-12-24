@@ -49,7 +49,7 @@ public sealed class StatementCoverageService(
         => authorizeScope(period, source, retained, ct);
 
     // A rolling schedule leaves each period once it has settled, so it still stands for the periods
-    // before the one it now holds. It is returned as it was for the coverage period, which makes a
+    // before the one it now holds, whether or not it still rolls. It is returned as it was for the coverage period, which makes a
     // backfill fetch that period.
     private async Task<StatementFetchSchedule?> ScheduleAsync(CoveragePeriod period, ExpectedSource source, CancellationToken ct)
     {
@@ -70,7 +70,7 @@ public sealed class StatementCoverageService(
     }
 
     private static bool HasRolledPast(StatementFetchSchedule schedule, CoveragePeriod period)
-        => schedule.RollForward && schedule.PeriodStart > period.Scope.AsOfDate
+        => schedule.RolledFrom <= period.PeriodStart && schedule.PeriodStart > period.Scope.AsOfDate
             && schedule.AccountingScope is { } scope && scope.FundProfileId == period.Scope.FundProfileId
             && scope.LedgerBookId == period.Scope.LedgerBookId;
 

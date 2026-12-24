@@ -36,6 +36,87 @@ public sealed partial class StatementImportServiceTests
         later.VisibleStatus.Should().StartWith(later.LastRunStatus!).And.EndWith(moved.RollForwardNote!, "a later run does not settle the closed period");
     }
 
+    [Theory]
+    [InlineData(false, "The periods ending 2026-06-30, 2026-07-31 closed before a settled fetch; review their statement coverage.")]
+    [InlineData(true, "The period ending 2026-07-31 closed before a settled fetch; review its statement coverage.")]
+    public async Task ScheduleRunner_SeveralClosedPeriods_AreAllPassedAndNamed(bool juneSettled, string note)
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var june = await store.UpsertAsync(RollingJune("rolling"));
+        if (juneSettled)
+            await store.RecordRunAsync("rolling", june.AccountingScope, July6, "Imported");
+        var august = new StatementAccountingPeriod(new DateOnly(2026, 8, 1), July(june).Scope with { AsOfDate = new DateOnly(2026, 8, 31) });
+        var ingestion = new RecordingStatementFetchIngestionAuthority(_service)
+        {
+            ClosedScope = june.AccountingScope,
+            ClosedPeriodEnds = [new DateOnly(2026, 7, 31)],
+            NextPeriod = august
+        };
+
+        (await new StatementFetchScheduleRunner(store, _service, ingestion).RunDueSchedulesAsync(July6.AddMonths(2))).Should().Be(1);
+
+        var moved = (await store.ListAsync()).Single();
+        moved.AccountingScope.Should().Be(august.Scope);
+        moved.RollForwardNote.Should().Be(note);
+        ingestion.LastCommand!.AccountingScope.Should().Be(august.Scope);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScheduleRunner_ClosedPeriodWithNoOpenOneAfterIt_WaitsVisibly(bool juneSettled)
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var june = await store.UpsertAsync(RollingJune("rolling"));
+        if (juneSettled)
+            await store.RecordRunAsync("rolling", june.AccountingScope, July6, "Imported");
+        var ingestion = new RecordingStatementFetchIngestionAuthority(_service)
+        {
+            ClosedScope = june.AccountingScope,
+            ClosedPeriodEnds = [new DateOnly(2026, 7, 31)]
+        };
+        var runner = new StatementFetchScheduleRunner(store, _service, ingestion);
+        var now = July6.AddMonths(1);
+
+        (await runner.RunDueSchedulesAsync(now)).Should().Be(0, "nothing can be fetched into a closed period");
+
+        var waiting = (await store.ListAsync()).Single();
+        waiting.PeriodEnd.Should().Be(new DateOnly(2026, 6, 30));
+        waiting.LastAttemptAtUtc.Should().Be(now, "it looks again at its next cadence, not every minute");
+        waiting.VisibleStatus.Should().StartWith("Waiting: the period ending 2026-06-30 is closed and no open period follows it.")
+            .And.Contain("2026-07-31 closed before a settled fetch");
+        ingestion.LastAuthorizationCommand.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Backfill_OfAClosedPeriodTheScheduleLeft_SaysWhyItWasRefused()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var june = await store.UpsertAsync(RollingJune("rolling"));
+        await store.AdvancePeriodAsync("rolling", june.AccountingScope!, July(june));
+        var runner = new StatementFetchScheduleRunner(store, _service,
+            new RecordingStatementFetchIngestionAuthority(_service) { ClosedScope = june.AccountingScope });
+
+        var (result, refusal) = await runner.BackfillAsync(june, default);
+
+        result.Should().BeNull();
+        refusal.Should().Be("The period ending 2026-06-30 is closed and accepts no new statement. Reopen it through accounting close, then backfill it.");
+        (await store.ListAsync()).Single().LastRunStatus.Should().BeNull("the refusal says nothing about July");
+    }
+
+    [Fact]
+    public async Task ScheduleStore_EditAfterAMove_KeepsThePeriodsLeftOnlyForTheSameAccountAndBook()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var june = await store.UpsertAsync(RollingJune("rolling"));
+        june.RolledFrom.Should().BeNull();
+        var july = (await store.AdvancePeriodAsync("rolling", june.AccountingScope!, July(june)))!;
+
+        (await store.UpsertAsync(july with { RollForward = false, ToleranceProfileId = "other", RolledFrom = null })).RolledFrom
+            .Should().Be(new DateOnly(2026, 6, 1));
+        (await store.UpsertAsync(july with { ExternalAccountId = "EXT-002" })).RolledFrom.Should().BeNull();
+    }
+
     [Fact]
     public async Task ScheduleRunner_OpenPeriodThatHasNotSettled_IsNotLeft()
     {
@@ -99,7 +180,8 @@ public sealed partial class StatementImportServiceTests
             CadenceHours = 48,
             PeriodStart = new DateOnly(2026, 7, 1),
             PeriodEnd = new DateOnly(2026, 7, 31),
-            AccountingScope = July(june).Scope
+            AccountingScope = July(june).Scope,
+            RolledFrom = new DateOnly(2026, 6, 1)
         });
         (await store.AdvancePeriodAsync("rolling", june.AccountingScope!, July(june))).Should().BeNull("the row no longer holds June");
         await store.UpsertAsync(june with { RollForward = false });

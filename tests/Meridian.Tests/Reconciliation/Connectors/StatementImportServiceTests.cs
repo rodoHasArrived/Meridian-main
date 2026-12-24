@@ -1977,13 +1977,15 @@ public sealed partial class StatementImportServiceTests : IDisposable
         { FundAccountId = Guid.NewGuid().ToString("D") });
         var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
         _fetchingConnector.EventId = "provider-123";
-        var first = await runner.BackfillAsync(schedule, default);
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
         first.Should().NotBeNull();
-        var replay = await runner.BackfillAsync(schedule, default);
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
         replay!.Duplicate.Should().BeTrue();
         replay.RunId.Should().Be(first!.RunId);
         _fetchingConnector.Revised = true;
-        (await runner.BackfillAsync(schedule, default)).Should().BeNull();
+        var refused = await runner.BackfillAsync(schedule, default);
+        refused.Result.Should().BeNull();
+        refused.Refusal.Should().StartWith("The provider's statement was fetched, but its import did not finish.");
         (await _workflow.ListImportsAsync()).Should().ContainSingle();
     }
 
@@ -1997,7 +1999,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
         { FundAccountId = account });
         var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
         _fetchingConnector.EventId = "provider-456";
-        var first = await runner.BackfillAsync(schedule, default);
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
         first.Should().NotBeNull();
 
         // A manual CSV for a disjoint period carries no provider activity identifiers.
@@ -2011,7 +2013,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
         });
         (await _workflow.ListImportsAsync()).Should().HaveCount(2);
 
-        var replay = await runner.BackfillAsync(schedule, default);
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
         replay.Should().NotBeNull("an exact replay resolves to the retained run before unrelated imports are inspected");
         replay!.Duplicate.Should().BeTrue();
         replay.RunId.Should().Be(first!.RunId);
@@ -2039,7 +2041,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
         });
 
         _fetchingConnector.EventId = "provider-disjoint";
-        var first = await runner.BackfillAsync(schedule, default);
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
 
         first.Should().NotBeNull("a retained import outside the backfill window cannot hold the same activity");
         first!.Duplicate.Should().BeFalse();
@@ -2056,12 +2058,12 @@ public sealed partial class StatementImportServiceTests : IDisposable
         var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
         _fetchingConnector.EventId = "provider-789";
         _fetchingConnector.EnvelopeStamp = "2026-07-01T00:00:00Z";
-        var first = await runner.BackfillAsync(schedule, default);
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
         first.Should().NotBeNull();
 
         // A refetch of the same activity carries a new retrieval stamp, so the raw bytes differ.
         _fetchingConnector.EnvelopeStamp = "2026-07-02T00:00:00Z";
-        var replay = await runner.BackfillAsync(schedule, default);
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
 
         replay.Should().NotBeNull("a refetch of the same activity is a replay, not an overlapping delivery");
         replay!.Duplicate.Should().BeTrue();
@@ -2129,8 +2131,11 @@ public sealed partial class StatementImportServiceTests : IDisposable
         public string? AuthorizationTenant { get; private set; }
         public StatementAccountingPeriod? NextPeriod { get; init; }
 
-        public Task<StatementAccountingPeriod?> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
-            => Task.FromResult(NextPeriod);
+        /// <summary>The closed periods between the schedule's own and <see cref="NextPeriod"/>.</summary>
+        public IReadOnlyList<DateOnly> ClosedPeriodEnds { get; init; } = [];
+
+        public Task<StatementPeriodSearch> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+            => Task.FromResult(new StatementPeriodSearch(NextPeriod, ClosedPeriodEnds));
 
         /// <summary>The period that refuses new statements because it is closed.</summary>
         public StatementAccountingScope? ClosedScope { get; init; }

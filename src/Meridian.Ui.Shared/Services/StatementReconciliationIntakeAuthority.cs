@@ -41,11 +41,12 @@ public sealed record StatementReconciliationIntakeReceipt(
 public interface IStatementReconciliationIntakeAuthority
 {
     /// <summary>
-    /// The one open ledger period in the same book that starts the day after <paramref name="current"/>
-    /// ends, or null. The caller must already hold an authorized scope.
+    /// Steps from <paramref name="current"/> through adjacent ledger periods of the same book to the
+    /// first open one. Stops at a gap, or where more than one period could be next. The caller must
+    /// already hold an authorized scope.
     /// </summary>
-    Task<StatementAccountingPeriod?> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
-        => Task.FromResult<StatementAccountingPeriod?>(null);
+    Task<StatementPeriodSearch> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+        => Task.FromResult(new StatementPeriodSearch(null, []));
 
     Task<StatementAccountingScope> ResolveAccountingScopeAsync(
         StatementReconciliationIntakeScopeRequest request,
@@ -142,18 +143,27 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
         _matchArtifacts = matchArtifacts;
     }
 
-    public async Task<StatementAccountingPeriod?> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+    public async Task<StatementPeriodSearch> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(current);
         EnsureConfigured();
-        var start = current.AsOfDate.AddDays(1);
-        var next = (await _ledgerBooks!.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: current.LedgerBookId), ct).ConfigureAwait(false))
-            .Where(period => period.StartDate == start && period.Status == LedgerPeriodStatusDto.Open)
+        var periods = (await _ledgerBooks!.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: current.LedgerBookId), ct).ConfigureAwait(false))
             .DistinctBy(static period => period.PeriodId)
-            .ToArray();
-        return next.Length == 1
-            ? new(start, current with { AccountingPeriodId = next[0].PeriodId, AsOfDate = next[0].EndDate })
-            : null;
+            .ToLookup(static period => period.StartDate);
+        var closed = new List<DateOnly>();
+        for (var end = current.AsOfDate; end < DateOnly.MaxValue; end = closed[^1])
+        {
+            var starting = periods[end.AddDays(1)].ToArray();
+            var open = Array.FindAll(starting, static period => period.Status == LedgerPeriodStatusDto.Open);
+            var next = open.Length > 0 ? open : starting;
+            if (next.Length != 1 || next[0].EndDate < next[0].StartDate)
+                break;
+            if (open.Length == 1)
+                return new(new(next[0].StartDate, current with { AccountingPeriodId = next[0].PeriodId, AsOfDate = next[0].EndDate }), closed);
+            closed.Add(next[0].EndDate);
+        }
+
+        return new(null, closed);
     }
 
     public async Task<StatementAccountingScope> ResolveAccountingScopeAsync(

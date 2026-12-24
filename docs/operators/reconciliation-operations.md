@@ -146,13 +146,18 @@ gate outcome in the selected fund, book and period.
    A saved fetch schedule covers one ledger period and fetches that period again at each cadence. Set
    **Move to the next period automatically** (`rollForward`) to follow the ledger: once the schedule
    has fetched its period successfully at least three days after the period ended, the next due run
-   moves to the open period that starts the following day. Until that period exists, or when it is not
-   open, the schedule stays where it is. If the period is closed before that settled fetch, the
-   schedule also moves on, and its last result keeps saying which period closed without one. Review
-   that period's statement coverage; the schedule does not fetch it again.
+   moves to the period that starts the following day. If the period is closed before that settled fetch,
+   the schedule also moves on. It passes over any following periods that are already closed, one after
+   another, to the first open one, but never across a gap in the calendar. Its last result keeps naming
+   every period that closed without a settled fetch. Review their statement coverage; the schedule does
+   not fetch them again. While no open period follows, a schedule on an open period stays there and keeps
+   fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
+   the closed periods, and it looks again at each cadence.
    A source declared with a rolling schedule stays bound to it for the periods it has left, so their
-   coverage and accepted exceptions do not change when it moves. A coverage backfill fetches the
-   coverage period and does not count as a fetch of the schedule's current period.
+   coverage and accepted exceptions do not change when it moves or when you later turn the automatic move
+   off. A coverage backfill fetches the coverage period and does not count as a fetch of the schedule's
+   current period. A refused backfill says why, for example that the period is closed and must be reopened
+   first.
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.

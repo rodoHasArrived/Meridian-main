@@ -34,7 +34,7 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
             ct);
     }
 
-    public async Task<StatementAccountingPeriod?> FindNextPeriodAsync(
+    public async Task<StatementPeriodSearch> FindNextPeriodAsync(
         StatementFetchAuthorizationCommand command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
