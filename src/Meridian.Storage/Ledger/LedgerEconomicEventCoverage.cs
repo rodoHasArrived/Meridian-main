@@ -51,9 +51,7 @@ public static class LedgerEconomicEventCoverage
     {
         ArgumentNullException.ThrowIfNull(book);
         return book.AccountingBasis == AccountingBasisKindDto.Primary
-            && (book.AccountingPolicyId?.Trim(), book.AccountingPolicyVersion?.Trim()) is
-                ("consolidation-v1", "w10-v1") or ("consolidation-v2", "w10-v2") or
-                ("consolidation-v3", "w10-v3") or ("consolidation-v4", "w10-v4");
+            && ConsolidationRuleVersions.IsDedicatedPolicy(book.AccountingPolicyId?.Trim(), book.AccountingPolicyVersion?.Trim());
     }
 
     public static LedgerEconomicEventCoverageDto Evaluate(
