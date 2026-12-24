@@ -461,7 +461,7 @@ Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/lo
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
 order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`) and the
-scenario (`POST /api/portfolio/scenario`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
+scenario (`POST /api/portfolio/scenario`, with its kept `records` and `choices`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
 page yet.
 
 ## Definition of Done for W8-WPF-PARITY-001

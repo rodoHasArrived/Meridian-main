@@ -2,11 +2,11 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-24
 
 Portfolio → **What could these holdings lose?** → **Moves I choose** answers: if prices, volatility, interest rates or the calendar
-changed, what would the holdings you have now gain or lose, options included? It reads only. It saves
-nothing, creates no order, and no risk limit uses the result. Every figure is hypothetical.
+changed, what would the holdings you have now gain or lose, options included? It creates no order, saves a
+result only when you keep it, and no risk limit uses the result. Every figure is hypothetical.
 
 ## Run a scenario
 
@@ -18,7 +18,8 @@ nothing, creates no order, and no risk limit uses the result. Every figure is hy
 6. Select **Reprice holdings**.
 
 You need permission to view trades. The address keeps your inputs, so you can bookmark a scenario.
-Reopening runs it again on the holdings and prices you have then; earlier results are not kept. From an
+Reopening runs it again on the holdings and prices you have then. To have today's result later,
+[keep it](#keep-a-result-and-see-what-changed). From an
 order ticket in Trading, **See how this order would change a market fall** opens the draft here in a new tab.
 
 ## Read the result
@@ -34,6 +35,35 @@ order ticket in Trading, **See how this order would change a market fall** opens
 
 With trades, each figure is shown for the holdings now and after the trades. A trade never changes the
 "Holdings now" figures.
+
+## Keep a result and see what changed
+
+Give the result a name and select **Keep this scenario**. Meridian prices your holdings again at that moment
+and keeps the result with the holdings, prices and instrument facts it used. A kept scenario belongs to one
+account, or to the whole book, and only people who can view that portfolio can see it. It cannot be edited,
+and there is no way to delete one from the page.
+
+| Action | What it does |
+| --- | --- |
+| Open | Shows the result exactly as it was kept. |
+| Compare with today | Applies the same assumptions to your holdings now and explains the difference. |
+| Run again | Fills in the same inputs and runs them on today's holdings. |
+| Try trades | Opens [Trades side by side](holdings-choices.md) on the kept holdings and prices. |
+
+**Compare with today** first works the kept result out again from its own inputs. **Kept result reproduced**
+means the model still gives the same figures. If it does not, the page says by how much; the kept result
+stays as it was, and both columns use today's model. The difference then has up to four parts, which add up:
+
+| Part | Meaning |
+| --- | --- |
+| What you hold changed | Quantities bought or sold, at what each holding would have lost or gained then. A new holding counts in full. |
+| Prices, volatility and time | How the same quantities became more or less sensitive. |
+| Both changing together | The overlap of the first two, which belongs to neither alone. |
+| Repriced at one time only | A holding that had a price at one time and not the other. It says nothing about your risk. |
+
+For example, 1,500 AAA at 100 would have lost 30,000 in a 20% fall. You now hold 1,000 at 120, which would
+lose 24,000. Selling 500 took 10,000 off the loss, the higher price added 6,000, and the overlap of the two
+took off another 2,000: 6,000 less in all.
 
 ## What is left out, and why
 
