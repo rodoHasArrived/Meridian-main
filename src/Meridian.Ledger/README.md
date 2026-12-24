@@ -105,7 +105,8 @@ boundary validates supplied references and historical reversals. See
 `StructuredNoteAccountingTemplate` recognizes dated fair-value gains and losses in profit or loss
 through the existing governed daily-valuation drafts. It converts face quantities and raw percentage
 quotes through the shared lot model, applies currency minor units, and retains template/convention
-evidence with its retry identity. Structured notes do not enter the bond coupon-accrual route.
+evidence with its retry identity. Every other percent-of-par or contract-multiplier class is refused by
+`DailyMarkInstrumentSupport` before a draft is built. Structured notes do not enter the bond coupon-accrual route.
 
 `LedgerAccounts.ShortSaleCollateralReceivable` is the asset account for collateral the broker holds against open Reg T short sales.
 

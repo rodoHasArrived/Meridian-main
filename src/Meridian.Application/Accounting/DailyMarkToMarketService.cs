@@ -361,6 +361,8 @@ public sealed class DailyMarkToMarketService
             var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
                 position.FinancialAccountId, asOfDate, quote?.PriceAsOf, quote?.Confidence, quote?.Price);
+            if (DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType) is { } instrumentRefusal)
+                assessment = assessment with { Status = "ReviewRequired", BlockReason = instrumentRefusal };
             assessments.Add(assessment);
             if (assessment.BlockReason is { } rejectionReason)
             {

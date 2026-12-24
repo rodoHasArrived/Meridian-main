@@ -15,6 +15,8 @@ public static class DailyPortfolioPricingProjector
         var valuationDate = DateOnly.FromDateTime(input.AsOf.UtcDateTime);
         foreach (var mark in input.Marks)
         {
+            if (DailyMarkInstrumentSupport.RefusalFor(mark.InstrumentType) is { } refusal)
+                throw new InvalidOperationException($"{mark.Symbol}: {refusal}");
             var assessment = input.Policy.FreshnessPolicy.Assess(mark.Symbol, mark.SecurityId,
                 mark.FinancialAccountId, valuationDate, mark.PriceObservedOn, mark.Confidence, mark.MarkPrice);
             if (assessment.BlockReason is not null || mark.IsStalePriced)
