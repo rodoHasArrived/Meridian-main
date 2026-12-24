@@ -164,7 +164,7 @@ describe("quotes stream client", () => {
 
     const source = FakeEventSource.instances[0]!;
     source.emit("quotes", JSON.stringify(snapshot));
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
     expect(onHealthChange).toHaveBeenLastCalledWith(true);
 
     source.emit("error");
@@ -297,7 +297,7 @@ describe("quotes stream client", () => {
     const again = subscribeQuotesStream(["SPY"], { onSnapshot: vi.fn() });
     expect(FakeEventSource.instances).toHaveLength(7);
     FakeEventSource.instances[6]!.emit("quotes", JSON.stringify(snapshot));
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
 
     again();
     unsubscribe();
@@ -309,7 +309,7 @@ describe("quotes stream client", () => {
 
     const onSnapshot = vi.fn();
     const late = subscribeQuotesStream(["SPY"], { onSnapshot });
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
 
     early();
     late();
@@ -355,7 +355,7 @@ describe("quotes stream client", () => {
     const detail = { symbol: "AAPL", timestamp: "t", quote: {}, trades: {}, orderBook: {} };
     FakeEventSource.instances.at(-1)!.emit("quotes", JSON.stringify({ timestamp: "t", count: 0, quotes: [], detail }));
 
-    expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ detail }));
+    expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ detail }), expect.any(Number));
     expect(fakeChannel.posted.at(-1)).toMatchObject({ type: "quotes", symbolsKey: "AAPL", snapshot: { detail: null } });
     stop();
   });
@@ -401,7 +401,7 @@ describe("quotes stream client", () => {
 
       // An inbound snapshot from the opener drives the follower healthy.
       fakeChannel.emit({ type: "quotes", symbolsKey: "SPY", snapshot });
-      expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+      expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
       expect(onHealthChange).toHaveBeenLastCalledWith(true);
 
       // Opener gone (session-expired) → unhealthy → polling resumes.

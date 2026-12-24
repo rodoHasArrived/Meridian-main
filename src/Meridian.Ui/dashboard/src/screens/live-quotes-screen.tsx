@@ -141,6 +141,7 @@ export function LiveQuotesScreen({ fundAccountId: fundAccountOverride }: { fundA
             <FreshnessChip
               {...freshnessInputFromLifecycle(vm.requestStatus.market, LIVE_QUOTES_FRESHNESS_BUDGET_MS, "Market panels")}
               live={vm.marketStreaming}
+              showLiveAge
               timestamp={vm.marketUpdatedAt}
               showLabel
             />

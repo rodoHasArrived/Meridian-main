@@ -33,9 +33,17 @@ import {
 import { isCompanionPaneRoute } from "@/lib/companion-pane/pane-window";
 
 export interface QuotesStreamHandlers {
-  onSnapshot: (snapshot: QuotesSnapshotResponse) => void;
+  /** `receivedAt` is when this window received the frame, so a replayed one is not taken for new. */
+  onSnapshot: (snapshot: QuotesSnapshotResponse, receivedAt: number) => void;
   onHealthChange?: (healthy: boolean) => void;
 }
+
+/**
+ * How long a frame vouches for the prices on screen. A heartbeat proves only that the connection is
+ * open: a host that cannot build a snapshot sends no frame, exactly like a quiet market. A screen
+ * showing prices therefore reads them over HTTP once the last frame is older than this.
+ */
+export const QUOTES_FRAME_CURRENT_MS = 5000;
 
 export type QuotesStreamRole = "owner" | "follower";
 
@@ -48,6 +56,7 @@ interface OwnerConnection {
   handlers: Set<QuotesStreamHandlers>;
   healthy: boolean;
   lastSnapshot: QuotesSnapshotResponse | null;
+  lastFrameAt: number;
   closeTimer: ReturnType<typeof setTimeout> | null;
   staleTimer: ReturnType<typeof setTimeout> | null;
   reopenTimer: ReturnType<typeof setTimeout> | null;
@@ -61,6 +70,7 @@ interface FollowerConnection {
   handlers: Set<QuotesStreamHandlers>;
   healthy: boolean;
   lastSnapshot: QuotesSnapshotResponse | null;
+  lastFrameAt: number;
   staleTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -202,6 +212,7 @@ function subscribeAsOwner(
       handlers: new Set(),
       healthy: false,
       lastSnapshot: null,
+      lastFrameAt: 0,
       closeTimer: null,
       staleTimer: null,
       reopenTimer: null,
@@ -231,7 +242,7 @@ function subscribeAsOwner(
   connection.handlers.add(handlers);
   handlers.onHealthChange?.(connection.healthy);
   if (connection.lastSnapshot) {
-    handlers.onSnapshot(connection.lastSnapshot);
+    handlers.onSnapshot(connection.lastSnapshot, connection.lastFrameAt);
   }
 
   return () => {
@@ -317,9 +328,10 @@ function attachOwnerSource(connection: OwnerConnection): void {
     markOwnerSourceAlive(connection);
     snapshot = reuseUnchanged(connection.lastSnapshot, snapshot);
     connection.lastSnapshot = snapshot;
+    connection.lastFrameAt = Date.now();
     setOwnerHealthy(connection, true);
     for (const handler of connection.handlers) {
-      handler.onSnapshot(snapshot);
+      handler.onSnapshot(snapshot, connection.lastFrameAt);
     }
     // Re-broadcast to any companion panes following this symbol set.
     getStreamBridge()?.post({ type: "quotes", symbolsKey: connection.symbolsKey, snapshot: withoutDetail(snapshot) });
@@ -454,6 +466,7 @@ function subscribeAsFollower(symbolsKey: string, handlers: QuotesStreamHandlers)
       handlers: new Set(),
       healthy: false,
       lastSnapshot: null,
+      lastFrameAt: 0,
       staleTimer: null
     };
     followerConnections.set(symbolsKey, connection);
@@ -462,7 +475,7 @@ function subscribeAsFollower(symbolsKey: string, handlers: QuotesStreamHandlers)
   connection.handlers.add(handlers);
   handlers.onHealthChange?.(connection.healthy);
   if (connection.lastSnapshot) {
-    handlers.onSnapshot(connection.lastSnapshot);
+    handlers.onSnapshot(connection.lastSnapshot, connection.lastFrameAt);
   }
 
   // Warm up the opener once, when this symbol set is first followed. Re-mounts of
@@ -503,10 +516,11 @@ function ensureFollowerListener(bridge: CompanionBridge): void {
         return;
       }
       connection.lastSnapshot = message.snapshot;
+      connection.lastFrameAt = Date.now();
       armFollowerStaleTimer(connection);
       setFollowerHealthy(connection, true);
       for (const handler of connection.handlers) {
-        handler.onSnapshot(message.snapshot);
+        handler.onSnapshot(message.snapshot, connection.lastFrameAt);
       }
     } else if (message.type === "session-expired") {
       // Opener is gone — flip every follower unhealthy so polling resumes.

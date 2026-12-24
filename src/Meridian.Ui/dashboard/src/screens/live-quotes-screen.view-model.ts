@@ -447,11 +447,17 @@ export function useLiveQuotesScreenViewModel(
   const [paused, setPaused] = useState(false);
   const streamSymbols = useMemo(() => (paused ? [] : symbolSet), [paused, symbolSet]);
   const quotesStream = useQuotesStream(streamSymbols, activeSymbol);
-  const streamedDetail = quotesStream.healthy && quotesStream.snapshot?.detail?.symbol === activeSymbol
+  const streamedDetail = quotesStream.framesCurrent && quotesStream.snapshot?.detail?.symbol === activeSymbol
     ? quotesStream.snapshot.detail
     : null;
   const marketStreaming = streamedDetail !== null && !paused;
+  // Kept in state so the time survives a pause or a lost stream, like the panels themselves.
   const [marketStreamedAt, setMarketStreamedAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (marketStreaming && quotesStream.receivedAt !== null) {
+      setMarketStreamedAt(new Date(quotesStream.receivedAt).toISOString());
+    }
+  }, [marketStreaming, quotesStream.receivedAt]);
   // Operator intent gates automatic retries: a scheduled retry must never
   // refresh a paused tape or a symbol that is no longer subscribed. The retry
   // timer fires outside the render cycle, so it reads intent through refs.
@@ -684,7 +690,6 @@ export function useLiveQuotesScreenViewModel(
     setQuote({ data: streamedDetail.quote, error: null });
     setTrades({ data: streamedDetail.trades, error: null });
     setOrderbook({ data: streamedDetail.orderBook, error: null });
-    setMarketStreamedAt(new Date().toISOString());
   }, [orderbook.data, paused, quote.data, streamedDetail, trades.data]);
 
   // Quote ages and the "Stale" state move with the clock. Polling re-reads them; a streamed quiet
@@ -707,14 +712,14 @@ export function useLiveQuotesScreenViewModel(
     }
 
     void fetchSnapshotData(symbolSet);
-    if (quotesStream.healthy) {
-      // The SSE stream feeds the matrix; polling stays suspended until it degrades.
+    if (quotesStream.framesCurrent) {
+      // The SSE stream feeds the matrix; polling stays suspended until its frames stop.
       return;
     }
 
     const interval = window.setInterval(() => void fetchSnapshotData(symbolSet), LIVE_QUOTES_POLL_INTERVAL_MS);
     return () => window.clearInterval(interval);
-  }, [fetchSnapshotData, paused, quotesStream.healthy, symbolSet]);
+  }, [fetchSnapshotData, paused, quotesStream.framesCurrent, symbolSet]);
 
   useEffect(() => {
     const nextSymbolSet = initialLiveMarketDataSymbolSet(route.routeSymbols, route.routeSymbol);
@@ -957,7 +962,7 @@ export function useLiveQuotesScreenViewModel(
       snapshot: snapshotLifecycle.status,
       orderSubmission: quickTrade.requestStatus
     },
-    quoteStreamHealthy: quotesStream.healthy,
+    quoteStreamHealthy: quotesStream.framesCurrent,
     marketStreaming,
     marketUpdatedAt: marketStreamedAt && (!polledAt || marketStreamedAt > polledAt) ? marketStreamedAt : polledAt
   };

@@ -31,6 +31,14 @@ class FakeEventSource {
     this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(listener));
   }
 
+  heartbeat() {
+    act(() => {
+      for (const listener of this.listeners.get("heartbeat") ?? []) {
+        listener(new MessageEvent("heartbeat", { data: "{}" }));
+      }
+    });
+  }
+
   push(snapshot: QuotesSnapshotResponse) {
     act(() => {
       for (const listener of this.listeners.get("quotes") ?? []) {
@@ -156,7 +164,10 @@ describe("live quotes over the market stream", () => {
     expect(result.current.workspace.marketStatusBadges.find((badge) => badge.id === "updates")?.value).toBe("Live");
 
     const calls = vi.mocked(liveApi.getLiveOrderbook).mock.calls.length;
-    await advance(10_000);
+    for (let offsetMs = 4_000; offsetMs <= 12_000; offsetMs += 4_000) {
+      await advance(4_000);
+      latestSource().push(frame("AAPL", 101, { offsetMs }));
+    }
     expect(liveApi.getLiveOrderbook).toHaveBeenCalledTimes(calls);
     await act(() => result.current.refreshMarketData());
     expect(liveApi.getLiveOrderbook).toHaveBeenCalledTimes(calls);
@@ -194,6 +205,35 @@ describe("live quotes over the market stream", () => {
     await advance(2_000);
     expect(liveApi.getLiveOrderbook).toHaveBeenCalledTimes(calls + 2);
     expect(result.current.market.orderbook?.bids[0]?.price).toBe(90);
+  });
+
+  it("reads prices over HTTP again when frames stop while heartbeats continue", async () => {
+    const liveApi = buildApi();
+    const route = buildRoute();
+    const { result } = renderHook(() => useLiveQuotesScreenViewModel(liveApi, route));
+    await advance(0);
+    latestSource().push(frame("AAPL", 101));
+    const calls = vi.mocked(liveApi.getLiveOrderbook).mock.calls.length;
+    const snapshotCalls = vi.mocked(liveApi.getLiveQuotesSnapshot).mock.calls.length;
+
+    await advance(4_900);
+    latestSource().heartbeat();
+    expect(result.current.marketStreaming).toBe(true);
+    expect(liveApi.getLiveOrderbook).toHaveBeenCalledTimes(calls);
+    await advance(100);
+
+    expect(latestSource().closed).toBe(false);
+    expect(result.current.marketStreaming).toBe(false);
+    expect(result.current.quoteStreamHealthy).toBe(false);
+    expect(result.current.market.orderbook?.bids[0]?.price).toBe(90);
+    expect(result.current.workspace.marketStatusBadges.find((badge) => badge.id === "updates")?.value).toBe("2s");
+    await advance(2_000);
+    expect(liveApi.getLiveOrderbook).toHaveBeenCalledTimes(calls + 2);
+    expect(liveApi.getLiveQuotesSnapshot).toHaveBeenCalledTimes(snapshotCalls + 2);
+
+    latestSource().push(frame("AAPL", 103, { offsetMs: 7_000 }));
+    expect(result.current.marketStreaming).toBe(true);
+    expect(result.current.market.orderbook?.bids[0]?.price).toBe(103);
   });
 
   it("keeps polling the panels when a host streams quotes without detail", async () => {
@@ -315,7 +355,9 @@ describe("live quotes over the market stream", () => {
 
     latestSource().push(frame("AAPL", 102, { offsetMs: 10 }));
 
-    expect(screen.getByLabelText("Market panels is streaming live.")).toBeInTheDocument();
+    const chip = screen.getByLabelText(/^Market panels is streaming live\. Last update/);
+    await advance(3_000);
+    expect(chip).toHaveTextContent("Market panels: Live · 3s ago");
     expect(screen.getAllByRole("button", { name: /Sell AAPL at 102\.00/ })).not.toHaveLength(0);
     expect(historyRenders.count).toBe(drawn);
   });

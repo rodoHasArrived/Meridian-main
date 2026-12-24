@@ -156,7 +156,8 @@ The browser provides read-only investigation views alongside existing records an
   Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
   book coverage and staleness remain explicit and no order is submitted by the illustration.
 - Live Quotes takes the selected symbol's quote, trades and order book from one frame of the quote
-  stream, and polls every two seconds only when a frame carries no detail for that symbol. Pop-out
+  stream. It polls every two seconds when a frame carries no detail for that symbol, and when no frame
+  has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
   panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
   separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
