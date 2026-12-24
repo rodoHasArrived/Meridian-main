@@ -753,6 +753,39 @@ public sealed class ProviderRoutingEndpointsTests
     }
 
     [Fact]
+    public async Task SetManifestConnectionLink_RecordsTheSessionActor_AndRefusesWhatTheTenantDoesNotOwn()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "manifest-link", Guid.NewGuid().ToString("N"));
+        var manifests = new Meridian.Storage.Integrations.FileProviderIntegrationManifestStore(root);
+        var connection = new Meridian.Contracts.Integrations.ProviderConnectionDto("bank", "first-bank", "manifest", "First Bank", "production",
+            Meridian.Contracts.Integrations.ProviderIntegrationActivationStateDto.Active, "vault://bank", [], "owner",
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
+        await manifests.ForTenant("tenant-test").SaveConnectionAsync(connection);
+        void Register(IServiceCollection services)
+        {
+            services.AddSingleton<Meridian.Contracts.Integrations.IProviderIntegrationManifestStore>(manifests);
+            services.AddSingleton<ManifestConnectionLinkService>();
+        }
+        static string Route(string id) => UiApiRoutes.ProviderRoutingManifestConnectionLink.Replace("{connectionId}", id);
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig, Register);
+        await SaveInstitutionFixtureAsync(app);
+        var client = app.GetTestClient();
+
+        (await client.PutAsync(Route("bank"), JsonContent(new { routingConnectionId = "gateway" }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PutAsync(Route("bank"), JsonContent(new { routingConnectionId = "foreign" }))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PutAsync(Route("missing"), JsonContent(new { routingConnectionId = "gateway" }))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var link = (await manifests.ForTenant("tenant-test").ListConnectionLinksAsync()).Should().ContainSingle().Subject;
+        (link.RoutingConnectionId, link.ChangedBy).Should().Be(("gateway", "provider-routing-test-operator"));
+
+        await using var limited = await CreateAppAsync(UserPermission.ManageCredentials | UserPermission.ManageProviders, Register);
+        (await limited.GetTestClient().PutAsync(Route("bank"), JsonContent(new { routingConnectionId = (string?)null })))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
     public async Task SetInstitution_WithAControlCharacter_IsABadRequest()
     {
         await using var app = await CreateAppAsync(

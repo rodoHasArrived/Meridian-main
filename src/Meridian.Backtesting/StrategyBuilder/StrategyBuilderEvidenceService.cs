@@ -217,7 +217,8 @@ public sealed class StrategyBuilderEvidenceService(
                                 response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
                                 response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
                             {
-                                SecurityTermInputs = response.SecurityTermInputs
+                                SecurityTermInputs = response.SecurityTermInputs,
+                                BiasWarnings = response.BiasWarnings
                             }
                         };
                     }
@@ -230,7 +231,7 @@ public sealed class StrategyBuilderEvidenceService(
                     var response = await research.WalkForwardAsync(
                         new StrategyBuilderWalkForwardRequest(
                             backtest, request.Parameters, request.TrainingDays, request.TestDays, request.StepDays,
-                            request.AnchoredTraining, request.Objective, request.EmbargoDays), ct).ConfigureAwait(false);
+                            request.AnchoredTraining, request.Objective, EmbargoDays: request.EmbargoDays), ct).ConfigureAwait(false);
                     error = response.Windows switch
                     {
                         null => response.Error ?? "The walk-forward study produced no result.",
@@ -679,6 +680,8 @@ public sealed class StrategyBuilderEvidenceService(
                 concerns.Add($"{Count(cashEvents.Count, "cash event")} supplied with the request {(cashEvents.Count == 1 ? "was" : "were")} credited as income");
             if (assumed.MaxParticipationRate == 0m)
                 concerns.Add("orders were not limited to a share of the day's volume");
+            foreach (var bias in backtest.Record.Backtest?.BiasWarnings ?? [])
+                concerns.Add($"the engine reported \"{bias.Title}\": {bias.Detail.TrimEnd('.')}");
             requirements.Add(concerns.Count == 0
                 ? new("assumptions", "Assumptions that do not flatter the result", false, StrategyBuilderReadinessStatus.Satisfied,
                     "The retained backtest charged costs, capped orders by volume and took no income from the request.", [backtest.Record.EvidenceId])

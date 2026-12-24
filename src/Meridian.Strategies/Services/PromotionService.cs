@@ -251,6 +251,16 @@ public sealed partial class PromotionService
             blockingReasons.Add(paperReviewHold);
         }
 
+        // Selection from many variants is a policy rule, not only a disclosure (backtesting-008):
+        // the best of N variants has to beat what N no-skill variants would show by chance.
+        var (disclosures, selection) = await BuildDisclosuresAsync(run, scope, ct).ConfigureAwait(false);
+        var selectionHold = SelectionHold(selection, effectiveCriteria.MinDeflatedSharpeProbability);
+        if (selectionHold is not null)
+        {
+            eligible = false;
+            blockingReasons.Add(selectionHold);
+        }
+
         var requiredManualOverrideKind = string.IsNullOrWhiteSpace(policyDecision.RequiredManualOverrideKind)
             ? requiresManualOverride && targetMode == RunType.Live
                 ? ExecutionManualOverrideKinds.AllowLivePromotion
@@ -265,6 +275,7 @@ public sealed partial class PromotionService
         {
             "approved" when hasBrokerageGap && brokerageValidation is not null => brokerageValidation.Summary,
             "approved" when paperReviewHold is not null => "Promotion is held by the latest retained review of the paper run.",
+            "approved" when selectionHold is not null => "Promotion is held because the run was selected from variants and may be luck.",
             "approved" => "Meets all promotion policy gates.",
             "requires_human_review" => "Promotion requires operator promotion review.",
             "requires_manual_override" => "Promotion requires a manual override.",
@@ -273,7 +284,6 @@ public sealed partial class PromotionService
             _ => "Promotion policy decision unavailable."
         };
 
-        var (disclosures, selection) = await BuildDisclosuresAsync(run, scope, ct).ConfigureAwait(false);
         var citableEvidence = ReadCitableEvidence(run, targetMode);
 
         _logger.LogInformation(

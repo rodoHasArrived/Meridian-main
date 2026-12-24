@@ -839,7 +839,9 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             To: new DateOnly(2024, 1, 3),
             DataRoot: _dataRoot,
             Accounts: [restrictedAccount],
-            FillTiming: FillTiming.SameBar);
+            FillTiming: FillTiming.SameBar,
+            // Uncapped: the scenario is about slice rejection, not the default 10% volume cap.
+            MaxParticipationRate: 0m);
 
         var strategy = new BuyFirstBarWithMarketImpactGtcStrategy("AAPL", quantity: 20);
         var result = await _engine.RunAsync(request, strategy);
@@ -862,7 +864,7 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             Rules: new FinancialAccountRules(AllowMargin: false));
         var request = new BacktestRequest(date, date, DataRoot: _dataRoot, Accounts: [account],
             FillTiming: FillTiming.SameBar, SlippageBasisPoints: 0m, MarketImpactCoefficient: 0m,
-            CommissionMinimum: 1m);
+            CommissionMinimum: 1m, MaxParticipationRate: 0m);
         var strategy = new BuyFirstBarWithMarketImpactGtcStrategy("AAPL", 20, duration, allowPartial);
 
         var result = await _engine.RunAsync(request, strategy);

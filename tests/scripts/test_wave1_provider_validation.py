@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from xml.sax.saxutils import escape
@@ -35,6 +37,76 @@ def trx(names: list[str], outcome: str = "Passed") -> str:
         f'<ResultSummary><Counters total="{count}" executed="{count}" passed="{passed}" '
         f'failed="{failed}" /></ResultSummary></TestRun>'
     )
+
+
+def load_first_ring():
+    path = ROOT / "build/python/cli/first_ring.py"
+    spec = importlib.util.spec_from_file_location("first_ring_for_wave1", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class ClaimedEvidenceOwnershipTests(unittest.TestCase):
+    """Every claimed suite must compile into the project its step runs.
+
+    A filter for a class that moved to another test project, or for a method under the wrong
+    class, selects nothing while `dotnet test` still exits 0. The weekly hosted run then fails
+    long after the move. This check needs neither pwsh nor a build.
+    """
+
+    SCRIPT = (SCRIPTS / "run-wave1-provider-validation.ps1").read_text(encoding="utf-8")
+
+    @classmethod
+    def setUpClass(cls):
+        ring = load_first_ring()
+        removed, included, _ = ring.compile_ownership(ROOT)
+        cls.bodies: dict[str, dict[str, str]] = {}
+        for project in ("tests/Meridian.Tests/Meridian.Tests.csproj",
+                        "tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj"):
+            directory = (ROOT / project).parent
+            sources = {path.relative_to(ROOT).as_posix() for path in directory.rglob("*.cs")
+                       if not {"bin", "obj"} & set(path.relative_to(directory).parts)}
+            sources = (sources - removed.get(project, set())) | included.get(project, set())
+            bodies = cls.bodies[project] = {}
+            for source in sources:
+                # Top-level declarations only: a class owns the text up to the next one.
+                parts = re.split(r"^(?=[^\s/\[{}#][^\n;]*\bclass \w)", (ROOT / source).read_text(encoding="utf-8-sig"),
+                                 flags=re.MULTILINE)
+                for part in parts[1:]:
+                    name = re.search(r"\bclass (\w+)", part).group(1)
+                    bodies[name] = bodies.get(name, "") + part
+
+    def inventory(self) -> dict[str, list[str]]:
+        found = {}
+        for table in ("providerEvidence", "crossCuttingEvidence"):
+            body = self.SCRIPT.split(f"${table} = [ordered]@{{\n", 1)[1].split("\n}\n", 1)[0]
+            for name, values in re.findall(r"^    (\w+) = @\((.*?)\)$", body, re.MULTILINE | re.DOTALL):
+                found[f"${table}.{name}"] = re.findall(r'"([^"]+)"', values)
+        return found
+
+    def test_every_claimed_suite_compiles_into_the_project_its_step_runs(self):
+        projects = dict(re.findall(r'^\$(\w+) = "(tests/[^"]+\.csproj)"$', self.SCRIPT, re.MULTILINE))
+        inventory = self.inventory()
+        steps = self.SCRIPT.split("$steps = @(\n", 1)[1].split("\n)\n", 1)[0].split("[ordered]@{")[1:]
+        built, claimed = set(), set()
+        for step in steps:
+            if 'Kind = "build"' in step:
+                built.add(projects[re.search(r'"build",\s+\$(\w+)', step).group(1)])
+                continue
+            project = projects[re.search(r'"dotnet", "test", \$(\w+)', step).group(1)]
+            self.assertIn(project, built, "test steps run with --no-build")
+            tables = set(re.findall(r"\$\w+Evidence\.\w+", step))
+            self.assertTrue(tables)
+            claimed |= tables
+            for anchor in (anchor for table in sorted(tables) for anchor in inventory[table]):
+                with self.subTest(project=project, anchor=anchor):
+                    name, _, method = anchor.partition(".")
+                    self.assertIn(name, self.bodies[project])
+                    if method:
+                        self.assertRegex(self.bodies[project][name], rf"\b{method}\(")
+        self.assertEqual(claimed, set(inventory), "every claimed suite must belong to a step")
 
 
 @unittest.skipUnless(PWSH, "pwsh is not available")
@@ -103,9 +175,10 @@ class ProviderValidationRunnerTests(unittest.TestCase):
         for name in ["run-wave1-provider-validation.ps1", "SharedCheckpoint.ps1", "SharedPreflight.ps1", "ProviderValidationEvidence.ps1"]:
             shutil.copy(SCRIPTS / name, dev / name)
         (dev / "generate-dk1-pilot-parity-packet.ps1").write_text("param($SummaryJsonPath, [switch]$AllowFailedSummary)\n")
-        project = self.root / "tests" / "Meridian.Tests" / "Meridian.Tests.csproj"
-        project.parent.mkdir(parents=True)
-        project.touch()
+        for name in ("Meridian.Tests", "Meridian.Storage.Tests"):
+            project = self.root / "tests" / name / f"{name}.csproj"
+            project.parent.mkdir(parents=True)
+            project.touch()
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         (bin_dir / "git").write_text("#!/bin/sh\nprintf 'fixture-revision\\n'\n")
@@ -175,7 +248,7 @@ class ProviderValidationRunnerTests(unittest.TestCase):
         self.assertEqual(summary["result"], "failed")
         self.assertTrue(all(step["testEvidence"]["executed"] == 0 for step in summary["steps"] if step["kind"] == "test"))
         calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
-        self.assertEqual(sum(call[0] == "build" for call in calls), 2)
+        self.assertEqual(sum(call[0] == "build" for call in calls), 4)
 
 
 if __name__ == "__main__":

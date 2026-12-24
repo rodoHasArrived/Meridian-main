@@ -136,10 +136,7 @@ public sealed partial class PostgresLedgerJournalStore
                 where j.journal_entry_id is null or j.global_sequence>@sequence
                    or (a.subject_id is null and g.subject_id is null)
                    or (a.subject_id is not null and a.chain_sequence<@audit_start)
-                   or (a.subject_id is not null and
-                       ({RetainedJournalAuditSnapshotSql()} is distinct from a.fact_snapshot::jsonb
-                        or jsonb_array_length(a.fact_snapshot::jsonb->'legs') <>
-                           (select count(*) from {Qualified("journal_legs")} l where l.journal_entry_id=j.journal_entry_id)))
+                   or (a.subject_id is not null and {JournalDiffersFromAuditSql()})
             );
             """;
         command.Parameters.AddWithValue("book", bookId);
@@ -229,15 +226,12 @@ public sealed partial class PostgresLedgerJournalStore
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var retainedSequence = reader.GetInt64(0);
-                var fact = new LedgerAuditFact(reader.GetString(1), reader.GetGuid(2), reader.GetInt64(3),
-                    reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.GetFieldValue<DateTimeOffset>(6), reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.IsDBNull(9) ? null : reader.GetString(9));
+                var computedPayloadHash = ComputeRetainedLedgerAuditPayloadHash(reader);
                 var payloadHash = reader.GetString(10);
                 var retainedPrevious = reader.IsDBNull(11) ? null : reader.GetString(11);
                 var entryHash = reader.GetString(12);
                 if (retainedSequence != sequence || retainedPrevious != previous
-                    || ComputeLedgerAuditPayloadHash(fact) != payloadHash
+                    || computedPayloadHash != payloadHash
                     || AccountingAuditChain.ComputeEntryHash(sequence, previous, payloadHash) != entryHash)
                     throw BalanceCheckpointIntegrityFailure($"Checkpoint audit event {sequence} has been mutated, removed, or reordered.");
                 previous = entryHash;

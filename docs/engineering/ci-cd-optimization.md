@@ -451,6 +451,39 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Single-copy lane evidence, provider evidence ownership and lazy repair history — December 23, 2026 (cicd-optimization-011, -012, -013)
+
+**Duplicate lane results (-011).** Since the lanes became one job each, `verify-dotnet` and
+`verify-browser` copied their whole result directory into `artifacts/*-shards/shard-1/` for the
+merge step, and the upload included both. In run 51503806742, 15.5 MB of the 33.7 MB .NET artifact
+and 0.6 MB of the 5.1 MB browser artifact were byte-identical copies. The merge scripts read only
+the lane summary, so the step now copies only `ci-dotnet-test-summary.*` or `summary.*`. Those were
+the only files that existed solely in the copy, because the merged summary replaces the original.
+Roster checks, artifact names, retention and the failure on a missing summary are unchanged.
+
+**Provider Validation claims (-012).** The weekly workflow failed on every recorded run. Two steps
+passed their process exit but claimed evidence that never ran: the Parquet suites moved to
+`tests/Meridian.Storage.Tests` while the filter still ran `tests/Meridian.Tests` (0 tests), and two
+TradeStation scenarios were named under `PaperSessionPersistenceServiceTests` but belong to
+`PaperSessionReplayTests` in the same file. The runner now builds and runs the owning project and
+names the right class. `ClaimedEvidenceOwnershipTests` checks every claimed suite against the
+project that compiles it, using `first_ring.compile_ownership`, so the next move fails on its own
+pull request. No claim was removed and the fail-closed receipt rules are unchanged.
+
+**Generated Repair history (-013).** Both skip decisions ("is this run about stale
+generated files?") need only the API, yet each job first downloaded the full 2.2 GB history: median
+68 s in Generated Repair and 70 s in the publisher (40 sampled runs each), while 4 of 40 repair runs
+went on to generate. The jobs now check out one commit. `complete_history` in `generated_repair.py`
+fetches the full history before any revision is read, refuses to continue if it stays incomplete,
+and keeps the result under a ref so that the next fetch does not download it again. A run
+that does generate still downloads the history once; outside Actions that took 135 s against 113 s for
+an ordinary full fetch, so those runs may get slightly slower.
+
+**Expected effect.** About 16 MB less storage per full Meridian CI run, and roughly 8 runner-hours
+less per 14 days at the December volume (estimate from step medians). Neither changes the merge-gate
+critical path. **Measure** artifact sizes and Generated Repair checkout time over 30 runs, and the
+next two Provider Validation runs. **Rollback:** each change reverts independently.
+
 ### Failed browser tests named in annotations and job summaries — December 21, 2026 (cicd-optimization-010)
 
 **Measured problem.** cicd-optimization-008 named failed .NET and integration tests; the browser
@@ -992,6 +1025,48 @@ the `integration-gate` median falls by at least 1.5 minutes against the 19.2-min
 with no new integration failure attributable to concurrency or database isolation. Revert the
 change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
 are reached, or if the Meridian processes slow by more than the companion lane saves.
+
+### Storage tests in their own integration process — December 24, 2026 (experiment, slow-tests follow-up)
+
+**Measured problem.** In Meridian CI run 51503806742 (main 92094f44) the integration test step
+took 371 s, and `meridian-integrations-remainder` was its critical path at 370 s. The companion
+lane took 346 s and `tax-lot-journal` 299 s. Remainder ran 1,831 tests (450 test-seconds) after
+about 69 s of start-up, at a steady concurrency of about 1.9, the shared
+`tests/xunit.runner.json` cap of two threads. `Meridian.Tests.Storage` (without the tax-lot class)
+was 204 of those 450 test-seconds.
+
+**Change.** `integration_evidence.MERIDIAN_PROCESSES` declares a third process, `storage`
+(`FullyQualifiedName~Meridian.Tests.Storage.` without the tax-lot class), against its own
+database, `meridian_storage`. The remainder now excludes the whole Storage namespace. The three
+terms partition the suite, because the tax-lot class lies inside the namespace.
+`meridian_process()` mirrors the filters, and the receipt routes every result through it, using the
+name before any theory arguments. The action creates and captures the new database and requires
+the new TRX prefix. The contract tests keep these lists equal to `integration_evidence.DATABASES`.
+
+**Local evidence (one four-vCPU container, PostgreSQL 16, warm templates; not hosted evidence).**
+A serial `integration-env run --external --suite meridian` ran 198 + 463 + 1,371 results with
+none failed and none misrouted. The 13 skips were the Testcontainers-only Banking tests, because
+there is no Docker daemon. The set matched the CI remainder plus tax-lot set, apart from three
+tests added since and two whose display names embed the checkout path. Running
+`run-service-backed-integrations.py` end to end, old contract then new:
+
+| Process | Old | New |
+| --- | --- | --- |
+| remainder | 462 s | 422 s |
+| storage | — | 326 s |
+| tax-lot-journal | 294 s | 343 s |
+| companion lane | 485 s | 546 s |
+| step wall | 485 s | 546 s |
+
+Locally the split was slower. The new process repeats about a minute of coverage instrumentation,
+and four test processes compete for four vCPUs, so the other lanes lost more than the remainder
+gained. On this machine the companion lane, not remainder, was already the floor.
+
+**Acceptance and rollback.** Accept only if hosted `integration-gate` runs show the integration
+test step at least 20 s faster than the 371 s baseline, with no lane slower than the old
+remainder. Otherwise revert. CI already runs near the runner's four vCPUs, so more promising
+next steps keep the process count. One is to cut per-process start-up, which is mostly coverage
+instrumentation. Another is to move test time between the existing lanes.
 
 ### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
 
