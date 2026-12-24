@@ -136,11 +136,11 @@ public sealed class EtlRejectSink
 }
 
 /// <summary>
-/// Appends whole JSONL lines to retained ETL logs. Concurrent appends to the same file are
-/// serialized so lines cannot interleave, and each line is flushed to disk before returning so
-/// an acknowledged audit or reject record survives a crash.
+/// Appends whole JSONL lines to retained logs (ETL audit and reject logs, strategy decision
+/// traces). Concurrent appends to the same file are serialized so lines cannot interleave, and
+/// each append is flushed to disk before returning so an acknowledged record survives a crash.
 /// </summary>
-internal static class DurableLineAppender
+public static class DurableLineAppender
 {
     // Striped rather than per-path so the lock table cannot grow with the number of jobs.
     private static readonly SemaphoreSlim[] Stripes =
@@ -186,6 +186,74 @@ internal static class DurableLineAppender
             // never-synced new file (or new job directory) can vanish with acknowledged records.
             // Best effort: the line is already appended, and a throw would make the caller retry
             // and append it twice.
+            if (createdFile)
+                await AtomicFileWriter.SyncDirectoryAsync(directory, CancellationToken.None).ConfigureAwait(false);
+            if (createdDirectory && Path.GetDirectoryName(directory) is { Length: > 0 } parent)
+                await AtomicFileWriter.SyncDirectoryAsync(parent, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            stripe.Release();
+        }
+    }
+
+    /// <summary>
+    /// Appends <paramref name="lines"/> as one write and flushes them to disk before returning.
+    /// </summary>
+    /// <remarks>
+    /// A crash can tear only the end of the last write. When the file does not end in a newline,
+    /// one is written first, so the torn fragment stays a single unreadable line and the first new
+    /// line is not glued onto it. Readers must skip a line they cannot parse.
+    /// </remarks>
+    public static async Task AppendLinesAsync(string path, IReadOnlyList<string> lines, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (lines.Count == 0)
+            return;
+
+        var fullPath = Path.GetFullPath(path);
+        var stripe = Stripes[(PathHashComparer.GetHashCode(fullPath) & int.MaxValue) % Stripes.Length];
+        var content = new StringBuilder();
+        foreach (var line in lines)
+        {
+            if (line.Contains('\n', StringComparison.Ordinal) || line.Contains('\r', StringComparison.Ordinal))
+                throw new ArgumentException("A retained line cannot contain a line break.", nameof(lines));
+            content.Append(line).Append('\n');
+        }
+
+        await stripe.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var directory = Path.GetDirectoryName(fullPath)!;
+            var createdDirectory = !Directory.Exists(directory);
+            if (createdDirectory)
+                Directory.CreateDirectory(directory);
+            var createdFile = !File.Exists(fullPath);
+
+            await using var stream = new FileStream(
+                fullPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.Read,
+                bufferSize: 4096,
+                FileOptions.Asynchronous);
+            if (stream.Length > 0)
+            {
+                stream.Seek(-1, SeekOrigin.End);
+                var last = new byte[1];
+                var read = await stream.ReadAsync(last, CancellationToken.None).ConfigureAwait(false);
+                if (read == 1 && last[0] != (byte)'\n')
+                    content.Insert(0, '\n');
+            }
+
+            stream.Seek(0, SeekOrigin.End);
+            // Once the lock is held the lines are written in full: cancelling mid-write could
+            // leave a torn record.
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(content.ToString()), CancellationToken.None).ConfigureAwait(false);
+            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            stream.Flush(flushToDisk: true);
+            await stream.DisposeAsync().ConfigureAwait(false);
+
             if (createdFile)
                 await AtomicFileWriter.SyncDirectoryAsync(directory, CancellationToken.None).ConfigureAwait(false);
             if (createdDirectory && Path.GetDirectoryName(directory) is { Length: > 0 } parent)

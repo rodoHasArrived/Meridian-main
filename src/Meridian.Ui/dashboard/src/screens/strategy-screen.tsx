@@ -9,6 +9,7 @@ import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
+import { StrategyRunDecisionTimelinePanel } from "./strategy-screen.decision-timeline";
 import { StrategyRunReviewQueuePanel } from "./strategy-screen.review-queue";
 import { StrategyRunDeploymentDraftPanel } from "./strategy-screen.deployment-draft";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
@@ -1175,6 +1176,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunResearchComparisonPanel runId={vm.selectedRunDetail.runId} /> : null}
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunReviewPanel key={vm.selectedRunDetail.runId} runId={vm.selectedRunDetail.runId} /> : null}
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
+            <StrategyRunDecisionTimelinePanel key={`decisions:${vm.selectedRunDetail.runId}`} runId={vm.selectedRunDetail.runId} />
             <StrategyRunDeploymentDraftPanel runId={vm.selectedRunDetail.runId} mode={vm.selectedRunDetail.modeBadgeVariant} />
 
             {vm.selectedRunDetail.modeBadgeVariant === "research" || vm.selectedRunDetail.replayProvenance?.dataQualityWarnings != null ? (

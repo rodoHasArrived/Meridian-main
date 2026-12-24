@@ -368,6 +368,9 @@ public static partial class WorkstationServiceCollectionExtensions
         // Retained reviews of paper and live runs. The promotion service reads them through
         // IPaperReviewPromotionEvidence; the review service itself decides nothing.
         services.TryAddSingleton<IStrategyRunReviewStore>(sp => new JsonlStrategyRunReviewStore(ResolveConfigDataRoot(sp)));
+        // Run-scoped decision traces written by backtest and paper/live hosts; read by the
+        // decision-to-fill timeline. Evidence only: nothing decides from it.
+        services.TryAddSingleton<IStrategyDecisionTraceStore>(sp => new JsonlStrategyDecisionTraceStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyRunReviewService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
@@ -400,7 +403,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<ISecurityIdentityQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
             sp.GetService<ISecurityCorporateActionsQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
-            sp.GetService<CostAndFillPresetStore>()));
+            sp.GetService<CostAndFillPresetStore>(),
+            sp.GetService<IStrategyDecisionTraceStore>()));
         services.TryAddSingleton<StrategyEngineRegistry>();
         services.TryAddSingleton<StrategyEngineValidationService>();
         services.TryAddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();

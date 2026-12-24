@@ -1130,6 +1130,7 @@ public static class UiApiRoutes
     public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
+    public const string RunsDecisionTimeline = "/api/workstation/runs/{runId}/decision-timeline";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
     public const string RunsAttributionPeriodComparison = "/api/workstation/runs/{runId}/attribution/period-comparison";
     public const string RunHistory = "/api/workstation/runs/history";

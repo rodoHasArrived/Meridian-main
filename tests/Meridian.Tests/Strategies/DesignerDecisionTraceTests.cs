@@ -207,6 +207,109 @@ public sealed class DesignerDecisionTraceTests
         }
     }
 
+    [Fact]
+    public void Held_back_entry_repeating_the_same_reason_leaves_the_record_unchanged()
+    {
+        var document = Document("PRICE > 100", FixedShares(500)) is var baseDocument
+            ? baseDocument with
+            {
+                Cells =
+                [
+                    .. baseDocument.Cells,
+                    new StrategyDesignCell(
+                        "weight-cap", "Weight cap", "governance", "risk", "PORTFOLIO_WEIGHT <= 0.10", ["PORTFOLIO_WEIGHT"])
+                ]
+            }
+            : throw new InvalidOperationException();
+        var strategy = Activate(document);
+        var traces = (IStrategyDecisionTraceSource)strategy;
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        strategy.OnBar(Bar("SPY", 101m, 0), ctx);
+        var first = traces.DecisionTraces.Should().ContainSingle().Subject;
+        strategy.OnBar(Bar("SPY", 101m, 1), ctx);
+        strategy.OnBar(Bar("SPY", 101m, 2), ctx);
+
+        traces.DecisionTraces.Should().ContainSingle().Which.Should().BeSameAs(first,
+            "an identical repeat of the block adds nothing, so no new version of the record is retained");
+        first.Decision.Reasons.Count(reason => reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH").Should().Be(1);
+
+        strategy.OnBar(Bar("SPY", 102m, 3), ctx);
+        var reasons = traces.DecisionTraces.Single().Decision.Reasons;
+        reasons.Count(reason => reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH").Should().Be(1,
+            "the first occurrence of the block is kept as it was");
+        reasons.Should().ContainSingle(reason => reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH_REPEATED")
+            .Which.HumanExplanation.Should().Contain("Seen 2 time(s)").And.Contain("at 102",
+                "a block with different figures is new information, kept as the latest figures");
+    }
+
+    [Fact]
+    public void Held_back_entry_repeating_with_changing_figures_stays_bounded()
+    {
+        var document = Document("PRICE > 100", FixedShares(500)) is var baseDocument
+            ? baseDocument with
+            {
+                Cells =
+                [
+                    .. baseDocument.Cells,
+                    new StrategyDesignCell(
+                        "weight-cap", "Weight cap", "governance", "risk", "PORTFOLIO_WEIGHT <= 0.10", ["PORTFOLIO_WEIGHT"])
+                ]
+            }
+            : throw new InvalidOperationException();
+        var strategy = Activate(document);
+        var traces = (IStrategyDecisionTraceSource)strategy;
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        // Every bar re-decides with a new price, so every guard breach has new figures: the case
+        // that used to add one reason, and one whole new record version, per tick.
+        var versions = new HashSet<StrategyDecisionRecord>(ReferenceEqualityComparer.Instance);
+        const int Ticks = 1_000;
+        for (var tick = 0; tick < Ticks; tick++)
+        {
+            strategy.OnBar(Bar("SPY", 101m + tick * 0.01m, tick), ctx);
+            versions.Add(traces.DecisionTraces.Single());
+        }
+
+        ctx.OrderIds.Should().BeEmpty();
+        versions.Count.Should().BeLessThanOrEqualTo(12,
+            "the repeat summary is refreshed at doubling counts, so 1,000 repeats make about log2(1,000) versions");
+        var held = traces.DecisionTraces.Single();
+        held.Decision.Reasons.Count(static reason => reason.ReasonCode.StartsWith("RISK_GUARD_PROJECTED_BREACH", StringComparison.Ordinal))
+            .Should().Be(2, "the first occurrence and one running summary");
+        held.Decision.Reasons.Should().Contain(static reason => reason.HumanExplanation.Contains("Seen 512 time(s)"));
+
+        // Superseding the record brings its summary to the exact count.
+        strategy.OnBar(Bar("SPY", 90m, Ticks), ctx);
+        traces.DecisionTraces.Should().HaveCount(2);
+        traces.DecisionTraces[0].Decision.Reasons.Should().Contain(static reason =>
+            reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH_REPEATED" && reason.HumanExplanation.Contains($"Seen 1000 time(s)"));
+    }
+
+    [Fact]
+    public void Reasons_appended_to_one_record_are_capped_with_an_explicit_reason()
+    {
+        var service = new StrategyDesignService();
+        var normalized = service.Normalize(Document("PRICE > 100", FixedShares(10)));
+        DesignerStrategyPlan.TryCompile(normalized, service.Validate(normalized), out var plan, out var failure)
+            .Should().BeTrue(failure);
+        var recorder = new DesignerDecisionRecorder(plan!, logger: null);
+        recorder.Record(DateTimeOffset.UnixEpoch, "SPY", StrategyDecisionOutcome.Enter,
+            [new DecisionReason("price-gate", 1.0, "ENTRY_GATE_PASSED", "passed")], 10, 101m);
+
+        for (var block = 0; block < DesignerDecisionRecorder.MaxAppendedReasons + 10; block++)
+        {
+            recorder.AppendReason("SPY", new DecisionReason($"block-{block}", 0.0, "BLOCKED", $"blocked by {block}"));
+        }
+
+        var reasons = recorder.Records.Single().Decision.Reasons;
+        reasons.Should().HaveCount(1 + DesignerDecisionRecorder.MaxAppendedReasons + 1);
+        reasons[^1].ReasonCode.Should().Be(DesignerDecisionRecorder.ReasonsCappedCode);
+        reasons[^1].HumanExplanation.Should().Contain("not retained");
+    }
+
     private static IBacktestStrategy Activate(StrategyDesignDocument document)
     {
         var service = new StrategyDesignService();

@@ -6,6 +6,7 @@ import { TimeText } from "@/components/ui/time-text";
 import { executionEventLabel, formatEnumLabel } from "@/lib/display-labels";
 import { formatDateTime, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { auditOutcomeTone } from "@/screens/trading-screen.audit-trail.view-model";
+import { StrategyRunDecisionTimelinePanel } from "@/screens/strategy-screen.decision-timeline";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
 
 const LANE_HEIGHT = 72;
@@ -40,6 +41,7 @@ export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResu
   const inspectorId = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [correlationFilter, setCorrelationFilter] = useState("");
+  const [decisionTimelineRunId, setDecisionTimelineRunId] = useState<string | null>(null);
   const chronological = useMemo(() => result.entries.map((entry, index) => ({ entry, index }))
     .sort((left, right) => eventTime(left.entry) - eventTime(right.entry) || left.index - right.index)
     .map(({ entry }) => entry), [result.entries]);
@@ -144,6 +146,15 @@ export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResu
               </Button>)}
             </div> : <p className="mt-2 text-xs text-muted-foreground">No correlated or explicitly related event is present in the returned records.</p>}
             {missingObjects.length ? <p className="mt-2 break-all text-xs text-warning">Referenced objects without a returned event: {missingObjects.join(", ")}. They may be outside the filter or result limit; their state is unknown.</p> : null}
+            {selected.runId ? <div className="mt-3">
+              <Button type="button" variant="outline" size="sm" aria-expanded={decisionTimelineRunId === selected.runId}
+                onClick={() => setDecisionTimelineRunId((current) => current === selected.runId ? null : selected.runId ?? null)}>
+                {decisionTimelineRunId === selected.runId ? "Hide" : "Show"} decision timeline for run {selected.runId}
+              </Button>
+              {decisionTimelineRunId === selected.runId
+                ? <StrategyRunDecisionTimelinePanel key={`audit-decisions:${selected.runId}`} runId={selected.runId} />
+                : null}
+            </div> : null}
           </section> : null}
         </>
       ) : <p className="mt-3 text-sm text-muted-foreground">No recorded events to visualize.</p>}

@@ -9,6 +9,7 @@ using Meridian.Storage.Lifecycle;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Backtesting;
 
@@ -22,6 +23,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
     private readonly IReadOnlyDictionary<StrategyRunEngine, IBacktestStudioEngine> _engines;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly string? _hostRoot;
+    private readonly IStrategyDecisionTraceStore? _decisionTraces;
     private readonly ConcurrentDictionary<string, BacktestStudioRunHandle> _runHandles = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task> _monitorTasks = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdown = new();
@@ -31,7 +33,8 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         IEnumerable<IBacktestStudioEngine> engines,
         ILogger<BacktestStudioRunOrchestrator> logger,
         StrategyArtifactRegistry? artifacts = null,
-        StorageOptions? storage = null)
+        StorageOptions? storage = null,
+        IStrategyDecisionTraceStore? decisionTraces = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -40,6 +43,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         _engines = engines.ToDictionary(static engine => engine.Engine);
         _artifacts = artifacts;
         _hostRoot = storage is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(storage.RootPath));
+        _decisionTraces = decisionTraces;
     }
 
     /// <summary>
@@ -112,7 +116,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         _runHandles[handle.RunId] = handle;
 
         var monitorCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-        var monitorTask = MonitorRunCompletionAsync(entry, handle, engine, monitorCts);
+        var monitorTask = MonitorRunCompletionAsync(entry, handle, engine, request.Strategy, monitorCts);
         if (!_monitorTasks.TryAdd(handle.RunId, monitorTask))
         {
             monitorCts.Cancel();
@@ -192,6 +196,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         StrategyRunEntry initialEntry,
         BacktestStudioRunHandle handle,
         IBacktestStudioEngine engine,
+        IBacktestStrategy? strategy,
         CancellationTokenSource monitorCts)
     {
         var waitToken = monitorCts.Token;
@@ -215,6 +220,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
                 return;
             }
 
+            await TryRetainDecisionTracesAsync(handle.RunId, strategy).ConfigureAwait(false);
             await TryPersistTerminalStateAsync(
                 initialEntry.Complete(result),
                 handle.RunId,
@@ -223,6 +229,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
+            await TryRetainDecisionTracesAsync(handle.RunId, strategy).ConfigureAwait(false);
             await TryPersistTerminalStateAsync(
                 initialEntry.Cancel(),
                 handle.RunId,
@@ -232,6 +239,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Backtest Studio run {RunId} failed while awaiting engine completion.", handle.RunId);
+            await TryRetainDecisionTracesAsync(handle.RunId, strategy).ConfigureAwait(false);
             await TryPersistTerminalStateAsync(
                 initialEntry.Fail(),
                 handle.RunId,
@@ -242,6 +250,31 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         {
             _monitorTasks.TryRemove(handle.RunId, out _);
             monitorCts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Retains the decisions a strategy implementing <see cref="IStrategyDecisionTraceSource"/>
+    /// recorded during the run, before its terminal state. Best effort: the trace explains the
+    /// run and must not cost it its terminal record, so a failure is logged and the run is still
+    /// recorded. Only the in-process instance is read; an engine that ran the strategy elsewhere
+    /// leaves the instance without decisions, and nothing is retained.
+    /// </summary>
+    private async Task TryRetainDecisionTracesAsync(string runId, IBacktestStrategy? strategy)
+    {
+        if (_decisionTraces is null || strategy is not IStrategyDecisionTraceSource)
+        {
+            return;
+        }
+
+        try
+        {
+            await StrategyDecisionTraceCapture.RetainCompletedAsync(_decisionTraces, runId, strategy, ct: CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Backtest Studio run {RunId} could not retain its decision trace.", runId);
         }
     }
 

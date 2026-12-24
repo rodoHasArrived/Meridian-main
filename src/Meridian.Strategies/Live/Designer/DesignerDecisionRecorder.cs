@@ -19,11 +19,30 @@ namespace Meridian.Strategies.Live.Designer;
 /// An indeterminate pass (a cold field, an evaluation fault, an unattributable holding) is not a
 /// decision and is never recorded; the strategy holds whatever it had, and so does the trace.
 /// </para>
+/// <para>
+/// What held an entry back is bounded too. A block that repeats on every pass with changing
+/// figures (a risk guard re-evaluated at each new price) collapses into its first occurrence and
+/// one running summary of the repeats, and the summary is refreshed only when the repeat count
+/// reaches a power of two, so a record changes O(log n) times for n repeats instead of n times.
+/// Past <see cref="MaxAppendedReasons"/> distinct blocks a record stops growing and says so.
+/// </para>
 /// </remarks>
 internal sealed class DesignerDecisionRecorder
 {
     /// <summary>Records kept per run before the oldest are dropped.</summary>
     internal const int MaxRecords = 10_000;
+
+    /// <summary>
+    /// Reasons appended to one record after it was taken (what held it back) before further ones
+    /// are dropped behind an explicit <see cref="ReasonsCappedCode"/> reason.
+    /// </summary>
+    internal const int MaxAppendedReasons = 32;
+
+    /// <summary>Reason code of the summary that collapses repeats of the block before it.</summary>
+    internal const string RepeatedCodeSuffix = "_REPEATED";
+
+    /// <summary>Reason code marking a record that stopped retaining appended reasons.</summary>
+    internal const string ReasonsCappedCode = "REASONS_CAPPED";
 
     internal const string SchemaVersion = "1.0.0";
 
@@ -34,6 +53,7 @@ internal sealed class DesignerDecisionRecorder
     private readonly List<StrategyDecisionRecord> _records = [];
     private readonly HashSet<string> _targeted = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _latestIndex = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HeldBack> _heldBack = new(StringComparer.OrdinalIgnoreCase);
     private bool _reportedTrim;
 
     public DesignerDecisionRecorder(DesignerStrategyPlan plan, ILogger? logger)
@@ -58,6 +78,10 @@ internal sealed class DesignerDecisionRecorder
         long? intendedQuantity,
         decimal? referencePrice)
     {
+        // The superseded record keeps the exact count of the repeats it saw.
+        FoldRepeats(symbol);
+        _heldBack.Remove(symbol);
+
         if (outcome == StrategyDecisionOutcome.Enter)
         {
             _targeted.Add(symbol);
@@ -114,13 +138,21 @@ internal sealed class DesignerDecisionRecorder
             return;
         }
 
-        _records[index] = latest with { OrderId = orderId };
+        FoldRepeats(symbol);
+        _heldBack.Remove(symbol);
+        _records[index] = _records[index] with { OrderId = orderId };
     }
 
     /// <summary>
     /// Adds a reason to the symbol's latest decision while it has no order: what stopped the
     /// decision becoming an order is part of why it did not trade.
     /// </summary>
+    /// <remarks>
+    /// An identical repeat of the last block changes nothing. A repeat of the same block (same
+    /// rule, code and severity) with different figures is counted against the first occurrence
+    /// and shown as one summary reason, refreshed at repeat counts 2, 4, 8, ... and exactly when
+    /// the record is superseded or linked to its order.
+    /// </remarks>
     public void AppendReason(string symbol, DecisionReason reason)
     {
         if (!_latestIndex.TryGetValue(symbol, out var index))
@@ -134,10 +166,122 @@ internal sealed class DesignerDecisionRecorder
             return;
         }
 
-        _records[index] = latest with
+        if (!_heldBack.TryGetValue(symbol, out var state))
         {
-            Decision = latest.Decision with { Reasons = [.. latest.Decision.Reasons, reason] }
-        };
+            state = new HeldBack();
+            _heldBack[symbol] = state;
+        }
+
+        if (state.Last is { } last && IsSameBlock(last, reason))
+        {
+            if (IsSameReason(last, reason))
+            {
+                // Adds nothing to the explanation, and each change is retained as a new version.
+                return;
+            }
+
+            state.Last = reason;
+            state.Repeats++;
+            if ((state.Repeats & (state.Repeats - 1)) == 0)
+            {
+                WriteRepeatSummary(index, state);
+            }
+
+            return;
+        }
+
+        FoldRepeats(symbol);
+        if (state.Capped)
+        {
+            return;
+        }
+
+        latest = _records[index];
+        if (state.Appended >= MaxAppendedReasons)
+        {
+            state.Capped = true;
+            state.Last = null;
+            _records[index] = WithReasons(latest, [.. latest.Decision.Reasons, new DecisionReason(
+                RuleId: reason.RuleId,
+                Weight: 0.0,
+                ReasonCode: ReasonsCappedCode,
+                HumanExplanation: string.Create(CultureInfo.InvariantCulture,
+                    $"{MaxAppendedReasons} reason(s) were added to this decision after it was taken; later ones are not retained"),
+                Severity: DecisionSeverity.Warning)]);
+            return;
+        }
+
+        state.Appended++;
+        state.Last = reason;
+        state.Repeats = 1;
+        state.Folded = 1;
+        state.HasSummary = false;
+        _records[index] = WithReasons(latest, [.. latest.Decision.Reasons, reason]);
+    }
+
+    /// <summary>Brings the symbol's repeat summary up to its exact count, if it is behind.</summary>
+    private void FoldRepeats(string symbol)
+    {
+        if (_heldBack.TryGetValue(symbol, out var state)
+            && state.Repeats > state.Folded
+            && _latestIndex.TryGetValue(symbol, out var index))
+        {
+            WriteRepeatSummary(index, state);
+        }
+    }
+
+    private void WriteRepeatSummary(int index, HeldBack state)
+    {
+        var last = state.Last!;
+        var summary = new DecisionReason(
+            RuleId: last.RuleId,
+            Weight: last.Weight,
+            ReasonCode: last.ReasonCode + RepeatedCodeSuffix,
+            HumanExplanation: string.Create(CultureInfo.InvariantCulture,
+                $"Seen {state.Repeats} time(s) with changing figures; latest: {last.HumanExplanation}"),
+            Severity: last.Severity,
+            EvidenceRefs: last.EvidenceRefs);
+
+        var record = _records[index];
+        var reasons = record.Decision.Reasons;
+        IReadOnlyList<DecisionReason> next = state.HasSummary
+            ? [.. reasons.Take(reasons.Count - 1), summary]
+            : [.. reasons, summary];
+        state.HasSummary = true;
+        state.Folded = state.Repeats;
+        _records[index] = WithReasons(record, next);
+    }
+
+    private static StrategyDecisionRecord WithReasons(StrategyDecisionRecord record, IReadOnlyList<DecisionReason> reasons) =>
+        record with { Decision = record.Decision with { Reasons = reasons } };
+
+    private static bool IsSameBlock(DecisionReason left, DecisionReason right) =>
+        string.Equals(left.RuleId, right.RuleId, StringComparison.Ordinal)
+        && string.Equals(left.ReasonCode, right.ReasonCode, StringComparison.Ordinal)
+        && left.Severity == right.Severity;
+
+    private static bool IsSameReason(DecisionReason left, DecisionReason right) =>
+        IsSameBlock(left, right)
+        && string.Equals(left.HumanExplanation, right.HumanExplanation, StringComparison.Ordinal)
+        && left.Weight.Equals(right.Weight)
+        && (left.EvidenceRefs ?? []).SequenceEqual(right.EvidenceRefs ?? [], StringComparer.Ordinal);
+
+    /// <summary>What held one symbol's latest record back, for collapsing and capping reasons.</summary>
+    private sealed class HeldBack
+    {
+        public DecisionReason? Last { get; set; }
+
+        /// <summary>Occurrences of the current block, the first included.</summary>
+        public int Repeats { get; set; }
+
+        /// <summary>The count the record's summary reason currently shows.</summary>
+        public int Folded { get; set; }
+
+        public bool HasSummary { get; set; }
+
+        public int Appended { get; set; }
+
+        public bool Capped { get; set; }
     }
 
     private void TrimIfFull()
@@ -155,6 +299,7 @@ internal sealed class DesignerDecisionRecorder
             if (shifted < 0)
             {
                 _latestIndex.Remove(symbol);
+                _heldBack.Remove(symbol);
             }
             else
             {

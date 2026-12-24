@@ -1,9 +1,12 @@
 using FluentAssertions;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.RuleEvaluation;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Storage;
+using Meridian.Tests.Strategies;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -424,6 +427,70 @@ public sealed class BacktestStudioRunOrchestratorTests
         await orchestrator.DisposeAsync();
 
         (await engine.WaitForMonitorCancellationAsync(handle.EngineRunHandle)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CompletedRun_RetainsTheStrategysDecisionTraceUnderTheRunId()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-studio-trace", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new StrategyRunStore();
+            var traces = new JsonlStrategyDecisionTraceStore(root);
+            var engine = new StubBacktestStudioEngine();
+            await using var orchestrator = new BacktestStudioRunOrchestrator(
+                store, [engine], NullLogger<BacktestStudioRunOrchestrator>.Instance, decisionTraces: traces);
+            var strategy = new RecordedDecisionStrategy();
+            var request = BuildValidStudioRequest("strategy-traced", "Traced") with { Strategy = strategy };
+
+            var handle = await orchestrator.StartAsync(request);
+            engine.Complete(handle.EngineRunHandle, BuildResult(request.NativeRequest));
+            await WaitForRunAsync(store, "strategy-traced", run => run.EndedAt.HasValue);
+
+            var load = await traces.LoadAsync(handle.RunId);
+            load.Decisions.Should().ContainSingle().Which.Decision!.SignalId.Should().Be(strategy.DecisionTraces[0].SignalId);
+            load.Decisions[0].ClientOrderId.Should().BeNull("a studio backtest never reaches an OMS");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TraceStoreFailure_DoesNotCostTheRunItsTerminalRecord()
+    {
+        var store = new StrategyRunStore();
+        var engine = new StubBacktestStudioEngine();
+        await using var orchestrator = new BacktestStudioRunOrchestrator(
+            store, [engine], NullLogger<BacktestStudioRunOrchestrator>.Instance, decisionTraces: new ThrowingTraceStore());
+        var request = BuildValidStudioRequest("strategy-trace-fails", "Traced") with { Strategy = new RecordedDecisionStrategy() };
+
+        var handle = await orchestrator.StartAsync(request);
+        engine.Fail(handle.EngineRunHandle, new InvalidOperationException("boom"));
+
+        var failed = await WaitForRunAsync(store, "strategy-trace-fails", run => run.TerminalStatus == StrategyRunStatus.Failed);
+        failed.RunId.Should().Be(handle.RunId);
+    }
+
+    private sealed class RecordedDecisionStrategy : BacktestStrategyBase, IStrategyDecisionTraceSource
+    {
+        private readonly List<StrategyDecisionRecord> _records =
+            [StrategyDecisionTraceStoreTests.Decision("SPY", StrategyDecisionOutcome.Enter)];
+
+        public override string Name => "Recorded decision strategy";
+
+        public IReadOnlyList<StrategyDecisionRecord> DecisionTraces => _records;
+    }
+
+    private sealed class ThrowingTraceStore : IStrategyDecisionTraceStore
+    {
+        public Task AppendAsync(string runId, IReadOnlyList<StoredStrategyDecisionTrace> lines, CancellationToken ct = default) =>
+            throw new ArgumentException("unserializable record");
+
+        public Task<StrategyDecisionTraceLoad> LoadAsync(string runId, CancellationToken ct = default) =>
+            Task.FromResult(StrategyDecisionTraceLoad.Empty);
     }
 
     private static async Task<StrategyRunEntry> WaitForRunAsync(

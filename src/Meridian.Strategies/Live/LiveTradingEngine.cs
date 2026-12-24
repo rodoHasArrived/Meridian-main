@@ -43,6 +43,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable, 
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly DesignerPaperExecution? _designerPaper;
     private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
+    private readonly IStrategyDecisionTraceStore? _decisionTraces;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly Func<PaperFillPricing?>? _paperFillPricing;
@@ -79,7 +80,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable, 
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
-        Func<PaperFillPricing?>? paperFillPricing = null)
+        Func<PaperFillPricing?>? paperFillPricing = null,
+        IStrategyDecisionTraceStore? decisionTraces = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -98,6 +100,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable, 
         _portfolioRegistry = portfolioRegistry;
         _designerPaper = designerPaper;
         _ledgerJournals = ledgerJournals;
+        _decisionTraces = decisionTraces;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
@@ -328,7 +331,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable, 
                 useSynchronousFillFallback: _orderManager is not OrderManagementSystem,
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
-                ledgerJournals: _ledgerJournals);
+                ledgerJournals: _ledgerJournals,
+                decisionTraces: _decisionTraces);
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);

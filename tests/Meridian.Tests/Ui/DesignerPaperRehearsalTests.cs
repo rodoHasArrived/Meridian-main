@@ -241,6 +241,7 @@ public sealed class DesignerPaperRehearsalTests
         var repository = new StrategyRunStore(history);
         var designs = new ScopedStrategyDesignStore(history);
         var artifacts = new StrategyArtifactRegistry(root);
+        var decisionTraces = new JsonlStrategyDecisionTraceStore(root);
         var designService = new StrategyDesignService();
         var template = designService.GetTemplates().Single(item => item.TemplateId == "equity-price-filter");
         var document = template.Document with { Universe = [Symbol] };
@@ -325,6 +326,7 @@ public sealed class DesignerPaperRehearsalTests
         builder.Services.AddSingleton<IScopedAuthorizationService, RehearsalAccountAuthorization>();
         builder.Services.AddSingleton(designs);
         builder.Services.AddSingleton(artifacts);
+        builder.Services.AddSingleton<IStrategyDecisionTraceStore>(decisionTraces);
         builder.Services.AddSingleton(designService);
         builder.Services.AddSingleton(promotion);
         builder.Services.AddSingleton<PortfolioReadService>();
@@ -342,7 +344,7 @@ public sealed class DesignerPaperRehearsalTests
         builder.Services.AddMeridianBacktesting();
         builder.Services.AddSingleton(sp => new DesignerBacktestService(root,
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(), repository, evidence, designService,
-            new TradingCalendar(), securities, actions, artifacts, new CostAndFillPresetStore(root)));
+            new TradingCalendar(), securities, actions, artifacts, new CostAndFillPresetStore(root), decisionTraces));
 
         await using var app = builder.Build();
         app.Use(async (context, next) =>
@@ -424,6 +426,13 @@ public sealed class DesignerPaperRehearsalTests
         fill.FillPrice.Should().Be(slippedFill);
         fill.FilledQuantity.Should().Be(10);
         fill.Commission.Should().Be(1m);
+
+        // The replay retained why it traded: the entry decision names the simulated order that filled.
+        var backtestTrace = await decisionTraces.LoadAsync(sourceRun.RunId);
+        var backtestEntry = backtestTrace.Decisions.Should().ContainSingle(line => line.Decision!.OrderId == fill.OrderId).Subject;
+        backtestEntry.Decision!.Decision.Score.Should().Be(Meridian.Contracts.RuleEvaluation.StrategyDecisionOutcome.Enter);
+        backtestTrace.Decisions.Should().OnlyContain(line => line.ClientOrderId == null && line.IntentId == null,
+            "a replay's orders never reach an OMS");
         sourceRun.Metrics.Metrics.NetPnl.Should().Be(10m * (104m - slippedFill) - 1m);
 
         // The reviewer can ask what changed since this backtest; an unedited design answers "nothing".
@@ -455,7 +464,8 @@ public sealed class DesignerPaperRehearsalTests
                 new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, liveFeed: cache)), oms, portfolio, repository,
             new LiveTradingEngineOptions { Enabled = true },
             lifecycleManager: lifecycle, auditTrail: audit, portfolioRegistry: runPortfolios, artifacts: artifacts,
-            designerPaper: new DesignerPaperExecution(repository, new SyntheticReviewAuthority(reviews), sessions));
+            designerPaper: new DesignerPaperExecution(repository, new SyntheticReviewAuthority(reviews), sessions),
+            decisionTraces: decisionTraces);
         var interventions = new StrategyInterventionPreviewService(lifecycle, oms, runPortfolios,
             paperRunBook: StrategyInterventionPreviewService.PaperRunBookFrom(sessions));
 
@@ -578,6 +588,36 @@ public sealed class DesignerPaperRehearsalTests
         completedPaper.Metrics.Metrics.FinalEquity.Should().Be(100_000m - 10m * 102m - 1m - 2.50m + 10m * 103m,
             "bought at 102 and marked at 103, less commission and the session's financing charge");
         completedPaper.Metrics.Fills.Should().ContainSingle().Which.FillId.Should().Be(handoff.FillId);
+
+        // The paper run's decision trace joins end to end: decision -> governed intent and client
+        // order -> fill -> session posting, each carrying the identity the next one is keyed by.
+        var paperTrace = (await decisionTraces.LoadAsync(paper.RunId)).Decisions
+            .Should().ContainSingle(line => line.Decision!.OrderId != null).Subject;
+        var strategyOrderId = paperTrace.Decision!.OrderId!.Value;
+        paperTrace.IntentId.Should().Be(strategyOrderId, "a run with its own paper session submits the strategy order id as the intent id");
+        paperTrace.ClientOrderId.Should().Be($"mlt-{paper.RunId}-{strategyOrderId:N}");
+        session.OrderHistory.Should().Contain(order => order.IntentId == strategyOrderId && order.FilledQuantity == 10m);
+        completedPaper.Metrics.Fills.Single().OrderId.Should().Be(strategyOrderId);
+
+        var timelineRoute = $"/api/workstation/runs/{paper.RunId}/decision-timeline";
+        var timeline = (await client.GetFromJsonAsync<StrategyDecisionTimelineDto>(timelineRoute, Json))!;
+        timeline.Mode.Should().Be(StrategyRunMode.Paper);
+        var traced = timeline.Decisions.Should().ContainSingle(item => item.OrderId == strategyOrderId).Subject;
+        traced.ClientOrderId.Should().Be(paperTrace.ClientOrderId);
+        traced.IntentId.Should().Be(strategyOrderId);
+        traced.Steps.Select(static step => step.Stage).Should().ContainInOrder(
+            StrategyDecisionTimelineStages.Signal, StrategyDecisionTimelineStages.Intent, StrategyDecisionTimelineStages.Risk,
+            StrategyDecisionTimelineStages.Broker, StrategyDecisionTimelineStages.Fill, StrategyDecisionTimelineStages.Posting);
+        traced.Steps.Should().Contain(step => step.Stage == StrategyDecisionTimelineStages.Broker
+            && step.Status == StrategyDecisionTimelineStepStatuses.Retained,
+            "the OMS audited the order under the client order id the trace names");
+        traced.Steps.Should().Contain(step => step.Stage == StrategyDecisionTimelineStages.Fill
+            && step.Status == StrategyDecisionTimelineStepStatuses.Retained
+            && step.References!["fillId"] == handoff.FillId.ToString("D"));
+        traced.Steps.Should().Contain(step => step.Stage == StrategyDecisionTimelineStages.Posting
+            && step.Status == StrategyDecisionTimelineStepStatuses.Retained
+            && step.References!["fillId"] == handoff.FillId.ToString("D"));
+        (await otherCompany.GetAsync(timelineRoute)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         var paperSnapshot = completedPaper.Metrics.Snapshots.Should().ContainSingle().Subject;
         paperSnapshot.Cash.Should().Be(nativeAccount.Cash - 2.50m, "the session paid the financing charge from its cash");
         paperSnapshot.TotalEquity.Should().Be(completedPaper.Metrics.Metrics.FinalEquity);

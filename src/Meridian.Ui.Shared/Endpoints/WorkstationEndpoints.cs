@@ -123,6 +123,7 @@ public static partial class WorkstationEndpoints
         MapAssetMarketValuationEndpoints(group, jsonOptions);
         MapStreamEndpoints(group, jsonOptions);
         MapStrategyDesignerEndpoints(group, jsonOptions);
+        MapDecisionTimelineEndpoints(group, jsonOptions);
         MapStrategyBuilderEndpoints(group, jsonOptions);
         MapBacktestSupportEndpoints(group, jsonOptions);
         MapStrategyEngineEndpoints(group, jsonOptions);
