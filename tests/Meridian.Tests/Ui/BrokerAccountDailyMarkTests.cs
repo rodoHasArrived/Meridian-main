@@ -1,10 +1,14 @@
 using FluentAssertions;
 using Meridian.Application.Accounting;
+using Meridian.Application.Composition;
 using Meridian.Contracts.Catalog;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
+using Meridian.Tests.Storage;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -85,14 +89,39 @@ public sealed class BrokerAccountDailyMarkTests
         var quotes = Substitute.For<IMarkPriceSource>();
         quotes.GetMarkPriceAsync("AAPL", Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .Returns(call => new MarkPriceQuote(112m, "official-close", "price://aapl", PriceAsOf: call.Arg<DateOnly>()));
-        var positions = PositionService(asOf);
+        // The ledger's default setting refuses a background run that does not name its tenant.
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            FundScopeTenantAuthority.CurrentTenantId == "tenant-a" ? _journals.ToArray() : throw new TenantScopeRejectedException("ledger journal entries"));
+
+        var run = await RunScheduleAsync(ledger, quotes, asOf);
+
+        run.JournalEntryIds.Should().ContainSingle(run.Summary + string.Join(" ", run.Blockers));
+        FundScopeTenantAuthority.CurrentTenantId.Should().BeNull("the tenant must not outlive the run");
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task ScheduledRun_ReadsTheDatabaseLedgerUnderTheDefaultTenantSetting()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var ledger = new PostgresLedgerJournalStore(database.Options, new RetainedAuthorityFundScopeTenantAccessor(), TenantScopeEnforcementOptions.FailClosed);
+
+        var run = await RunScheduleAsync(ledger, Substitute.For<IMarkPriceSource>(), Day1);
+
+        run.State.Should().Be(DailyValuationScheduleStateDto.NoAdjustment, run.Summary);
+    }
+
+    private async Task<DailyValuationScheduledRunResult> RunScheduleAsync(ILedgerJournalStore ledger, IMarkPriceSource quotes, DateTimeOffset asOf)
+    {
+        var positions = PositionService(asOf, ledger);
         var drafts = new InMemoryManualJournalEntryDraftStore();
         var configuration = new AccountingConfigurationService(new InMemoryAccountingConfigurationStore(), new InMemoryAccountingActionAuditStore());
         var runner = new AutomatedJournalIntakeRunner(
             new AutomatedJournalDraftIntakeService(
                 new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore()), drafts, configuration),
             new FeeScheduleAccrualEventProducer(),
-            dailyMarkToMarketService: new DailyMarkToMarketService(quotes, new LedgerMarkToMarketCarryingValueSource(Store())),
+            dailyMarkToMarketService: new DailyMarkToMarketService(quotes, new LedgerMarkToMarketCarryingValueSource(ledger)),
             dailyValuationPositionService: positions);
         var schedules = new InMemoryDailyValuationPortfolioSource();
         await schedules.SaveAsync(WorkItem() with { NextRunAtUtc = asOf });
@@ -100,8 +129,7 @@ public sealed class BrokerAccountDailyMarkTests
         var batch = await new DailyValuationScheduledWorker(schedules, runner, NullLogger<DailyValuationScheduledWorker>.Instance, positions)
             .RunDueAsync(asOf);
 
-        var run = batch.Runs.Should().ContainSingle().Subject;
-        run.JournalEntryIds.Should().ContainSingle(run.Summary + string.Join(" ", run.Blockers));
+        return batch.Runs.Should().ContainSingle().Subject;
     }
 
     [Fact]
@@ -271,7 +299,7 @@ public sealed class BrokerAccountDailyMarkTests
             PositionSnapshotScopes = [new("run-a", Account)]
         };
 
-    private DailyValuationPositionService PositionService(DateTimeOffset asOf)
+    private DailyValuationPositionService PositionService(DateTimeOffset asOf, ILedgerJournalStore? ledger = null)
     {
         var snapshots = Substitute.For<IPositionSnapshotStore>();
         snapshots.GetSnapshotHistoryAsync("run-a", Account, Arg.Any<PositionSnapshotOwnerScope>(), Arg.Any<DateTimeOffset>(),
@@ -291,7 +319,7 @@ public sealed class BrokerAccountDailyMarkTests
         var detail = DailyValuationPositionServiceTests.SecurityDetail(_status, "USD") with { SecurityId = Aapl };
         var master = Substitute.For<ISecurityMasterQueryService>();
         master.GetRecordedByIdAsOfAsync(Aapl, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(detail);
-        return new DailyValuationPositionService(snapshots, registry, master, Store());
+        return new DailyValuationPositionService(snapshots, registry, master, ledger ?? Store());
     }
 
     private ILedgerJournalStore Store()
