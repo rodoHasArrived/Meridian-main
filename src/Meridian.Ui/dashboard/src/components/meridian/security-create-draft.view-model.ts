@@ -9,6 +9,7 @@ import type { ProposeSecurityCreationInput } from "@/lib/api/security-master-wor
 import type { SecurityMasterDraftProposal } from "@/types";
 import type { SecurityInstrumentTermField, SecurityInstrumentTerms } from "@/types/security-instrument-terms";
 import type { SecurityValidationIssue } from "@/types/security-master-trust";
+import { formatEnumLabel } from "@/lib/display-labels";
 import { toExactJsonNumber } from "@/lib/exact-json";
 import { buildSchemaFieldGroups, validateSchemaFieldValue } from "./security-passport-schema-fields.view-model";
 
@@ -88,7 +89,9 @@ export function createDraftFormFromCoverageDraft(draft: SecurityMasterDraftPropo
 const ISSUE_SPECIFIC_TERMS = new Set([
   "cusip", "isin", "contractMonth", "optChainId", "poolId",
   "currentFactor", "inflationBaseIndexValue", "inflationIndexRatio", "currentIndexRate", "currentCouponRate",
-  "weightedAverageMaturityDays", "weightedAverageMaturityMonths", "weightedAverageLoanAgeMonths",
+  "weightedAverageMaturityDays", "weightedAverageMaturityMonths", "weightedAverageLoanAgeMonths", "weightedAverageCoupon",
+  "tranche", "attachmentPoint", "detachmentPoint", "factorSchedule", "isRollTarget",
+  "addressOrMarket", "ownershipPercent", "debtStack", "round", "collateral",
   "costBasis", "latestValuation", "appraisalValue",
   "commitment", "committedAmount", "fundedAmount", "unfundedAmount",
   "originalFace", "principal", "notional", "premiumAmount", "forwardRate", "upfrontPoints"
@@ -118,7 +121,7 @@ export function similarSourceRefusal(source: SecurityInstrumentTerms, sourceName
  * Prefills the form from a security of the same kind. The name, identifiers, every date, any price and
  * the amounts of one deal are left blank; each copied value is marked until the operator edits it.
  * Values stay the source's own text, a copied rate brings its declared unit, and every other recorded
- * term is named as not copied.
+ * term is named as not copied, including the common terms (lot size, exchange) this form has no field for.
  */
 export function createDraftFormFromSimilar(
   source: SecurityInstrumentTerms,
@@ -126,8 +129,9 @@ export function createDraftFormFromSimilar(
   schema: SecurityAssetClassDefinition,
   today?: string
 ): CreateDraftForm {
-  const recorded = source.fields.filter((field) => field.path.startsWith("/assetSpecificTerms/") && field.group !== "Envelope"
-    && field.state !== "Missing" && field.state !== "Null" && (field.children.length > 0 || Boolean(field.valueText?.trim())));
+  const held = source.fields.filter((field) => field.state !== "Missing" && field.state !== "Null"
+    && (field.children.length > 0 || Boolean(field.valueText?.trim())));
+  const recorded = held.filter((field) => field.path.startsWith("/assetSpecificTerms/") && field.group !== "Envelope");
   const terms: Record<string, string> = {};
   const notCopied: string[] = [];
   const named = new Set<SecurityInstrumentTermField>();
@@ -149,6 +153,10 @@ export function createDraftFormFromSimilar(
     }
   }
   for (const value of recorded) if (!named.has(value)) notCopied.push(value.label);
+  // The currency is copied and the form asks for a new name; nothing else in the common terms reaches the request.
+  for (const value of held) {
+    if (value.path.startsWith("/commonTerms/") && !["displayname", "currency"].includes(value.key.toLowerCase())) notCopied.push(formatEnumLabel(value.label));
+  }
 
   // A rate means nothing without its unit. Where the class has no such term, the unit is named instead.
   let couponRateUnit: string | undefined;

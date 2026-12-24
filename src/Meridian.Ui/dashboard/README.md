@@ -313,8 +313,9 @@ asset-class registry: only classes that support schema-driven creation and whose
 control (a swap's legs do not). A refusal's structured issues are shown on the fields they name.
 "Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`). The name,
 identifiers, every date, any price and the terms of one contract, holding or deal (contract month, cost basis,
-valuations, commitments, notional) stay blank, and a copied value is marked until it is edited. Every other recorded
-term is named under "Not copied". A bond's coupon rate brings its unit, shown in its own **Coupon rate unit** control
+valuations, commitments, notional, address, ownership share, round, tranche) stay blank, and a copied value is marked
+until it is edited. Every other recorded term is named under "Not copied", including common terms such as the lot size,
+which this form has no field for. A bond's coupon rate brings its unit, shown in its own **Coupon rate unit** control
 and staged as `scheduleConventions.couponRateUnit`; the server accepts that only with an issue date and a payment
 frequency, so the form asks for both. A number with more digits than JavaScript keeps is sent as its exact text
 (`lib/exact-json.ts`). A record defined by an approved profile, or whose terms cannot be interpreted, is refused.

@@ -82,12 +82,15 @@ describe("start from a similar security", () => {
         { ...field("vendorFlag", "false"), label: "Vendor flag", isDeclared: false },
         { ...field("schemaVersion", "2"), group: "Envelope" },
         { ...field("maturity", ""), valueText: null, state: "Missing" },
-        instrumentTermField({ path: "/commonTerms/displayName", key: "displayName", valueText: "Acme 2031" })
+        instrumentTermField({ path: "/commonTerms/displayName", key: "displayName", valueText: "Acme 2031" }),
+        instrumentTermField({ path: "/commonTerms/currency", key: "currency", valueText: "USD" }),
+        instrumentTermField({ path: "/commonTerms/lotSize", key: "lotSize", label: "lotSize", valueText: "1000", isDeclared: false }),
+        instrumentTermField({ path: "/commonTerms/exchange", key: "exchange", label: "exchange", valueText: null, state: "Null", isDeclared: false })
       ]
     }), "Acme 2031", { ...bond, fields: [...bond.fields.map((item) => (item.key === "issuerName" ? { ...item, aliases: ["issuer"] } : item)), term("seniority", "Seniority", { order: 6 })] }, "2026-12-24");
 
     expect(form.terms).toEqual({ issuerName: "Acme Corp" });
-    expect(form.notCopied).toEqual(["Coupon rate (recorded value not recognized)", "Seniority (recorded value not recognized)", "Vendor flag"]);
+    expect(form.notCopied).toEqual(["Coupon rate (recorded value not recognized)", "Seniority (recorded value not recognized)", "Vendor flag", "Lot size"]);
   });
 
   it.each([
@@ -101,7 +104,9 @@ describe("start from a similar security", () => {
   });
 
   it("leaves terms of one contract, holding or deal blank in every served class", () => {
-    const blank = new Set(["contractMonth", "optChainId", "poolId", "costBasis", "latestValuation", "appraisalValue", "commitment", "fundedAmount", "unfundedAmount", "committedAmount"]);
+    const blank = new Set(["contractMonth", "optChainId", "poolId", "costBasis", "latestValuation", "appraisalValue", "commitment", "fundedAmount", "unfundedAmount", "committedAmount",
+      "addressOrMarket", "ownershipPercent", "debtStack", "round", "tranche", "attachmentPoint", "detachmentPoint", "weightedAverageCoupon", "factorSchedule",
+      "isRollTarget", "collateral"]);
     const seen = new Set<string>();
     for (const definition of parityFixture.assetClasses as unknown as SecurityAssetClassDefinition[]) {
       const form = createDraftFormFromSimilar(instrumentTermsFixture({
