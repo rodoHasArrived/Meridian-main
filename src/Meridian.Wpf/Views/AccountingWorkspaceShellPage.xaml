@@ -712,6 +712,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Recent Accounting Work"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource CardHeaderStyle}" />
                                 <Button Grid.Column="1"
                                         Content="Notifications"
