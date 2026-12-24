@@ -397,7 +397,7 @@ Failed steps:
   | `seen-on-main` | `main` failed the same way and has not recovered: look for the fix with `--find-prs` |
   | `seen-on-other-branches` | Other branches failed the same way: a shared base, a date-dependent test or a flake |
   | `same-check-other-cause` | The same check failed elsewhere for another reason, as a ratchet does: yours |
-  | `only-here` | Not seen in the runs compared: yours |
+  | `only-here` | Not seen in the runs compared: yours, unless `main` has newer merges with no finished run. The output then says so, and to reproduce on `origin/main` first |
   | `not-comparable` | The output does not name what failed |
   | `not-compared` | No failed run to compare with, or a log could not be read: no conclusion |
 

@@ -252,6 +252,15 @@ class ExplainAndCompareTests(unittest.TestCase):
         row, _ = self.compare("success", size_log(file="src/Else.cs"), size_log(file="src/Else2.cs"))
         self.assertEqual(row["verdict"], "same-check-other-cause")
 
+    def test_untested_merges_on_main_stop_the_tool_from_blaming_the_branch(self):
+        # FakeClient's newest main run is cancelled, so the merge it would have judged is still untested.
+        clean = log(f"##[group]{SIZE_STEP}", "ok", "##[endgroup]")
+        row, text = self.compare("success", clean, clean)
+        self.assertEqual(row["verdict"], "only-here")
+        self.assertIn("1 newer main run(s) have no result yet", text)
+        self.assertIn("reproduce it on origin/main first", text)
+        self.assertNotIn("Treat it as this branch's failure", text)
+
     def test_unreadable_logs_do_not_blame_the_branch(self):
         client = FakeClient({100: size_log(), 110: size_log(file="src/Else.cs")})  # run 12's log is gone
         report = self.report(client)

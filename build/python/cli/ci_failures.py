@@ -875,6 +875,8 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
     finished = next((r for r in recent if r.get("conclusion") in ("success", "failure")), None)
     main = finished and {"id": finished["id"], "sha": finished.get("head_sha"), "conclusion": finished["conclusion"],
                          "createdAt": finished.get("created_at"), "url": finished.get("html_url")}
+    # Merges after that run were never judged: their runs are waiting, or were cancelled by the next merge.
+    unjudged = recent.index(finished) if finished else len(recent)
     known = frozenset(_load_sibling("meridian_ci_failures_steps", "ci_steps.py").ci_steps(root))
     others = []
     for other in triage.candidate_runs(failed.get("workflow_runs") or [], run, limit):
@@ -954,7 +956,7 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
         code = subprocess.run(["git", "merge-base", "--is-ancestor", main["sha"], str(run["headSha"])], cwd=root,
                               capture_output=True, check=False).returncode
         contained = {0: True, 1: False}.get(code)
-    return {"rows": rows, "main": main, "runContainsMain": contained,
+    return {"rows": rows, "main": main, "mainRunsUnjudged": unjudged, "runContainsMain": contained,
             "runsCompared": [{"runId": other["id"], "branch": other.get("head_branch")} for other, _ in others]}
 
 
@@ -964,6 +966,12 @@ def render_comparison(comparison: dict, run: dict | None) -> list[str]:
              "at most one per branch, three for main):"]
     if main:
         lines.append(f"  main now: {main['conclusion']} @ {str(main['sha'])[:12]} (latest finished run, {main['createdAt']})")
+    unjudged = comparison.get("mainRunsUnjudged", 0)
+    own = "Treat it as this branch's failure."
+    if unjudged:
+        lines.append(f"  {unjudged} newer main run(s) have no result yet, so main may already be broken by those merges.")
+        own = ("If this branch does not touch the failing code, reproduce it on origin/main first: "
+               "a merge there may be the cause.")
     advice = {
         "seen-on-main": "main failed the same way. Fix it once: look for an open fix (--find-prs) before writing one here.",
         "main-recovered": "main failed the same way and is green again. "
@@ -972,7 +980,7 @@ def render_comparison(comparison: dict, run: dict | None) -> list[str]:
         "seen-on-other-branches": "Other branches failed the same way, so this change is probably not the only cause "
                                   "(shared base, date-dependent test or flake).",
         "same-check-other-cause": "The same check failed elsewhere for a different reason. Treat this one as this branch's failure.",
-        "only-here": "Not seen in the runs compared. Treat it as this branch's failure.",
+        "only-here": f"Not seen in the runs compared. {own}",
         "not-compared": "No failed run to compare with, or a log could not be read (see warnings). This says nothing either way.",
         "not-comparable": "Its output does not name what failed, so it was not compared.",
     }
