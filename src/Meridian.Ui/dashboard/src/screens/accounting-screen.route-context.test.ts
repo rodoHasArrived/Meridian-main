@@ -12,6 +12,11 @@ describe("Security Master view routing", () => {
     ["", "#security-detail-page-title", "securities"],
     ["", "#bond-ladders", "tools"],
     ["?securityId=sec-1", "#bond-ladder-security-sec-1", "tools"],
+    ["", "#saved-bond-studies", "tools"],
+    ["?rateRepair=queue", "", "tools"],
+    ["?rateRepair=queue&rateRepairBatch=batch-1&securityId=sec-1", "", "tools"],
+    ["", "#security-rate-repairs", "tools"],
+    ["?view=securities&rateRepair=queue", "", "securities"],
     ["?view=attention&securityId=sec-1", "", "attention"]
   ])("opens %s%s in %s", (search, hash, view) => {
     expect(resolveSecurityMasterView(search, hash)).toBe(view);

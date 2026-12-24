@@ -935,6 +935,35 @@ public sealed partial class SecurityMasterCashFlowServiceTests
     }
 
     [Theory]
+    [InlineData("Swap", "legs", "legs[0].notional")]
+    [InlineData("Bond", "resetSchedule", "resetSchedule[0].resetDate")]
+    public async Task GetProjectionAsync_MalformedStoredSchedule_IsBlockedWithItsPath(string assetClass, string container, string path)
+    {
+        // The stored record is readable, so a projection request reports why it cannot be projected
+        // instead of failing, and the ledger gate refuses the result.
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-eeeeeeeeeeee");
+        var terms = new Dictionary<string, object>
+        {
+            ["termsFormat"] = "flat",
+            ["maturityDate"] = "2030-01-01",
+            ["couponType"] = "Floating",
+            ["indexName"] = "SOFR",
+            [container] = new[] { new Dictionary<string, object> { ["legId"] = "pay", ["notional"] = 0m } }
+        };
+        var query = Substitute.For<SecurityMasterQueryContract>();
+        query.GetByIdAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(BuildSecurity(securityId, JsonSerializer.SerializeToElement(terms)) with { AssetClass = assetClass });
+        var service = BuildService(StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet), query);
+
+        var projection = await service.GetProjectionAsync(securityId, StructuredCashFlowScenario.Base);
+
+        projection!.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        projection.BlockedReason.Should().Be(projection.Blocker.Reason).And.Contain(path);
+        projection.Schedule.Should().BeEmpty();
+        StructuredCashFlowLedgerGate.EvaluateBlockReason(projection).Should().NotBeNull();
+    }
+
+    [Theory]
     [InlineData("USD")]
     [InlineData("EUR")]
     public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt(string receiveCurrency)
