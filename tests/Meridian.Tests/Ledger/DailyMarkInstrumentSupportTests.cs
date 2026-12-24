@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Application.Accounting;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Xunit;
 
@@ -64,6 +65,38 @@ public sealed class DailyMarkInstrumentSupportTests
         run.Projection.Should().BeNull();
         run.RejectedMarks.Should().ContainSingle().Which.Reason.Should().Contain(reason);
     }
+
+    [Theory]
+    // A repo of 1,000,000 with a mark of 100 is worth its balance, not 100,000,000.
+    [InlineData("Repo", "balance")]
+    [InlineData("Deposit", "balance")]
+    // A 10,000,000 swap marked at 1.25 is not worth 12,500,000.
+    [InlineData("Swap", "notional")]
+    [InlineData("Swaption", "notional")]
+    [InlineData("CapFloor", "notional")]
+    [InlineData("CreditDefaultSwap", "notional")]
+    [InlineData("FxForward", "currency amount")]
+    [InlineData("NonDeliverableForward", "currency amount")]
+    [InlineData("FxSpot", "currency amount")]
+    [InlineData("CashSweep", "currency amount")]
+    [InlineData("PrivateFundInterest", "commitment")]
+    [InlineData("CommitmentGuarantee", "commitment")]
+    // Quantity times price is a CFD's exposure; its value is the price change since it was opened.
+    [InlineData("Cfd", "exposure")]
+    public async Task ClassesWhoseValueIsNotQuantityTimesPrice_BlockTheRun(string assetClass, string reason)
+    {
+        var run = await PrepareAsync(assetClass);
+
+        run.Projection.Should().BeNull();
+        run.RejectedMarks.Should().ContainSingle().Which.Reason.Should().Contain(assetClass).And.Contain(reason);
+    }
+
+    [Fact]
+    public void OnlyShareAndUnitClassesQuotedPerUnit_AndTheStructuredNote_AreMarked()
+        // A new asset class is refused until it is added here deliberately.
+        => SecurityAssetClassCatalog.AssetClasses.Where(assetClass => DailyMarkInstrumentSupport.RefusalFor(assetClass) is null)
+            .Should().BeEquivalentTo("Equity", "PrivateCompanyEquity", "InvestmentFund", "MoneyMarketFund", "CryptoCurrency",
+                "RealEstateHolding", "CustomAsset", "OtherSecurity", "StructuredNote");
 
     [Fact]
     public void AStructuredNote_KeepsItsOwnConversion()

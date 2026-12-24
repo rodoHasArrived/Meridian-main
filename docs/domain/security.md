@@ -59,8 +59,10 @@ the currency was captured keep the rules they were assessed with.
 A quoted value of an option or warrant is contracts times the contract multiplier times the quote. A
 missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
 (`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
-is not its market value. The daily mark multiplies quantity by price, so it refuses percent-of-par and
-contract classes with a reason; structured notes keep their own conversion. A commodity is refused unless
+is not its market value. The daily mark multiplies quantity by price, so it marks only lots counted in shares
+or units and quoted per unit. It refuses, with a reason, percent-of-par and contract classes, balances (repo,
+deposit), notionals (swaps, swaptions, caps and floors, credit default swaps), currency amounts (FX, cash
+sweeps), commitments and CFDs; structured notes keep their own conversion. A commodity is refused unless
 its record states a `contractSize` of 1: held and quoted per unit, it is marked. Any other size, or none
 recorded, is refused rather than valued as if one lot were one unit.
 
