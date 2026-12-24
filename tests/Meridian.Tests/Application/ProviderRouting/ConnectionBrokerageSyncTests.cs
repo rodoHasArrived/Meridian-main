@@ -12,6 +12,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk;
+using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -525,6 +526,91 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     }
 
     // ---- Helpers ----
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fund-1")]
+    public async Task ScheduledThreeWayRefresh_ReadsAnOwnedConnection_AsItsOwner(string? selected)
+    {
+        await using var host = await HostAsync(selected, Alpaca("fund-1", "PA-1"));
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, Tenant, log);
+
+        (await Sync(host).GetStatusAsync(account)).LastSuccessfulSyncAt.Should().NotBeNull();
+        _broker.Requests.Should().NotBeEmpty();
+        log.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ScheduledThreeWayRefresh_ThatIsRefused_SaysSoWithoutTheBrokerAccountNumber()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, "tenant-b", log);
+
+        _broker.Requests.Should().BeEmpty();
+        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1");
+    }
+
+    [Fact]
+    public async Task DailyComparison_RefreshesAnOldBrokerReportOnce_AndLeavesAFreshOneAlone()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var target = new ProviderLedgerDailyReconciliationTarget(Tenant, "company", Guid.NewGuid().ToString(), account);
+
+        (await RefreshDailyAsync(host, target)).Should().BeTrue();
+        var requests = _broker.Requests.Count;
+        requests.Should().BePositive();
+        (await RefreshDailyAsync(host, target)).Should().BeTrue();
+
+        _broker.Requests.Should().HaveCount(requests);
+    }
+
+    [Fact]
+    public async Task DailyComparison_FailedRefreshIsReportedAsNotRefreshed_AndAnUnlinkedAccountNeedsNone()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        _broker.Accounts.Clear();
+        var log = new RecordingLogger<ProviderLedgerDailyReconciliationWorker>();
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account), log)).Should().BeFalse();
+        log.Entries.Should().ContainSingle().Which.Message.Should().NotContain("PA-1");
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), Guid.NewGuid()))).Should().BeTrue();
+    }
+
+    private static Task<bool> RefreshDailyAsync(IServiceProvider host, ProviderLedgerDailyReconciliationTarget target,
+        Microsoft.Extensions.Logging.ILogger? log = null)
+        => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(Sync(host), target, target.TenantId, target.CompanyId, log, CancellationToken.None);
+
+    private async Task RefreshOnScheduleAsync(IServiceProvider host, Guid account, string tenant,
+        RecordingLogger<ThreeWayReconciliationScheduleRunner> log)
+    {
+        var scope = new ThreeWayReconciliationScopeDto(tenant, "company", "fund", Guid.NewGuid(), account, Guid.NewGuid(), Guid.NewGuid(), "USD");
+        var reader = NSubstitute.Substitute.For<IThreeWayReconciliationSourceReader>();
+        NSubstitute.SubstituteExtensions.ReturnsForAnyArgs(reader.AuthorizeAsync(default, default!, default, default), scope);
+        var options = new ThreeWayReconciliationOptions
+        {
+            RootDirectory = Path.Combine(_root, "three-way"),
+            BrokerRefreshInterval = TimeSpan.FromMinutes(15),
+            DailyRunAfterUtc = new(23, 59),
+            Schedules = [new(tenant, "company", account, scope.LedgerBookId, scope.AccountingPeriodId, true)]
+        };
+        var runs = new ThreeWayReconciliationService(reader, new FileThreeWayReconciliationEvidenceStore(options),
+            new FileReconciliationBreakQueueRepository(options.RootDirectory, NullLogger<FileReconciliationBreakQueueRepository>.Instance), options, TimeProvider.System);
+        await new ThreeWayReconciliationScheduleRunner(reader, runs, options, log, Sync(host))
+            .RunDueAsync(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+    }
 
     private static Task<ProviderConnectionHealthSnapshot> HealthAsync(IServiceProvider host, string connectionId)
         => host.GetRequiredService<IProviderConnectionHealthSource>().GetConnectionHealthAsync(connectionId, "alpaca").AsTask();

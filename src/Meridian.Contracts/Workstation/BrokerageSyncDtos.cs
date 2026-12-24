@@ -94,6 +94,9 @@ public sealed record WorkstationBrokerageAccountDto(
 {
     /// <summary>The connection whose login listed the account; name it when linking. Null when the read is not tied to a connection.</summary>
     public string? ConnectionId { get; init; }
+
+    /// <summary>The environment the login reads, such as <c>paper</c> or <c>live</c>. Null when the read does not say.</summary>
+    public string? Environment { get; init; }
 }
 
 public sealed record WorkstationBrokerageAccountLinkDto(
