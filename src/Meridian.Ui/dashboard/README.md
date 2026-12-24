@@ -247,7 +247,9 @@ limited to the account in the operating scope.
 
 `SecurityRevisionUsagePanel`, under the change history, reads
 `GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
-kinds are always shown beside the result.
+kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
+not every version, the panel says so and accepts any other version number. An item's `route` is an API route, so the
+panel never links to it: a certified report opens in the evidence workbench, and other records have no link.
 
 ## Structured credit factor drift
 

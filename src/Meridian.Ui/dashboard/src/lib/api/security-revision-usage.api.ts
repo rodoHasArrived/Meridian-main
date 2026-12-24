@@ -9,6 +9,7 @@ export interface SecurityRevisionUsageItem {
   asOf: string | null;
   status: string | null;
   journalEntryId: string | null;
+  /** A read-only API route, not a workstation screen: never link to it. */
   route: string | null;
 }
 
