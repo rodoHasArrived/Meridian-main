@@ -89,6 +89,23 @@ public sealed class OrderTimelineProjectionTests
         timeline.Steps.Should().NotContain(step => step.Detail.Contains("Handed to the broker"));
     }
 
+    [Theory]
+    [InlineData("DuplicateSubmission")]
+    [InlineData("Rejected")]
+    public void RefusedReuseOfAnId_DoesNotTakeOnTheOtherOrdersUnknownOutcome(string kind)
+    {
+        var refusal = new ExecutionJournalEntry(1, "rejection:1", "default", Account, "ord-1", kind, T0, Request: Request(), Detail: "Not accepted.");
+
+        var timeline = OrderTimelineProjection.Project(Order("Rejected", 0m, refusal),
+            ("SubmissionOutcome", "The first order's acknowledgement was lost."), T0.AddMinutes(1));
+
+        timeline.Outcome.Should().Be("RefusedBeforeDispatch");
+        timeline.OutcomeDetail.Should().Be("Not accepted.");
+        Step(timeline, "Controls").Status.Should().Be("Refused");
+        Step(timeline, "Submission").Status.Should().Be("NotApplicable");
+        timeline.Unresolved.Should().BeEmpty();
+    }
+
     [Fact]
     public void BrokerRejection_IsNotPresentedAsARefusalBeforeDispatch()
     {

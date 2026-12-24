@@ -73,11 +73,12 @@ what the retained journal establishes: **Recorded**, **In progress**, **Refused*
   - **Posting failed**: with the reason.
   - **Not booked**: nothing posted, waiting or failed was found, or the entry was reversed. The exact
     quantity is shown.
-  - **Not checked**: you cannot read the ledger, this host posts fills nowhere, or a source could not
-    be read. It does not mean "not booked".
+  - **Not checked**: you cannot read the ledger, this host posts fills nowhere or to a file journal,
+    or a source could not be read. It does not mean "not booked".
 
 To open an order that was refused, use **Refused orders** on Trading > Orders. It lists refusals from
-the last 7 days, at most the newest 100.
+the last 7 days, at most the newest 100. Each row is one attempt. When an order ID was sent twice, the
+refused copy is listed here; the original order is separate and may still be working.
 
 Reading the timeline changes nothing.
 
@@ -131,7 +132,7 @@ as measured when the order was admitted. Refused orders keep the rules that stop
 
 **Which rules refuse most.** In the execution audit trail, choose the outcome **Refused**. **Refusals by
 rule** counts orders per rule in the entries loaded and states the dates they cover. Choose a rule to
-list only its refusals.
+list only its refusals. Refused changes to a working order are counted apart from refused orders.
 
 **A size that passes.** When the checks block a share order because it is too large, **Find a size that
 passes** checks smaller sizes against every rule. Nothing is sent, reserved or recorded. It offers no

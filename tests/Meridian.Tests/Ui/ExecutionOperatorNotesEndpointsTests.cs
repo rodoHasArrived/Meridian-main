@@ -211,6 +211,25 @@ public sealed class ExecutionOperatorNotesEndpointsTests : IAsyncLifetime
         await ledger.Received().QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == Book), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task TimelineBooking_IsNotChecked_WhenFillsPostToTheFileJournal_EvenBesideAnotherLedger()
+    {
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<LedgerJournalEntryRecord>());
+        await using var journal = await FilledJournalAsync();
+        await using var app = await StartAsync(Trader | UserPermission.ViewLedgerReports, tenant: "tenant-1", configure: services =>
+        {
+            ConfigureLedger(services, journal, ledger, Substitute.For<ITradeFillAccountingHandoffStatusSource>());
+            services.AddSingleton(_ => new FileTradeFillLedgerJournalStore(Path.Combine(_root, "file-ledger"), "scope", policy: null));
+        });
+
+        var booking = await BookingStepAsync(app);
+
+        booking.GetProperty("status").GetString().Should().Be("NotChecked");
+        booking.GetProperty("detail").GetString().Should().Contain("file journal");
+        await ledger.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+    }
+
     private static readonly Guid Book = Guid.Parse("3d9b1f52-7f0e-4c6a-8d43-5b1f0c2a9e77");
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private string RecoveryPath => Path.Combine(_root, "orders.json");

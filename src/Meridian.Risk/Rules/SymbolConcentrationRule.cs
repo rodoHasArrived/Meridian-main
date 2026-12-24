@@ -41,6 +41,12 @@ public sealed class SymbolConcentrationRule : IRiskRule
     /// <summary>Code for an order that would take one name above its share of the portfolio.</summary>
     public const string ExceededCode = "SYMBOL_CONCENTRATION_EXCEEDED";
 
+    /// <summary>
+    /// Code for an order refused because there is no portfolio value left to measure a share of, when no
+    /// smaller order on the same side would reduce the position either.
+    /// </summary>
+    public const string PortfolioValueExhaustedCode = "SYMBOL_CONCENTRATION_PORTFOLIO_VALUE_EXHAUSTED";
+
     private const string ConcentrationMeasure = "projected share of portfolio value, percent";
 
     // A reducing order is admitted while the name is still over its cap, so a pass can carry a
@@ -72,11 +78,15 @@ public sealed class SymbolConcentrationRule : IRiskRule
         {
             var reason = decision.Reasons.FirstOrDefault() ?? "Symbol concentration limit exceeded.";
             _logger.LogWarning("Concentration rule rejected the order; the projected single-name share exceeds the configured cap");
+            // Null when portfolio value is not positive: there is no share to report.
+            var projected = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+            // An order that crosses through the held position is refused for its size: a smaller one reduces.
+            var opposesPosition = context.SignedSymbolExposure?.Value is { } held && context.SignedOrderNotional?.Value is { } order
+                && Math.Sign(held) * Math.Sign(order) < 0;
             return Task.FromResult(RiskValidationResult.Rejected(reason) with
             {
-                Code = ExceededCode,
-                // Null when portfolio value is not positive: there is no share to report.
-                ObservedValue = Interop.RiskInterop.ConcentrationWarning(context, 0m),
+                Code = projected is null && !opposesPosition ? PortfolioValueExhaustedCode : ExceededCode,
+                ObservedValue = projected,
                 LimitValue = maxPercent.Value,
                 Measure = ConcentrationMeasure,
             });

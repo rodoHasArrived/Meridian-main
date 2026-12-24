@@ -148,6 +148,60 @@ public sealed class OrderSizeSearchTests
     }
 
     [Fact]
+    public async Task ASizeInsideTheConcentrationWarningBand_PassesAndCarriesItsWarning()
+    {
+        // 8.5% held against a 10% cap: 15 more shares reach it, and every size passes with "approaching".
+        var found = await FindAsync(35m, Concentration(portfolioValue: 100_000m, held: 85m));
+
+        found.Status.Should().Be("Found");
+        found.Quantity.Should().Be("15");
+        found.Detail.Should().Contain("It passes with a warning").And.Contain("approaching the 10.00% cap");
+    }
+
+    [Fact]
+    public async Task TheLargestSize_CountsSizesThatPassWithAWarning()
+    {
+        // 5 shares reach the cap and 4 reach the warning band.
+        var found = await FindAsync(6m, Concentration(portfolioValue: 5_000m, held: 0m));
+
+        found.Quantity.Should().Be("5");
+        found.IsLargest.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ASizeOverAnAdvisoryLimit_DoesNotPass_ButIsNotCalledUnsendable()
+    {
+        var advisory = new SizeRule(_ => false, RiskRuleSeverity.Warning);
+
+        var found = await FindAsync(8m, new SizeRule(quantity => quantity <= 5m), advisory);
+
+        found.Status.Should().Be("NoneFound");
+        found.Detail.Should().Contain("advisory limit only");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-100)]
+    public async Task AnExhaustedPortfolio_IsNotSearchedBySize(int portfolioValue)
+    {
+        var found = await FindAsync(100m, Concentration(portfolioValue, held: 10m));
+
+        found.Status.Should().Be("NotOffered");
+        found.SizesChecked.Should().Be(1);
+        found.Detail.Should().Contain("portfolio value is exhausted");
+    }
+
+    [Fact]
+    public async Task AnExhaustedPortfolio_StillAllowsASmallerOrderThatOnlyReduces()
+    {
+        // Buying 100 against 10 short crosses to long. Buying fewer than 20 leaves a smaller position.
+        var found = await FindAsync(100m, Concentration(portfolioValue: 0m, held: -10m));
+
+        found.Status.Should().Be("Found");
+        decimal.Parse(found.Quantity!, System.Globalization.CultureInfo.InvariantCulture).Should().BeLessThan(20m);
+    }
+
+    [Fact]
     public async Task ChangedConditionsAtTheFinalCheck_OfferNone()
     {
         var passes = 0;
@@ -213,7 +267,7 @@ public sealed class OrderSizeSearchTests
         OrderSizeSearch.SizeCodes.Should().Contain([OrderNotionalRule.ExceededCode, OrderNotionalRule.EscalatedCode,
             SymbolConcentrationRule.ExceededCode, FatFingerRule.QuantityCode]);
         OrderSizeSearch.SizeCodes.Should().NotContain([FatFingerRule.PriceDeviationCode, FatFingerRule.UnmeasurableCode,
-            OrderRateThrottle.RateExceededCode, RequiredLiveLimitsRule.RejectionCode, CompositeRiskValidator.EvaluationFailedCode]);
+            OrderRateThrottle.RateExceededCode, SymbolConcentrationRule.PortfolioValueExhaustedCode, RequiredLiveLimitsRule.RejectionCode, CompositeRiskValidator.EvaluationFailedCode]);
     }
 
     private static Task<OrderSizeSuggestion> FindAsync(decimal quantity, params IRiskRule[] rules)
@@ -221,6 +275,20 @@ public sealed class OrderSizeSearchTests
         var gateway = Substitute.For<IExecutionGateway>();
         var risk = new CompositeRiskValidator(rules, NullLogger<CompositeRiskValidator>.Instance);
         return OrderSizeSearch.FindAsync(Service(risk, Substitute.For<IOrderManager>(), gateway, new FixedClock()), Order(quantity), simulated: true);
+    }
+
+    private static SymbolConcentrationRule Concentration(decimal portfolioValue, decimal held) => new(
+        new FixedBook(new PortfolioExposureSnapshot(Math.Abs(held) * 100m, held * 100m, portfolioValue,
+            new Dictionary<string, SymbolExposure>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["SPY"] = new("SPY", Math.Abs(held) * 100m, held, 100m, held * 100m,
+                    new Dictionary<string, decimal> { [Account.ToString("D")] = held * 100m })
+            }, At)), () => 10m, NullLogger<SymbolConcentrationRule>.Instance);
+
+    private sealed class FixedBook(PortfolioExposureSnapshot snapshot) : IPortfolioExposureProvider
+    {
+        public PortfolioExposureSnapshot GetSnapshot() => snapshot;
+        public decimal? TryGetReferencePrice(string symbol) => 100m;
     }
 
     private static OrderPreviewService Service(IRiskValidator risk, IOrderManager orders, IExecutionGateway gateway, TimeProvider clock)
@@ -243,10 +311,11 @@ public sealed class OrderSizeSearchTests
         ClientOrderId = "size-search"
     };
 
-    private sealed class SizeRule(Func<decimal, bool> passes) : IRiskRule
+    private sealed class SizeRule(Func<decimal, bool> passes, RiskRuleSeverity severity = RiskRuleSeverity.Error) : IRiskRule
     {
         public List<decimal> Seen { get; } = [];
-        public string RuleName => "FatFinger";
+        public string RuleName => severity == RiskRuleSeverity.Error ? "FatFinger" : "AdvisoryFatFinger";
+        public RiskRuleSeverity Severity => severity;
         public Task<RiskValidationResult> EvaluateAsync(OrderRequest request, CancellationToken ct = default)
         {
             Seen.Add(request.Quantity);

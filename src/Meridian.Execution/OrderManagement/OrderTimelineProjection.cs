@@ -37,7 +37,12 @@ public static class OrderTimelineProjection
         // refusal, before or after that entry, carries no broker report and proves the order was not sent.
         var refusal = brokerEvidence
             ? null
-            : events.LastOrDefault(static entry => entry.Kind == "Rejected" && entry.Report is null);
+            : events.LastOrDefault(entry => entry.Report is null
+                && (entry.Kind == "Rejected" || entry.Kind == "DuplicateSubmission" && dispatch is null));
+        // What the OMS still awaits is keyed by order ID. An attempt refused without a dispatch of its own
+        // is not that order, only another use of the same ID.
+        if (refusal is not null && dispatch is null)
+            recoveryDetail = null;
         var sent = refusal is null ? dispatch : null;
 
         // An order retained from an intent has a dispatch entry whenever it was sent. An order imported

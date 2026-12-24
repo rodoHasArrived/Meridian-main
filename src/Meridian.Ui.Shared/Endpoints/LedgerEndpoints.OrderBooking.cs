@@ -1,6 +1,7 @@
 using Meridian.Execution.Events;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Services;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,10 @@ public static partial class LedgerEndpoints
         var services = context.RequestServices;
         if (services.GetService<TradeFillLedgerPostingContext>() is not { } posting)
             return OrderBookingEvidence.NotChecked("Fills are not posted to a ledger from this host, so there is no ledger to check here.");
+        // Fills then post to this store only, and it cannot answer the queries below. Any other journal store
+        // this host has does not hold these postings, so finding none there would say nothing.
+        if (services.GetService<FileTradeFillLedgerJournalStore>() is not null)
+            return OrderBookingEvidence.NotChecked("Fills on this host post to a file journal, which cannot be read from here.");
         if (ResolveJournalStore(context) is not { } journalStore || ResolveService(context) is null)
             return OrderBookingEvidence.NotChecked("The ledger these fills post to cannot be read from here.");
         try
