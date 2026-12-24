@@ -37,7 +37,8 @@ public sealed record OrderTimelineStepDto(
 /// <param name="Status">The last processed order status.</param>
 /// <param name="Outcome">
 /// <c>OutcomeUnknown</c> whenever the broker outcome is not established (it is never shown as a
-/// terminal state), otherwise the last processed order status, or <c>RefusedBeforeDispatch</c>.
+/// terminal state), <c>RefusedBeforeDispatch</c> when a local check refused it, <c>NotRecorded</c> when only
+/// broker activity fills are retained, otherwise the last processed order status.
 /// </param>
 /// <param name="OutcomeDetail">Why the outcome is what it is, in words.</param>
 /// <param name="Steps">The stages, always in the same order.</param>

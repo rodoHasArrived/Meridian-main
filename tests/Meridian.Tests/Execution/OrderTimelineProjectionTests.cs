@@ -68,6 +68,98 @@ public sealed class OrderTimelineProjectionTests
     }
 
     [Fact]
+    public void RefusalAfterTheDispatchEntry_IsRefusedBeforeDispatchWithItsReason()
+    {
+        // The last market, authority and permission checks run after the dispatch entry is written.
+        // Their refusal is retained as an operation: it has a detail and no request.
+        var refusal = new ExecutionJournalEntry(1, "operation:1", "default", Account, "ord-1", "Rejected", T0.AddSeconds(2),
+            Detail: "Live order authority was withdrawn.");
+        var order = Order("Rejected", 0m, Intent(T0), Dispatch(T0.AddSeconds(1)), refusal, State(T0.AddSeconds(3), "OrderState", OrderStatus.Rejected, 0m));
+
+        var timeline = OrderTimelineProjection.Project(order, null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("RefusedBeforeDispatch");
+        timeline.OutcomeDetail.Should().Be("Live order authority was withdrawn.");
+        Step(timeline, "Controls").Status.Should().Be("Refused");
+        Step(timeline, "Controls").Detail.Should().Be("Refused before dispatch: Live order authority was withdrawn.");
+        Step(timeline, "Submission").Status.Should().Be("NotApplicable");
+        Step(timeline, "BrokerAcknowledgement").Status.Should().Be("NotApplicable");
+        Step(timeline, "Fills").Status.Should().Be("NotApplicable");
+        timeline.Steps.Should().NotContain(step => step.Detail.Contains("Handed to the broker"));
+    }
+
+    [Fact]
+    public void BrokerRejection_IsNotPresentedAsARefusalBeforeDispatch()
+    {
+        var order = Order("Rejected", 0m, Intent(T0), Dispatch(T0.AddSeconds(1)),
+            Report(T0.AddSeconds(2), ExecutionReportType.Rejected, OrderStatus.Rejected, 0m));
+
+        var timeline = OrderTimelineProjection.Project(order, null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("Rejected");
+        Step(timeline, "Submission").Detail.Should().Be("Handed to the broker connection.");
+        Step(timeline, "BrokerAcknowledgement").Status.Should().Be("Refused");
+    }
+
+    [Fact]
+    public void DispatchWithoutABrokerReport_DoesNotClaimTheBrokerReceivedIt()
+    {
+        var timeline = OrderTimelineProjection.Project(Order("PendingNew", 0m, Intent(T0), Dispatch(T0.AddSeconds(1))), null, T0.AddMinutes(5));
+
+        Step(timeline, "Submission").Status.Should().Be("Recorded");
+        Step(timeline, "Submission").Detail.Should().Contain("does not establish that the broker received the order");
+    }
+
+    [Fact]
+    public void ImportedOrder_ReadsNotRecordedRatherThanNothingWasSent()
+    {
+        var filled = OrderTimelineProjection.Project(
+            Order("Filled", 100m, State(T0, "LegacyOrder", OrderStatus.Filled, 100m)), null, T0.AddMinutes(5));
+        var working = OrderTimelineProjection.Project(
+            Order("Accepted", 0m, State(T0, "LegacyOrder", OrderStatus.Accepted, 0m)), null, T0.AddMinutes(5));
+
+        foreach (var timeline in new[] { filled, working })
+        {
+            Step(timeline, "Submission").Status.Should().Be("NotRecorded");
+            Step(timeline, "BrokerAcknowledgement").Status.Should().Be("NotRecorded");
+            timeline.Steps.Should().NotContain(step => step.Detail.Contains("Nothing was sent"));
+        }
+        filled.Outcome.Should().Be("Filled");
+        Step(filled, "Fills").Status.Should().Be("Recorded");
+        Step(filled, "Fills").Detail.Should().StartWith("100 of 100 filled").And.Contain("individual fills are not retained");
+        Step(working, "Fills").Status.Should().Be("NotRecorded");
+    }
+
+    [Fact]
+    public void BrokerActivityOnlyOrder_CountsItsFillsWithoutClaimingAnOrderedQuantity()
+    {
+        var order = Order("ActivityFill", 100m, Activity(T0, "fill-1", 60m), Activity(T0.AddSeconds(1), "fill-2", 40m),
+            Activity(T0.AddSeconds(1), "fill-2", 40m)) with
+        { AverageFillPrice = null };
+
+        var timeline = OrderTimelineProjection.Project(order, null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("NotRecorded", "an activity entry is not an order status");
+        Step(timeline, "Submission").Status.Should().Be("NotRecorded");
+        Step(timeline, "BrokerAcknowledgement").Status.Should().Be("NotRecorded");
+        Step(timeline, "Fills").Status.Should().Be("Recorded");
+        Step(timeline, "Fills").Detail.Should().Be("100 filled across 2 broker activity fills. The ordered quantity is not retained.");
+        Step(timeline, "Fills").EventIds.Should().Equal("activity:fill-1", "activity:fill-2");
+    }
+
+    [Fact]
+    public void DispatchedOrderFilledOnlyInBrokerActivity_CountsThoseFills()
+    {
+        var order = Order("Accepted", 40m, Intent(T0), Dispatch(T0.AddSeconds(1)),
+            Report(T0.AddSeconds(2), ExecutionReportType.New, OrderStatus.Accepted, 0m), Activity(T0.AddSeconds(3), "fill-1", 40m));
+
+        var fills = Step(OrderTimelineProjection.Project(order, null, T0.AddMinutes(5)), "Fills");
+
+        fills.Status.Should().Be("InProgress");
+        fills.Detail.Should().StartWith("40 of 100 filled").And.EndWith("across 1 broker activity fill.");
+    }
+
+    [Fact]
     public void UnconfirmedCancellation_KeepsTheOrderOpenUntilABrokerReportSettlesIt()
     {
         var events = new List<ExecutionJournalEntry>
@@ -109,6 +201,23 @@ public sealed class OrderTimelineProjectionTests
             OrderQuantity = 100m,
             FilledQuantity = filled
         });
+
+    private static ExecutionJournalEntry State(DateTimeOffset at, string kind, OrderStatus status, decimal filled) =>
+        new(1, $"state:{at.Ticks}", "default", Account, "ord-1", kind, at, State: new OrderState
+        {
+            OrderId = "ord-1",
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 100m,
+            FilledQuantity = filled,
+            Status = status,
+            CreatedAt = at
+        });
+
+    private static ExecutionJournalEntry Activity(DateTimeOffset at, string fillId, decimal quantity) =>
+        new(1, $"activity:{fillId}", "default", Account, "ord-1", "ActivityFill", at,
+            ActivityFill: new BrokerageFillSnapshotDto(fillId, "broker-1", "AAPL", OrderSide.Buy, quantity, 101m, at));
 
     private static OrderSubmissionAuthorityRecord Authority(string actor, OrderSubmissionAuthorityRecord? releasedFrom) =>
         new(OrderCommandOrigin.OperatorTicket, actor, Account, actor, "account grant", T0, null, null, "corr-1", null, releasedFrom);

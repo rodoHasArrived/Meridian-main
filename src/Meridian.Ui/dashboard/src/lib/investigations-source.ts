@@ -68,6 +68,9 @@ export interface InvestigationsSource {
   moveLocalToHost: () => Promise<InvestigationOutcome>;
 }
 
+/** How often a notes save is sent when another tab or device keeps changing the investigation first. */
+const NOTES_SAVE_ATTEMPTS = 3;
+
 const HOST_ACTIVE_KEY = "meridian.workstation.investigations.host-active.v1:";
 
 function readHostActive(owner: string | null): string | null {
@@ -128,12 +131,24 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
   const [hostUnavailableReason, setHostUnavailableReason] = useState<string | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  // The latest host items, updated as each response arrives, so a queued change uses the current
+  // revision without waiting for a render.
   const hostItemsRef = useRef(hostItems);
-  hostItemsRef.current = hostItems;
+  const updateHostItems = useCallback((update: (current: InvestigationView[]) => InvestigationView[]) => {
+    hostItemsRef.current = update(hostItemsRef.current);
+    setHostItems(hostItemsRef.current);
+  }, []);
+  // Changes to kept investigations reach the host one at a time, each with the revision the one before it left.
+  const hostChanges = useRef<Promise<unknown>>(Promise.resolve());
+  const inOrder = useCallback(<T,>(change: () => Promise<T>): Promise<T> => {
+    const result = hostChanges.current.then(change);
+    hostChanges.current = result.catch(() => undefined);
+    return result;
+  }, []);
 
   useEffect(() => {
     // Another operator's investigations and active choice never carry over.
-    setHostItems([]);
+    updateHostItems(() => []);
     setHostActiveState(readHostActive(owner));
     setFreshness(null);
     if (!enabled) return;
@@ -141,7 +156,7 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
     setMode("loading");
     listInvestigations().then((items) => {
       if (!current) return;
-      setHostItems(items.map(fromHost));
+      updateHostItems(() => items.map(fromHost));
       setHostUnavailableReason(null);
       setMode("host");
     }).catch((error: unknown) => {
@@ -154,16 +169,25 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
       setMode("local");
     });
     return () => { current = false; };
-  }, [enabled, owner]);
+  }, [enabled, owner, updateHostItems]);
 
   const replace = useCallback((item: HostInvestigation) => {
     const view = fromHost(item);
     // Keep each investigation's place in the list; a new one goes first.
-    setHostItems((current) => current.some((entry) => entry.id === view.id)
+    updateHostItems((current) => current.some((entry) => entry.id === view.id)
       ? current.map((entry) => (entry.id === view.id ? view : entry))
       : [view, ...current]);
     return view;
-  }, []);
+  }, [updateHostItems]);
+
+  // Replaces an investigation already listed. A late answer never adds one the list no longer holds,
+  // for example after another operator signed in.
+  const refresh = useCallback((item: HostInvestigation) => {
+    if (hostItemsRef.current.some((entry) => entry.id === item.investigationId)) replace(item);
+  }, [replace]);
+
+  const latestRevision = useCallback((id: string, fallback: number) =>
+    hostItemsRef.current.find((entry) => entry.id === id)?.revision ?? fallback, []);
 
   const setActive = useCallback((id: string | null) => {
     setFreshness(null);
@@ -214,14 +238,15 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
       const outcome = local.addInvestigationPage(owner, active.id, page);
       return outcome === "added" ? unsavedOutcome(LOCAL_ADD_TEXT.added) : { ok: false, message: LOCAL_ADD_TEXT[outcome] };
     }
+    const { id, revision } = active;
     try {
-      replace(await addInvestigationPageOnHost(active.id, active.revision, page));
+      refresh(await inOrder(() => addInvestigationPageOnHost(id, latestRevision(id, revision), page)));
       setFreshness(null);
       return { ok: true, message: "Added this page." };
     } catch (error) {
       return refusal(error, "The page was not added.");
     }
-  }, [active, owner, replace, unsavedOutcome]);
+  }, [active, inOrder, latestRevision, owner, refresh, unsavedOutcome]);
 
   const removePage = useCallback(async (route: string): Promise<InvestigationOutcome> => {
     if (!active) return { ok: false, message: "Choose an investigation first." };
@@ -229,29 +254,47 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
       local.removeInvestigationPage(owner, active.id, route);
       return unsavedOutcome("Removed the page.");
     }
+    const { id, revision } = active;
     try {
-      replace(await removeInvestigationPageOnHost(active.id, active.revision, route));
+      refresh(await inOrder(() => removeInvestigationPageOnHost(id, latestRevision(id, revision), route)));
       return { ok: true, message: "Removed the page." };
     } catch (error) {
       return refusal(error, "The page was not removed.");
     }
-  }, [active, owner, replace, unsavedOutcome]);
+  }, [active, inOrder, latestRevision, owner, refresh, unsavedOutcome]);
 
   const saveNotes = useCallback(async (id: string, notes: string): Promise<InvestigationOutcome> => {
     if (modeRef.current !== "host") {
+      if (!local.getInvestigations(owner).investigations.some((entry) => entry.id === id)) {
+        return { ok: false, message: "The host's investigations are not available, so the notes were not saved." };
+      }
       local.setInvestigationNotes(owner, id, notes);
       return unsavedOutcome("");
     }
-    const item = hostItemsRef.current.find((entry) => entry.id === id);
-    if (!item || item.revision === null) return { ok: false, message: "That investigation no longer exists." };
-    if (item.notes === notes) return { ok: true, message: "" };
-    try {
-      replace(await updateInvestigation(id, { expectedRevision: item.revision, notes }));
-      return { ok: true, message: "" };
-    } catch (error) {
-      return refusal(error, "The notes were not saved.");
-    }
-  }, [owner, replace, unsavedOutcome]);
+    return inOrder(async () => {
+      for (let attempt = 1; ; attempt += 1) {
+        const item = hostItemsRef.current.find((entry) => entry.id === id);
+        if (!item || item.revision === null) return { ok: false, message: "That investigation no longer exists." };
+        if (item.notes === notes) return { ok: true, message: "" };
+        try {
+          refresh(await updateInvestigation(id, { expectedRevision: item.revision, notes }));
+          return { ok: true, message: "" };
+        } catch (error) {
+          const stale = investigationProblem(error)?.code === "stale_revision";
+          if (!stale || attempt === NOTES_SAVE_ATTEMPTS) return refusal(error, "The notes were not saved.");
+        }
+        // Another tab or device changed it. Read the current revision and send these notes again:
+        // the last notes typed are the ones kept, and the other change's pages are not touched.
+        try {
+          const current = (await listInvestigations()).find((entry) => entry.investigationId === id);
+          if (!current) return { ok: false, message: "That investigation no longer exists." };
+          refresh(current);
+        } catch (error) {
+          return refusal(error, "The notes were not saved.");
+        }
+      }
+    });
+  }, [inOrder, owner, refresh, unsavedOutcome]);
 
   const close = useCallback(async (id: string): Promise<InvestigationOutcome> => {
     if (modeRef.current !== "host") {
@@ -259,16 +302,17 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
     } else {
       const item = hostItemsRef.current.find((entry) => entry.id === id);
       if (!item || item.revision === null) return { ok: false, message: "That investigation no longer exists." };
+      const { revision } = item;
       try {
-        await deleteInvestigationOnHost(id, item.revision);
-        setHostItems((current) => current.filter((entry) => entry.id !== id));
+        await inOrder(() => deleteInvestigationOnHost(id, latestRevision(id, revision)));
+        updateHostItems((current) => current.filter((entry) => entry.id !== id));
       } catch (error) {
         return refusal(error, "The investigation was not closed.");
       }
       if (hostActive === id) setActive(null);
     }
     return { ok: true, message: "Investigation closed. No records were changed." };
-  }, [hostActive, owner, setActive]);
+  }, [hostActive, inOrder, latestRevision, owner, setActive, updateHostItems]);
 
   const checkFreshness = useCallback(async () => {
     if (!active || active.revision === null) return;

@@ -57,9 +57,10 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const helpId = useId();
   const [question, setQuestion] = useState("");
   // Host notes are edited here and saved shortly after typing stops, and again whenever the dialog
-  // closes or unmounts, so Escape or a click outside never drops them. Browser notes save as typed.
+  // closes or unmounts, so Escape or a click outside never drops them. Text stays pending until the
+  // host accepts it, so a refused save is sent again later. Browser notes save as typed.
   const [draft, setDraft] = useState<{ id: string; notes: string } | null>(null);
-  const pendingNotes = useRef<{ id: string; notes: string } | null>(null);
+  const pendingNotes = useRef(new Map<string, string>());
   const saveTimer = useRef<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
@@ -71,23 +72,28 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
       saveTimer.current = null;
     }
     const pending = pendingNotes.current;
-    pendingNotes.current = null;
-    if (pending) {
-      void saveNotes(pending.id, pending.notes).then((outcome) => {
-        if (!outcome.ok) setMessage(outcome.message);
+    for (const [id, text] of pending) {
+      void saveNotes(id, text).then((outcome) => {
+        // Text typed while this save ran is still pending, and so is text the host refused.
+        if (pending.get(id) !== text) return;
+        if (outcome.ok) pending.delete(id);
+        else setMessage(`${outcome.message} Your notes are not saved yet. They are kept here and sent again when you edit them or reopen this dialog.`);
       });
     }
   }, [saveNotes]);
 
+  const draftId = active?.id ?? null;
   useEffect(() => {
     setArmedDelete(null);
     flushNotes();
-    setDraft(null);
-  }, [active?.id, flushNotes]);
+    const unsaved = draftId === null ? undefined : pendingNotes.current.get(draftId);
+    setDraft(draftId !== null && unsaved !== undefined ? { id: draftId, notes: unsaved } : null);
+  }, [draftId, flushNotes]);
 
   useEffect(() => {
+    // Opening sends again whatever an earlier save could not store.
+    flushNotes();
     if (!open) {
-      flushNotes();
       setQuestion("");
       setMessage(null);
       setArmedDelete(null);
@@ -95,6 +101,13 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   }, [open, flushNotes]);
 
   useEffect(() => flushNotes, [flushNotes]);
+
+  // Notes the host has not accepted belong to the operator who typed them. This runs
+  // after the flush above, so unmounting still sends them.
+  useEffect(() => () => {
+    pendingNotes.current = new Map();
+    setDraft(null);
+  }, [owner]);
 
   const notes = draft && active && draft.id === active.id ? draft.notes : active?.notes ?? "";
   const editNotes = (value: string) => {
@@ -104,7 +117,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
       return;
     }
     setDraft({ id: active.id, notes: value });
-    pendingNotes.current = { id: active.id, notes: value };
+    pendingNotes.current.set(active.id, value);
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(flushNotes, 600);
   };
@@ -130,6 +143,14 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const start = () => void run(() => source.start(question, currentPage), (outcome) => {
     if (outcome.ok) setQuestion("");
   });
+  const closeInvestigation = (id: string) => {
+    // Deleting the investigation deletes its notes, unless the host refuses.
+    const unsaved = pendingNotes.current.get(id);
+    pendingNotes.current.delete(id);
+    void run(() => source.close(id), (outcome) => {
+      if (!outcome.ok && unsaved !== undefined) pendingNotes.current.set(id, unsaved);
+    });
+  };
   const close = () => onOpenChange(false);
   const pagePresent = Boolean(currentPage && active?.pages.some((page) => page.route === currentPage.route));
   const freshness = source.freshness && active && source.freshness.investigationId === active.id ? source.freshness : null;
@@ -318,7 +339,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
                 {armedDelete === active.id ? (
                   <>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setArmedDelete(null)}>Keep it</Button>
-                    <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void run(() => source.close(active.id))}>
+                    <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => closeInvestigation(active.id)}>
                       Confirm close
                     </Button>
                   </>

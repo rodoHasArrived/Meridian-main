@@ -28,6 +28,7 @@ const STATUS_LABELS: Record<string, string> = {
 export const OUTCOME_LABELS: Record<string, string> = {
   OutcomeUnknown: "Outcome unknown at broker",
   RefusedBeforeDispatch: "Refused before dispatch",
+  NotRecorded: "Status not recorded",
   PendingNew: "Sent, not yet acknowledged",
   Accepted: "Working",
   PartiallyFilled: "Partially filled",

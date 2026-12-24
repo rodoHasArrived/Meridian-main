@@ -7938,6 +7938,7 @@
       "notices": [],
       "generatedAtUtc": "2026-11-03T00:00:00Z"
     },
+    "/api/workstation/operator/investigations": [],
     "/api/workstation/operator/scope-preference": {
       "defaultScope": null,
       "updatedAt": null

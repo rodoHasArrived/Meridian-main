@@ -202,6 +202,86 @@ describe("InvestigationsDialog", () => {
       expect(api.updateInvestigation).toHaveBeenCalledWith("inv-1", { expectedRevision: 1, notes: "Provider B reported late." });
     });
 
+    const staleRevision = (currentRevision: number) => new ApiError({
+      path: "/api/workstation/operator/investigations/inv-1", status: 409,
+      responseBody: JSON.stringify({ code: "stale_revision", message: `This investigation changed to revision ${currentRevision} since you loaded it.`, currentRevision })
+    });
+
+    /** A host that keeps one investigation and refuses any revision but the current one. */
+    function keepOnHost(initial = hostInvestigation()) {
+      const host = { item: initial };
+      api.listInvestigations.mockImplementation(async () => [host.item]);
+      api.getInvestigationFreshness.mockResolvedValue(hostFreshness());
+      api.updateInvestigation.mockImplementation(async (_id: string, request: { expectedRevision: number; notes: string }) => {
+        if (request.expectedRevision !== host.item.revision) throw staleRevision(host.item.revision);
+        host.item = { ...host.item, revision: host.item.revision + 1, notes: request.notes };
+        return host.item;
+      });
+      localStorage.setItem(`meridian.workstation.investigations.host-active.v1:${OWNER}`, "inv-1");
+      return host;
+    }
+
+    it("saves notes typed while an earlier save is still running, one save at a time", async () => {
+      const host = keepOnHost();
+      const save = api.updateInvestigation.getMockImplementation()!;
+      let answerFirst = () => {};
+      api.updateInvestigation.mockImplementationOnce(async (id: string, request: { expectedRevision: number; notes: string }) => {
+        await new Promise<void>((resolve) => { answerFirst = resolve; });
+        return save(id, request);
+      });
+
+      renderDialog(null, OWNER, true);
+      const notes = await screen.findByLabelText(/Your notes/);
+      fireEvent.change(notes, { target: { value: "First" } });
+      await waitFor(() => expect(api.updateInvestigation).toHaveBeenCalledTimes(1), { timeout: 2000 });
+      fireEvent.change(notes, { target: { value: "First and second" } });
+      await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+      expect(api.updateInvestigation).toHaveBeenCalledTimes(1);
+      await act(async () => { answerFirst(); });
+
+      await waitFor(() => expect(host.item.notes).toBe("First and second"));
+      expect(api.updateInvestigation.mock.calls.map(([, request]) => request.expectedRevision)).toEqual([1, 2]);
+    });
+
+    it("reads the investigation again and resends the notes when another tab changed it", async () => {
+      const host = keepOnHost();
+      renderDialog(null, OWNER, true);
+      const notes = await screen.findByLabelText(/Your notes/);
+      host.item = { ...host.item, revision: 5, question: "Renamed elsewhere" };
+      fireEvent.change(notes, { target: { value: "Provider B reported late." } });
+      await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+
+      await waitFor(() => expect(host.item.notes).toBe("Provider B reported late."));
+      expect(host.item).toMatchObject({ revision: 6, question: "Renamed elsewhere" });
+    });
+
+    it("keeps notes the host could not save and sends them again when the dialog reopens", async () => {
+      const host = keepOnHost();
+      api.updateInvestigation.mockRejectedValueOnce(new ApiError({ path: "/api/workstation/operator/investigations/inv-1", status: 503 }));
+      function Reopenable() {
+        const source = useInvestigationsSource(OWNER);
+        const [open, setOpen] = useState(true);
+        return <><button type="button" onClick={() => setOpen(true)}>Reopen</button>
+          <InvestigationsDialog open={open} onOpenChange={setOpen} currentPage={null} source={source} /></>;
+      }
+      render(<MemoryRouter><Reopenable /></MemoryRouter>);
+      fireEvent.change(await screen.findByLabelText(/Your notes/), { target: { value: "Provider B reported late." } });
+      await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+      expect(host.item.notes).toBe("");
+
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reopen" })); });
+      expect(screen.getByLabelText(/Your notes/)).toHaveValue("Provider B reported late.");
+      await waitFor(() => expect(host.item.notes).toBe("Provider B reported late."));
+    });
+
+    it("sends unsaved notes when the dialog is removed from the page", async () => {
+      const host = keepOnHost();
+      const { unmount } = renderDialog(null);
+      fireEvent.change(await screen.findByLabelText(/Your notes/), { target: { value: "Provider B reported late." } });
+      await act(async () => { unmount(); });
+      expect(host.item.notes).toBe("Provider B reported late.");
+    });
+
     it("offers to move investigations kept only in this browser, and moves them", async () => {
       startInvestigation(OWNER, "Kept locally", { route: "/trading", label: "Trading" });
       api.listInvestigations.mockResolvedValue([]);

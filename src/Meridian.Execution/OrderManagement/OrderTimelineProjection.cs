@@ -27,9 +27,21 @@ public static class OrderTimelineProjection
         var events = order.Events.OrderBy(static entry => entry.RecordedAt).ToArray();
         var intent = events.FirstOrDefault(static entry => entry.Kind == "Intent");
         var dispatch = events.FirstOrDefault(static entry => entry.Kind == "Dispatch");
-        var preflightRefusal = dispatch is null
-            ? events.LastOrDefault(static entry => entry.Kind == "Rejected" && entry.Request is not null)
-            : null;
+        var activityFills = events.Where(static entry => entry.ActivityFill is not null)
+            .DistinctBy(static entry => entry.ActivityFill!.FillId).ToArray();
+        var brokerEvidence = activityFills.Length > 0 || events.Any(static entry => entry.Report is not null);
+
+        // The dispatch entry is written before the last market, authority and permission checks. A local
+        // refusal, before or after that entry, carries no broker report and proves the order was not sent.
+        var refusal = brokerEvidence
+            ? null
+            : events.LastOrDefault(static entry => entry.Kind == "Rejected" && entry.Report is null);
+        var sent = refusal is null ? dispatch : null;
+
+        // An order retained from an intent has a dispatch entry whenever it was sent. An order imported
+        // from retained state or broker activity has none, so a missing entry says nothing there.
+        var notSent = refusal is not null || (dispatch is null && !brokerEvidence && !events.Any(static entry => entry.Kind == "LegacyOrder")
+            && (intent is not null || order.Status == nameof(OrderStatus.AwaitingApproval)));
         var reports = events.Where(static entry => entry.Report is not null && ReportKinds.Contains(entry.Kind)).ToArray();
         var acknowledgement = reports.FirstOrDefault(static entry => entry.Report!.ReportType is not
             (ExecutionReportType.Rejected or ExecutionReportType.CancelRejected or ExecutionReportType.ModificationRejected));
@@ -39,12 +51,12 @@ public static class OrderTimelineProjection
 
         var steps = new List<OrderTimelineStepDto>
         {
-            IntentStep(order, intent ?? dispatch ?? preflightRefusal),
-            ControlsStep(dispatch, preflightRefusal),
+            IntentStep(order, intent ?? dispatch ?? refusal),
+            ControlsStep(dispatch, refusal),
             ApprovalStep(order, dispatch, lastState),
-            SubmissionStep(dispatch, preflightRefusal),
-            AcknowledgementStep(dispatch, acknowledgement, brokerRejection, recoveryDetail),
-            FillsStep(order, dispatch, fills),
+            SubmissionStep(sent, refusal, notSent, brokerEvidence),
+            AcknowledgementStep(sent, notSent, acknowledgement, brokerRejection, activityFills, recoveryDetail),
+            FillsStep(order, events, notSent, fills, activityFills),
             new("Booking", "NotChecked", null,
                 "This view does not read the ledger. Open the order's execution journal entries in Accounting to see how its fills were booked.", [])
         };
@@ -54,8 +66,10 @@ public static class OrderTimelineProjection
             ? ("OutcomeUnknown", recovery.Detail)
             : unresolved.Count > 0
                 ? ("OutcomeUnknown", unresolved[0])
-                : preflightRefusal is not null
-                    ? ("RefusedBeforeDispatch", preflightRefusal.Detail ?? "Pre-trade controls refused the order before it was sent.")
+                : refusal is not null
+                    ? ("RefusedBeforeDispatch", refusal.Detail ?? "Pre-trade controls refused the order before it was sent.")
+                    : lastState is null && reports.Length == 0 && activityFills.Length > 0
+                    ? ("NotRecorded", "Broker activity reports fills for this order. No order status is retained here.")
                     : (order.Status, $"Last processed status: {order.Status}. This is the status retained here, not a fresh read from the broker.");
 
         return new OrderTimelineDto(order.OrderId, order.AccountId, order.Symbol, order.Side,
@@ -81,7 +95,7 @@ public static class OrderTimelineProjection
                 refusal.Detail is { Length: > 0 } detail ? $"Refused before dispatch: {detail}" : "Refused before dispatch.", [refusal.EventId]);
         if (dispatch is not null)
             return new("Controls", "Recorded", dispatch.RecordedAt,
-                "Admitted: the order was dispatched, which happens only after pre-trade controls admit it. The rule-by-rule verdict is in the audit trail.",
+                "Admitted: a dispatch entry is retained, which is written only after pre-trade controls admit the order. The rule-by-rule verdict is in the audit trail.",
                 [dispatch.EventId]);
         return new("Controls", "NotRecorded", null, "No admission or refusal is retained.", []);
     }
@@ -100,46 +114,86 @@ public static class OrderTimelineProjection
         return new("Approval", "NotRecorded", null, "No submission authority is retained for this order.", []);
     }
 
-    private static OrderTimelineStepDto SubmissionStep(ExecutionJournalEntry? dispatch, ExecutionJournalEntry? refusal)
+    private static OrderTimelineStepDto SubmissionStep(ExecutionJournalEntry? sent, ExecutionJournalEntry? refusal, bool notSent, bool brokerEvidence)
     {
-        if (dispatch is not null)
-            return new("Submission", "Recorded", dispatch.RecordedAt, "Handed to the broker connection.", [dispatch.EventId]);
-        return refusal is not null
-            ? new("Submission", "NotApplicable", null, "Not sent: the order was refused before dispatch.", [])
-            : new("Submission", "NotRecorded", null, "No dispatch is retained.", []);
+        if (refusal is not null)
+            return new("Submission", "NotApplicable", null, "Not sent: the order was refused before dispatch.", []);
+        if (sent is not null)
+            return new("Submission", "Recorded", sent.RecordedAt, brokerEvidence
+                ? "Handed to the broker connection."
+                : "Dispatch was recorded. No broker report is retained, so this does not establish that the broker received the order.",
+                [sent.EventId]);
+        return notSent
+            ? new("Submission", "NotApplicable", null, "Not sent: no dispatch is retained for this order.", [])
+            : new("Submission", "NotRecorded", null, "No dispatch is retained, so when or whether it was sent from here is not known.", []);
     }
 
     private static OrderTimelineStepDto AcknowledgementStep(
-        ExecutionJournalEntry? dispatch,
+        ExecutionJournalEntry? sent,
+        bool notSent,
         ExecutionJournalEntry? acknowledgement,
         ExecutionJournalEntry? rejection,
+        IReadOnlyList<ExecutionJournalEntry> activityFills,
         (string Uncertainty, string Detail)? recovery)
     {
-        if (dispatch is null)
+        if (notSent)
             return new("BrokerAcknowledgement", "NotApplicable", null, "Nothing was sent to the broker.", []);
         if (recovery is { Uncertainty: "SubmissionOutcome" } submission)
-            return new("BrokerAcknowledgement", "Unknown", null,
-                $"Outcome unknown at broker. Last confirmed: submitted at {Time(dispatch.RecordedAt)}. {submission.Detail}", [dispatch.EventId]);
+            return sent is null
+                ? new("BrokerAcknowledgement", "Unknown", null, $"Outcome unknown at broker. {submission.Detail}", [])
+                : new("BrokerAcknowledgement", "Unknown", null,
+                    $"Outcome unknown at broker. Last confirmed: submitted at {Time(sent.RecordedAt)}. {submission.Detail}", [sent.EventId]);
         if (rejection is not null && (acknowledgement is null || rejection.RecordedAt <= acknowledgement.RecordedAt))
             return new("BrokerAcknowledgement", "Refused", rejection.RecordedAt, "Rejected by the broker.", [rejection.EventId]);
         if (acknowledgement is not null)
             return new("BrokerAcknowledgement", "Recorded", acknowledgement.RecordedAt,
                 $"The broker reported {acknowledgement.Kind}.", [acknowledgement.EventId]);
-        return new("BrokerAcknowledgement", "InProgress", null,
-            $"Submitted at {Time(dispatch.RecordedAt)}; no broker report is retained yet.", [dispatch.EventId]);
+        if (activityFills.Count > 0)
+            return new("BrokerAcknowledgement", "NotRecorded", null,
+                "No acknowledgement is retained, but broker activity reports fills for this order.", Ids(activityFills));
+        return sent is null
+            ? new("BrokerAcknowledgement", "NotRecorded", null, "No broker acknowledgement is retained.", [])
+            : new("BrokerAcknowledgement", "InProgress", null,
+                $"Submitted at {Time(sent.RecordedAt)}; no broker report is retained yet.", [sent.EventId]);
     }
 
-    private static OrderTimelineStepDto FillsStep(JournalOrder order, ExecutionJournalEntry? dispatch, IReadOnlyList<ExecutionJournalEntry> fills)
+    private static OrderTimelineStepDto FillsStep(
+        JournalOrder order,
+        IReadOnlyList<ExecutionJournalEntry> events,
+        bool notSent,
+        IReadOnlyList<ExecutionJournalEntry> reportFills,
+        IReadOnlyList<ExecutionJournalEntry> activityFills)
     {
-        if (dispatch is null)
+        if (notSent)
             return new("Fills", "NotApplicable", null, "Nothing was sent, so nothing can fill.", []);
-        var ids = fills.Select(static entry => entry.EventId).ToArray();
-        if (fills.Count == 0)
+
+        // The same executions can arrive as stream reports and as broker activity. Count one source,
+        // preferring activity when it accounts for the whole filled quantity.
+        var useActivity = activityFills.Count > 0
+            && (reportFills.Count == 0 || activityFills.Sum(static entry => entry.ActivityFill!.Quantity) >= order.FilledQuantity);
+        var fills = useActivity ? activityFills : reportFills;
+        if (fills.Count == 0 && order.FilledQuantity <= 0m)
             return new("Fills", "NotRecorded", null, "No fill is retained.", []);
+
+        var orderedKnown = events.Any(static entry => entry.Request is not null || entry.State is not null || entry.Report is not null);
         var average = order.AverageFillPrice is { } price ? $" at an average of {Exact(price)}" : string.Empty;
-        var detail = $"{Exact(order.FilledQuantity)} of {Exact(order.Quantity)} filled{average} across {fills.Count} {(fills.Count == 1 ? "report" : "reports")}.";
-        return new("Fills", order.FilledQuantity >= order.Quantity ? "Recorded" : "InProgress", fills[^1].RecordedAt, detail, ids);
+        var filled = orderedKnown
+            ? $"{Exact(order.FilledQuantity)} of {Exact(order.Quantity)} filled{average}"
+            : $"{Exact(order.FilledQuantity)} filled{average}";
+        var status = !orderedKnown || order.FilledQuantity >= order.Quantity ? "Recorded" : "InProgress";
+        if (fills.Count == 0)
+        {
+            var source = events.LastOrDefault(static entry => entry.State is { FilledQuantity: > 0m } || entry.Report is { FilledQuantity: > 0m });
+            return new("Fills", status, source?.RecordedAt,
+                $"{filled}, from the retained order status. The individual fills are not retained.", source is null ? [] : [source.EventId]);
+        }
+
+        var count = $"{fills.Count} {(useActivity ? "broker activity " : string.Empty)}{(useActivity ? "fill" : "report")}{(fills.Count == 1 ? string.Empty : "s")}";
+        return new("Fills", status, fills[^1].RecordedAt,
+            $"{filled} across {count}.{(orderedKnown ? string.Empty : " The ordered quantity is not retained.")}", Ids(fills));
     }
+
+    private static string[] Ids(IReadOnlyList<ExecutionJournalEntry> entries) => entries.Select(static entry => entry.EventId).ToArray();
 
     private static List<string> Unresolved(IReadOnlyList<ExecutionJournalEntry> events, (string Uncertainty, string Detail)? recovery)
     {

@@ -29,8 +29,10 @@ they cannot change anything.
 
 Choosing an investigation in the list makes it active; choosing it again clears the active one.
 Notes are saved as you type, so closing the dialog in any way keeps them. On the host they are saved
-shortly after you stop typing and again when the dialog closes; if the host refuses a change because
-the investigation changed elsewhere, the dialog says so and keeps your text. In a browser that cannot
+shortly after you stop typing and again when the dialog closes, one save at a time. If the
+investigation changed elsewhere, Meridian reads it again and saves your notes over the earlier ones;
+pages added elsewhere are kept. If the host still cannot save them, the dialog says so, keeps your text
+until the page reloads, and sends it again when you edit it or reopen the dialog. In a browser that cannot
 store a change, because its site data is full or blocked, Meridian says **Not saved**: the change is
 lost when the page reloads.
 
