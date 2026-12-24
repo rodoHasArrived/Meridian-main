@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using FluentAssertions;
@@ -16,7 +17,9 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
@@ -156,6 +159,59 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
     }
 
     [Fact]
+    public async Task RunThatEndsWhileAFailedWriteWaits_WritesEverythingAtOnce_InOrder()
+    {
+        var run = StrategyRunEntry.Start("buy-once", "Buy once", RunType.Paper);
+        await _runs.RecordRunAsync(run);
+        var retained = new JsonlStrategyRunObservationStore(_root);
+        var store = new OutageStore(retained);
+        // This clock never moves, so the wait before the next attempt cannot run out by itself.
+        var started = await StartAsync(run.RunId, store, new Sessions(), time: new FakeTimeProvider());
+        await started.PublishAsync(_firstDay, 100m);
+        await started.PublishAsync(_firstDay.AddDays(1), 90m);
+        await store.Refused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        store.Down = false;
+        started.Complete();
+
+        (await started.Execution.WaitAsync(TimeSpan.FromSeconds(30)))!.State.Should().Be(OperationTerminalState.Succeeded);
+        (await retained.LoadAsync(run.RunId)).Observations.Select(observation => observation.Kind)
+            .Should().Equal(Tokens.ObservationOpened, Tokens.ObservationDayClose, Tokens.ObservationEnded);
+    }
+
+    [Fact]
+    public async Task RunThatEndsWhileTheStoreStaysDown_EndsInBoundedTime_AndNamesWhatWasNotSaved()
+    {
+        var run = StrategyRunEntry.Start("buy-once", "Buy once", RunType.Paper);
+        await _runs.RecordRunAsync(run);
+        var store = new OutageStore(new JsonlStrategyRunObservationStore(_root));
+        var time = new FakeTimeProvider();
+        var log = new ErrorLog();
+        var started = await StartAsync(run.RunId, store, new Sessions(), time: time, logger: log);
+        await started.PublishAsync(_firstDay, 100m);
+        await started.PublishAsync(_firstDay.AddDays(1), 90m);
+        await store.Refused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        started.Complete();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!started.Execution.IsCompleted)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(10, timeout.Token);
+        }
+
+        (await started.Execution)!.State.Should().Be(OperationTerminalState.Succeeded, "monitoring does not decide the run's outcome");
+        store.Attempts.Should().BeGreaterThan(1, "the ending session tries once more");
+        log.Errors.Should().ContainSingle().Which
+            .Should().Contain("3 of its observations").And.Contain(Tokens.ObservationOpened)
+            .And.Contain(Tokens.ObservationDayClose).And.Contain(Tokens.ObservationEnded);
+        var attempts = store.Attempts;
+        time.Advance(TimeSpan.FromMinutes(5));
+        await Task.Delay(50);
+        store.Attempts.Should().Be(attempts, "the writer stopped with the session");
+    }
+
+    [Fact]
     public async Task StoreThatNeverAnswers_DelaysNeitherTheStrategyNorTheRunsOutcome()
     {
         var run = StrategyRunEntry.Start("buy-once", "Buy once", RunType.Paper);
@@ -193,7 +249,7 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         last.EventsProcessed.Should().Be(2);
     }
 
-    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false)
+    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false, TimeProvider? time = null, ILogger? logger = null)
     {
         var run = (await _runs.GetRunByIdAsync(runId))!;
         var feed = new Feed();
@@ -228,8 +284,8 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         // A resumed strategy holds what it bought and does not buy again.
         var strategy = new BuyOnceStrategy(run.StrategyId, hasBought: run.LastActivationId is not null, retry: refuse);
         var session = new LiveStrategyRunSession(run, strategy, context, feed, orders, _runs, auditTrail: null,
-            NullLogger.Instance, useSynchronousFillFallback: true, fillReportQueueCapacity: 8);
-        session.SetObservationStore(store);
+            logger ?? NullLogger.Instance, useSynchronousFillFallback: true, fillReportQueueCapacity: 8);
+        session.SetObservationStore(store, timeProvider: time);
         engine.Current = session;
         return new Started(session, strategy, feed, cache, session.ExecuteAsync(CancellationToken.None));
     }
@@ -258,6 +314,43 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         }
 
         public void Complete() => Feed.Events.Writer.Complete();
+    }
+
+    private sealed class ErrorLog : ILogger
+    {
+        public ConcurrentQueue<string> Errors { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+                Errors.Enqueue(formatter(state, exception));
+        }
+    }
+
+    private sealed class OutageStore(IStrategyRunObservationStore inner) : IStrategyRunObservationStore
+    {
+        private int _attempts;
+
+        public volatile bool Down = true;
+
+        public int Attempts => Volatile.Read(ref _attempts);
+
+        public TaskCompletionSource Refused { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AppendAsync(StrategyRunObservationDto observation, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _attempts);
+            if (!Down)
+                return inner.AppendAsync(observation, ct);
+            Refused.TrySetResult();
+            return Task.FromException(new IOException("Synthetic observation disk failure."));
+        }
+
+        public Task<StrategyRunObservationLoad> LoadAsync(string runId, CancellationToken ct = default) => inner.LoadAsync(runId, ct);
     }
 
     private sealed class Sessions : IStrategyRunActivitySource

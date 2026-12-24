@@ -160,11 +160,12 @@ public sealed class StrategyLossTolerancePauseWorker(
             .ConfigureAwait(false);
         if (outcome.State is not (OperationTerminalState.Succeeded or OperationTerminalState.CompletedWithWarnings))
         {
-            // The lifecycle retained the failure. The next observation tries again, and until then
-            // the run's reading says that it is not paused.
+            // The lifecycle retained the failure, and the run's reading says that it is not paused.
+            // The next observation can be a trading day away, so this is tried again on the worker's
+            // own timing. Each attempt reads the run anew, so one paused or ended since is left alone.
             logger.LogCritical(
                 "Run {RunId} passed its loss tolerance and its pause ended as {State}. Check the run and pause it by hand.", runId, outcome.State);
-            return false;
+            throw new InvalidOperationException($"The pause ended as {outcome.State}, so the run is still running past its loss tolerance.");
         }
 
         logger.LogWarning("Run {RunId} was paused at a fall of {Fall}, past its loss tolerance of {LossTolerance}. The pause ended as {State}.",

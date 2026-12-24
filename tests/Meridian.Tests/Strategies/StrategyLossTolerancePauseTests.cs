@@ -158,6 +158,89 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PauseTheStrategyRefuses_IsTriedAgainWithoutAnotherDayClose_UntilTheRunIsPaused()
+    {
+        var (runId, time) = await StartRefusingAsync();
+        var refused = await WaitForRunAsync(runId, run => run.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseFailed);
+        refused.LossTolerancePausedAtFall.Should().BeNull("a refused pause was accepted by nobody");
+        refused.EndedAt.Should().BeNull();
+        _host.Engine.PausedRunIds.Should().BeEmpty();
+        Exceeded(await ReadAsync(runId)).Detail.Should().Contain("it is not paused");
+
+        // No further price arrives. Only time passes, and the strategy still refuses.
+        await WaitAsync(() =>
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+            return Task.FromResult(_host.Strategy.PauseAttempts >= 3);
+        });
+        _host.Strategy.RefusesPause = false;
+        await WaitAsync(async () =>
+        {
+            time.Advance(TimeSpan.FromMinutes(11));
+            return (await _runs.GetRunByIdAsync(runId))!.TerminalStatus == StrategyRunStatus.Paused;
+        });
+
+        var paused = (await _runs.GetRunByIdAsync(runId))!;
+        paused.ActorId.Should().Be("loss-tolerance-pause");
+        paused.LossTolerancePausedAtFall.Should().Be(10_000m);
+        (await _store.LoadAsync(runId)).Observations.Should().HaveCount(2, "no further day closed");
+        await AssertNoFurtherAttemptAsync(time);
+    }
+
+    [Fact]
+    public async Task RefusedPause_IsNotTriedAgain_OnceTheRunHasEnded_AndNeverPausesTheRunThatFollows()
+    {
+        var (runId, time) = await StartRefusingAsync();
+        var refused = await WaitForRunAsync(runId, run => run.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseFailed);
+
+        await _host.Lifecycle.StopAsync(refused.StrategyId).WaitAsync(Budget);
+        (await WaitForRunAsync(runId, run => run.EndedAt is not null)).TerminalStatus.Should().Be(StrategyRunStatus.Stopped);
+        await WaitAsync(() => Task.FromResult(_host.Engine.ReadActivity(runId) is null));
+
+        // The same strategy starts another run under the same approval, and it would accept a pause.
+        await _runs.RecordRunAsync(StrategyRunEntry.Start(refused.StrategyId, refused.StrategyName, RunType.Paper) with
+        {
+            RunId = "next-run",
+            ParameterSet = refused.ParameterSet,
+            StrategyArtifactId = refused.StrategyArtifactId
+        });
+        var launch = await _host.Engine.TryLaunchAsync((await _runs.GetRunByIdAsync("next-run"))!);
+        launch.Launched.Should().BeTrue(launch.Reason);
+        _host.Next!.StrategyId.Should().Be(refused.StrategyId);
+
+        await AssertNoFurtherAttemptAsync(time);
+        _host.Next.PauseAttempts.Should().Be(0);
+        _host.Engine.PausedRunIds.Should().BeEmpty();
+        (await _runs.GetRunByIdAsync("next-run"))!.TerminalStatus.Should().NotBe(StrategyRunStatus.Paused);
+    }
+
+    /// <summary>A run past its tolerance whose strategy refuses to pause, with the worker on a clock the test moves.</summary>
+    private async Task<(string RunId, FakeTimeProvider Time)> StartRefusingAsync()
+    {
+        var runId = await DeployAsync("pause");
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await _host.StopAsync();
+        _host = CreateHost(hasBought: false, time: time);
+        _host.Strategy.RefusesPause = true;
+        await _host.StartAsync(runId);
+        await PublishAsync(day: 0, 100m);
+        await PublishAsync(day: 1, 90m);
+        return (runId, time);
+    }
+
+    private async Task AssertNoFurtherAttemptAsync(FakeTimeProvider time)
+    {
+        var attempts = _host.Strategy.PauseAttempts;
+        for (var i = 0; i < 20; i++)
+        {
+            time.Advance(TimeSpan.FromMinutes(11));
+            await Task.Delay(20);
+        }
+
+        _host.Strategy.PauseAttempts.Should().Be(attempts);
+    }
+
+    [Fact]
     public async Task ControlsHeldByAnotherCommand_AreNotWaitedForWithoutEnd_AndTheRunIsNotRecordedAsCancelled()
     {
         var runId = await DeployAsync("pause");
@@ -354,7 +437,10 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         gateway.BrokerName.Returns("Paper");
         gateway.Mode.Returns(Meridian.Execution.Sdk.ExecutionMode.Paper);
         var lifecycle = new StrategyLifecycleManager(_runs, NullLogger<StrategyLifecycleManager>.Instance);
-        var catalog = new LiveStrategyCatalog().Register(strategy.StrategyId, _ => strategy);
+        Host? host = null;
+        // The engine asks for an instance per run; a stopped one cannot be started again.
+        var catalog = new LiveStrategyCatalog().Register(strategy.StrategyId, _ =>
+            strategy.Status == StrategyStatus.Stopped ? host!.Next = new BuyOnce(hasBought: false) : strategy);
         var signal = new StrategyRunObservationSignal();
         var engine = new LiveTradingEngine(
             catalog, _hub, _cache, gateway, _orders, new PaperTradingPortfolio(100_000m), _runs, new LiveTradingEngineOptions(),
@@ -362,7 +448,7 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         var monitoring = new StrategyRunMonitoringService(_runs, readFrom ?? _store, _drafts, engine);
         var worker = new StrategyLossTolerancePauseWorker(
             signal, _runs, monitoring, lifecycle, NullLogger<StrategyLossTolerancePauseWorker>.Instance, time);
-        return new Host(engine, lifecycle, worker, strategy, _runs);
+        return host = new Host(engine, lifecycle, worker, strategy, _runs);
     }
 
     private static ExecutionSdk.OrderResult Filled(ExecutionSdk.OrderRequest request) => new()
@@ -424,6 +510,9 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
     {
         private bool _stopped;
 
+        /// <summary>The instance of a run launched after the first one ended.</summary>
+        public BuyOnce? Next { get; set; }
+
         public string? RunId { get; private set; }
 
         public async Task StartAsync(string runId)
@@ -444,9 +533,20 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         }
     }
 
-    private sealed class BuyOnce(bool hasBought) : LiveStrategyBase
+    private sealed class BuyOnce(bool hasBought) : LiveStrategyBase, IStrategyLifecycle
     {
         private bool _bought = hasBought;
+        private int _pauseAttempts;
+
+        public volatile bool RefusesPause;
+
+        public int PauseAttempts => Volatile.Read(ref _pauseAttempts);
+
+        Task IStrategyLifecycle.PauseAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref _pauseAttempts);
+            return RefusesPause ? Task.FromException(new InvalidOperationException("Synthetic refusal.")) : PauseAsync(ct);
+        }
 
         public TaskCompletionSource? HoldStop { get; set; }
 

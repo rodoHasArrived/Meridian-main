@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
@@ -20,7 +21,12 @@ internal sealed partial class LiveStrategyRunSession
     // One entry per day close, so the queue stays small however slow the store is.
     private readonly Channel<StrategyRunObservationDto> _pendingObservations =
         Channel.CreateUnbounded<StrategyRunObservationDto>(new UnboundedChannelOptions { SingleReader = true });
+    // Kept until written, so an ended session can say which ones it could not save.
+    private readonly ConcurrentDictionary<int, StrategyRunObservationDto> _unwrittenObservations = new();
+    // The first ends a wait between attempts when the session ends; the second ends the attempts.
+    private readonly CancellationTokenSource _observationsEnding = new();
     private readonly CancellationTokenSource _observationWritesStopped = new();
+    private TimeProvider _observationTime = TimeProvider.System;
     private Task? _observationWriter;
 
     private readonly string _activationId = Guid.NewGuid().ToString("N");
@@ -37,8 +43,10 @@ internal sealed partial class LiveStrategyRunSession
     /// Retains this run's observations in <paramref name="store"/> and says so on
     /// <paramref name="signal"/>. Set before execution starts.
     /// </summary>
-    internal void SetObservationStore(IStrategyRunObservationStore? store, StrategyRunObservationSignal? signal = null)
+    internal void SetObservationStore(
+        IStrategyRunObservationStore? store, StrategyRunObservationSignal? signal = null, TimeProvider? timeProvider = null)
     {
+        _observationTime = timeProvider ?? TimeProvider.System;
         _observations = store;
         _observationSignal = signal;
     }
@@ -110,6 +118,7 @@ internal sealed partial class LiveStrategyRunSession
                 _run.LastActivationId);
 
             _observationWriter ??= Task.Run(() => WriteObservationsAsync(store));
+            _unwrittenObservations[sequence] = observation;
             _pendingObservations.Writer.TryWrite(observation);
         }
         catch (Exception ex)
@@ -121,9 +130,10 @@ internal sealed partial class LiveStrategyRunSession
     }
 
     /// <summary>
-    /// Writes captured observations in order. A failure is logged, tried again until the session
-    /// ends, and never reaches the run: the run's own journal and result do not depend on it, but a
-    /// pause its draft asks for does.
+    /// Writes captured observations in order. A failure is logged, tried again, and never reaches
+    /// the run: the run's own journal and result do not depend on it, but a pause its draft asks for
+    /// does. When the session ends, a waiting write is tried again at once and then until
+    /// <see cref="DrainObservationsAsync"/> gives up.
     /// </summary>
     private async Task WriteObservationsAsync(IStrategyRunObservationStore store)
     {
@@ -135,10 +145,15 @@ internal sealed partial class LiveStrategyRunSession
                 try
                 {
                     await store.AppendAsync(observation, _observationWritesStopped.Token).ConfigureAwait(false);
+                    _unwrittenObservations.TryRemove(observation.Sequence, out _);
                     // An activation that ended has nothing left to pause.
                     if (observation.Kind is StrategyRunMonitoringTokens.ObservationOpened or StrategyRunMonitoringTokens.ObservationDayClose)
                         _observationSignal?.Retained(observation.RunId);
                     break;
+                }
+                catch (OperationCanceledException) when (_observationWritesStopped.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -147,13 +162,19 @@ internal sealed partial class LiveStrategyRunSession
                         _run.RunId, observation.SessionDate);
                 }
 
+                var ending = _observationsEnding.IsCancellationRequested;
                 try
                 {
-                    await Task.Delay(wait, _observationWritesStopped.Token).ConfigureAwait(false);
+                    await Task.Delay(wait, _observationTime, ending ? _observationWritesStopped.Token : _observationsEnding.Token)
+                        .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
-                    return;
+                    if (ending)
+                        return;
+                    // The session ended during the wait, which can be longer than the time left to write.
+                    wait = FirstObservationRetry;
+                    continue;
                 }
 
                 wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, LongestObservationRetry.Ticks));
@@ -162,8 +183,8 @@ internal sealed partial class LiveStrategyRunSession
     }
 
     /// <summary>
-    /// Waits, bounded, for the captured observations to be written. Called once the run's own
-    /// outcome is retained, so a slow store cannot delay that.
+    /// Has the captured observations written without further waiting, bounded, and logs those that
+    /// were not. Called once the run's own outcome is retained, so a slow store cannot delay that.
     /// </summary>
     private async Task DrainObservationsAsync()
     {
@@ -171,14 +192,22 @@ internal sealed partial class LiveStrategyRunSession
         if (_observationWriter is not { } writer)
             return;
 
+        // Waking the writer can run its next attempt, so that is inside the bound too.
+        var written = Task.WhenAll(_observationsEnding.CancelAsync(), writer);
         try
         {
-            await writer.WaitAsync(ObservationDrainTimeout).ConfigureAwait(false);
+            await written.WaitAsync(ObservationDrainTimeout, _observationTime).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            _logger.LogWarning("Run {RunId} ended before all of its observations were written.", _run.RunId);
             await _observationWritesStopped.CancelAsync().ConfigureAwait(false);
+            var unwritten = _unwrittenObservations.Values
+                .OrderBy(static observation => observation.Sequence)
+                .Select(static observation => $"{observation.Kind} {observation.SessionDate:yyyy-MM-dd}")
+                .ToArray();
+            _logger.LogError(
+                "Run {RunId} ended and {Count} of its observations could not be confirmed as saved: {Observations}.",
+                _run.RunId, unwritten.Length, string.Join(", ", unwritten));
         }
     }
 }
