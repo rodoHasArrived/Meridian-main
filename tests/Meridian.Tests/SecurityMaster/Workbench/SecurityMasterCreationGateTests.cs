@@ -127,6 +127,47 @@ public sealed class SecurityMasterCreationGateTests
         changed.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftStaged, "a changed row is a new proposal");
     }
 
+    // A CIK, an LEI and the primary flag do not say which security a row is, but a corrected one is a changed row.
+    [Theory]
+    [InlineData("cik")]
+    [InlineData("lei")]
+    [InlineData("primary")]
+    [InlineData("retired")]
+    public async Task ARejectedDraft_IsStagedAgain_WhenOnlyAnIdentifierWasCorrected(string correction)
+    {
+        var harness = new Harness();
+        var load = new SecurityMasterCreationProposal(Author, "synthetic load");
+        var staged = await Gate(harness).BeginRun().StageAsync(Row("0000000001", "254900OPPU84GM83MG36", figiIsPrimary: false, null), load, default);
+        await RejectAsync(harness, staged.RevisionId!.Value);
+
+        (await Gate(harness).BeginRun().StageAsync(Row("0000000001", "254900OPPU84GM83MG36", figiIsPrimary: false, null), load, default))
+            .Outcome.Should().Be(SecurityMasterCreationOutcome.DraftRejected, "nothing changed");
+
+        var corrected = await Gate(harness).BeginRun().StageAsync(
+            Row(correction == "cik" ? "0000000002" : "0000000001",
+                correction == "lei" ? "5493001KJTIIGC8Y1R12" : "254900OPPU84GM83MG36",
+                correction == "primary",
+                correction == "retired" ? new DateTimeOffset(2035, 1, 1, 0, 0, 0, TimeSpan.Zero) : null), load, default);
+
+        corrected.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftStaged, corrected.Message);
+
+        static CreateSecurityRequest Row(string cik, string lei, bool figiIsPrimary, DateTimeOffset? tickerEnds)
+        {
+            var row = Request("FIXD");
+            var since = row.EffectiveFrom.AddDays(-1);
+            return row with
+            {
+                Identifiers =
+                [
+                    .. row.Identifiers.Select(identifier => identifier with { IsPrimary = !figiIsPrimary, ValidTo = tickerEnds }),
+                    new(SecurityIdentifierKind.Figi, "BBG000B9XRY4", figiIsPrimary, since),
+                    new(SecurityIdentifierKind.Cik, cik, false, since),
+                    new(SecurityIdentifierKind.Lei, lei, false, since)
+                ]
+            };
+        }
+    }
+
     [Fact]
     public async Task FileImport_CountsARejectedRowApart_AndDoesNotFail()
     {

@@ -58,13 +58,27 @@ public static class SecurityMasterSecurityCreation
 
     /// <summary>
     /// True when the two requests propose the same security with the same content, whatever security id,
-    /// dates or proposer each run gave them. A rejected proposal stands until this is false.
+    /// start dates or proposer each run gave them. A rejected proposal stands until this is false, so every
+    /// stated identifier counts here, the ones that cannot name a security included: a corrected CIK is a
+    /// changed row.
     /// </summary>
     internal static bool ProposesTheSame(CreateSecurityRequest earlier, CreateSecurityRequest later)
         => string.Equals(SecurityAssetClassCatalog.Canonicalize(earlier.AssetClass), SecurityAssetClassCatalog.Canonicalize(later.AssetClass), StringComparison.OrdinalIgnoreCase)
-           && IdentityKeys(earlier).ToHashSet().SetEquals(IdentityKeys(later))
+           && StatedIdentifiers(earlier).SetEquals(StatedIdentifiers(later))
            && SecurityStatedTerms.Changed(earlier, later).Count == 0
            && SecurityStatedTerms.Changed(later, earlier).Count == 0;
+
+    // A feed stamps ValidFrom with the time it ran, so it says nothing about the row.
+    private static HashSet<(SecurityIdentifierKind Kind, string Value, string Scope, bool IsPrimary, DateTimeOffset? ValidTo)> StatedIdentifiers(
+        CreateSecurityRequest request)
+        => (request.Identifiers ?? [])
+            .Where(static identifier => !string.IsNullOrWhiteSpace(identifier.Value))
+            .Select(static identifier => (identifier.Kind,
+                SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value),
+                SecurityIdentifierNormalizer.GetIdentityScope(identifier),
+                identifier.IsPrimary,
+                identifier.ValidTo))
+            .ToHashSet();
 
     /// <summary>The identifiers that name one security, normalized as the proposal's own duplicate check does.</summary>
     internal static IEnumerable<(SecurityIdentifierKind Kind, string Value, string Scope)> IdentityKeys(CreateSecurityRequest request)
