@@ -446,7 +446,14 @@ internal static class BankStatementCsvImportMapper
             return current;
         var retained = (await accounts.GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false))
             .Select(static line => line.LineId).ToHashSet();
-        return replay.Lines.All(line => retained.Contains(line.LineId)) ? replay : current;
+        if (!replay.Lines.All(line => retained.Contains(line.LineId)))
+            return current;
+        return replay with
+        {
+            Issues = [.. replay.Issues, new DataUploadValidationIssueDto("Warning", "currency",
+                "This file was already imported, but it states a minor unit such as pence and its amounts were read as major units, so they may be 100 times too large. Correct the retained lines before relying on them.",
+                RowNumber: null)]
+        };
 
         static bool HasErrors(BankStatementCsvImportMappingResult result) => result.Issues.Any(static issue =>
             string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase));

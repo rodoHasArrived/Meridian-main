@@ -261,8 +261,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
                 "PENCE", "Pence portfolio", "GBP", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
 
-            await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests"));
+            var status = await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests"));
 
+            status.Health.Should().Be(WorkstationBrokerageSyncHealth.Degraded);
+            status.LastError.Should().Contain("minor unit such as pence").And.Contain("sync again");
             (await accounts.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull("250 pence must not open the book at GBP 250");
             (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
         }
@@ -270,6 +272,54 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             DeleteTempRoot(root);
         }
+    }
+
+    [Fact]
+    public async Task RunSyncAsync_PenceRefusal_WithdrawsFiguresAnEarlierSyncReadAsPounds()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            // The earlier version folded the broker's GBp to GBP, so its retained projection says GBP 250.
+            var adapter = new SwitchingPortfolioAdapter(new PencePortfolioAdapter("GBP", "GBP", "GBP"));
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accountId = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(accountId,
+                AccountTypeDto.Brokerage, "PENCE", "Pence portfolio", "GBP", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests");
+            await service.RunSyncAsync(accountId, request);
+            (await service.GetPositionsAsync(accountId)).Should().ContainSingle();
+
+            adapter.Current = new PencePortfolioAdapter("GBP", "GBP", "GBp");
+            var refused = await service.RunSyncAsync(accountId, request);
+
+            refused.IsStale.Should().BeTrue();
+            refused.Warnings.Should().Contain(warning => warning.Contains("1 position(s) in a minor unit"))
+                .And.NotContain(warning => warning.Contains("Positions and balance are carried forward"));
+            var view = await service.GetViewAsync(accountId);
+            view!.Balance.Should().BeNull();
+            view.Positions.Should().BeEmpty();
+
+            // A later outage must not bring them back.
+            adapter.Current = null;
+            await service.RunSyncAsync(accountId, request);
+            (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class SwitchingPortfolioAdapter(IBrokeragePortfolioSync? current) : IBrokeragePortfolioSync
+    {
+        public IBrokeragePortfolioSync? Current { get; set; } = current;
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Current?.GetPortfolioSnapshotAsync(externalAccountId, ct) ?? throw new HttpRequestException("offline");
     }
 
     private sealed class PencePortfolioAdapter(string account, string balance, string position) : IBrokeragePortfolioSync

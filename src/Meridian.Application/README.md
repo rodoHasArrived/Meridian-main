@@ -296,6 +296,10 @@ setup refuses provider-wide validation and raw credential previews. Legacy docum
 for explicit migration and purge. A secret-free write can proceed after all retained generations are
 reviewed and purged, without deleting owned vault credentials or assigning them to another account.
 
+Provider integration mappings read a currency field before its transform runs. A minor unit such as
+`GBp` is refused with the critical issue `currency.minor-unit`, so an `uppercase` transform cannot turn
+it into `GBP`. This applies to every template, to OpenAPI-derived mappings, and to dry runs and replay.
+
 Provider integration HTTP transport checks streamed response length against a declared
 `Content-Length` after enforcing its byte cap. Truncated bodies fail instead of becoming successful
 partial provider evidence. Synthetic transport tests cover connection-time DNS rebinding, redirects,

@@ -217,6 +217,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var warnings = new List<string>();
         var connectionFailure = AccountSyncFailureKindDto.None;
         var localActivityFault = false;
+        var minorUnitRefused = false;
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
@@ -245,6 +246,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             catch (Exception ex)
             {
+                minorUnitRefused = ex is MinorUnitPortfolioException;
                 warnings.Add($"Portfolio snapshot failed: {SanitizeProviderFailureMessage(ex)}");
                 connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage portfolio sync", link.ProviderId, ex);
@@ -333,7 +335,8 @@ public sealed partial class BrokeragePortfolioSyncService
             projection with { AmountPassportSnapshot = passportSnapshot },
             await TryLoadPriorProjectionAsync(projection.FundAccountId, ct).ConfigureAwait(false),
             portfolioMissing: portfolio is null,
-            activityMissing: activity is null);
+            activityMissing: activity is null,
+            minorUnitRefused: minorUnitRefused);
 
         var retainedCash = MapCashTransactions(retainedActivity);
         if (coveredIntervals.Count > 0)
@@ -862,14 +865,24 @@ public sealed partial class BrokeragePortfolioSyncService
     /// Keeps the last successfully synced state for whichever half of the sync produced no
     /// snapshot this attempt. A failed provider call is not evidence that the account is empty,
     /// so it must not overwrite the last good positions, balance, or activity with nothing, and
-    /// a fully failed attempt must not erase when the account last synced successfully.
+    /// a fully failed attempt must not erase when the account last synced successfully. A portfolio
+    /// refused for stating a minor unit is the exception: its earlier balance and positions are dropped.
     /// </summary>
     internal static FundAccountBrokerageSyncActivityDto CarryForwardLastGoodState(
         FundAccountBrokerageSyncActivityDto current,
         FundAccountBrokerageSyncActivityDto? prior,
         bool portfolioMissing,
-        bool activityMissing)
+        bool activityMissing,
+        bool minorUnitRefused = false)
     {
+        if (minorUnitRefused)
+        {
+            // An earlier sync of this account may have read the same pence as pounds, and nothing in the
+            // retained figures proves it did not. They stay in the raw snapshots and are not shown as current.
+            current = current with { Status = current.Status with { IsStale = true } };
+            portfolioMissing = false;
+        }
+
         if (prior is null || (!portfolioMissing && !activityMissing))
         {
             return current;
@@ -929,7 +942,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Orders, fills, and cash activity are carried forward from the last successful sync ({asOf}); this attempt returned no activity snapshot.");
         }
 
-        if (portfolioMissing && activityMissing)
+        if ((portfolioMissing || minorUnitRefused) && activityMissing)
         {
             status = status with { LastSuccessfulSyncAt = priorSuccess };
         }
@@ -1701,6 +1714,8 @@ public sealed partial class BrokeragePortfolioSyncService
     // privately and publish only fixed guidance, including in retained warnings and history.
     private static string SanitizeProviderFailureMessage(Exception exception)
     {
+        if (exception is MinorUnitPortfolioException)
+            return exception.Message;
         if (exception.Message == "Alpaca credentials are missing.")
             return "Alpaca credentials are missing.";
         if (exception.Message.Contains("more than five minutes after server projection sync time", StringComparison.Ordinal))
@@ -1804,13 +1819,12 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var accountCurrency = snapshot.Account.Currency?.Trim();
         var balanceCurrency = snapshot.Balance.ReportedCurrency?.Trim();
-        // Cash, equity and buying power share this one currency, so a minor unit is refused rather than
-        // captured into a book as a major-currency balance.
-        if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(accountCurrency, out _, out var refusal)
-            || !ProviderCurrencyCodes.TryNormalizeMajorUnit(balanceCurrency, out _, out refusal))
-        {
-            throw new InvalidOperationException($"Portfolio snapshot cannot be captured. {refusal}");
-        }
+        // Cash, equity and buying power share one currency and are added to the position values, so a
+        // minor unit anywhere is refused rather than captured into a book as a major-currency amount.
+        if (new[] { accountCurrency, balanceCurrency }.Any(StatesMinorUnit))
+            throw new MinorUnitPortfolioException("The broker states the account balance in a minor unit such as pence.");
+        if (snapshot.Positions.Count(position => StatesMinorUnit(position.Currency)) is > 0 and var minorPositions)
+            throw new MinorUnitPortfolioException($"The broker states {minorPositions} position(s) in a minor unit such as pence.");
 
         if (string.IsNullOrWhiteSpace(accountCurrency) || CashCurrency(balanceCurrency) is null)
         {
@@ -1838,6 +1852,15 @@ public sealed partial class BrokeragePortfolioSyncService
                 $"Portfolio snapshot position '{mismatchedPosition.Symbol}' currency '{mismatchedPosition.Currency}' does not match balance currency '{balanceCurrency}'.");
         }
     }
+
+    private static bool StatesMinorUnit(string? currency)
+        => !ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out _, out _);
+
+    /// <summary>A portfolio refused because it states a minor unit. The message is fixed text, safe to show.</summary>
+    private sealed class MinorUnitPortfolioException(string reason) : InvalidOperationException(
+        $"{reason} No balance or position was taken in, because the amounts could be read 100 times too large. "
+        + "Earlier figures for this account are not shown, since they may have been read that way. "
+        + "Set the broker feed to report major currency units, then sync again.");
 
     /// <summary>Compares two stated codes by unit: GBp and GBP differ, usd and USD do not.</summary>
     private static bool SameUnit(string? left, string? right)

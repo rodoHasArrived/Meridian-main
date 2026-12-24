@@ -8,6 +8,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.Execution.Sdk;
+using Meridian.Contracts.Integrations;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
@@ -509,6 +510,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
         (replay.RunId, replay.RecordCount, replay.BreakCount, replay.CaseCount).Should().Be(
             (retained.RunId, retained.RecordCount, retained.BreakCount, retained.CaseCount));
         replay.BreakIds.Should().Equal(retained.BreakIds);
+        replay.NextAction.Should().Contain("100 times too large");
         (await File.ReadAllBytesAsync(canonicalPath)).Should().Equal(canonical);
 
         // The retained run answers only for its own bytes and scope.
@@ -533,6 +535,29 @@ public sealed partial class StatementImportServiceTests : IDisposable
 
         (replay.RunId, replay.Duplicate, replay.StatementPublication).Should().Be((retained.RunId, true, null));
         sink.ReceivedCalls().Should().BeEmpty("250 pence must not enter the bank store as 250 pounds");
+    }
+
+    [Fact]
+    public async Task PenceRunWhoseComparisonNeverFinished_IsNotResumedAsPounds()
+    {
+        var request = CommitRequest(PenceDocument("bai2"));
+        var retained = await EarlierService().CommitAsync(request);
+        var receipt = Guid.NewGuid();
+        var import = (await _workflow.ListImportsAsync()).Single() with { ExpectedBankStatementReceiptId = receipt };
+        var run = (await _workflow.GetAsync(retained.RunId))! with { MatchArtifactSha256 = null };
+        var workflow = Substitute.For<IStatementRunWorkflowService>();
+        workflow.ListImportsAsync(Arg.Any<CancellationToken>()).Returns([import]);
+        workflow.GetAsync(retained.RunId, Arg.Any<CancellationToken>()).Returns(run);
+        var sink = Substitute.For<IStatementPublicationSink>();
+        sink.RetainAsync(default!, default!, default!, default!, default).ReturnsForAnyArgs(new StatementPublicationRun(
+            Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30), 1, "GBP", "Reconciliation", "bai2", 1, "digest",
+            StatementPublicationStatus.Published, 2, new FinancialImportCounts(1, 1), DateTimeOffset.UnixEpoch, ReceiptId: receipt));
+        var service = new StatementImportService(_registry, _catalog, workflow, _root, publications: sink);
+
+        var replay = await service.CommitAsync(request);
+
+        (replay.RunId, replay.Duplicate, replay.StatementPublication?.ReceiptId).Should().Be((retained.RunId, true, receipt));
+        await workflow.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
     }
 
     [Fact]

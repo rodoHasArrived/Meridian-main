@@ -175,6 +175,9 @@ public sealed class BankFeedTransportServiceTests : IDisposable
         replay.Errors.Should().BeEmpty();
         replay.ImportedBatchIds.Should().Equal(id);
         (await accounts.GetBankStatementLinesAsync(account.AccountId)).Should().BeEquivalentTo(retained);
+        var current = BankStatementCsvImportMapper.Parse(bytes, account.AccountId, id, statementDate);
+        (await BankStatementCsvImportMapper.PreferRetainedAsync(accounts, account.AccountId, current, () => Task.FromResult(earlier), default))
+            .Issues.Should().Contain(issue => issue.Severity == "Warning" && issue.Message.Contains("100 times too large"));
     }
 
     [Fact]

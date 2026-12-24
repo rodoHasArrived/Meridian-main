@@ -541,8 +541,9 @@ public sealed partial class StatementImportService(
                     $"Statement import '{existingRunId}' was reported as a duplicate, but its retained reconciliation authority could not be loaded.");
             // A crash after retaining the canonical rows can leave a published receipt
             // without a completed comparison. Resume through the original checkpoint and
-            // request fingerprint. A completed run always reuses its immutable evidence.
-            if (publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
+            // request fingerprint. A completed run always reuses its immutable evidence. A source that
+            // states a minor unit is not resumed: the comparison would be new, with amounts read as major units.
+            if (replayed is null && publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
                 string.Equals(existingRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase))
                 retained = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
             var retainedBreakIds = retained.Breaks
@@ -565,7 +566,9 @@ public sealed partial class StatementImportService(
                 RetainedSourcePath: relativeRaw,
                 RetainedCanonicalPath: relativeCanonical,
                 Status: "Duplicate",
-                NextAction: "This statement was already imported for the fund account and period; review the existing reconciliation run.")
+                NextAction: replayed is null
+                    ? "This statement was already imported for the fund account and period; review the existing reconciliation run."
+                    : "This statement was already imported, but it states a minor unit such as pence and its amounts were read as major units, so they may be 100 times too large. Correct the existing reconciliation run before relying on it.")
             {
                 BreakIds = retainedBreakIds,
                 CaseIds = retainedCaseLinks
