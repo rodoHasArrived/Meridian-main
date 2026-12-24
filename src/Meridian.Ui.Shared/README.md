@@ -2959,7 +2959,9 @@ human submit/approve lifecycle. Intake is idempotent per event id — draft ids 
 event idempotency key and existing drafts are skipped, never overwritten — and skips are always
 reported back to the caller. Two producers feed it: `CorporateActionDividendEventProducer` turns
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
-ex-date into dividend-declared events priced by held quantity, and
+ex-date into dividend-declared events priced by the quantity held at the end of the day **before**
+the ex-date (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
+freshness counts back from the last weekday), and
 `FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
@@ -2968,7 +2970,10 @@ after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivab
 amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
 `DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
 alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
-awaiting posting is reported as a skip. `AutomatedJournalIntakeRunner` chains producer →
+awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero or
+short is reported with `isInformational: true`: the schedule shows it in the run summary and does
+not block on it. Dividends of 25% or more, due bills and payments in lieu follow other entitlement
+rules and need the reviewed corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master

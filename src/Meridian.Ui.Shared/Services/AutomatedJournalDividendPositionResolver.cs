@@ -31,7 +31,7 @@ public interface IAutomatedJournalDividendPositionResolver
 /// <summary>
 /// Loads exact-owner durable position history for a recurring dividend cycle. Each snapshot is
 /// expanded with zero-quantity tombstones for symbols absent from later snapshots, allowing the
-/// corporate-action producer to reconstruct the quantity actually held on each ex-date.
+/// corporate-action producer to reconstruct the quantity actually held at the end of the day before each ex-date.
 /// </summary>
 public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
     : IAutomatedJournalDividendPositionResolver
@@ -70,7 +70,9 @@ public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
             workItem.LedgerBookId,
             workItem.EntityId.Trim());
         var periodStartUtc = new DateTimeOffset(workItem.PeriodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var historyStartUtc = periodStartUtc.AddDays(-workItem.MaximumPositionAgeDays);
+        // An ex-date on the first day of the period is entitled on the day before the period.
+        var historyStartUtc = DividendEntitlementCutoff
+            .For(workItem.PeriodStart, workItem.MaximumPositionAgeDays).EarliestUtc;
         var periodEndUtc = new DateTimeOffset(workItem.PeriodEnd.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var historyEndUtc = evaluatedAtUtc < periodEndUtc ? evaluatedAtUtc : periodEndUtc;
         if (historyEndUtc < periodStartUtc)
@@ -126,7 +128,7 @@ public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
                     SubjectId: scope.AccountId);
                 evidence.Add(new OperationsEvidenceLinkDto(
                     snapshotEvidence.EvidenceId,
-                    "Authoritative ex-date position snapshot",
+                    "Authoritative position snapshot for pre-ex-date entitlement",
                     route,
                     snapshotEvidence.SourceSystem,
                     snapshot.AsOf));
