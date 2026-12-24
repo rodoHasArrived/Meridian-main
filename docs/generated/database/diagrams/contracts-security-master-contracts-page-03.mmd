@@ -1,5 +1,7 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
+    }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
         +DataQualityRuleCategory Category
         +DateTimeOffset DetectedAt
@@ -206,11 +208,15 @@ classDiagram
         +bool DryRun
         +bool IncludeFilingDocuments
         +bool IncludeXbrl
+        +string? InitiatedBy
         +int? MaxFilers
         +string Scope
     }
     class Meridian_Contracts_SecurityMaster_EdgarIngestResult["EdgarIngestResult"] {
         +int ConflictsDetected
+        +int CreationDraftsPending
+        +int CreationDraftsStaged
+        +int CreationsRefused
         +bool DryRun
         +IReadOnlyList~string~ Errors
         +int FactsStored
@@ -219,8 +225,6 @@ classDiagram
         +int SecuritiesAmended
         +int SecuritiesCreated
         +int SecuritiesSkipped
-        +int SecurityDataStored
-        +int TickerAssociationsStored
     }
     class Meridian_Contracts_SecurityMaster_EdgarReferenceDataManifest["EdgarReferenceDataManifest"] {
         +int FactPartitionCount
@@ -332,7 +336,11 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_IRecordedIdentifierBatchReader["IRecordedIdentifierBatchReader"] {
     }
+    class Meridian_Contracts_SecurityMaster_ISecurityAppliedTermsReader["ISecurityAppliedTermsReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityCashFlowReceiptStore["ISecurityCashFlowReceiptStore"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityContractNoticeService["ISecurityContractNoticeService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService["ISecurityCorporateActionsQueryService"] {
     }
@@ -370,12 +378,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityRateObservationProvider["ISecurityRateObservationProvider"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityResolver["ISecurityResolver"] {
-    }
-    class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
-    }
-    class Meridian_Contracts_SecurityMaster_ISecurityTradingParameterHistory["ISecurityTradingParameterHistory"] {
-    }
+    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
