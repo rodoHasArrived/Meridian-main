@@ -11,6 +11,8 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
+using PeriodPostingDecision = Meridian.FSharp.Ledger.PeriodPostingDecision;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.FinancialOperations.Ledger;
@@ -188,6 +190,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                         assetAuthority,
                         ct)
                     .ConfigureAwait(false);
+                replayWrite = WithRetainedChartReferences(replayWrite, existing);
                 replayWrite = VerifyReplayAccountBindings(existing, replayWrite, approvalId, request.ExpectedResolvedAccounts);
                 candidateForReplay = replayWrite.Candidate;
                 EnsureRetainedJournalIsThisPosting(existing, replayWrite, ledgerBookId, sourceEventId, approvalId, request);
@@ -247,6 +250,8 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 assetAuthority.Drafted.Projection.SpineVersion);
             candidateWrite = ValidateRebuiltAssetCandidate(assetAuthority, candidateWrite, existing);
         }
+        if (existing is not null)
+            candidateWrite = WithRetainedChartReferences(candidateWrite, existing);
         var candidate = candidateWrite.Candidate;
         if (candidate.HasBlockingIssues)
         {
@@ -830,6 +835,12 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 "The retained asset accounting spine fingerprint does not match its immutable payload.");
         }
     }
+
+    private static AccountingPostingCandidateWriteResult WithRetainedChartReferences(
+        AccountingPostingCandidateWriteResult rebuilt, LedgerJournalEntryRecord existing)
+        => rebuilt.Write is not { } write
+            ? rebuilt
+            : rebuilt with { Write = write with { Entry = PostingChartAccounts.WithRetainedReferences(write.Entry, existing.Entry) } };
 
     private static AccountingPostingCandidateWriteResult ValidateRebuiltAssetCandidate(
         AssetPostingAuthoritySnapshot authority,
@@ -1477,36 +1488,26 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         LedgerJournalEntryWrite write,
         LedgerAccountingPeriod period)
     {
-        if (string.Equals(period.Status, "Open", StringComparison.Ordinal))
+        // This service treats a closing entry like any other non-adjustment: no soft-close exception.
+        // LedgerPeriodPostingGuard makes the final decision when the entry is stored.
+        var decision = PeriodRules.DecidePosting(
+            period.Status,
+            isAdjustment: write.PostingKind == LedgerPostingKindDto.Adjustment,
+            isClosingEntry: false,
+            isApproved: write.AdjustmentApproval?.Status == LedgerAdjustmentApprovalStatusDto.Approved);
+        if (decision == PeriodPostingDecision.Allowed)
         {
             return;
         }
 
-        if (string.Equals(period.Status, "SoftClosed", StringComparison.Ordinal))
+        throw new LedgerValidationException($"Accounting period '{period.Label}' " + decision switch
         {
-            if (write.PostingKind != LedgerPostingKindDto.Adjustment)
-            {
-                throw new LedgerValidationException(
-                    $"Accounting period '{period.Label}' is soft-closed; only Adjustment postings are accepted.");
-            }
-
-            if (write.AdjustmentApproval?.Status != LedgerAdjustmentApprovalStatusDto.Approved)
-            {
-                throw new LedgerValidationException(
-                    $"Accounting period '{period.Label}' is soft-closed; Adjustment postings require approved governance metadata.");
-            }
-
-            return;
-        }
-
-        if (string.Equals(period.Status, "HardClosed", StringComparison.Ordinal))
-        {
-            throw new LedgerValidationException(
-                $"Accounting period '{period.Label}' is hard-closed; no postings are permitted.");
-        }
-
-        throw new LedgerValidationException(
-            $"Accounting period '{period.Label}' has unsupported status '{period.Status}'.");
+            PeriodPostingDecision.SoftClosed => "is soft-closed; only Adjustment postings are accepted.",
+            PeriodPostingDecision.AdjustmentNeedsApproval =>
+                "is soft-closed; Adjustment postings require approved governance metadata.",
+            PeriodPostingDecision.HardClosed => "is hard-closed; no postings are permitted.",
+            _ => $"has unsupported status '{period.Status}'."
+        });
     }
 
     private static void EnsureApprovalEvidenceScope(

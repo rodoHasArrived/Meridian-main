@@ -57,7 +57,7 @@ public static partial class PanelWorkspaceCodec
 
     private static readonly string[] GroupFields = ["id", "name", "context", "unresolved"];
     private static readonly string[] PanelFields = ["id", "type", "title", "groupId", "overrides", "unresolved"];
-    private static readonly string[] WindowFields = ["left", "top", "width", "height", "layout"];
+    private static readonly string[] WindowFields = ["left", "top", "width", "height", "maximized", "layout"];
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static PanelWorkspaceCatalog Catalog => PanelWorkspaceCatalog.Current;
@@ -160,6 +160,8 @@ public static partial class PanelWorkspaceCodec
                     writer.WriteNumber("top", window.Top);
                     writer.WriteNumber("width", window.Width);
                     writer.WriteNumber("height", window.Height);
+                    if (window.Maximized)
+                        writer.WriteBoolean("maximized", true);
                     writer.WritePropertyName("layout");
                     WriteLayout(writer, window.Layout);
                     writer.WriteEndObject();
@@ -512,7 +514,7 @@ public static partial class PanelWorkspaceCodec
                 issues.Add(new("layout-repaired", path, "Part of a separate window was repaired."));
             free.ExceptWith(reader.Placed);
             tabIds.UnionWith(PanelWorkspaceEditor.ListTabs(inside).Select(static tabs => tabs.Id));
-            windows.Add(new(left, top, width, height, inside));
+            windows.Add(new(left, top, width, height, inside, Property(entry, "maximized").ValueKind == JsonValueKind.True));
         }
 
         return windows;

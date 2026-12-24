@@ -858,6 +858,13 @@ public sealed class HistoricalDataQueryService
             return timestamp;
         }
 
+        // Scheduled backfills used to store bare bars, dated only by session.
+        if (root.TryGetProperty("sessionDate", out var session) && session.ValueKind == JsonValueKind.String &&
+            DateOnly.TryParseExact(session.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        }
+
         return default;
     }
 
@@ -911,7 +918,7 @@ public sealed class HistoricalDataQueryService
             return kind.GetString();
         }
 
-        return null;
+        return root.TryGetProperty("sessionDate", out _) ? nameof(MarketEventType.HistoricalBar) : null;
     }
 
     private static bool MatchesQuery(HistoricalDataRecord record, HistoricalDataQuery query)

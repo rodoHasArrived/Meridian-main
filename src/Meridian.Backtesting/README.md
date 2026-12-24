@@ -214,7 +214,10 @@ before replay. Fund definitions retain `Units` and equities retain `Shares`, bot
 percentage of par, so cash, market value and P&L divide by 100 once (100,000 face at 101.25 moves
 $101,250). Backtests do not model accrued interest. Definitions requiring notional, commitment,
 currency, or contract pricing, or a face multiplier other than 1, are refused until a compatible
-pricing model exists; replay cannot silently apply equity calculations to them. Legacy runs without a resolved security definition explicitly retain the symbol-only
+pricing model exists; replay cannot silently apply equity calculations to them. That rule lives in
+`Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
+Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
+engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
 equity assumption. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal
@@ -580,6 +583,9 @@ source is `UNKNOWN`). The run is refused, and nothing substituted, when those so
 for an instrument. Without it every stored bar is replayed, so a session stored from two sources is
 replayed twice: orders can fill against either copy and the copy read last sets the close. A
 backtest now says so, per instrument, with the number of repeated sessions.
+Copies of a session with the same source, prices, volume and price basis (two backfills of the same
+days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
+says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and

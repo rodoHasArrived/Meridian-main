@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-22
+reviewed: 2026-12-23
 audience: operators
 ---
 
@@ -27,7 +27,7 @@ in your plan; it never installs, enables, or grants anything.
 
 | Goal | Capabilities |
 | --- | --- |
-| Minimal or offline | Local workstation, historical research and backtesting (synthetic data) |
+| Minimal or offline | Local workstation, market data collection (synthetic data). No database needed. Backtesting is not included because it needs the Security Master database |
 | Market data workstation | Local workstation, market data collection, Security Master |
 | Quantitative research | Local workstation, research and backtesting, market data, paper trading |
 | Portfolio management | Local workstation, portfolio records, market data |
@@ -37,7 +37,9 @@ in your plan; it never installs, enables, or grants anything.
 
 If you completed first-run onboarding, the starter workspace you chose there is used as your
 goal until you pick another one. Use **Add a capability later** to add one capability without
-changing anything you already set up.
+changing anything you already set up. **Remove from my setup** drops a capability you added; it
+changes only your plan, never the host. A capability that belongs to your goal has no such button:
+choose another goal instead.
 
 ## What the statuses mean
 
@@ -71,6 +73,42 @@ Without a database connection, each store behaves differently. The prerequisite 
 | Direct lending, banking, money market, asset operations | Holds loans, payments and bank transactions, money-market fund records, and instrument positions in memory. **They are lost when the host restarts.** This is for development only. |
 
 Direct lending uses the Security Master connection when it has none of its own.
+
+## What a backtest needs
+
+**Historical research and backtesting** is ready only when all of these are verified:
+
+1. **Local data directory** and **Security Master database connection**.
+2. **Stored price history.** A backtest replays daily bars already stored under the data directory.
+   Choosing a market data source does not load any. The step links to **Backfills**:
+   - When a source of real prices is active, the form opens empty and you choose the source.
+   - When only the Synthetic source is active, the form opens with it and `SPY` filled in. Its
+     prices are generated for demonstration. Preview and submit the form to store them.
+   - When no historical source is active, the step names the setting that enables the Synthetic
+     source, `Backfill:Providers:Synthetic:Enabled`. You can also import a CSV on the host with
+     `--import-bars-csv`.
+3. **Instruments accepted by Security Master.** The host checks every instrument of a backtest with
+   its Security Master validation gate and refuses the run when one fails. The assistant asks the
+   same gate about the first five instruments that have stored bars, and names the ones it refuses.
+   Create or correct their records in **Security Master**; setup never creates them.
+
+Ready means a backtest can start. It does not mean the stored bars cover the instruments and dates
+of a particular strategy: the run checks that. If any sampled bar was generated, the capability is
+labelled **Synthetic data**. Every storage naming convention is recognised. Recorded ticks alone show
+**Configured, not verified**.
+
+Daily bars stored by a *deployment-scheduled* backfill count, including files stored by earlier
+versions. Weekly, monthly and intraday files do not: a backtest replays daily bars and leaves them
+out. A backtest reads only an instrument's own folder when the data directory has one, so the step
+names instruments whose daily bars are stored only elsewhere.
+
+### A new Security Master database needs activation
+
+The host applies its migrations at startup, then stops with *"declared-term writes require an
+installed and activated minimum capability floor"* when a new Security Master database has no
+activated floor. `MERIDIAN_DATABASE_URL` configures Security Master too. Before you restart on a new
+database, follow [Security Master Terms Contract Rollout](security-master-terms-contract-rollout.md).
+Setup never activates it.
 
 ## On the page you are using
 
@@ -113,6 +151,12 @@ reads the same evidence as **Provider Connections** (`/api/providers/readiness`)
 | Connected but degraded (failover active, high degradation score) | Degraded |
 | Verified by a connection test **and** currently connected | Verified |
 | Credentials stored but never tested, a stale test, or no evidence | Configured, not verified |
+
+After you save a different market data source, the prerequisite shows **Configured, not verified**
+until the host restarts. The running host may still use the source it started with, so evidence
+about the saved one is not evidence of what is running. Saving the original source again clears it.
+This covers changes saved through the running host; it does not detect edits made directly in the
+configuration file.
 
 A verified connection never establishes entitlement to every feed, exchange, or instrument the
 provider offers, and a verified brokerage connection never grants trading authority or widens
@@ -243,6 +287,8 @@ What it can and cannot tell you:
 - It reads the configuration file, the data directory (existence and free space, by the same rule
   the host's `data-root` check uses), which database connections are configured, the market-data
   source and the `Execution:Brokerage` gateway. The plan says `evaluatedBy: offline-cli`.
+- It looks for stored price history under the configured data directory, but cannot ask Security
+  Master about the instruments, so research is never reported ready offline.
 - It does not start the host, connect to a database or a provider, or check the workstation bundle.
   Those prerequisites are **Unverified** — never ready — until the running host checks them. A
   database schema in particular is confirmed only when the host migrates it at startup.
@@ -253,7 +299,7 @@ What it can and cannot tell you:
 | Exit code | Outcome | Meaning |
 | --- | --- | --- |
 | `0` | `ready` or `not-verified` | Nothing selected is blocked by configuration. `not-verified` lists what only the running host can confirm. |
-| `3` | `setup-blocked` | A selected capability is not configured, incomplete, rejected, or missing a dependency (for example, the data directory does not exist). |
+| `3` | `setup-blocked` | A selected capability is not configured, incomplete, rejected, or missing a dependency or data (for example, the data directory does not exist, or no price history is stored for backtesting). |
 | `2` | — | Unknown goal or capability id; the valid ids are printed. |
 
 Live trading never affects the exit code: it is always **Governed separately**, and setup cannot

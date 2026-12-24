@@ -75,7 +75,6 @@
     <Compile Include="Operations/ProviderDegradationScoring.fs" />
     <Compile Include="Operations/ProviderTrustScoring.fs" />
     <Compile Include="Operations/SecurityTermValidation.fs" />
-    <Compile Include="Operations/ApprovalWorkflowRules.fs" />
     <Compile Include="Operations/TradingReadinessRules.fs" />
 
     <!-- Pipeline layer: depends on all above -->

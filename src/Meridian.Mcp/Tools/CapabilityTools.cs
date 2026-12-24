@@ -15,6 +15,7 @@ public sealed class CapabilityTools(LedgerApiClient api)
     internal const string GatewayHealthRoute = "api/execution/health";
     internal const string ProviderCapabilityMatrixRoute = "api/providers/capability-matrix";
     internal const string InstrumentAvailabilityRoute = "api/providers/instrument-availability";
+    internal const string BacktestSupportRoute = "api/workstation/strategy/backtest-support";
     internal const string MultiAssetCoverageRoute = "api/workstation/portfolio/multi-asset-coverage";
 
     [McpServerTool(Name = "get_execution_order_terms")]
@@ -33,13 +34,23 @@ public sealed class CapabilityTools(LedgerApiClient api)
         WorkstationReads.ReadAsync(api, "Provider capability matrix", ProviderCapabilityMatrixRoute, null, null, ct);
 
     [McpServerTool(Name = "get_instrument_capability_availability")]
-    [Description("Answer 'what can Meridian do for this instrument type right now?': for each data workflow (Streaming, Backfill, SymbolSearch, CorporateActions, OptionsChain) it gives a state — Available (a provider is usable now), Impaired (configured but degraded, or required connection evidence is missing), NotConfigured (implemented, but no provider is enabled with usable credentials) or Unsupported (no provider in this build implements it) — with the implementing providers, each one's readiness, and the recommended action and settings link for the closest one. syntheticOnly true means only simulated providers serve the workflow. Their generated data is never market evidence. It joins the capability matrix (implementation) with provider readiness (configuration, credentials, connection), so prefer it over get_provider_capability_matrix when the question is whether something works here. Available does not prove a symbol is entitled or that a request will return data, and it does not cover order routing (get_execution_order_terms) or accounting and valuation (get_multi_asset_coverage). Omit instrumentType for every type; an unknown type is rejected with the known list. Reading it changes nothing.")]
+    [Description("Answer 'what can Meridian do for this instrument type right now?': for each data workflow (Streaming, Backfill, SymbolSearch, CorporateActions, OptionsChain) it gives a state — Available (a provider is usable now), Impaired (configured but degraded, or required connection evidence is missing), NotConfigured (implemented, but no provider is enabled with usable credentials) or Unsupported (no provider in this build implements it) — with the implementing providers, each one's readiness, and the recommended action and settings link for the closest one. syntheticOnly true means only simulated providers serve the workflow. Their generated data is never market evidence. It joins the capability matrix (implementation) with provider readiness (configuration, credentials, connection), so prefer it over get_provider_capability_matrix when the question is whether something works here. Each type also lists which backtests can price it (backtesting); use get_backtest_support for a particular symbol. Available does not prove a symbol is entitled or that a request will return data, and it does not cover order routing (get_execution_order_terms) or accounting and valuation (get_multi_asset_coverage). Omit instrumentType for every type; an unknown type is rejected with the known list. Reading it changes nothing.")]
     public Task<string> GetInstrumentCapabilityAvailabilityAsync(
         [Description("Optional instrument type, for example Equity, Bond, EquityOption, Future, Forex or Crypto")] string? instrumentType = null,
         CancellationToken ct = default) =>
         WorkstationReads.ReadAsync(api, "Instrument capability availability", InstrumentAvailabilityRoute, null, new Dictionary<string, string?>
         {
             ["instrumentType"] = BoundedFilter(instrumentType, nameof(instrumentType)),
+        }, ct);
+
+    [McpServerTool(Name = "get_backtest_support")]
+    [Description("Answer 'can this be backtested?' before proposing or starting a run: for each symbol, and for every asset class, whether each kind of backtest can price it, from the same rule the engine refuses through. Paths: NativeReplay (a coded strategy), StrategyDefinition (a Strategy Builder definition) and CanonicalCorporateActions (raw prices with the Security Master's own corporate actions). States: Supported, SupportedWithLimits (the reason names a simplification to repeat with any result), DependsOnTerms (ask with the symbol), Unsupported (the run is refused; no configuration helps) and Unknown (the Security Master could not be read, which is never support). A symbol with resolution NotFound is replayed as plain USD shares, so say so. It does not establish that price history is stored, and never authority to trade. Reading it changes nothing and starts no run.")]
+    public Task<string> GetBacktestSupportAsync(
+        [Description("Optional comma-separated symbols, at most 50, for example AAPL,ESZ6. Omit for asset classes only")] string? symbols = null,
+        CancellationToken ct = default) =>
+        WorkstationReads.ReadAsync(api, "Backtest support", BacktestSupportRoute, null, new Dictionary<string, string?>
+        {
+            ["symbols"] = BoundedFilter(symbols, nameof(symbols), maximumLength: 1024),
         }, ct);
 
     [McpServerTool(Name = "get_multi_asset_coverage")]
@@ -56,12 +67,12 @@ public sealed class CapabilityTools(LedgerApiClient api)
             ["assetClass"] = BoundedFilter(assetClass, nameof(assetClass)),
         }, ct);
 
-    private static string? BoundedFilter(string? value, string parameter)
+    private static string? BoundedFilter(string? value, string parameter, int maximumLength = 256)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
-        if (value.Length > 256 || value.Any(char.IsControl))
-            throw new ArgumentException("Filter values must be at most 256 characters without control characters.", parameter);
+        if (value.Length > maximumLength || value.Any(char.IsControl))
+            throw new ArgumentException($"Filter values must be at most {maximumLength} characters without control characters.", parameter);
         return value.Trim();
     }
 }

@@ -23,8 +23,44 @@ namespace Meridian.Tests.Ui;
 
 public sealed class SecurityMasterIngestStatusEndpointsTests
 {
-    [Fact]
-    public async Task MapSecurityMasterEndpoints_SearchRoute_ReturnsBadRequest_WhenQueryMissing()
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("{\"query\":null,\"take\":500}", null)]
+    [InlineData("{\"query\":\"  \",\"assetClass\":\"Bond\"}", "Bond")]
+    public async Task MapSecurityMasterEndpoints_SearchRoute_BrowsesWithoutQuery(string body, string? assetClass)
+    {
+        var expected = new SecuritySummaryDto(
+            Guid.NewGuid(), "Bond", SecurityStatusDto.Active, "Acme 5% 2031", "Isin:US0000000001", "USD", 1);
+        var queryService = Substitute.For<ContractsSecurityMasterQueryService>();
+        queryService.SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SecuritySummaryDto>>([expected]));
+
+        await using var app = await CreateAppAsync(
+            queryService,
+            Substitute.For<ISecurityMasterConflictService>(),
+            Substitute.For<ISecurityMasterIngestStatusService>(),
+            Substitute.For<ISecurityMasterService>(),
+            Substitute.For<ISecurityMasterImportService>(),
+            Substitute.For<ISecurityMasterEventStore>());
+
+        using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        using var response = await app.GetTestClient().PostAsync(UiApiRoutes.SecurityMasterSearch, content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var payload = await response.Content.ReadFromJsonAsync<SecuritySummaryDto[]>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        payload.Should().ContainSingle().Which.SecurityId.Should().Be(expected.SecurityId);
+        await queryService.Received(1).SearchAsync(
+            Arg.Is<SecuritySearchRequest>(request =>
+                string.IsNullOrWhiteSpace(request.Query) && request.AssetClass == assetClass),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("{\"take\":0}")]
+    [InlineData("{\"take\":501}")]
+    [InlineData("{\"assetClass\":\"Bnod\"}")]
+    public async Task MapSecurityMasterEndpoints_SearchRoute_RejectsUnboundedPageOrUnknownAssetClass(string body)
     {
         var queryService = Substitute.For<ContractsSecurityMasterQueryService>();
         var conflictService = Substitute.For<ISecurityMasterConflictService>();
@@ -42,7 +78,9 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
             eventStore);
         var client = app.GetTestClient();
 
-        using var response = await client.PostAsJsonAsync(UiApiRoutes.SecurityMasterSearch, new { query = (string?)null });
+        using var response = await client.PostAsync(
+            UiApiRoutes.SecurityMasterSearch,
+            new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         await queryService.DidNotReceive().SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>());

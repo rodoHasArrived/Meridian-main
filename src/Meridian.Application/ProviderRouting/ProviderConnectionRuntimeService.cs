@@ -1,3 +1,4 @@
+using Meridian.Application.Integrations;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
@@ -36,7 +37,11 @@ public sealed record ProviderBrokerageRuntimeFacts(
     string? OrderGatewayId,
     bool OrderGatewayRegistered,
     string? OrderEnvironment,
-    ProviderRuntimeAccountMatch OrderAccount);
+    ProviderRuntimeAccountMatch OrderAccount)
+{
+    /// <summary>Whether sync signs in to an unselected connection with that connection's own saved credentials.</summary>
+    public bool SyncOpensPerConnection { get; init; }
+}
 
 /// <summary>
 /// Reads the brokerage adapters the host is running. Implemented by the host that composes them;
@@ -50,26 +55,32 @@ public interface IProviderRuntimeBindingSource
 
 /// <summary>
 /// Reports, for each path that could use a connection, whether this host's running adapter does.
-/// The host runs one adapter per provider family, so a second connection to a family can be saved
-/// and tested while nothing uses it. Each path chooses its adapter differently, so each is reported
+/// The host shares one adapter per provider family, so a second connection to a family can be saved
+/// and tested while nothing uses it. Account sync is the exception where the host can open one login
+/// per connection. Each path chooses its adapter differently, so each is reported
 /// on its own: market data by the credential the instance was built from, account sync by the
 /// selected connection, and orders by the configured gateway and the account it is connected to.
 /// </summary>
 public sealed class ProviderConnectionRuntimeService(
     ProviderRegistry? registry = null,
     IProviderRuntimeBindingSource? source = null,
-    ProviderRuntimeCredentialApplicationTracker? applicationTracker = null)
+    ProviderRuntimeCredentialApplicationTracker? applicationTracker = null,
+    PlaidSyncScopeResolver? plaid = null)
 {
     internal const string MarketData = "MarketData";
     internal const string AccountSync = "AccountSync";
     internal const string OrderRouting = "OrderRouting";
     internal const string AccountingImport = "AccountingImport";
     internal const string StatementDownload = "StatementDownload";
+    internal const string BankSync = "BankSync";
+    internal const string BankTransfer = "BankTransfer";
 
     internal const string Serving = "Serving";
     internal const string NotServed = "ConfiguredNotServed";
     internal const string NotConfirmed = "NotConfirmed";
     internal const string NotApplicable = "NotApplicable";
+
+    private const string ProviderWideCredentials = "This provider still uses provider-wide credentials, which are not tied to a connection.";
 
     public IReadOnlyList<ProviderConnectionRuntimePathDto> Describe(AppConfig config, ProviderConnectionConfig connection)
     {
@@ -80,6 +91,8 @@ public sealed class ProviderConnectionRuntimeService(
         // These providers run no market-data, sync or order adapter, so their one path is the answer.
         if (DescribeProviderWideImport(config, family) is { } import)
             return [import];
+        if (family.Equals("plaid", StringComparison.OrdinalIgnoreCase))
+            return DescribePlaid(config, connection);
 
         var paths = new List<ProviderConnectionRuntimePathDto>();
         if (DescribeMarketData(connection, family) is { } marketData)
@@ -125,7 +138,36 @@ public sealed class ProviderConnectionRuntimeService(
             return null;
         return ProviderOwnershipRules.Evaluate(config.ProviderConnections, family).RequiresScopedOwnership
             ? new(path, NotServed, reason)
-            : new(path, NotConfirmed, "This provider still uses provider-wide credentials, which are not tied to a connection.");
+            : new(path, NotConfirmed, ProviderWideCredentials);
+    }
+
+    // Linking and sync follow the host's Plaid:FinancialSync:Bindings, not the host selection.
+    // Transfers still read through LegacyProviderRuntimeCredentialStore, which refuses owned connections.
+    private ProviderConnectionRuntimePathDto[] DescribePlaid(AppConfig config, ProviderConnectionConfig connection)
+    {
+        if (plaid is null)
+        {
+            return [new(BankSync, NotApplicable, "This host does not run bank linking or sync."),
+                new(BankTransfer, NotApplicable, "This host does not run bank transfers.")];
+        }
+
+        var sync = !plaid.Governed
+            ? new ProviderConnectionRuntimePathDto(BankSync, NotConfirmed, ProviderWideCredentials)
+            : plaid.DescribeAuthority(config, connection) switch
+            {
+                PlaidConnectionAuthority.Authorized => new(BankSync, NotConfirmed,
+                    "The host's bank sync settings authorize this connection. Each link or sync uses its own saved credentials and checks them, and the mapped accounts, at that time.",
+                    connection.CredentialEnvironment),
+                PlaidConnectionAuthority.Mismatched => new(BankSync, NotServed,
+                    "The host's bank sync settings name this connection, but linking and sync refuse it. Check that it is enabled, that its external account and environment match those settings and the host's Plaid environment, and that no item or bank account is mapped twice."),
+                _ => new(BankSync, NotServed,
+                    "Bank linking and sync refuse this connection because the host's bank sync settings do not name it. Selecting it does not change that.")
+            };
+        var transfer = ProviderOwnershipRules.Evaluate(config.ProviderConnections, "plaid").RequiresScopedOwnership
+            ? new ProviderConnectionRuntimePathDto(BankTransfer, NotServed,
+                "Bank transfers cannot use a connection that has an owner, even when it is selected or authorized for sync.")
+            : new(BankTransfer, NotConfirmed, ProviderWideCredentials);
+        return [sync, transfer];
     }
 
     private ProviderConnectionRuntimePathDto? DescribeMarketData(ProviderConnectionConfig connection, string family)
@@ -178,6 +220,10 @@ public sealed class ProviderConnectionRuntimeService(
             return new(AccountSync, NotConfirmed,
                 "This provider has no connection selection, so its one sync adapter is not tied to this connection.", facts.SyncEnvironment);
         }
+
+        if (facts.SyncOpensPerConnection
+            && !ConnectionBrokerageSyncRules.IsHostSelected(config, family, connection.ConnectionId))
+            return DescribeOwnLogin(config, connection, family);
 
         ProviderCredentialScope? selected;
         try
@@ -234,6 +280,24 @@ public sealed class ProviderConnectionRuntimeService(
                     : "This connection is selected and account sync accepts it. The adapter does not take its access from the selected connection, so which account it reaches is not known until it connects.",
                 facts.SyncEnvironment)
         };
+    }
+
+    // Nothing stays signed in between syncs, so there is no running adapter to prove which account
+    // the saved keys reach. Each sync checks that itself.
+    private static ProviderConnectionRuntimePathDto DescribeOwnLogin(AppConfig config, ProviderConnectionConfig connection, string family)
+    {
+        try
+        {
+            var scope = ConnectionBrokerageSyncRules.RequireScope(config, family, connection.ConnectionId, connection.TenantId);
+            return new(AccountSync, NotConfirmed,
+                "Account sync signs in with this connection's own saved credentials each time it runs, and refuses the result if they reach a different account.",
+                scope.Environment);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            return new(AccountSync, NotServed,
+                "Account sync refuses this connection: it must be a brokerage connection set up for account data, with an owner, an external account and an environment.");
+        }
     }
 
     // ProviderFactory builds these families' gateways from the selected connection's credentials.

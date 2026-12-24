@@ -22,6 +22,8 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
     IIntercompanyAccountBindingStore bindings, IAccountingConfigurationStore configuration, IFundProfileTenancyRegistry owners,
     IIntercompanyAccountingArrangementStore agreementStore, ILegacyIntercompanyAttributionStore? legacyAttributions = null) : IIntercompanyBalanceScheduleSource
 {
+    private static readonly JsonSerializerOptions EvidenceJsonOptions = new(JsonSerializerDefaults.Web);
+
     public async Task<IntercompanyBalanceScheduleDto> GetAsync(string? tenantId, string? companyId,
         string? fundProfileId, Guid? ledgerBookId, DateOnly asOf, CancellationToken ct = default)
     {
@@ -40,6 +42,8 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
             return Unavailable(tenantId, companyId, fundProfileId, ledgerBookId, asOf, "No authoritative scoped ledger book is available.");
         var queue = new Queue<(LedgerBookRecord Book, bool Discover, bool EnforceFund)>(selected.Select(book => (book, true, true)));
         var visited = new HashSet<Guid>();
+        var approved = new ApprovedArrangementReads(agreements);
+        var relatedBooks = new Dictionary<Guid, LedgerBookRecord?>();
         var selectedAgreements = new HashSet<Guid>();
         var facts = new List<Fact>();
         var issues = new List<IntercompanyBalanceScheduleIssueDto>();
@@ -60,6 +64,9 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
             var attributions = legacyAttributions is not null
                 ? await legacyAttributions.ListAsync(book.LedgerBookId, ct).ConfigureAwait(false) : [];
             var records = await journals.QueryAsync(new(LedgerBookId: book.LedgerBookId, EffectiveTo: asOf), ct).ConfigureAwait(false);
+            // Lookups keep every duplicate, so an ambiguous identity is still refused when a line needs it.
+            var attributionsByLine = attributions.ToLookup(x => (x.JournalEntryId, x.LineId));
+            var recordsById = records.ToLookup(item => item.Entry.JournalEntryId);
             foreach (var record in records)
             {
                 var effective = record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
@@ -67,11 +74,11 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
                     continue;
                 if (record.Entry.Metadata.Tags?.GetValueOrDefault(Consolidation.ConsolidationService.EvidenceTag) is { } consolidated)
                 {
-                    var evidence = JsonSerializer.Deserialize<ConsolidationEvidenceDto>(consolidated, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                    var evidence = JsonSerializer.Deserialize<ConsolidationEvidenceDto>(consolidated, EvidenceJsonOptions)
                         ?? throw new InvalidOperationException("Retained consolidation source evidence is invalid.");
                     foreach (var member in evidence.BookVersions.Where(x => x.LedgerBookId != evidence.Request.EliminationBookId))
                     {
-                        var sourceBook = await journals.GetLedgerBookAsync(member.LedgerBookId, ct).ConfigureAwait(false);
+                        var sourceBook = await RelatedBookAsync(member.LedgerBookId).ConfigureAwait(false);
                         if (sourceBook is not null)
                             queue.Enqueue((sourceBook, true, false));
                         else
@@ -80,13 +87,14 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
                     continue; // Group overlay is not a second bilateral exposure.
                 }
                 var activeBindings = IntercompanyAccountBindingRules.Resolve(history, effective);
+                bool? exactInverse = null;
                 foreach (var line in record.Entry.Lines)
                 {
                     var dimensions = line.Dimensions;
                     LegacyIntercompanyAttributionDto? attribution = null;
                     if (dimensions?.AccountingArrangementId is null)
                     {
-                        attribution = attributions.SingleOrDefault(x => x.JournalEntryId == record.Entry.JournalEntryId && x.LineId == line.EntryId);
+                        attribution = attributionsByLine[(record.Entry.JournalEntryId, line.EntryId)].SingleOrDefault();
                         if (attribution is not null)
                         {
                             if (!string.Equals(attribution.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
@@ -145,13 +153,12 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
                     {
                         try
                         {
-                            var original = record.SourceJournalEntryId is { } originalId
-                                ? records.SingleOrDefault(item => item.Entry.JournalEntryId == originalId) : null;
-                            var exactInverse = original is not null && IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry);
-                            agreement = exactInverse
-                                ? await agreements.GetApprovedRevisionAsync(tenantId, id, revision, ct).ConfigureAwait(false)
-                                : await agreements.ResolveApprovedRevisionAsync(tenantId, id, revision,
-                                    new DateTimeOffset(effective.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), ct).ConfigureAwait(false);
+                            exactInverse ??= record.SourceJournalEntryId is { } originalId
+                                && recordsById[originalId].SingleOrDefault() is { } original
+                                && IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry);
+                            agreement = exactInverse.Value
+                                ? await approved.GetExactAsync(tenantId, id, revision, ct).ConfigureAwait(false)
+                                : await approved.ResolveAsync(tenantId, id, revision, effective, ct).ConfigureAwait(false);
                             var mapping = agreement.PartyMappings.SingleOrDefault(x => x.EntityId == book.FundStructureNodeId && x.LedgerBookId == book.LedgerBookId);
                             verified &= mapping is not null && counterparty is { } other
                                 && ((agreement.PartyOneEntityId == book.FundStructureNodeId && agreement.PartyTwoEntityId == other)
@@ -166,7 +173,7 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
                                 selectedAgreements.Add(id);
                                 foreach (var map in agreement.PartyMappings.Where(x => x.EntityId == counterparty))
                                 {
-                                    var counterpart = await journals.GetLedgerBookAsync(map.LedgerBookId, ct).ConfigureAwait(false);
+                                    var counterpart = await RelatedBookAsync(map.LedgerBookId).ConfigureAwait(false);
                                     if (counterpart is not null)
                                         queue.Enqueue((counterpart, false, false));
                                     else
@@ -230,6 +237,13 @@ public sealed class IntercompanyBalanceScheduleService(ILedgerJournalStore journ
         }));
         return new(tenantId, companyId, fundProfileId, ledgerBookId, asOf, true, rows, orderedIssues, hash)
         { LegacyAttributionIds = usedAttributions.Select(x => x.AttributionId).Distinct().Order().ToArray() };
+
+        async Task<LedgerBookRecord?> RelatedBookAsync(Guid relatedBookId)
+        {
+            if (!relatedBooks.TryGetValue(relatedBookId, out var related))
+                relatedBooks[relatedBookId] = related = await journals.GetLedgerBookAsync(relatedBookId, ct).ConfigureAwait(false);
+            return related;
+        }
     }
 
     public async Task<IntercompanyBalanceScheduleDto> GetForCloseAsync(string? tenant, string? company,

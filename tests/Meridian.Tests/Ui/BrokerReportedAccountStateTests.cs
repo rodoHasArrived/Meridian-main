@@ -69,6 +69,23 @@ public sealed class BrokerReportedAccountStateTests
         state.MarginDebit.Should().BeNull();
     }
 
+    // A gateway can restate a short position as a borrow row. Only a row that adds a term is a report.
+    [Fact]
+    public void From_BorrowRows_AreABorrowReportOnlyWhenOneStatesATermForThisAccount()
+    {
+        BrokerageBorrowPositionSnapshotDto shortOnly = new("XYZ", -100m, BrokerageBorrowStatus.Unknown, "USD", AccountId: "U100");
+
+        bool Reported(params BrokerageBorrowPositionSnapshotDto[]? rows) => BrokerReportedAccountState.From(
+            Fund, Link, Portfolio(Account(cash: 10m)) with { BorrowPositions = rows }, Synced).BorrowTermsReported;
+
+        Reported(null).Should().BeFalse();
+        Reported([]).Should().BeFalse();
+        Reported(shortOnly).Should().BeFalse();
+        Reported(shortOnly with { BorrowRate = 0m }).Should().BeTrue("a reported zero rate is a report");
+        Reported(shortOnly with { Status = BrokerageBorrowStatus.Recalled }).Should().BeTrue();
+        Reported(shortOnly with { BorrowRate = 0.03m, AccountId = "U999" }).Should().BeFalse("the terms are another account's");
+    }
+
     [Fact]
     public void From_ReportedZeroLoan_IsAReportedZero()
     {

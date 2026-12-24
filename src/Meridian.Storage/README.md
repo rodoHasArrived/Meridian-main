@@ -405,6 +405,18 @@ coverage in the run disclosure.
 
 `JsonlBackfillBarWriter` gives every granularity its own file prefix (`bar_4hour`, `bar_weekly`, `bar_monthly` alongside the existing ones) and throws for an unknown granularity instead of writing it as `bar_daily`.
 
+It writes each bar as a `MarketEvent`, the record replay reads, naming the bar's own source (the
+provider when the bar names none or only an aggregator). Versions before December 2026 stored the
+bare bar instead, which replay refused. Those files stay as they are and are read in place:
+`StoredMarketEventJson` recognises a record that has every bar field and no event field, dates it by
+its session, and still reports anything else as damaged. A later batch for the same session appends
+to the same file, so one file can hold both forms.
+
+A `HistoricalBar` carries no granularity, so only the file name (`BackfillBarFiles`) says that a
+`bar_weekly`, `bar_monthly` or intraday file is not daily. `JsonlReplayer` and
+`JsonlMarketDataStore` leave those bars out, log it and count them (`NonDailyBarsExcluded`).
+`JsonlReplayer.IncludeNonDailyBars` returns them for raw file inspection.
+
 `SharedStorageCoordinationStore` accepts an optional `TimeProvider` for lease expiry and takeover decisions (system clock by default).
 
 Maintenance schedule and history stores bound their cross-process lock acquisition (default 30 seconds) and throw a `TimeoutException` naming the lock, instead of retrying forever during construction.

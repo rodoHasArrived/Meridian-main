@@ -10,6 +10,8 @@ public static partial class WorkstationServiceCollectionExtensions
 {
     private static void AddStrategyLifecycleRecordServices(IServiceCollection services)
     {
+        AddGovernanceRecords(services);
+
         // Retained investment theses. A research record only: promotion, live authorization and
         // order admission do not read it.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));

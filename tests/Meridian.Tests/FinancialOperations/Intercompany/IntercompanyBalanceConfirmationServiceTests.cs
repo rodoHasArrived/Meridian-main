@@ -106,6 +106,27 @@ public sealed class IntercompanyBalanceConfirmationServiceTests
             proposed.ConfirmationId, Request(proposed, IntercompanyBalanceConfirmationPartyDto.PartyOne)));
     }
 
+    [Fact]
+    public async Task TheSummaryReadsEachBookOnceForAllItsAgreements_AndReadsAgainNextTime()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(approveOtherProfile: true);
+        await fixture.Service.ProposeAsync(Tenant, Company, "accounting-operations", new(Guid.NewGuid(), Profile, MonthEnd));
+        await fixture.Service.ProposeAsync(Tenant, Company, "accounting-operations", new(Guid.NewGuid(), OtherProfile, MonthEnd));
+        fixture.Balances.Reads.Clear();
+
+        var pinned = await fixture.Service.SummaryAsync(Tenant, Company, LenderBook, MonthEnd);
+
+        Assert.Equal([1_000_000m, 250m], pinned.Confirmations.Select(item => item.PartyOne.TransactionSignedBalance).OrderDescending());
+        Assert.Equal(["AwaitingConfirmation", "AwaitingConfirmation"], pinned.Findings.Select(item => item.Code));
+        Assert.Equal([(Company, LenderBook), (Company, BorrowerBook)], fixture.Balances.Reads);
+
+        fixture.Balances.Lender += 1m;
+        var moved = await fixture.Service.SummaryAsync(Tenant, Company, LenderBook, MonthEnd);
+
+        Assert.Equal(4, fixture.Balances.Reads.Count);
+        Assert.Contains(moved.Findings, item => item.AccountingArrangementId == Profile && item.Code == "BalancesChanged");
+    }
+
     private static IntercompanyBalanceConfirmationActionRequest Request(IntercompanyBalanceConfirmationDto current, IntercompanyBalanceConfirmationPartyDto party)
         => new(Guid.NewGuid(), IntercompanyBalanceConfirmationActionDto.Confirm, party, current.Version, current.BalanceDigest, null);
 }

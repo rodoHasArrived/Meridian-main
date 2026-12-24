@@ -311,14 +311,14 @@ public sealed partial class PromotionServiceTests
                 Fills = [Fill(Guid.NewGuid(), start, 100m)]
             }
         };
-        var paper = StrategyRunEntry.Start("s1", "Strategy One", RunType.Paper) with
+        var paper = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Paper) with
         {
             StartedAt = start.AddDays(-1),
             EndedAt = start.AddDays(5),
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             ParentRunId = promoted.RunId,
             Metrics = BuildPassingResult() with { Fills = [Fill(Guid.NewGuid(), start.AddMinutes(10), 100.5m)] }
-        };
+        }).AsTestedRevision();
         foreach (var run in new[] { promoted, covering, paper })
             await store.RecordRunAsync(run);
 
@@ -334,12 +334,12 @@ public sealed partial class PromotionServiceTests
     private static PromotionDisclosure Disclosure(PromotionEvaluationResult result, string code) =>
         result.Disclosures.Single(disclosure => disclosure.Code == code);
 
-    private static StrategyRunEntry CompletedBacktest() => StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+    private static StrategyRunEntry CompletedBacktest() => (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
     {
         LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
         EndedAt = DateTimeOffset.UtcNow,
         Metrics = BuildPassingResult()
-    };
+    }).AsTestedRevision();
 
     private static StrategyRunEntry Variant(string window, double sharpe)
     {

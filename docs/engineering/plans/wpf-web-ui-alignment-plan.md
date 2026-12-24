@@ -141,6 +141,21 @@ evidence. Use the roadmap registry for current delivery state and the
 [desktop testing guide](../../development/desktop-testing-guide.md) for current validation commands;
 this routing update does not re-certify the matrix below.
 
+## Reporting approval comparison parity — 2026-12-17
+
+The browser and WPF now use the same server-owned review identity and retained comparison. WPF
+loads `GET /api/fund-structure/reporting/runs/{runId}/review` before approval, requires the review
+to match the selected run version and snapshot, and sends its `ReviewEvidenceId` with the approval
+request. After approval it reads
+`GET /api/fund-structure/reporting/runs/{runId}/review/{reviewId}` and presents that exact retained
+comparison, including the financial basis, prior approved baseline, materiality result, unavailable
+reasons, parameter changes, certified dataset revisions, changed report lines and evidence IDs.
+Approval remains governed by server action availability, authorization and maker-checker controls;
+the desktop blocks approval when the current review is missing or stale. It does not substitute a
+fresh comparison for an approval with no bound review, and it does not calculate financial deltas
+locally. View-model and XAML automation tests cover the handoff; Windows runtime interaction remains
+unverified on non-Windows development hosts.
+
 ## Strategy run and version comparison delta — 2026-12-01
 
 Two browser-only Strategy surfaces landed without a WPF consumer (PRs #3840 and #3864). Both read

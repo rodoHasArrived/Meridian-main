@@ -177,6 +177,10 @@ public sealed class ProviderInstitutionRelationshipService
                 connection, getAdapter(connection.ProviderFamilyId), enabledBindings, policies, configuredPolicies, certification: null, now);
             foreach (var row in report.Capabilities)
             {
+                // A connection that does not offer a capability is not a source of it.
+                if (row.State == ProviderConnectionCapabilityService.NotOfferedState)
+                    continue;
+
                 var capability = Enum.Parse<ProviderCapabilityKind>(row.Capability);
                 if (!capabilitySources.TryGetValue(capability, out var sources))
                     capabilitySources[capability] = sources = [];
