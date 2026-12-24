@@ -128,6 +128,8 @@ public sealed partial class SecurityMasterViewModel
             summary += $" {result.DraftsStaged} creation drafts staged. These securities do not exist until a second person approves and publishes them.";
         if (result.DraftsPending > 0)
             summary += $" {result.DraftsPending} skipped rows already have a draft awaiting approval.";
+        if (result.DraftsRejected > 0)
+            summary += $" {result.DraftsRejected} skipped rows were already rejected by a reviewer and have not changed.";
         if (result.CreationsRefused > 0)
             summary += $" {result.CreationsRefused} new securities need independent approval and were not created.";
         if (result.AmendmentsRequired > 0)

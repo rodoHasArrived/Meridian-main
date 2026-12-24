@@ -63,14 +63,7 @@ public sealed class SecurityMasterCreationGateTests
     public async Task ARerunFindsItsDraft_BehindMoreThanOnePageOfOlderDrafts()
     {
         var harness = new Harness();
-        for (var i = 0; i < 1005; i++)
-        {
-            var other = Request($"OLD{i}");
-            await harness.Revisions.CreateDraftAsync(other.SecurityId, Author, SecurityMasterSecurityCreation.FieldPath,
-                other.EffectiveFrom, "older load", null,
-                new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(new(other, null, "older load", Author))));
-        }
-
+        await SeedOlderDraftsAsync(harness);
         var proposal = new SecurityMasterCreationProposal(Author, "synthetic load");
         var staged = await Gate(harness).BeginRun().StageAsync(Request("LATE"), proposal, default);
         var rerun = await Gate(harness).BeginRun().StageAsync(Request("LATE"), proposal, default);
@@ -105,6 +98,63 @@ public sealed class SecurityMasterCreationGateTests
         conflict.Outcome.Should().Be(SecurityMasterCreationOutcome.Refused);
         conflict.Message.Should().Contain("ticker reuse").And.Contain(staged.RevisionId!.Value.ToString("D"));
         (await OpenDraftsAsync(harness)).Should().ContainSingle();
+    }
+
+    // Feed and file rows get a new security id on every run, so the reviewer's decision is found by identifier.
+    [Fact]
+    public async Task ARejectedDraft_IsNotStagedAgain_UnlessTheRowChanged_OrAPersonAsks()
+    {
+        var harness = new Harness();
+        var load = new SecurityMasterCreationProposal(Author, "synthetic load");
+        var staged = await Gate(harness).BeginRun().StageAsync(Request("NOPE"), load, default);
+        await RejectAsync(harness, staged.RevisionId!.Value);
+
+        var rerun = await Gate(harness).BeginRun().StageAsync(Request("NOPE"), load, default);
+
+        rerun.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftRejected);
+        rerun.RevisionId.Should().Be(staged.RevisionId);
+        rerun.Message.Should().Contain("rejected").And.Contain(staged.RevisionId.Value.ToString("D"));
+        (await OpenDraftsAsync(harness)).Should().BeEmpty();
+
+        var asked = await Gate(harness).BeginRun().StageAsync(Request("NOPE"), load with { ProposeAgainAfterRejection = true }, default);
+        asked.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftStaged, "a person may propose it again");
+        await RejectAsync(harness, asked.RevisionId!.Value);
+
+        var changed = await Gate(harness).BeginRun().StageAsync(Request("NOPE") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { displayName = "Corrected name", currency = "USD" })
+        }, load, default);
+        changed.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftStaged, "a changed row is a new proposal");
+    }
+
+    [Fact]
+    public async Task FileImport_CountsARejectedRowApart_AndDoesNotFail()
+    {
+        var harness = new Harness();
+        const string file = "Ticker,Name,AssetClass,Currency\nSYNA,Synthetic Alpha,Equity,USD\n";
+        var first = await Importer(harness, Gate(harness)).ImportAsync(file, ".csv", Author);
+        await RejectAsync(harness, first.Rows[0].PendingRevisionId!.Value);
+
+        var rerun = await Importer(harness, Gate(harness)).ImportAsync(file, ".csv", Author);
+
+        rerun.Rows.Single().Outcome.Should().Be(SecurityMasterImportOutcome.DraftRejected);
+        (rerun.DraftsStaged, rerun.DraftsRejected, rerun.Skipped, rerun.Failed).Should().Be((0, 1, 1, 0));
+        rerun.Errors.Should().BeEmpty();
+        (await OpenDraftsAsync(harness)).Should().BeEmpty();
+    }
+
+    private static Task RejectAsync(Harness harness, Guid revisionId)
+        => harness.Revisions.TransitionAsync(revisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.reviewer");
+
+    internal static async Task SeedOlderDraftsAsync(Harness harness)
+    {
+        for (var i = 0; i < 1005; i++)
+        {
+            var other = Request($"OLD{i}");
+            await harness.Revisions.CreateDraftAsync(other.SecurityId, Author, SecurityMasterSecurityCreation.FieldPath,
+                other.EffectiveFrom, "older load", null,
+                new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(new(other, null, "older load", Author))));
+        }
     }
 
     [Fact]

@@ -25,14 +25,24 @@ public sealed partial class EdgarIngestOrchestrator
         if (stageDraft is null)
             return SecurityWriteResult.CreationRefused;
 
-        // The security id is derived from the filer and ticker, so a rerun finds its own open draft.
-        if (_revisions is not null
-            && (await _revisions.ListBySecurityAsync(request.SecurityId, ct).ConfigureAwait(false))
-                .Any(static revision => SecurityMasterSecurityCreation.IsCreationRevision(revision)
-                    && revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted
-                        or SecurityMasterRevisionStateDto.Approved))
+        // The security id is derived from the filer and ticker, so a rerun finds its own drafts.
+        if (_revisions is not null)
         {
-            return SecurityWriteResult.DraftPending;
+            var drafts = (await _revisions.ListBySecurityAsync(request.SecurityId, ct).ConfigureAwait(false))
+                .Where(SecurityMasterSecurityCreation.IsCreationRevision)
+                .ToArray();
+            if (drafts.Any(static draft => draft.State is SecurityMasterRevisionStateDto.Draft
+                or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved))
+            {
+                return SecurityWriteResult.DraftPending;
+            }
+
+            // A reviewer refused this proposal. It is asked again only when EDGAR says something else.
+            if (drafts.Any(draft => draft.State is SecurityMasterRevisionStateDto.Rejected
+                && (SecurityMasterSecurityCreation.TryRead(draft) is not { } rejected || SecurityMasterSecurityCreation.ProposesTheSame(rejected, request))))
+            {
+                return SecurityWriteResult.DraftRejected;
+            }
         }
 
         if (!dryRun)

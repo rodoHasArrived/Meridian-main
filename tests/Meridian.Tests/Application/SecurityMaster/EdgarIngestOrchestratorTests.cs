@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
 using Meridian.Infrastructure.Adapters.Edgar;
 using Meridian.Storage.EntityMaster;
@@ -473,6 +474,44 @@ public sealed class EdgarIngestOrchestratorTests
     }
 
     [Fact]
+    public async Task IngestAsync_ARejectedDraft_IsNotStagedAgain_UntilTheSourceChanges()
+    {
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        async Task<Guid> Stage(CreateSecurityRequest request, CancellationToken ct)
+            => (await revisions.CreateDraftAsync(request.SecurityId, request.UpdatedBy, SecurityMasterSecurityCreation.FieldPath,
+                request.EffectiveFrom, "EDGAR", null, new SecurityMasterRevisionFieldValue(
+                    SecurityMasterSecurityCreation.Serialize(new(request, null, "EDGAR", request.UpdatedBy))), ct)).RevisionId;
+        var source = FakeEdgarProvider.WithTickerBackedCompany();
+        var renamed = new FakeEdgarProvider
+        {
+            Associations = [source.Associations[0] with { Name = "MICROSOFT CORPORATION" }],
+            Filers = source.Filers,
+            Facts = source.Facts
+        };
+        var run = new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" };
+        Task<EdgarIngestResult> IngestAsync(FakeEdgarProvider provider, bool dryRun = false)
+            => Institutional(new FakeSecurityMasterService(), new FakeSecurityMasterQueryService(), revisions, provider)
+                .IngestAsync(run with { DryRun = dryRun }, Stage, CancellationToken.None);
+
+        await IngestAsync(source);
+        var draft = (await revisions.ListByStatesAsync([SecurityMasterRevisionStateDto.Draft], 10)).Single();
+        await revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.reviewer");
+        var preview = await IngestAsync(source, dryRun: true);
+        var rerun = await IngestAsync(source);
+
+        foreach (var result in new[] { preview, rerun })
+        {
+            (result.CreationDraftsStaged, result.CreationDraftsPending, result.CreationDraftsRejected, result.SecuritiesSkipped, result.Errors.Count)
+                .Should().Be((0, 0, 1, 1, 0));
+        }
+
+        (await revisions.ListBySecurityAsync(draft.SecurityId)).Should().ContainSingle("the reviewer already decided this proposal");
+
+        var changed = await IngestAsync(renamed);
+        (changed.CreationDraftsStaged, changed.CreationDraftsRejected).Should().Be((1, 0), "a changed source is a new proposal");
+    }
+
+    [Fact]
     public async Task IngestAsync_UnderTheInstitutionalProfile_StillEnrichesAnExistingSecurity()
     {
         var existing = CreateSecurityDetail(Guid.NewGuid(),
@@ -489,8 +528,9 @@ public sealed class EdgarIngestOrchestratorTests
     }
 
     private static EdgarIngestOrchestrator Institutional(
-        ISecurityMasterService service, ContractSecurityMasterQueryService query, ISecurityMasterRevisionStore? revisions)
-        => new(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service,
+        ISecurityMasterService service, ContractSecurityMasterQueryService query, ISecurityMasterRevisionStore? revisions,
+        FakeEdgarProvider? provider = null)
+        => new(provider ?? FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service,
             NullLogger<EdgarIngestOrchestrator>.Instance,
             governanceRequirements: Meridian.Tests.SecurityMaster.GovernanceRequirementsFor.NonProduction(
                 new Meridian.Tests.SecurityMaster.MutableWorkbenchOptionsMonitor(
