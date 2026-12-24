@@ -10,6 +10,8 @@
 
 import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
+import { postJsonDocument } from "@/lib/api/http-client";
+import { stringifyExactJson } from "@/lib/exact-json";
 import type { SecurityValidationIssue } from "@/types/security-master-trust";
 import {
   securityMasterWorkbenchApproveEndpoint,
@@ -267,7 +269,7 @@ export function proposeSecurityCreation(
   signal?: AbortSignal
 ): Promise<SecurityMasterEditResult> {
   // The server binds the proposer from the session; an empty actor keeps the body well-formed.
-  return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchCreateEndpoint(), { ...input, actor: "" }, { signal });
+  return postJsonDocument<SecurityMasterEditResult>(securityMasterWorkbenchCreateEndpoint(), stringifyExactJson({ ...input, actor: "" }), { signal });
 }
 
 /** The structured reasons a creation was refused, or none when the failure carried only a message. */
