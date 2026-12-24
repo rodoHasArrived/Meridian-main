@@ -81,6 +81,9 @@ public sealed class BatchBacktestRequest
 
     /// <summary>Builds a strategy instance for each parameter set in the sweep.</summary>
     public required Func<IReadOnlyDictionary<string, object>, IBacktestStrategy> StrategyFactory { get; init; }
+
+    /// <summary>Stored bars shared with the study this batch belongs to; the batch makes its own when null.</summary>
+    internal StudyReplayInputs? StudyInputs { get; init; }
 }
 
 /// <summary>
@@ -89,7 +92,7 @@ public sealed class BatchBacktestRequest
 /// </summary>
 public sealed class BatchBacktestService : IBatchBacktestService
 {
-    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> _runExecutor;
+    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? _runExecutor;
     private readonly ILogger<BatchBacktestService> _logger;
     private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
 
@@ -103,21 +106,18 @@ public sealed class BatchBacktestService : IBatchBacktestService
     public BatchBacktestService(
         ILogger<BatchBacktestService> logger,
         Func<BacktestRequest, BacktestEngine> engineFactory)
-        : this(
-            logger,
-            engineFactory,
-            static (engine, runRequest, strategy, ct) => engine.RunAsync(runRequest, strategy, null, ct))
+        : this(logger, engineFactory, runExecutor: null)
     {
     }
 
     internal BatchBacktestService(
         ILogger<BatchBacktestService> logger,
         Func<BacktestRequest, BacktestEngine> engineFactory,
-        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> runExecutor)
+        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? runExecutor)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
-        _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
+        _runExecutor = runExecutor;
     }
 
     /// <summary>
@@ -138,6 +138,8 @@ public sealed class BatchBacktestService : IBatchBacktestService
         var sw = Stopwatch.StartNew();
         var total = request.ParameterGrid.Count;
         var runs = new BatchBacktestRun?[total];
+        // The runs differ only in parameters, so they read the same stored bars.
+        var studyInputs = request.StudyInputs ?? (total > 1 ? StudyReplayInputs.For(request.BaseRequest) : null);
         var progressCoordinator = new BatchProgressCoordinator(progress, total);
         using var semaphore = new SemaphoreSlim(request.MaxConcurrency, request.MaxConcurrency);
 
@@ -145,7 +147,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
             total, request.StrategyDescriptor, request.MaxConcurrency);
 
         var tasks = request.ParameterGrid.Select((paramSet, index) =>
-            RunSingleBacktestAsync(index, paramSet, request, semaphore, runs, progressCoordinator, total, ct)
+            RunSingleBacktestAsync(index, paramSet, request, studyInputs, semaphore, runs, progressCoordinator, total, ct)
         ).ToList();
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -173,6 +175,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
         int index,
         Dictionary<string, object> paramSet,
         BatchBacktestRequest request,
+        StudyReplayInputs? studyInputs,
         SemaphoreSlim semaphore,
         BatchBacktestRun?[] runs,
         BatchProgressCoordinator progressCoordinator,
@@ -226,7 +229,9 @@ public sealed class BatchBacktestService : IBatchBacktestService
                                 };
                                 var engine = _engineFactory(runRequest);
                                 var strategy = request.StrategyFactory(paramSet);
-                                return _runExecutor(engine, runRequest, strategy, ct);
+                                return _runExecutor is null
+                                    ? engine.RunAsync(runRequest, strategy, progress: null, studyInputs, ct)
+                                    : _runExecutor(engine, runRequest, strategy, ct);
                             },
                             ct,
                             ex => _logger.LogWarning(

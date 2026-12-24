@@ -18,12 +18,13 @@ namespace Meridian;
 ///   run a synthetic scenario on the native engine and NautilusTrader, check each against the independent expectation for its
 ///   declared conventions, and reconcile. A scenario with limit orders also reports the expectation under every limit convention;
 ///   one whose orders exceed a quarter of a bar's volume (or a capped native run) reports it under every liquidity convention.</item>
+///   <item><c>--calendar-check</c>: compare the US equity calendar with LEAN's exchange hours; see <see cref="ExchangeCalendarCli"/>.</item>
 /// </list>
 /// NautilusTrader is located through <c>--nautilus-python</c> or <c>MERIDIAN_NAUTILUS_PYTHON</c>.
 /// </summary>
 internal static class ExternalEngineCli
 {
-    private static readonly string[] Verbs = ["--external-engines", "--fee-quote", "--cross-engine-check"];
+    private static readonly string[] Verbs = ["--external-engines", "--fee-quote", "--cross-engine-check", "--calendar-check"];
 
     public static bool Handles(string[] args) => Verbs.Any(verb => CliArguments.HasFlag(args, verb));
 
@@ -35,6 +36,8 @@ internal static class ExternalEngineCli
                 return FeeQuote(args);
             if (CliArguments.HasFlag(args, "--cross-engine-check"))
                 return await CrossEngineCheckAsync(args, ct).ConfigureAwait(false);
+            if (CliArguments.HasFlag(args, "--calendar-check"))
+                return await ExchangeCalendarCli.RunAsync(args, ct).ConfigureAwait(false);
             return await ListAsync(args, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
