@@ -192,7 +192,7 @@ describe("WorkspaceNav", () => {
     expect(accountingSections).toHaveAttribute("aria-hidden", "false");
     // Five group rows, not 17 pages, so the other workspaces stay on screen (UX Phase D).
     expect(within(accountingSections!).getAllByRole("link").map((link) => link.textContent)).toEqual(["Close", "Records", "Reconciliation", "Review", "Administration"]);
-    expect(within(accountingSections!).getByLabelText("Open Records: 8 pages, starting at Ledger explorer")).toHaveAttribute("href", "/accounting/ledger");
+    expect(within(accountingSections!).getByLabelText("Open Records: 9 pages, starting at Ledger explorer")).toHaveAttribute("href", "/accounting/ledger");
     expect(within(accountingSections!).getByLabelText("Open Close: 3 pages, starting at Close cockpit")).toHaveAttribute("href", "/accounting");
     expect(within(accountingSections!).getByLabelText("Open Review: 2 pages, starting at Exceptions")).toHaveAttribute("href", "/accounting/exceptions");
     expect(screen.getByRole("button", { name: "Collapse Accounting pages" })).toHaveAttribute("aria-expanded", "true");

@@ -159,7 +159,7 @@ public static class ProviderConnectionEntitlementReportBuilder
 
     /// <summary>
     /// Evidence is used for a connection only when the linked account's provider is the connection's
-    /// family and, where the connection names an account, it is that account.
+    /// family and, where the connection names accounts, it is one of them.
     /// </summary>
     private static string? MismatchReason(ProviderConnectionCapabilityReportDto report, BrokerReportedAccountStateDto state)
     {
@@ -169,6 +169,14 @@ public static class ProviderConnectionEntitlementReportBuilder
             && !ProviderIdentity.EqualsId(state.ProviderId, report.ProviderFamilyId))
         {
             return $"The linked account was synced through provider '{state.ProviderId}', but this connection belongs to provider family '{report.ProviderFamilyId}'.";
+        }
+
+        if (report.Accounts is { Count: > 0 } listed)
+        {
+            // Listed accounts are compared exactly, as account sync compares them.
+            return listed.Any(account => string.Equals(account.ExternalAccountId, state.ExternalAccountId?.Trim(), StringComparison.Ordinal))
+                ? null
+                : $"The linked account is '{state.ExternalAccountId}', which is not one of the {listed.Count} accounts listed on this connection.";
         }
 
         if (!string.IsNullOrWhiteSpace(report.ExternalAccountId) &&

@@ -29,6 +29,7 @@ public sealed class SettingsFeatureModuleTests
             "Help",
             "SetupWizard",
             "Workspaces",
+            "Investigations",
             "WorkflowLibrary",
             "Welcome");
     }
