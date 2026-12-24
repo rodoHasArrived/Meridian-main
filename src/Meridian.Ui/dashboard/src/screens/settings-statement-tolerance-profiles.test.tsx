@@ -160,6 +160,42 @@ describe("SettingsStatementToleranceProfilesSection", () => {
       "runs keep using version 2 until then");
   });
 
+  it("says when a tightening starts later because the version it narrows does", async () => {
+    await renderLoaded();
+    const future = isoDate(40);
+    vi.mocked(previewStatementToleranceProfile).mockResolvedValue({
+      ...loosePreview(), loosens: false,
+      changes: [{ category: "Cash", ruleId: "cash", setting: "absoluteCashTolerance", unit: "base currency", before: 1, after: 0.5, direction: "Tighter" }]
+    });
+    const saved = profile("custody-cash", [[3, 0.5, "Narrower", "Edited"]]);
+    vi.mocked(reviseStatementToleranceProfile).mockResolvedValue({ ...saved, current: { ...saved.current, effectiveFrom: future } });
+    const form = await openRevise();
+
+    fireEvent.change(within(form).getAllByLabelText("Amount")[0]!, { target: { value: "0.5" } });
+    fireEvent.change(within(form).getByLabelText("Reason for this change"), { target: { value: "Narrower" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Preview impact" }));
+    await within(form).findByRole("region", { name: "Impact preview" });
+    fireEvent.click(within(form).getByRole("button", { name: "Save new version" }));
+
+    expect(await screen.findByText(new RegExp(`applies to statement periods ending on or after ${future}`))).toHaveTextContent(
+      "earlier periods keep the version in force for them");
+    expect(screen.queryByText(/The next statement run uses it/)).not.toBeInTheDocument();
+  });
+
+  it("shows what today's limits would become when a later version is not yet in force", async () => {
+    await renderLoaded([], {
+      ...pendingRevision(),
+      inForceVersion: 1,
+      changesFromInForce: [{ category: "Cash", ruleId: "cash", setting: "absoluteCashTolerance", unit: "base currency", before: 1, after: 51, direction: "Looser" }]
+    });
+
+    fireEvent.click(screen.getByRole("row", { name: /custody-cash/ }));
+    const panel = screen.getByRole("region", { name: "custody-cash loosening waiting for approval" });
+    expect(panel).toHaveTextContent("Version 1 is in force today");
+    expect(within(panel).getByRole("list", { name: "Changes from the version in force today" })).toHaveTextContent(
+      'Cash rule "cash" amount: 1 → 51 (looser).');
+  });
+
   it("drops a stale preview when the thresholds are edited again", async () => {
     await renderLoaded();
     vi.mocked(previewStatementToleranceProfile).mockResolvedValue(loosePreview());

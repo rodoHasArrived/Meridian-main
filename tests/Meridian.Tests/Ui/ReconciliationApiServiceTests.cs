@@ -418,6 +418,26 @@ public sealed class ReconciliationApiServiceTests
         workflow.CreateCallCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task MeasureAutoMatchAsync_LeavesOutARunWhoseFilesAreMissingInsteadOfFailing()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(
+                Imports: [StatementImport("run-ok", accountId), StatementImport("run-broken", accountId)],
+                UnreadableRunIds: ["run-broken"],
+                AutoMatchedPerRun: 1),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var measure = await service.MeasureAutoMatchAsync(AlphaScope);
+
+        measure.Should().Be(new ReconciliationAutoMatchMeasureDto(1, 1, 1) { UnavailableRunCount = 1 });
+        measure!.Rate.Should().Be(1m);
+    }
+
     private static async Task<InMemoryFundAccountService> CreateAccountsAsync(
         params (Guid AccountId, Guid FundId, string AccountCode)[] definitions)
     {
@@ -503,7 +523,9 @@ public sealed class ReconciliationApiServiceTests
     private sealed class StubStatementRunWorkflowService(
         IReadOnlyList<CanonicalStatementImport>? Imports = null,
         IReadOnlyList<ReconciliationBreakRecord>? Breaks = null,
-        IReadOnlyList<ReconciliationCase>? Cases = null) : IStatementRunWorkflowService
+        IReadOnlyList<ReconciliationCase>? Cases = null,
+        IReadOnlyCollection<string>? UnreadableRunIds = null,
+        int? AutoMatchedPerRun = null) : IStatementRunWorkflowService
     {
         public int GetCallCount { get; private set; }
         public int CreateCallCount { get; private set; }
@@ -526,6 +548,8 @@ public sealed class ReconciliationApiServiceTests
             CancellationToken cancellationToken = default)
         {
             GetCallCount++;
+            if (UnreadableRunIds?.Contains(runId) == true)
+                throw new InvalidDataException($"Statement run '{runId}' match artifact is missing.");
             var import = Imports?.FirstOrDefault(item =>
                 string.Equals(item.ImportId, runId, StringComparison.OrdinalIgnoreCase));
             return Task.FromResult(
@@ -540,7 +564,8 @@ public sealed class ReconciliationApiServiceTests
                             .ToArray(),
                         (Cases ?? [])
                             .Where(item => string.Equals(item.ImportId, runId, StringComparison.OrdinalIgnoreCase))
-                            .ToArray()));
+                            .ToArray())
+                    { AutoMatchedStatementCount = AutoMatchedPerRun });
         }
 
         public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)

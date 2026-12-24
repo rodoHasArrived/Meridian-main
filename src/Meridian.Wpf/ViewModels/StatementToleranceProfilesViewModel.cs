@@ -438,8 +438,16 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
     }
 
     internal static string DescribePending(StatementTolerancePendingRevisionDto pending, int currentVersion)
-        => string.Create(CultureInfo.InvariantCulture,
+    {
+        var detail = string.Create(CultureInfo.InvariantCulture,
             $"Proposed by {pending.ProposedBy} on {Timestamp(pending.ProposedAtUtc)}, from version {pending.BaseVersion}: {pending.Reason} Runs keep using version {currentVersion} until someone other than the proposer approves it. Approving or withdrawing is done from the browser Settings screen.");
+        if (pending.InForceVersion is not { } inForce || pending.ChangesFromInForce is not { Count: > 0 } fromInForce)
+            return detail;
+        var changes = string.Join("; ", fromInForce.Select(ToChangeRow)
+            .Select(static row => $"{row.Category} {row.RuleId} {row.Setting}: {row.Before} → {row.After}"));
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{detail} Version {inForce} is in force today; approved from today, today's limits would change from it: {changes}.");
+    }
 
     internal static StatementTolerancePendingChangeRow ToChangeRow(StatementToleranceChangeDto change)
     {

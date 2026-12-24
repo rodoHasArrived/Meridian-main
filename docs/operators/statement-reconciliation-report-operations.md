@@ -146,7 +146,10 @@ schedule that names an unknown profile is refused when the schedule is saved.
    loosening does not: it waits as a **pending** revision and changes no run until someone else
    approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
    cannot approve it (`self_approval`), and only one loosening can wait at a time
-   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason.
+   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason. When a later
+   version is approved but not yet in force, the pending loosening also lists its change from the
+   version in force today (`inForceVersion`, `changesFromInForce`), so the approver sees what today's
+   limits would become if they approve it from today.
 5. The approver chooses an **effective date**: the first statement period end the new version applies
    to. It defaults to the approval date, so statements for periods that have already ended keep the
    thresholds they were in force under. An earlier date reaches those periods and must be confirmed
@@ -182,11 +185,25 @@ by the same basis points, or by the price tolerance if that is larger. The fixed
 price, so on a small position a price difference can still be a break when the value difference is allowed.
 Prices worked out from value and quantity on both sides are not checked again. Without basis points, a price
 tolerance of zero still rejects any value difference, because the implied price differs as well. The built-in profile allows no value difference.
-Adding or raising the basis points is a loosening. The setting has no effect on a position for which
+Adding or raising the basis points is a loosening.
+
+Check two things before approving basis points on a rule that had none:
+
+- **It also switches on the whole fixed amount.** Without basis points, a price tolerance of zero stops the
+  fixed amount from allowing anything. Once they are set, even at 0.01, prices worked out on both sides are no
+  longer checked, so a rule with a fixed amount of `1000` starts allowing differences up to 1000. The proposed
+  change shows only the basis points (none to 0.01), so read the rule's fixed amount as well.
+- **A price beside a stated market value is not checked.** When the statement file has its own market value
+  column, its price may be per 100 face, so Meridian works the price out from value and quantity instead.
+
+The setting has no effect on a position for which
 Meridian holds no market value; those still match on quantity alone.
 
 **Business days.** Settlement windows of a day or more and the candidate window count business days
-(weekends excluded), so a Friday settlement booked on Monday is one day apart. Statement runs use the
+(weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
+profile, existing ones included, without a new version or an approval: an existing profile with a
+one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
+Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
 replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
 when they are verified or replayed.

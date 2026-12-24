@@ -1241,6 +1241,9 @@ public sealed record ReconciliationAutoMatchMeasureDto(
     int StatementItemCount,
     int AutoMatchedItemCount)
 {
+    /// <summary>Runs left out because their retained match evidence is missing or failed verification.</summary>
+    public int UnavailableRunCount { get; init; }
+
     /// <summary>Automatic rows over statement rows, to four places; null when there are no rows.</summary>
     public decimal? Rate => StatementItemCount <= 0
         ? null

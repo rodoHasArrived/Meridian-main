@@ -56,7 +56,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     public async Task<StatementToleranceProfileCatalogDto> GetCatalogAsync(CancellationToken ct = default)
     {
         var (state, notes) = await ReadLockedAsync(ct).ConfigureAwait(false);
-        return Project(state, notes);
+        return Project(state, notes, Today());
     }
 
     /// <summary>One version of a profile, as a retained run recorded it; null when it is not kept here.</summary>
@@ -257,7 +257,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
 
     private static string ProposalIdFor(string profileId, StatementTolerancePendingRevisionDto pending) =>
         Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
-            new ProposalContent(profileId, pending with { ProposalId = null }), JsonOptions));
+            new ProposalContent(profileId, pending with { ProposalId = null, InForceVersion = null, ChangesFromInForce = null }), JsonOptions));
 
     private sealed record ProposalContent(string ProfileId, StatementTolerancePendingRevisionDto Revision);
 
@@ -500,7 +500,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             var (next, profileId) = change(state);
             next = next with { SchemaVersion = CurrentSchemaVersion };
             await AtomicFileWriter.WriteAsync(_storePath, JsonSerializer.Serialize(next, JsonOptions), ct).ConfigureAwait(false);
-            return Project(next, notes).Profiles.Single(profile => profile.ProfileId == profileId);
+            return Project(next, notes, Today()).Profiles.Single(profile => profile.ProfileId == profileId);
         }
         finally
         {
@@ -641,21 +641,37 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         (profile.TransactionRules ?? []).Where(static rule => rule is not null).Select(static rule => new StatementTransactionToleranceRuleDto(
             rule!.RuleId ?? string.Empty, rule.AbsoluteCashTolerance, CanonicalDays((decimal)rule.SettlementDateToleranceDays), rule.PriceTolerance)).ToArray());
 
-    private static StatementToleranceProfileCatalogDto Project(StoredState state, IReadOnlyList<string> notes) => new(
+    private DateOnly Today() => DateOnly.FromDateTime(_clock().UtcDateTime);
+
+    /// <summary>
+    /// The pending loosening as a reader sees it: its proposal id and, when the version in force today is not
+    /// the one it was proposed against, the change from that version. The approver then sees what today's
+    /// limits would become, not only the change from the newest version.
+    /// </summary>
+    private static StatementTolerancePendingRevisionDto? ProjectPending(StoredProfile profile, DateOnly today)
+    {
+        if (profile.Pending is not { } pending)
+            return null;
+        var projected = pending with { ProposalId = ProposalIdFor(profile.ProfileId, pending) };
+        var inForce = VersionInForce(profile, today);
+        return inForce.Version == pending.BaseVersion
+            ? projected
+            : projected with { InForceVersion = inForce.Version, ChangesFromInForce = Compare(inForce.Rules, pending.Rules) };
+    }
+
+    private static StatementToleranceProfileCatalogDto Project(StoredState state, IReadOnlyList<string> notes, DateOnly today) => new(
         CurrentSchemaVersion,
         StatementToleranceProfile.DefaultProfileId,
         state.Profiles
             .OrderByDescending(static profile => profile.IsBuiltIn)
             .ThenBy(static profile => profile.ProfileId, StringComparer.OrdinalIgnoreCase)
-            .Select(static profile => new StatementToleranceProfileDto(
+            .Select(profile => new StatementToleranceProfileDto(
                 profile.ProfileId,
                 profile.IsBuiltIn,
                 profile.Versions[^1],
                 profile.Versions.Reverse().ToArray())
             {
-                Pending = profile.Pending is { } pending
-                    ? pending with { ProposalId = ProposalIdFor(profile.ProfileId, pending) }
-                    : null
+                Pending = ProjectPending(profile, today)
             })
             .ToArray(),
         notes);

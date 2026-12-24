@@ -227,7 +227,9 @@ export function SettingsStatementToleranceProfilesSection() {
         });
         setMessage(updated.pending
           ? `Version ${updated.pending.proposedVersion} of ${updated.profileId} is waiting for approval; it is not saved as a version yet. Someone other than you must approve it, and runs keep using version ${updated.current.version} until then.`
-          : `Saved ${updated.profileId} version ${updated.current.version}. The next statement run uses it; earlier runs keep the version they recorded.`);
+          : updated.current.effectiveFrom && updated.current.effectiveFrom > todayIsoDate()
+            ? `Saved ${updated.profileId} version ${updated.current.version}. It applies to statement periods ending on or after ${updated.current.effectiveFrom}, the date of the version it narrows; earlier periods keep the version in force for them.`
+            : `Saved ${updated.profileId} version ${updated.current.version}. The next statement run uses it; earlier runs keep the version they recorded.`);
       }
       cancel();
     } catch (cause) {
@@ -541,6 +543,16 @@ function PendingRevisionPanel({ profileId, pending, busy, onApprove, onWithdraw 
         <ul aria-label="Proposed changes" className="list-disc space-y-1 pl-5">
           {pending.changes.map(change => <li key={`${change.category}-${change.ruleId}-${change.setting}`}>{describeChange(change)}</li>)}
         </ul>
+      ) : null}
+      {pending.inForceVersion != null && (pending.changesFromInForce?.length ?? 0) > 0 ? (
+        <>
+          <p className="text-xs">
+            Version {pending.inForceVersion} is in force today. If approved from today, today's limits change from version {pending.inForceVersion}:
+          </p>
+          <ul aria-label="Changes from the version in force today" className="list-disc space-y-1 pl-5">
+            {pending.changesFromInForce!.map(change => <li key={`in-force-${change.category}-${change.ruleId}-${change.setting}`}>{describeChange(change)}</li>)}
+          </ul>
+        </>
       ) : null}
       <label className="grid gap-1">
         Reason for approving or withdrawing

@@ -101,6 +101,7 @@ public class ReconciliationApiService : IReconciliationApiService
         var runs = 0;
         var rows = 0;
         var automatic = 0;
+        var unavailable = 0;
         foreach (var import in imports)
         {
             if (!string.IsNullOrWhiteSpace(fundProfileId)
@@ -110,7 +111,19 @@ public class ReconciliationApiService : IReconciliationApiService
                 continue;
             if (import.NormalizedRowCount <= 0)
                 continue;
-            var result = await _statementRunWorkflowService.GetAsync(import.ImportId, ct).ConfigureAwait(false);
+            StatementRunWorkflowResult? result;
+            try
+            {
+                result = await _statementRunWorkflowService.GetAsync(import.ImportId, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException
+                or System.Text.Json.JsonException or UnauthorizedAccessException)
+            {
+                // One run whose retained files are missing or fail verification is left out of the
+                // measurement and counted, rather than making the whole calibration summary fail.
+                unavailable++;
+                continue;
+            }
             if (result?.AutoMatchedStatementCount is not { } matched)
                 continue;
             runs++;
@@ -118,7 +131,7 @@ public class ReconciliationApiService : IReconciliationApiService
             automatic += Math.Min(matched, import.NormalizedRowCount);
         }
 
-        return new ReconciliationAutoMatchMeasureDto(runs, rows, automatic);
+        return new ReconciliationAutoMatchMeasureDto(runs, rows, automatic) { UnavailableRunCount = unavailable };
     }
 
     public async Task<StatementRunDto?> CreateStatementRunAsync(

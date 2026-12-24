@@ -112,6 +112,20 @@ public sealed record StatementTolerancePendingRevisionDto(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ProposalId { get; init; }
+
+    /// <summary>
+    /// The version in force today, when it is not <see cref="BaseVersion"/> (an approved loosening can wait
+    /// for a later effective date). Null otherwise. Computed on every read and never stored.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? InForceVersion { get; init; }
+
+    /// <summary>
+    /// The change from <see cref="InForceVersion"/>: what today's limits would become if the approver chose
+    /// today as the effective date. <see cref="Changes"/> compares with the newest version instead.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StatementToleranceChangeDto>? ChangesFromInForce { get; init; }
 }
 
 /// <summary>A host-scoped tolerance profile with its version history, newest first.</summary>
