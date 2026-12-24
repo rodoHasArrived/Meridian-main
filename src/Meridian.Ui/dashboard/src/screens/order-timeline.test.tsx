@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import { renderWithRouter as render } from "@/test/render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OrderTimelinePanel } from "@/screens/order-timeline";
 import type { OrderTimeline } from "@/types/order-timeline";
@@ -59,5 +60,29 @@ describe("OrderTimelinePanel", () => {
     render(<OrderTimelinePanel accountId="acct-1" orderId="ord-1" />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is known from this view about the order's outcome.");
+  });
+
+  it("shows each fill's booking with its entry, and an unknown remainder as unknown", async () => {
+    const value = timeline({ filledQuantity: "100", outcome: "Filled", booking: {
+      ledgerBookId: "book-1", bookedQuantity: "40", unbookedQuantity: null,
+      fills: [
+        { fillId: "f-1", quantity: "40", status: "Booked", detail: "Posted to the ledger.", entries: [{ journalEntryId: "je-1", periodId: "p-1", postedAt: "2026-12-24T14:03:00Z" }] },
+        { fillId: "f-2", quantity: "35", status: "NotBooked", detail: "The posted entry was reversed.", entries: [{ journalEntryId: "je-2", periodId: "p-1", postedAt: "2026-12-24T14:03:00Z", reversedBy: "je-3" }] },
+        { fillId: null, quantity: "25", status: "NotChecked", detail: "Could not be looked up.", entries: [] }
+      ]
+    } });
+    value.steps[6] = { ...value.steps[6]!, status: "NotChecked", at: null, detail: "40 of 100 booked. The rest could not be checked." };
+    api.getOrderTimeline.mockResolvedValue(value);
+
+    render(<OrderTimelinePanel accountId="acct-1" orderId="ord-1" />);
+
+    const table = await screen.findByRole("table", { name: "Fill booking for ord-1" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Booked");
+    expect(within(rows[0]!).getByRole("link", { name: "je-1" })).toHaveAttribute("href", expect.stringContaining("journalEntryId=je-1"));
+    expect(rows[1]).toHaveTextContent("Not booked");
+    expect(rows[1]).toHaveTextContent("(reversed)");
+    expect(rows[2]).toHaveTextContent("Not checked");
+    expect(screen.getByRole("region", { name: "Fill booking" })).toHaveTextContent("40 booked · not booked: unknown");
   });
 });

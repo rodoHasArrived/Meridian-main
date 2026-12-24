@@ -149,6 +149,26 @@ export async function previewExecutionOrder(request: OrderSubmitRequest, signal?
   }
   return result;
 }
+/** A smaller size of a blocked ticket that passes the checks, or why none is offered. Grants no authority. */
+export interface OrderSizeSuggestion {
+  status: "Found" | "NoneFound" | "NotOffered" | string;
+  requestedQuantity: string;
+  quantity?: string | null;
+  /** True only when every larger size up to the requested one was checked and refused. */
+  isLargest: boolean;
+  sizesChecked: number;
+  detail: string;
+}
+export async function findPassingOrderSize(request: OrderSubmitRequest, signal?: AbortSignal): Promise<OrderSizeSuggestion> {
+  const result = await apiPostJson<OrderSizeSuggestion>(UI_API_ROUTES.ExecutionOrderPreviewSize, orderRequestBody(request),
+    { signal, allowDevelopmentFallback: false });
+  if (typeof result?.detail !== "string" || typeof result.requestedQuantity !== "string"
+    || !isPositiveOrderDecimal(result.requestedQuantity) || !equalExactDecimals(result.requestedQuantity, request.quantity)
+    || (result.status === "Found" && !isPositiveOrderDecimal(result.quantity))) {
+    throw new Error("The size check did not answer for this order. Try again.");
+  }
+  return result;
+}
 export function getJournal(accountId: string, filters: { symbol?: string; strategy?: string; tag?: string; from?: string; to?: string; status?: string } = {}, options: ApiRequestOptions = {}) {
   const query = new URLSearchParams({ accountId });
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });

@@ -13,6 +13,7 @@ import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { formatCurrency, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import type { TradingBrokerageOrderAwaitingEvidence, TradingBrokerageRecoveryRun, TradingExecutionReconciliationBreak, TradingOperatorReadiness } from "@/types";
 import { formatNumber } from "@/lib/format";
+import { BrokerNotes } from "./trading-screen.broker-notes";
 
 type RecoveryBreak = TradingExecutionReconciliationBreak & { rowId: string };
 
@@ -250,6 +251,7 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
             ariaLabel="Orders awaiting broker evidence"
             emptyText={awaitingOrders ? "No retained order is waiting for broker evidence." : "Retained orders could not be read. An empty list does not mean none are waiting."} />
           <p className="mt-2 text-xs text-muted-foreground">Synchronize and reconcile asks the broker about each of these. Until it answers, no listed order is sent again and trading on this account stays blocked. The unconfirmed quantity is the last known order quantity less the fill booked here; a replace that is not confirmed may have changed it.</p>
+          {awaitingOrders && fundAccountId ? <BrokerNotes key={fundAccountId} accountId={fundAccountId} orders={awaitingOrders} /> : null}
         </div>
         <div>
           <h4 className="mb-2 text-xs font-semibold">Affected strategy runs</h4>
