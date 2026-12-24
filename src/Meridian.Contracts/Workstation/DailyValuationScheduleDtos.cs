@@ -17,6 +17,51 @@ public enum DailyValuationScheduleStateDto
 }
 
 /// <summary>
+/// An audited decision that one held security is valued by another method, so the daily mark skips it.
+/// It is accepted only for a security the daily mark refuses, never for one with a missing or stale
+/// mark. A null account covers every account. The server stamps who authorized it and when.
+/// </summary>
+public sealed record DailyValuationExclusionDto(
+    Guid SecurityId,
+    string? FinancialAccountId,
+    string Rationale,
+    string EvidenceReference,
+    string? AuthorizedBy = null,
+    DateTimeOffset? AuthorizedAtUtc = null);
+
+/// <summary>A held position the latest daily valuation did not mark, under an authorized exclusion.</summary>
+/// <param name="Reason">Why the daily mark refuses the instrument.</param>
+/// <param name="Rationale">The operator's reason for excluding it.</param>
+public sealed record DailyValuationExcludedHoldingDto(
+    string Symbol,
+    Guid SecurityId,
+    string? FinancialAccountId,
+    string? AssetClass,
+    decimal Quantity,
+    string Reason,
+    string Rationale,
+    string EvidenceReference,
+    string? AuthorizedBy,
+    DateTimeOffset? AuthorizedAtUtc)
+{
+    private const int NamedSymbols = 10;
+
+    /// <summary>
+    /// The one sentence that marks a batch as partial, with the count and symbols of what it leaves
+    /// out; empty when the batch covers every holding.
+    /// </summary>
+    public static string DescribePartialCoverage(IReadOnlyList<DailyValuationExcludedHoldingDto> excluded)
+    {
+        if (excluded.Count == 0)
+            return "";
+        var symbols = excluded.Select(static holding => holding.Symbol).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var more = symbols.Length > NamedSymbols ? $" and {symbols.Length - NamedSymbols} more" : "";
+        return $"Partial batch: {excluded.Count} holding(s) are valued elsewhere and are not marked here: {string.Join(", ", symbols.Take(NamedSymbols))}{more}.";
+    }
+}
+
+/// <summary>
 /// Shared close-cockpit projection for scheduled daily valuation work.
 /// </summary>
 public sealed record DailyValuationScheduleStatusDto(
@@ -44,6 +89,12 @@ public sealed record DailyValuationScheduleStatusDto(
     /// the first-entry compatibility alias for older clients.
     /// </summary>
     public IReadOnlyList<Guid> JournalEntryIds { get; init; } = JournalEntryIds ?? [];
+
+    /// <summary>
+    /// Holdings the latest run left unmarked under an authorized exclusion. While any exist, the batch
+    /// is partial and the valuation part of the close stays open.
+    /// </summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; init; } = [];
 }
 
 /// <summary>

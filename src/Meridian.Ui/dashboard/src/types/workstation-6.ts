@@ -523,6 +523,7 @@ export interface DailyValuationScheduleStatus {
   entityId?: string | null;
   tenantId?: string | null;
   companyId?: string | null;
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface DailyValuationPosition {
@@ -537,6 +538,25 @@ export interface DailyValuationPosition {
 export interface DailyValuationPositionSnapshotScope {
   runId: string;
   accountId: string;
+}
+
+/** An audited decision that another method values one held security, so the daily mark skips it. */
+export interface DailyValuationExclusion {
+  securityId: string;
+  financialAccountId?: string | null;
+  rationale: string;
+  evidenceReference: string;
+  /** Stamped by the server. */
+  authorizedBy?: string | null;
+  authorizedAtUtc?: string | null;
+}
+
+/** A holding the latest run left unmarked under an exclusion; while any exist the batch is partial. */
+export interface DailyValuationExcludedHolding extends DailyValuationExclusion {
+  symbol: string;
+  assetClass?: string | null;
+  quantity: number;
+  reason: string;
 }
 
 export interface DailyValuationScheduleWorkItem {
@@ -578,6 +598,8 @@ export interface DailyValuationScheduleWorkItem {
   batchCorrelationId?: string | null;
   createdBy?: string | null;
   lastConfiguredBy?: string | null;
+  exclusions?: DailyValuationExclusion[];
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface DailyValuationScheduledRunResult {

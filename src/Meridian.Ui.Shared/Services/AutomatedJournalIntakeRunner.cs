@@ -97,7 +97,12 @@ public sealed record RunDailyMarkToMarketDraftIntakeRequest(
     string? TenantId = null,
     string? CompanyId = null,
     string? BatchCorrelationId = null,
-    string? ScheduleId = null);
+    string? ScheduleId = null)
+{
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get; init; } = [];
+}
 
 /// <summary>
 /// Outcome of one automated intake run: producer-side skips plus the intake result
@@ -347,7 +352,8 @@ public sealed partial class AutomatedJournalIntakeRunner
             freshnessPolicy: freshness);
         return new DailyMarkToMarketRequest(policy, request.PeriodId.ToString("D"), request.AsOf,
             request.Currency, positionResolution.Positions, request.Actor, request.Reason,
-            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId);
+            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId)
+        { Exclusions = request.Exclusions };
     }
 
     public async Task<ValuationFreshnessPreviewDto> PreviewDailyMarkToMarketAsync(

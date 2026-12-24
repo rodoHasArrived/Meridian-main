@@ -325,11 +325,15 @@ public static partial class LedgerEndpoints
                     }
                 }
 
+                var actor = ResolveMutationActor(context, request.Actor);
+                var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
                 var saved = await source.SaveAsync(request with
                 {
-                    Actor = ResolveMutationActor(context, request.Actor),
-                    CreatedBy = existing?.CreatedBy ?? existing?.Actor ?? ResolveMutationActor(context, request.Actor),
-                    LastConfiguredBy = ResolveMutationActor(context, request.Actor),
+                    Actor = actor,
+                    CreatedBy = existing?.CreatedBy ?? existing?.Actor ?? actor,
+                    LastConfiguredBy = actor,
+                    Exclusions = StampExclusions(request, existing, actor, now),
+                    ExcludedHoldings = [],
                     TenantId = tenantContext.TenantId,
                     CompanyId = tenantContext.CompanyId,
                     State = DailyValuationScheduleStateDto.Scheduled,
@@ -490,7 +494,7 @@ public static partial class LedgerEndpoints
                     var resolved = await positions.ResolveConfiguredAsync(schedule, request.AsOf, context.RequestAborted).ConfigureAwait(false);
                     if (!resolved.IsReady)
                         return ApiProblemDetails.Conflict(context, string.Join(" ", resolved.Blockers));
-                    request = request with { Positions = resolved.Positions };
+                    request = request with { Positions = resolved.Positions, Exclusions = schedule.Exclusions };
                 }
                 var result = await runner.PreviewDailyMarkToMarketAsync(request with
                 {
@@ -1010,6 +1014,15 @@ public static partial class LedgerEndpoints
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
+
+    /// <summary>As <see cref="StampAcknowledgements"/>, for the holdings a valuation schedule excludes.</summary>
+    private static DailyValuationExclusionDto[] StampExclusions(
+        DailyValuationScheduleWorkItem request, DailyValuationScheduleWorkItem? existing, string actor, DateTimeOffset now)
+        => request.Exclusions
+            .Select(item => existing?.Exclusions.FirstOrDefault(retained =>
+                    retained with { AuthorizedBy = null, AuthorizedAtUtc = null } == item with { AuthorizedBy = null, AuthorizedAtUtc = null })
+                ?? item with { AuthorizedBy = actor, AuthorizedAtUtc = now })
+            .ToArray();
 
     /// <summary>
     /// A new or changed acknowledgement is stamped with the authenticated actor and the server's time;

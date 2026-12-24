@@ -774,7 +774,29 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
             RequiredActions: requiredActions);
     }
 
+    /// <summary>
+    /// A batch with excluded holdings never makes this lane ready on its own: posted marks say nothing
+    /// about the holdings valued elsewhere, so the lane stays under review and names them.
+    /// </summary>
     private static PrivateCapitalCloseCockpitLaneDto BuildDailyValuationLane(
+        DailyValuationScheduleStatusDto schedule,
+        IReadOnlyList<ManualJournalEntryDraftDto> drafts)
+    {
+        var lane = BuildMarkedHoldingsLane(schedule, drafts);
+        if (schedule.ExcludedHoldings.Count == 0)
+            return lane;
+        var partial = DailyValuationExcludedHoldingDto.DescribePartialCoverage(schedule.ExcludedHoldings);
+        return lane with
+        {
+            Status = lane.IsReady ? EvidenceStatusDto.ReviewRequired : lane.Status,
+            IsReady = false,
+            Summary = lane.Summary.Contains(partial, StringComparison.Ordinal) ? lane.Summary : $"{lane.Summary} {partial}",
+            RequiredActions = [.. lane.IsReady ? [] : lane.RequiredActions,
+                $"Confirm the period-end value of the {schedule.ExcludedHoldings.Count} holding(s) valued elsewhere before close"]
+        };
+    }
+
+    private static PrivateCapitalCloseCockpitLaneDto BuildMarkedHoldingsLane(
         DailyValuationScheduleStatusDto schedule,
         IReadOnlyList<ManualJournalEntryDraftDto> drafts)
     {

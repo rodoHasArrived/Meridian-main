@@ -225,7 +225,11 @@ public sealed record DailyMarkToMarketRequest(
     string Reason,
     MarkPriceQualityPolicy? QualityPolicy = null,
     Guid? LedgerBookId = null,
-    string? EntityId = null);
+    string? EntityId = null)
+{
+    /// <summary>Authorized exclusions of securities the daily mark refuses and another method values.</summary>
+    public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get; init; } = [];
+}
 
 /// <summary>
 /// Outcome of a daily mark-to-market preparation run. <see cref="Approval"/> is a
@@ -242,6 +246,12 @@ public sealed record DailyMarkToMarketRun(
     public IReadOnlyList<MarkPriceRejection> RejectedMarks { get; init; } = RejectedMarks ?? [];
 
     public IReadOnlyList<MarkFreshnessAssessmentDto> MarkFreshness { get; init; } = [];
+
+    /// <summary>
+    /// Holdings this run did not value because an authorized exclusion routes them to another method.
+    /// They are neither marked nor rejected; when any exist, the run does not cover the whole portfolio.
+    /// </summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; init; } = [];
 
     /// <summary>All per-security/account drafts produced by the valuation batch.</summary>
     public IReadOnlyList<AutomatedJournalApproval> Approvals { get; init; } =
@@ -293,7 +303,9 @@ public sealed class DailyMarkToMarketService
     /// <summary>
     /// Prices the requested positions and submits a governed fair-value draft.
     /// Positions without an admissible mark are reported in <see cref="DailyMarkToMarketRun.UnpricedSymbols"/>
-    /// and block the complete batch before a draft can be produced.
+    /// and block the complete batch before a draft can be produced. Only a security the daily mark
+    /// cannot value at all, and that the request excludes, is left out of the batch instead; it is
+    /// reported in <see cref="DailyMarkToMarketRun.ExcludedHoldings"/> and on every draft.
     /// </summary>
     public Task<DailyMarkToMarketRun> PrepareAsync(DailyMarkToMarketRequest request, CancellationToken ct = default)
         => PrepareCoreAsync(request, previewOnly: false, ct);
@@ -325,6 +337,7 @@ public sealed class DailyMarkToMarketService
         var marks = new List<DailyPortfolioPriceMark>(request.Positions.Count);
         var rejected = new List<MarkPriceRejection>();
         var stalePriced = new List<string>();
+        var excluded = new List<DailyValuationExcludedHoldingDto>();
 
         var positionKeys = request.Positions
             .Select(MarkToMarketCarryingValueKey.FromPosition)
@@ -366,11 +379,34 @@ public sealed class DailyMarkToMarketService
             var position = request.Positions[positionIndex];
             var carryingValue = carryingValues[positionKeys[positionIndex]];
 
+            var instrumentRefusal = DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType, position.ContractMultiplier);
+            var exclusion = request.Exclusions.FirstOrDefault(item => item.SecurityId == position.SecurityId
+                && (item.FinancialAccountId is null || string.Equals(item.FinancialAccountId, position.FinancialAccountId, StringComparison.OrdinalIgnoreCase)));
+            if (exclusion is not null && instrumentRefusal is not null)
+            {
+                excluded.Add(new DailyValuationExcludedHoldingDto(position.Symbol, exclusion.SecurityId, position.FinancialAccountId,
+                    position.InstrumentType, position.Quantity, instrumentRefusal, exclusion.Rationale, exclusion.EvidenceReference,
+                    exclusion.AuthorizedBy, exclusion.AuthorizedAtUtc));
+                assessments.Add(new MarkFreshnessAssessmentDto(position.Symbol, position.SecurityId, position.FinancialAccountId,
+                    asOfDate, null, null, freshnessPolicy.Version, "ValuedElsewhere", $"Excluded, valued elsewhere: {exclusion.Rationale}"));
+                continue;
+            }
+
             var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
                 position.FinancialAccountId, asOfDate, quote?.PriceAsOf, quote?.Confidence, quote?.Price);
-            if (DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType, position.ContractMultiplier) is { } instrumentRefusal)
-                assessment = assessment with { Status = "ReviewRequired", BlockReason = instrumentRefusal };
+            if (instrumentRefusal is not null)
+                assessment = assessment with
+                {
+                    Status = "ReviewRequired",
+                    BlockReason = $"{instrumentRefusal} Value it by its own method and exclude it on the valuation schedule, so that the other holdings can be marked."
+                };
+            else if (exclusion is not null)
+                assessment = assessment with
+                {
+                    Status = "ReviewRequired",
+                    BlockReason = "The daily mark values this holding, so it cannot be excluded as valued elsewhere. Remove the exclusion and supply a mark."
+                };
             assessments.Add(assessment);
             if (assessment.BlockReason is { } rejectionReason)
             {
@@ -427,7 +463,7 @@ public sealed class DailyMarkToMarketService
             .ToArray();
 
         if (previewOnly)
-            return new DailyMarkToMarketRun(null, null, unpriced, rejected) { MarkFreshness = assessments };
+            return new DailyMarkToMarketRun(null, null, unpriced, rejected) { MarkFreshness = assessments, ExcludedHoldings = excluded };
 
         if (rejected.Count > 0)
         {
@@ -437,6 +473,7 @@ public sealed class DailyMarkToMarketService
             return new DailyMarkToMarketRun(null, null, unpriced, rejected)
             {
                 MarkFreshness = assessments,
+                ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
             };
         }
@@ -449,6 +486,7 @@ public sealed class DailyMarkToMarketService
             return new DailyMarkToMarketRun(null, null, unpriced, rejected)
             {
                 MarkFreshness = assessments,
+                ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
             };
         }
@@ -462,7 +500,8 @@ public sealed class DailyMarkToMarketService
             request.AsOf,
             request.BaseCurrency,
             marks,
-            request.EntityId));
+            request.EntityId)
+        { ExcludedHoldings = excluded });
 
         var drafts = DailyPortfolioPricingDraftBuilder.BuildDrafts(projection);
         if (drafts.Count == 0)
@@ -473,6 +512,7 @@ public sealed class DailyMarkToMarketService
             return new DailyMarkToMarketRun(projection, null, unpriced, rejected)
             {
                 MarkFreshness = assessments,
+                ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
             };
         }
@@ -495,6 +535,7 @@ public sealed class DailyMarkToMarketService
         return new DailyMarkToMarketRun(projection, approvals[0], unpriced, rejected, approvals)
         {
             MarkFreshness = assessments,
+            ExcludedHoldings = excluded,
             StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
         };
     }

@@ -86,7 +86,11 @@ and content digest identify the observed revision; no provider revision number i
 
 The daily fair-value mark does not value bonds. It multiplies quantity by price, which would make a
 percent-of-par quote 100 times too large, so a scheduled run that holds a bond is blocked with that
-reason. Use this bond position valuation instead.
+reason. Use this bond position valuation instead, and exclude the bond on the daily valuation schedule so
+that the other holdings are marked. In the schedule's `exclusions`, give the security, a rationale and an
+evidence reference such as the retained valuation; the server records who added it. Each run then names the
+bond as valued elsewhere, and the close keeps the daily-valuation step under review until its value is
+confirmed.
 
 The first compatible carrying adapter is narrower than market valuation. It requires:
 

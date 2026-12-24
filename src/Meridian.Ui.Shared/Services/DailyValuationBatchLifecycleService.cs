@@ -206,9 +206,10 @@ public sealed class DailyValuationBatchLifecycleService
             await _scheduleSource.SaveAsync(schedule with
             {
                 State = isComplete ? DailyValuationScheduleStateDto.Posted : DailyValuationScheduleStateDto.Blocked,
-                LastSummary = isComplete
+                LastSummary = DailyValuationScheduleProjection.WithPartialCoverage(isComplete
                     ? $"Daily valuation batch '{batchCorrelationId}' posted all {postedIds.Count} governed draft(s)."
                     : $"Daily valuation batch '{batchCorrelationId}' is partially complete ({postedIds.Count}/{memberIds.Length} posted).",
+                    schedule.ExcludedHoldings),
                 EvidenceLinks = schedule.EvidenceLinks
                     .Append(batchEvidence)
                     .DistinctBy(static link => link.EvidenceId, StringComparer.OrdinalIgnoreCase)

@@ -319,6 +319,11 @@ defaults of `ValuationFreshnessPolicy` (version `mark-freshness-v1`). A fund's p
 sets its own maximum age, an additional quality policy can only tighten it, and confidence below
 medium is never accepted. Any other mark is `ReviewRequired`.
 One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
+A holding the daily mark cannot value, such as a bond, an option, a future or a swap, blocks it too.
+Value it by its own method and add it to the schedule's `exclusions` with a rationale and an evidence
+reference; the rest of the book is then marked. The batch is labelled partial on its drafts, status and
+evidence, and the daily-valuation step of the close stays under review for the excluded holdings. A holding
+with a missing or stale mark cannot be excluded.
 Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
 
 **Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark

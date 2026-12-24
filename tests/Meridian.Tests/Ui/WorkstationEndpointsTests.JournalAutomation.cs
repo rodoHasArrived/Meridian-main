@@ -92,6 +92,44 @@ public sealed partial class WorkstationEndpointsTests
         runningResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task DailyValuationSchedule_StampsANewExclusionAndKeepsTheStampOfAnUnchangedOne()
+    {
+        var source = new InMemoryDailyValuationPortfolioSource();
+        await using var app = await CreateAppAsync(
+            services =>
+            {
+                services.AddSingleton<IDailyValuationPortfolioSource>(source);
+                services.AddSingleton<TimeProvider>(TimeProvider.System);
+            },
+            mapLedgerApi: true,
+            currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+        var due = new DateTimeOffset(2026, 7, 15, 21, 0, 0, TimeSpan.Zero);
+        var schedule = new DailyValuationScheduleWorkItem(
+            "daily-exclusions", "fund-alpha", "USD", "client-supplied-actor", Guid.NewGuid(), Guid.NewGuid(), due, [],
+            "policy", "Close", "Provider close", "controller", due.AddDays(-1), "Daily close")
+        {
+            Exclusions = [new DailyValuationExclusionDto(Guid.NewGuid(), null, "Valued from the broker statement", "evidence://broker/1", "someone.else")]
+        };
+
+        async Task<DailyValuationScheduleWorkItem> SaveAsync(DailyValuationScheduleWorkItem item)
+        {
+            var response = await client.PostAsJsonAsync(UiApiRoutes.LedgerJournalAutomationDailyMarkToMarketSchedules, item);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<DailyValuationScheduleWorkItem>(ServerJsonOptions))!;
+        }
+
+        var first = (await SaveAsync(schedule)).Exclusions.Should().ContainSingle().Subject;
+        var unchanged = (await SaveAsync(schedule)).Exclusions.Single();
+        var changed = (await SaveAsync(schedule with { Exclusions = [schedule.Exclusions[0] with { Rationale = "Model value" }] })).Exclusions.Single();
+
+        first.AuthorizedBy.Should().Be("ops-user", "the server names the actor, not the request");
+        first.AuthorizedAtUtc.Should().NotBeNull();
+        unchanged.Should().Be(first);
+        changed.AuthorizedAtUtc.Should().BeAfter(first.AuthorizedAtUtc!.Value);
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData(null, "tenant-test")]
