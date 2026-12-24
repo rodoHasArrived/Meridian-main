@@ -1862,6 +1862,10 @@ function PortfolioDrillInReturnDistribution({ profile, runTitle }: { profile: Eq
             ariaDescription={`${returns.length} daily returns. Mean ${drillInSignedPercent(mean)}, best ${drillInSignedPercent(
               best
             )}, worst ${drillInSignedPercent(worst)}, ${positiveShareLabel} positive days.`}
+            accessibleData={{
+              columns: ["Return from", "Up to", "Days"],
+              rows: bins.map((bin) => [drillInSignedPercent(bin.x0), drillInSignedPercent(bin.x1), bin.count])
+            }}
             bins={bins}
             mean={mean}
             inspection={inspection}

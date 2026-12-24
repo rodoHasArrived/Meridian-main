@@ -68,8 +68,8 @@ const quantMetricColumns: DenseDataTableColumn<QuantMetricRowViewModel>[] = [
 // The Formulas tab is withheld while `/strategy/quant-lab?view=formulas` is registered in
 // UNWIRED_WORKSTATION_ROUTES. Filtering it only out of the command palette left the dead end fully
 // navigable from inside the screen, which is the more likely way an operator would find it. Restore
-// this entry in the same change that mounts the built strategy-formula-workbench component against
-// a real formula-catalog endpoint.
+// this entry in the same change that mounts a formula editor against a real
+// formula-catalog endpoint.
 const QUANT_LAB_TABS = [{ id: "lab", label: "Script lab" }];
 
 export function QuantLabScreen() {

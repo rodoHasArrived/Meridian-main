@@ -161,7 +161,7 @@ function Holdings({ scenario }: { scenario: HoldingsScenario }) {
       {drawn.length > 0 ? (
         <ChartCard height={divergingBarsHeight(drawn.length, proposed ? 2 : 1) + (proposed ? LEGEND_HEIGHT : 0) + PLOT_PADDING} title="Change by holding"
           subtitle={`A bar to the left is a loss.${drawn.length < measured.length ? ` The ${drawn.length} largest of ${measured.length} are drawn.` : ""}`}>
-          <DivergingBars ariaLabel="Change in value by holding" ariaDescription="The same figures are in the holdings table that follows."
+          <DivergingBars ariaLabel="Change in value by holding" ariaDescription="The same figures are in the holdings table that follows." accessibleData="shown-in-page"
             series={[
               { label: "Holdings now", color: "var(--chart-primary)" },
               ...(proposed ? [{ label: "After the trades", color: "var(--chart-crosshair)" }] : [])
