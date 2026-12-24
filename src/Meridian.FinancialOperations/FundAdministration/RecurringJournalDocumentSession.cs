@@ -328,6 +328,13 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
             throw new RecurringJournalDefinitionChangedException("The recurring journal plan is stale; reload its schedule and template versions.");
         if (existing is not null)
         {
+            // A run that had nothing to post stays complete; calculating it again could draft an amount for a settled date.
+            if (existing.State == RecurringOccurrenceState.DefinitionChanged && RecurringJournalSettlement.NeededNoDraft(existing))
+            {
+                var settled = existing.History.Last(static item => item.State == RecurringOccurrenceState.NoDraftRequired);
+                return await SetOutcomeCoreAsync(existing, RecurringOccurrenceState.NoDraftRequired,
+                    settled.Reason, settled.PeriodId, null, null, now, ct).ConfigureAwait(false);
+            }
             if (existing.State == RecurringOccurrenceState.DefinitionChanged)
                 return await SetOutcomeCoreAsync(existing, RecurringOccurrenceState.Claimed,
                     "The exact retained definitions were explicitly reactivated.", existing.PeriodId, null, null, now, ct).ConfigureAwait(false);
@@ -392,8 +399,19 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         return Copy(next, RecurringJournalJsonContext.Default.RecurringOccurrenceRecord);
     }
 
-    public async Task<RecurringOccurrenceRecord> SetOutcomeAsync(string key, RecurringOccurrenceState state,
+    public Task<RecurringOccurrenceRecord> SetOutcomeAsync(string key, RecurringOccurrenceState state,
         string? reason, string? periodId, string? lockOwner, string? reopenPath, DateTimeOffset now, CancellationToken ct = default)
+        => CompleteAsync(key, state, null, reason, periodId, lockOwner, reopenPath, now, ct);
+
+    public Task<RecurringOccurrenceRecord> SettleCrystallizationAsync(string key, SettledPerformanceFee fee,
+        string? reason, string? periodId, DateTimeOffset now, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(fee);
+        return CompleteAsync(key, RecurringOccurrenceState.NoDraftRequired, fee, reason, periodId, null, null, now, ct);
+    }
+
+    private async Task<RecurringOccurrenceRecord> CompleteAsync(string key, RecurringOccurrenceState state, SettledPerformanceFee? fee,
+        string? reason, string? periodId, string? lockOwner, string? reopenPath, DateTimeOffset now, CancellationToken ct)
     {
         RequireUsable();
         if (state is not (RecurringOccurrenceState.Drafted or RecurringOccurrenceState.Blocked or RecurringOccurrenceState.NoDraftRequired))
@@ -406,7 +424,8 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         var currentTemplate = GetCurrentTemplate(currentSchedule.Schedule.TemplateId);
         if (currentSchedule.ContentHash != existing.ScheduleDefinition.ContentHash || currentTemplate.ContentHash != existing.TemplateDefinition.ContentHash)
             throw new RecurringJournalDefinitionChangedException("A recurring result cannot complete against a changed definition.");
-        return await SetOutcomeCoreAsync(existing, state, reason, periodId, lockOwner, reopenPath, now, ct).ConfigureAwait(false);
+        return await SetOutcomeCoreAsync(fee is null ? existing : existing with { SettledPerformanceFee = fee },
+            state, reason, periodId, lockOwner, reopenPath, now, ct).ConfigureAwait(false);
     }
 
     private async Task<RecurringOccurrenceRecord> SetOutcomeCoreAsync(RecurringOccurrenceRecord existing,

@@ -18,7 +18,8 @@ public sealed record FundFeeScheduleInput(string FundProfileId, Guid LedgerBookI
     DateOnly? EndsOn = null, string? FundAccountId = null, DateOnly? HighWaterMarkDate = null, DateOnly? OpeningBalanceDate = null);
 
 /// <summary>What a fee calculation would draft: zero when nothing is due.</summary>
-public sealed record FundFeeAmount(decimal Amount, bool Reduces, string Basis);
+/// <param name="Warning">What to check in the terms before they are retained, or null.</param>
+public sealed record FundFeeAmount(decimal Amount, bool Reduces, string Basis, string? Warning = null);
 
 /// <summary>The posting calculations the recurring runner uses, so a preview cannot disagree with a run.</summary>
 public interface IFundFeeCalculator
@@ -26,7 +27,7 @@ public interface IFundFeeCalculator
     /// <param name="settledCrystallizations">Earlier runs that crystallized a performance fee without a journal, as the runner would supply them.</param>
     Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
         JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
-        DateOnly windowStart, string periodId, IReadOnlyList<DateOnly> settledCrystallizations, CancellationToken ct);
+        DateOnly windowStart, string periodId, IReadOnlyList<SettledCrystallization> settledCrystallizations, CancellationToken ct);
 
     /// <summary>An enabled monthly fee schedule on the same book, which would charge the same fees again.</summary>
     Task<string?> FindMonthlyFeeScheduleAsync(RecurringJournalScope scope, CancellationToken ct);
@@ -304,6 +305,8 @@ public sealed class FundFeeScheduleService(
                 }
             }
 
+            if (amount?.Warning is { } check)
+                warnings.Add(check);
             if (amount is { Reduces: true })
                 warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee booked since the high-water mark date. "
                     + "If that fee was crystallized under earlier terms, enter the mark it set and its date instead.");
@@ -322,7 +325,7 @@ public sealed class FundFeeScheduleService(
     /// <param name="Crystallizes">Whether its posted performance fees move the high-water mark.</param>
     private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, DateOnly? WaitsFor, bool Crystallizes);
 
-    private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<DateOnly> SettledCrystallizations);
+    private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<SettledCrystallization> SettledCrystallizations);
 
     /// <summary>
     /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.

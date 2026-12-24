@@ -110,7 +110,7 @@ export function endOptions(schedule: FundFeeSchedule, runs: readonly FundFeeRun[
   return { beforeAny: !drafted, dates };
 }
 
-/** New terms for the same fee, starting the day after the ended schedule's last run. */
+/** New terms for the same fee, starting the day after the ended schedule's last run. Crystallizing is chosen again each time. */
 export function continueForm(schedule: FundFeeSchedule): FeeForm {
   const fresh = neverRuns(schedule) || !schedule.lastRunOn;
   const from = fresh ? schedule.accrueFrom ?? "" : addDays(schedule.lastRunOn!, 1);
@@ -125,7 +125,7 @@ export function continueForm(schedule: FundFeeSchedule): FeeForm {
     accrueFrom: schedule.kind === "performance-fee-accrual" ? "" : from,
     ratePercent: text(schedule.terms.ratePercent), yearBasisDays: text(schedule.terms.yearBasisDays), highWaterMark: text(schedule.terms.highWaterMark),
     highWaterMarkDate: schedule.terms.highWaterMarkDate ?? "", openingBalanceDate: schedule.terms.openingBalanceDate ?? "",
-    hurdleAmount: text(schedule.terms.hurdleAmount), crystallize: schedule.terms.crystallize, annualAmount: text(schedule.terms.annualAmount), expenseId: schedule.terms.expenseId ?? ""
+    hurdleAmount: text(schedule.terms.hurdleAmount), crystallize: false, annualAmount: text(schedule.terms.annualAmount), expenseId: schedule.terms.expenseId ?? ""
   };
 }
 

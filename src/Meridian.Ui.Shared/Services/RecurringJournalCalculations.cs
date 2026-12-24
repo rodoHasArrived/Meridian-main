@@ -31,10 +31,10 @@ public sealed record RecurringJournalCalculationContext(
     public FixedAssetDepreciationHistory? DepreciationHistory { get; init; }
 
     /// <summary>
-    /// Dates of the book's earlier crystallizing performance-fee occurrences that needed no journal,
-    /// because their whole fee was already accrued; supplied only to the performance fee calculation.
+    /// The book's earlier crystallizing performance-fee occurrences that needed no journal, because
+    /// their whole fee was already accrued, with the fee each settled; supplied only to the performance fee calculation.
     /// </summary>
-    public IReadOnlyList<DateOnly> SettledCrystallizations { get; init; } = [];
+    public IReadOnlyList<SettledCrystallization> SettledCrystallizations { get; init; } = [];
 
     /// <summary>Terms still being entered can simply be changed, so a refusal does not name how to replace a schedule.</summary>
     public bool IsPreview { get; init; }
@@ -79,6 +79,12 @@ public sealed record RecurringJournalCalculationResult(AutomatedJournalDraft? Dr
 {
     /// <summary>Optional stable economic obligations pinned before intake, independent of schedule and model versions.</summary>
     public IReadOnlyList<string> EconomicObligationKeys { get; init; } = [];
+
+    /// <summary>The fee a crystallizing performance fee occurrence settled without a draft, retained with that occurrence.</summary>
+    public SettledPerformanceFee? SettledPerformanceFee { get; init; }
+
+    /// <summary>What a person should check in the terms; shown while they are still being entered.</summary>
+    public string? Warning { get; init; }
 
     public static RecurringJournalCalculationResult NothingDue(string reason) => new(null, reason);
 }
@@ -327,13 +333,19 @@ public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculatio
         var crystallizedText = crystallizes ? FormattableString.Invariant(
             $"; crystallized, next high-water mark {money(PerformanceFeeBasis.MarkAfterCrystallization(basis, result.PerformanceFee))} at {context.EffectiveDate:yyyy-MM-dd}") : "";
         // With the whole fee already accrued, a crystallizing occurrence completes without a journal and
-        // later occurrences take the mark from its date (SettledCrystallizations).
+        // later occurrences take the mark from its date while the fee it settled stays booked.
+        var warning = basis.HeldBeforeOpening is { } held ? FormattableString.Invariant(
+            $"The ledger already holds net assets of {money(held)} at the close of {mark.MarkDate:yyyy-MM-dd}. The opening balance date counts everything posted through {mark.ReadFrom:yyyy-MM-dd} as held at the mark, so money paid in by then would be charged as a gain. Leave it empty unless the books were still incomplete at the mark date.") : null;
         if (result.Draft is null)
             return RecurringJournalCalculationResult.NothingDue(
-                $"Cumulative performance fee {money(result.PerformanceFee)} needs no further accrual ({basisText}){crystallizedText}.");
+                $"Cumulative performance fee {money(result.PerformanceFee)} needs no further accrual ({basisText}){crystallizedText}.") with
+            {
+                SettledPerformanceFee = crystallizes ? new(basis.FeeAccruedSinceMark, mark.ReadFrom, mark.MarkDate == markDate) : null,
+                Warning = warning
+            };
 
         var description = FormattableString.Invariant($"{result.Draft.Description}; {basisText}{crystallizedText}");
-        return new(RecurringJournalCalculationMath.FundLevel(result.Draft, description), description);
+        return new(RecurringJournalCalculationMath.FundLevel(result.Draft, description), description) { Warning = warning };
     }
 
     /// <summary>

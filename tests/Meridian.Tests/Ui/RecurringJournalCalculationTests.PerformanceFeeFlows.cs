@@ -239,7 +239,7 @@ public sealed partial class RecurringJournalCalculationTests
         held.Blockers.Should().ContainSingle().Which.Should().Contain("'openingBalanceDate' as 20260101").And.Contain("register a new schedule");
 
         // As the message says: end this schedule and register the corrected terms as a new one.
-        await RegisterScheduleAsync(ScheduleId, terms, RecurringJournalCadence.Monthly, JanuaryEnd, version: 1);
+        await RegistryAsync(session => session.StopScheduleAsync(ScheduleId, 1, null, "controller", "Entered without the opening balance date", Registered));
         var corrected = new Dictionary<string, decimal>(terms) { ["openingBalanceDate"] = 20260101m };
         await RegisterScheduleAsync("corrected", corrected, RecurringJournalCadence.Monthly, FebruaryEnd);
         await fixture.Runner.RunDueAsync(Due(JanuaryEnd).AddHours(1));

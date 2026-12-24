@@ -137,8 +137,10 @@ public sealed class RecurringJournalRunner(
                             throw new InvalidOperationException("The recalculated occurrence lost its independently retained economic obligations.");
                         if (outcome.Draft is null)
                         {
-                            claim = await session.SetOutcomeAsync(key, RecurringOccurrenceState.NoDraftRequired,
-                                outcome.Summary, period.PeriodId, null, null, now, ct).ConfigureAwait(false);
+                            claim = outcome.SettledPerformanceFee is { } settledFee
+                                ? await session.SettleCrystallizationAsync(key, settledFee, outcome.Summary, period.PeriodId, now, ct).ConfigureAwait(false)
+                                : await session.SetOutcomeAsync(key, RecurringOccurrenceState.NoDraftRequired,
+                                    outcome.Summary, period.PeriodId, null, null, now, ct).ConfigureAwait(false);
                             results.Add(Result(claim, instant, null));
                             continue;
                         }
@@ -291,15 +293,15 @@ public sealed class RecurringJournalRunner(
     /// <inheritdoc />
     public async Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
         JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
-        DateOnly windowStart, string periodId, IReadOnlyList<DateOnly> settledCrystallizations, CancellationToken ct)
+        DateOnly windowStart, string periodId, IReadOnlyList<SettledCrystallization> settledCrystallizations, CancellationToken ct)
     {
         var outcome = await CalculateAsync(calculation, new RecurringJournalCalculationContext(scope, schedule.ScheduleId, effectiveDate,
             windowStart, new DateTimeOffset(effectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero), periodId,
             schedule.Parameters, calculation.Inputs, evidence)
         { SettledCrystallizations = settledCrystallizations, IsPreview = true }, ct).ConfigureAwait(false);
         return outcome.Draft is { } draft
-            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary)
-            : new(0m, false, outcome.Summary);
+            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary, outcome.Warning)
+            : new(0m, false, outcome.Summary, outcome.Warning);
     }
 
     /// <inheritdoc />
@@ -331,7 +333,7 @@ public sealed class RecurringJournalRunner(
 
     private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
         RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
-        FixedAssetDepreciationHistory? depreciationHistory, IReadOnlyList<DateOnly> settledCrystallizations, CancellationToken ct)
+        FixedAssetDepreciationHistory? depreciationHistory, IReadOnlyList<SettledCrystallization> settledCrystallizations, CancellationToken ct)
     {
         var definition = claim.ScheduleDefinition;
         var schedule = definition.Schedule.ToSchedule();

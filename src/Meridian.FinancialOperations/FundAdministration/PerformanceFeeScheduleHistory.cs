@@ -17,14 +17,14 @@ public static class PerformanceFeeScheduleHistory
     /// Earlier crystallizing runs of the book, under any schedule version, that completed without a journal. A run after
     /// its schedule's end was not kept, whether it had been calculated or not, so it sets no mark.
     /// </summary>
-    public static IReadOnlyList<DateOnly> SettledCrystallizations(IRecurringJournalSession session, RecurringJournalScope scope, DateOnly before)
+    public static IReadOnlyList<SettledCrystallization> SettledCrystallizations(IRecurringJournalSession session, RecurringJournalScope scope, DateOnly before)
     {
         var limits = session.CurrentSchedules.ToDictionary(static item => item.ScheduleId, session.LastRunLimit, StringComparer.OrdinalIgnoreCase);
         return session.Occurrences.Where(item => item.EffectiveDate < before && RecurringJournalSettlement.NeededNoDraft(item)
                 && FundFeeScheduleService.SameBook(item.ScheduleDefinition.Scope, scope)
                 && IsPerformanceFee(item.TemplateDefinition) && IsCrystallizing(item.ScheduleDefinition)
                 && !(item.EffectiveDate > limits.GetValueOrDefault(item.ScheduleDefinition.ScheduleId)))
-            .Select(static item => item.EffectiveDate).Distinct().Order().ToArray();
+            .Select(static item => new SettledCrystallization(item.EffectiveDate, item.SettledPerformanceFee)).Distinct().OrderBy(static item => item.Date).ToArray();
     }
 
     /// <summary>
@@ -50,11 +50,16 @@ public static class PerformanceFeeScheduleHistory
                 continue;
             if (run is null || !RecurringJournalSettlement.WasDrafted(run))
             {
-                // A run that stopped before it was drafted, because its terms changed, is covered by the cumulative fee.
-                if (due == date || run?.State == RecurringOccurrenceState.DefinitionChanged)
+                var changed = run?.State == RecurringOccurrenceState.DefinitionChanged;
+                var crystallizes = IsCrystallizing(other) || (run is not null && IsCrystallizing(run.ScheduleDefinition));
+                // An accrual that stopped before it was drafted, because its terms changed, is covered by the cumulative
+                // fee. A crystallization is not: until it is completed or given up, the mark is undecided.
+                if (due == date || (changed && !crystallizes))
                     continue;
+                if (changed)
+                    return (due, $"Performance fee schedule '{other.ScheduleId}' crystallizes on {due:yyyy-MM-dd}, but that occurrence stopped when its schedule changed. It decides the high-water mark for this amount; restore the schedule version that claimed it and complete it, or end that schedule before it.");
                 var state = run is null ? "not yet processed" : run.State.ToString();
-                return (due, IsCrystallizing(other)
+                return (due, crystallizes
                     ? $"Performance fee schedule '{other.ScheduleId}' crystallizes on {due:yyyy-MM-dd} and that occurrence is {state}. It decides the high-water mark for this amount; clear that occurrence's own blocker first, or end that schedule before it."
                     : $"Performance fee schedule '{other.ScheduleId}' has a {due:yyyy-MM-dd} occurrence that is {state}. Both schedules accrue the same fee; clear that occurrence's own blocker first, or end that schedule before it.");
             }

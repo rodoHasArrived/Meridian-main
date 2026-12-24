@@ -228,6 +228,46 @@ public sealed class PerformanceFeeBasisTests
     }
 
     [Fact]
+    public void CrystallizationWithoutAJournal_FallsAway_WhenAnAccrualItSettledIsRebookedLower_AndStandsWhenTheReversalIsUndone()
+    {
+        Post(new(2026, 6, 30), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 12, 31), 200_000m);
+        var accrual = _ledger.Journal[^1].JournalEntryId;
+        SettledCrystallization[] settled = [new(new(2026, 12, 31), new(200_000m, MarkDate, true))];
+        // A workbench rebook posts the difference and names the original as its source.
+        PostFee(new(2027, 1, 5), -50_000m, Correction(accrual));
+
+        var rebooked = SettledFees(new(2027, 1, 31), settled);
+        rebooked.Mark.MarkDate.Should().Be(MarkDate);
+        Fee(rebooked).PeriodAccrual.Should().Be(50_000m);
+
+        PostFee(new(2027, 1, 6), 50_000m, Correction(_ledger.Journal[^1].JournalEntryId));
+        SettledFees(new(2027, 1, 31), settled).Mark.Should().Be(new PerformanceFeeMark(10_800_000m, new(2026, 12, 31), null));
+        SettledFees(new(2027, 1, 4), settled).Mark.MarkDate.Should().Be(new DateOnly(2026, 12, 31), "neither correction was posted by then");
+    }
+
+    [Fact]
+    public void LaterCrystallization_FallsAwayWithTheOneItWasMeasuredFrom()
+    {
+        // 2026 and 2027 each earned a fee that was already accrued at year end.
+        Post(new(2026, 6, 30), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        PostFee(new(2026, 11, 30), 100_000m);
+        PostFee(new(2026, 12, 31), 100_000m);
+        var accrual = _ledger.Journal[^1].JournalEntryId;
+        Post(new(2027, 6, 30), (LedgerAccounts.Cash, 500_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 500_000m));
+        PostFee(new(2027, 12, 31), 100_000m);
+        SettledCrystallization[] settled = [new(new(2026, 12, 31), new(200_000m, MarkDate, true)), new(new(2027, 12, 31), new(100_000m, new(2026, 12, 31), false))];
+        SettledFees(new(2028, 1, 31), settled).Mark.Should().Be(new PerformanceFeeMark(11_200_000m, new(2027, 12, 31), null));
+
+        // Dated back into 2026, so 2027 alone still looks complete.
+        PostFee(new(2026, 12, 31), -100_000m, Correction(accrual));
+
+        var basis = SettledFees(new(2028, 1, 31), settled);
+        basis.Mark.MarkDate.Should().Be(MarkDate);
+        Fee(basis).PeriodAccrual.Should().Be(100_000m, "300,000 is due on 1,500,000 and 200,000 is booked");
+    }
+
+    [Fact]
     public void MarkBeforeTheBooksOpen_IsHeld_AndTheOpeningBalanceDateGivesTheFee()
     {
         var books = Books(new(2026, 1, 1), 10_000_000m);
@@ -272,6 +312,46 @@ public sealed class PerformanceFeeBasisTests
         Fee(Opened(books, 10_000_000m, new(2026, 1, 1), asOf)).PerformanceFee.Should().Be(200_000m);
         // Stating the mark date itself says the books were complete by then: the import is capital.
         Fee(Opened(books, 10_000_000m, MarkDate, asOf)).PerformanceFee.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BooksOpenedOverSeveralDays_NameTheLastDay_AndAnEarlierDateIsHeld(bool describedAsOpening)
+    {
+        var books = new DomainLedger();
+        void Open(DateOnly date, decimal amount, string account) => PostTo(books, date, $"Opening balances from Broker account {account}",
+            (LedgerAccounts.Cash, amount, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, amount));
+        if (describedAsOpening)
+            Open(new(2026, 1, 1), 4_000_000m, "1");
+        else
+            PostTo(books, new(2026, 1, 1), "Contributed capital", (LedgerAccounts.Cash, 4_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, 4_000_000m));
+        Open(new(2026, 1, 5), 6_000_000m, "2");
+        PostTo(books, new(2026, 1, 20), "Gain", (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        DateOnly asOf = new(2026, 1, 31);
+
+        var unstated = () => PerformanceFeeBasis.Measure(books, new(10_000_000m, MarkDate, null), asOf, 0m);
+        var firstDay = () => Opened(books, 10_000_000m, new(2026, 1, 1), asOf);
+
+        unstated.Should().Throw<InvalidOperationException>().WithMessage("*'openingBalanceDate' as 20260105*");
+        firstDay.Should().Throw<InvalidOperationException>("4,000,000 would hide a 200,000 fee").WithMessage("*4000000.00*2026-01-01*'openingBalanceDate' as 20260105*");
+        Fee(Opened(books, 10_000_000m, new(2026, 1, 5), asOf)).PerformanceFee.Should().Be(200_000m);
+    }
+
+    [Fact]
+    public void MarkAboveTheBooks_WithALaterAccountImported_IsConfirmedByMovingBothDates()
+    {
+        // The fund opens at 10,000,000, below its 12,000,000 mark. A further account of 3,000,000 is new capital, not a gain.
+        var books = Books(new(2026, 1, 5), 10_000_000m);
+        PostTo(books, new(2026, 1, 10), "Opening balances from Broker account 2", (LedgerAccounts.Cash, 3_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-2"), 0m, 3_000_000m));
+        DateOnly opened = new(2026, 1, 5), asOf = new(2026, 1, 31);
+
+        var held = () => Opened(books, 12_000_000m, opened, asOf);
+
+        held.Should().Throw<InvalidOperationException>().WithMessage("*new capital*'highWaterMarkDate' and 'openingBalanceDate' both as 20260105*");
+        var confirmed = PerformanceFeeBasis.Measure(books, PerformanceFeeBasis.CurrentMark(books, Fund, 12_000_000m, opened, asOf, openingBalanceDate: opened), asOf, 0m);
+        confirmed.CapitalMovementSinceMark.Should().Be(3_000_000m);
+        Fee(confirmed).PerformanceFee.Should().Be(0m);
     }
 
     [Fact]
@@ -353,6 +433,9 @@ public sealed class PerformanceFeeBasisTests
         => PerformanceFeeBasis.Measure(_ledger, PerformanceFeeBasis.CurrentMark(_ledger, Fund, 10_000_000m, MarkDate, asOf), asOf, 0m);
 
     private PerformanceFeeBasisResult Settled(DateOnly asOf, DateOnly[] settled)
+        => SettledFees(asOf, settled.Select(static date => new SettledCrystallization(date)).ToArray());
+
+    private PerformanceFeeBasisResult SettledFees(DateOnly asOf, SettledCrystallization[] settled)
         => PerformanceFeeBasis.Measure(_ledger, PerformanceFeeBasis.CurrentMark(_ledger, Fund, 10_000_000m, MarkDate, asOf,
             settledCrystallizations: settled), asOf, 0m);
 

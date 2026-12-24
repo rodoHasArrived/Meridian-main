@@ -195,8 +195,15 @@ amount is stored: each occurrence reads it from the posted ledger.
 - A crystallizing occurrence whose whole fee is already accrued needs no journal. It completes as
   `NoDraftRequired`, and its date sets the mark by the same rule. For example, with a 10,000,000 mark, a
   1,000,000 gain and 200,000 booked by the December accrual, the year-end occurrence posts nothing and the
-  next year is measured from 10,800,000. If one of the accruals it settled is reversed later, the
-  crystallization no longer stands and the earlier mark applies again.
+  next year is measured from 10,800,000.
+- That occurrence retains the fee it settled and the close it was measured from. It sets the mark only while the
+  fee booked in between, with every later reversal or rebook of it, still equals that amount, whichever day the
+  correction carries. Otherwise the earlier mark applies again and the missing fee is accrued. An occurrence
+  completed before the amount was retained is checked for later corrections only, so one dated back
+  into the settled period is not noticed. A later crystallization measured from it falls away with it.
+- Restoring the schedule version of an occurrence that completed without a journal leaves it completed.
+- An occurrence of a crystallizing schedule that stopped undrafted when its schedule changed keeps the book's
+  other performance fee schedules waiting. Restore that version and complete it, or end the schedule before it.
 - An occurrence after the end of its schedule was not kept and sets no mark, even when it had completed
   without a journal before the schedule was ended.
 - A preview on the [fund fees page](../operators/fund-fees.md) reads the same crystallizations as a run.
@@ -210,7 +217,8 @@ amount is stored: each occurrence reads it from the posted ledger.
 **A mark dated before the books start.** The ledger has to state net assets at the mark date. If it
 holds nothing by then, or it is below the mark and an opening balance was posted later, the occurrence
 is blocked instead of reporting that no fee is due. Either date the opening balance on or before the
-mark date, or state `openingBalanceDate`. Net assets are then read at the close of that day and
+mark date, or state `openingBalanceDate` as the last day an opening balance was posted. The same check
+applies at the stated date. Net assets are then read at the close of that day and
 compared with the mark, so what the fund earned between the two dates counts, and the rate hurdle still runs
 from the mark date. For example, a 10,000,000 mark at 31 December with 10,000,000 opened on 1 January
 and 1,000,000 earned by 31 January is stated as `openingBalanceDate` 20260101 and accrues 200,000.
@@ -220,8 +228,12 @@ and 1,000,000 earned by 31 January is stated as `openingBalanceDate` 20260101 an
 - A performance fee payable brought in with the opening balance counts as already charged. To keep an
   uncrystallized accrual open, leave it out of the opening balance and book it as performance fee
   expense on a later day.
-- An opening balance for a further account, posted while the fund is below its mark, also blocks. State
-  `openingBalanceDate` as the mark date to confirm that the books were complete by then.
+- An opening balance for a further account, posted while the fund is below its mark, also blocks. If it is new
+  capital, state `openingBalanceDate` as the mark date to confirm that the books were complete by then. When the
+  books opened after the mark date, state both `highWaterMarkDate` and `openingBalanceDate` as the day they were
+  complete; a rate hurdle then runs from that day.
+- A preview warns when `openingBalanceDate` is later than the mark date although the ledger already held net
+  assets at the mark date, because capital posted in between would count as performance.
 - An opening balance is recognised by the `portfolio-opening` activity type or a description that
   starts with "Opening balance". Other journals posted after the mark date are not questioned once the
   ledger holds net assets at the mark date.

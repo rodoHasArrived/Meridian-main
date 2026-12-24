@@ -21,6 +21,16 @@ public sealed record PerformanceFeeMark(decimal HighWaterMark, DateOnly MarkDate
 }
 
 /// <summary>
+/// The fee a crystallizing run found already booked, so that it needed no journal: the cumulative fee and the close it
+/// was measured from. Retained with the run, because only this tells later that a correction changed what it settled.
+/// </summary>
+/// <param name="MeasuredFromTerms">Whether that close is the one the schedule stated; otherwise an earlier crystallization set it.</param>
+public sealed record SettledPerformanceFee(decimal CumulativeFee, DateOnly MeasuredFrom, bool MeasuredFromTerms);
+
+/// <summary>A crystallizing run that needed no journal. <paramref name="Fee"/> is null for a run completed before the fee was retained.</summary>
+public sealed record SettledCrystallization(DateOnly Date, SettledPerformanceFee? Fee = null);
+
+/// <summary>
 /// What a performance fee is measured on between the close of the mark date and the close of
 /// <see cref="AsOf"/>.
 /// </summary>
@@ -43,7 +53,14 @@ public sealed record PerformanceFeeBasisResult(
     decimal FeeAccruedSinceMark,
     decimal CapitalMovementSinceMark,
     decimal NavBeforeFee,
-    decimal Hurdle);
+    decimal Hurdle)
+{
+    /// <summary>
+    /// Net assets the ledger already held at the close of the mark date although a later opening balance date is stated,
+    /// or null when it held none. Capital paid in between the two dates then counts as held at the mark.
+    /// </summary>
+    public decimal? HeldBeforeOpening { get; init; }
+}
 
 /// <summary>
 /// Measures a fund-level performance fee from the ledger so that only performance is charged.
@@ -57,7 +74,8 @@ public sealed record PerformanceFeeBasisResult(
 /// fee above zero is booked since the previous mark, so taking accruals back never lowers the mark.
 /// The latest unreversed crystallization after the schedule's own mark date, and before the measurement date,
 /// supersedes the schedule terms. A crystallizing occurrence whose whole fee was already accrued posts
-/// no journal; its date sets the mark in the same way, for as long as the accruals it settled stand. Because the mark is read from the ledger, a back-dated
+/// no journal; its date sets the mark in the same way, for as long as
+/// the fee it settled is still booked. Because the mark is read from the ledger, a back-dated
 /// correction before a crystallization restates that mark with the rest of the period.
 /// </remarks>
 public static class PerformanceFeeBasis
@@ -91,15 +109,15 @@ public static class PerformanceFeeBasis
     /// The day the ledger's opening balance is posted, when the terms' mark was measured before the books start.
     /// </param>
     /// <param name="settledCrystallizations">
-    /// Dates of crystallizing occurrences that needed no journal. Such a date sets a mark only when a
-    /// fee above zero was booked by then and none of the journals that booked it was reversed later.
+    /// Crystallizing occurrences that needed no journal. Such a date sets a mark only when a fee above zero was
+    /// booked by then, and what is booked, with every later correction of it, is still the fee the occurrence settled.
     /// </param>
     /// <param name="isCrystallization">
     /// Recognises a crystallization journal of this fund, such as one posted from a crystallizing
     /// schedule. A journal tagged <see cref="CrystallizationTag"/> with the fund needs no recognising.
     /// </param>
     public static PerformanceFeeMark CurrentMark(IReadOnlyLedger ledger, string fundId, decimal termHighWaterMark, DateOnly termMarkDate,
-        DateOnly asOf, Func<JournalEntry, bool>? isCrystallization = null, IEnumerable<DateOnly>? settledCrystallizations = null,
+        DateOnly asOf, Func<JournalEntry, bool>? isCrystallization = null, IEnumerable<SettledCrystallization>? settledCrystallizations = null,
         DateOnly? openingBalanceDate = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
@@ -114,9 +132,10 @@ public static class PerformanceFeeBasis
         var mark = new PerformanceFeeMark(termHighWaterMark, termMarkDate, null) { OpeningBalanceDate = openingBalanceDate };
         var first = mark.ReadFrom;
         var closes = ledger.Journal.Where(entry => corrections.CanCrystallize(entry) && (IsTagged(entry, fundId) || isCrystallization?.Invoke(entry) == true))
-            .Select(static entry => (Date: EffectiveDate(entry), JournalEntryId: (Guid?)entry.JournalEntryId))
-            .Concat((settledCrystallizations ?? []).Select(static date => (Date: date, JournalEntryId: (Guid?)null)))
+            .Select(static entry => (Date: EffectiveDate(entry), JournalEntryId: (Guid?)entry.JournalEntryId, Settled: (SettledCrystallization?)null))
+            .Concat((settledCrystallizations ?? []).Select(static item => (item.Date, JournalEntryId: (Guid?)null, Settled: (SettledCrystallization?)item)))
             .Where(item => item.Date > first && item.Date < asOf);
+        var marks = new HashSet<DateOnly>();
         foreach (var close in closes.GroupBy(static item => item.Date).OrderBy(static group => group.Key))
         {
             // A crystallizing occurrence that only took accruals back crystallized nothing. Setting the
@@ -125,12 +144,27 @@ public static class PerformanceFeeBasis
             if (PerformanceFeeExpense(booked) <= 0m)
                 continue;
             var journal = close.LastOrDefault(static item => item.JournalEntryId is not null).JournalEntryId;
-            // Without a journal of its own, the crystallization stands on the accruals it settled.
-            if (journal is null && booked.Any(entry => corrections.ReversedAfter(entry, close.Key)))
+            // Without a journal of its own, the crystallization stands on the fee it settled.
+            if (journal is null && !close.Any(item => item.Settled is { } settled && Stands(settled, booked)))
                 continue;
+            marks.Add(close.Key);
             mark = new(NetAssets(ledger, EndOfDay(close.Key)), close.Key, journal);
         }
         return mark;
+
+        // Dates cannot tell: a correction can carry the date of its original, or be posted in a later period.
+        bool Stands(SettledCrystallization settled, IReadOnlyList<JournalEntry> bookedSinceMark)
+        {
+            var entries = bookedSinceMark;
+            if (settled.Fee is { } fee)
+            {
+                // It was measured from a crystallization that has itself fallen away.
+                if (!fee.MeasuredFromTerms && fee.MeasuredFrom > first && !marks.Contains(fee.MeasuredFrom))
+                    return false;
+                entries = PerformanceFeeJournals(ledger, EndOfDay(fee.MeasuredFrom), EndOfDay(settled.Date)).ToArray();
+            }
+            return PerformanceFeeExpense(corrections.WithCorrections(entries, EndOfDay(asOf))) == (settled.Fee?.CumulativeFee ?? PerformanceFeeExpense(entries));
+        }
     }
 
     /// <summary>
@@ -166,7 +200,9 @@ public static class PerformanceFeeBasis
         var rateHurdle = hurdleRate <= 0m ? 0m
             : LedgerCurrencyRounding.RoundCurrency(mark.HighWaterMark * hurdleRate * (asOf.DayNumber - mark.MarkDate.DayNumber) / yearBasisDays!.Value,
                 currency ?? "USD");
-        return new(mark, asOf, atMark, now, performance, feeAccrued, now - atMark - income, atMark + performance, hurdleAmount + rateHurdle);
+        var held = mark.ReadFrom > mark.MarkDate ? NetAssets(ledger, EndOfDay(mark.MarkDate)) : 0m;
+        return new(mark, asOf, atMark, now, performance, feeAccrued, now - atMark - income, atMark + performance, hurdleAmount + rateHurdle)
+        { HeldBeforeOpening = held > 0m ? held : null };
     }
 
     /// <summary>Net assets at the close of a crystallization, after the crystallized fee: the next mark.</summary>
@@ -191,8 +227,9 @@ public static class PerformanceFeeBasis
         if (mark.HighWaterMark <= 0m || atMark >= mark.HighWaterMark)
             return;
         var later = ledger.Journal.Where(entry => entry.Timestamp > markClose && entry.Timestamp <= close).ToArray();
+        var lastOpening = later.Where(IsOpeningBalance).Select(static entry => (DateOnly?)DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Max();
         DateOnly? opened;
-        string reason;
+        string reason, confirm = "";
         if (atMark <= 0m)
         {
             reason = ledger.Journal.Any(entry => entry.Timestamp <= markClose)
@@ -200,24 +237,30 @@ public static class PerformanceFeeBasis
                 : FormattableString.Invariant($"The ledger holds no journal by the close of {mark.ReadFrom:yyyy-MM-dd}");
             opened = later.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Distinct().Order()
                 .Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) > 0m);
+            // Books brought in over several days are complete only on the last of them.
+            if (opened < lastOpening)
+                opened = lastOpening;
         }
-        else if (mark.OpeningBalanceDate is null && later.LastOrDefault(IsOpeningBalance) is { } posted)
+        else if (lastOpening is not null && mark.OpeningBalanceDate != mark.MarkDate)
         {
             // Below the mark with an opening balance still to come: the shortfall may only be the part
-            // of the books not brought in yet. Stating the opening balance date settles which it is.
-            opened = DateOnly.FromDateTime(posted.Timestamp.UtcDateTime);
+            // of the books not brought in yet. Stating the opening date as the mark date itself says it is not.
+            opened = lastOpening;
             reason = FormattableString.Invariant(
                 $"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd} and an opening balance was posted after it, on {opened:yyyy-MM-dd}");
+            confirm = mark.ReadFrom == mark.MarkDate
+                ? FormattableString.Invariant($" If it is new capital and the books were complete before it, state 'openingBalanceDate' as {mark.MarkDate:yyyyMMdd}.")
+                : FormattableString.Invariant($" If it is new capital and the books were complete before it, state 'highWaterMarkDate' and 'openingBalanceDate' both as {mark.ReadFrom:yyyyMMdd}.");
         }
         else
         {
             return;
         }
         var state = opened is { } date
-            ? FormattableString.Invariant($"state the schedule term 'openingBalanceDate' as {date:yyyyMMdd}, the day the books open")
+            ? FormattableString.Invariant($"state the schedule term 'openingBalanceDate' as {date:yyyyMMdd}, the day the books were complete")
             : "state the schedule term 'openingBalanceDate' once it is posted";
         throw new InvalidOperationException(FormattableString.Invariant(
-            $"{reason}, so performance since the high-water mark {mark.HighWaterMark:0.00##} cannot be measured. Date the opening balance on or before {mark.ReadFrom:yyyy-MM-dd}, or {state}."));
+            $"{reason}, so performance since the high-water mark {mark.HighWaterMark:0.00##} cannot be measured. Date the opening balance on or before {mark.ReadFrom:yyyy-MM-dd}, or {state}.{confirm}"));
     }
 
     // The import names its journals "Opening balances from ..."; the workbench keeps that text but not the activity type.
@@ -236,37 +279,49 @@ public static class PerformanceFeeBasis
     private sealed class Corrections
     {
         private readonly HashSet<Guid> _corrections = [];
-        private readonly ILookup<Guid, (Guid Id, DateOnly Date)> _reversals;
+        private readonly ILookup<Guid, Guid> _reversals;
+        private readonly ILookup<Guid, JournalEntry> _correctionsOf;
 
         public Corrections(IReadOnlyList<JournalEntry> journal)
         {
             var byId = journal.ToDictionary(static entry => entry.JournalEntryId);
-            var reversals = new List<(Guid Original, (Guid Id, DateOnly Date) Reversal)>();
+            var reversals = new List<(Guid Original, Guid Reversal)>();
+            var links = new List<(Guid Original, JournalEntry Correction)>();
             foreach (var entry in journal)
             {
                 var tagged = Link(entry, LedgerJournalReversal.ReversalOfTag) ?? Link(entry, "reversalOfJournalEntryId");
                 if ((tagged ?? Link(entry, "sourceJournalEntryId")) is not { } target)
                     continue;
                 _corrections.Add(entry.JournalEntryId);
+                links.Add((target, entry));
                 if (tagged is not null || byId.TryGetValue(target, out var original) && Cancels(entry, original))
-                    reversals.Add((target, (entry.JournalEntryId, EffectiveDate(entry))));
+                    reversals.Add((target, entry.JournalEntryId));
             }
             _reversals = reversals.ToLookup(static pair => pair.Original, static pair => pair.Reversal);
+            _correctionsOf = links.ToLookup(static pair => pair.Original, static pair => pair.Correction);
         }
 
         /// <summary>Whether the journal is an original still in effect; a correction never sets a mark itself.</summary>
-        public bool CanCrystallize(JournalEntry entry) => !_corrections.Contains(entry.JournalEntryId) && !IsReversed(entry.JournalEntryId, DateOnly.MaxValue, []);
+        public bool CanCrystallize(JournalEntry entry) => !_corrections.Contains(entry.JournalEntryId) && !IsReversed(entry.JournalEntryId, []);
 
-        /// <summary>Whether the journal stood at the close of the date and was reversed afterwards.</summary>
-        public bool ReversedAfter(JournalEntry entry, DateOnly date) =>
-            IsReversed(entry.JournalEntryId, DateOnly.MaxValue, []) && !IsReversed(entry.JournalEntryId, date, []);
+        /// <summary>The journals with every reversal and rebook of them posted by then, and the corrections of those.</summary>
+        public IReadOnlyCollection<JournalEntry> WithCorrections(IEnumerable<JournalEntry> journals, DateTimeOffset through)
+        {
+            var found = journals.ToDictionary(static entry => entry.JournalEntryId);
+            var open = new Queue<Guid>(found.Keys);
+            while (open.TryDequeue(out var id))
+                foreach (var correction in _correctionsOf[id].Where(entry => entry.Timestamp <= through))
+                    if (found.TryAdd(correction.JournalEntryId, correction))
+                        open.Enqueue(correction.JournalEntryId);
+            return found.Values;
+        }
 
         // Reversing a reversal puts the original back in effect. The path guards against a cycle in retained tags.
-        private bool IsReversed(Guid id, DateOnly through, HashSet<Guid> path)
+        private bool IsReversed(Guid id, HashSet<Guid> path)
         {
             if (!path.Add(id))
                 return false;
-            var reversed = _reversals[id].Any(reversal => reversal.Date <= through && !IsReversed(reversal.Id, through, path));
+            var reversed = _reversals[id].Any(reversal => !IsReversed(reversal, path));
             path.Remove(id);
             return reversed;
         }

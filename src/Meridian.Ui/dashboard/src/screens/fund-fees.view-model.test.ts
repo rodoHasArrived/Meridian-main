@@ -54,6 +54,8 @@ describe("fund fee decisions", () => {
     expect(continueForm(feeSchedule({ kind: "performance-fee-accrual", lastRunOn: "2026-12-31", terms: performanceTerms }))).toMatchObject({
       accrueFrom: "", highWaterMark: "10000000", highWaterMarkDate: "2025-12-31", openingBalanceDate: "2026-01-01"
     });
+    // A year-end crystallization usually continues as a monthly accrual, which would otherwise crystallize every month.
+    expect(continueForm(feeSchedule({ kind: "performance-fee-accrual", lastRunOn: "2026-12-31", terms: { ...performanceTerms, crystallize: true } })).crystallize).toBe(false);
   });
 
   it("ends and continues schedules the API created on another rhythm", () => {
