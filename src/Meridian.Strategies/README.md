@@ -451,6 +451,14 @@ decision write leaves no target for the startup resume sweep to activate.
 Completed runs may receive a subsequent append-only walk-forward evidence snapshot when the
 snapshot changes only that evidence; durable replay preserves the completed lifecycle state while
 allowing paper-to-live promotion to evaluate the newly retained out-of-sample evidence.
+`WalkForwardReportService` derives that evidence. The caller names retained backtests of the run's
+exact artifact as training and test windows; the service computes the stitched out-of-sample Sharpe,
+drawdown and degradation ratio, then retains an append-only `RetainedWalkForwardReport` in
+`strategies/walk-forward-reports/reports.jsonl` with a content-derived id. A live promotion resolves
+the report again and reads the figures from it. A missing, altered or mismatched report, and evidence
+typed before reports existed, are refused. The report measures one fixed revision, not a parameter
+search repeated per window, and discloses that along with gaps and unused sibling backtests.
+Every promotion also needs the run's retained strategy artifact. Runs recorded without one must be run again.
 `LedgerReadService` projects strategy-run trial balance and journal rows with canonical
 `LedgerDimensionSetDto` scope for fund, strategy, portfolio, book, account, entity, sleeve,
 organization, customer, vendor, project, and `externalGl.*` run-parameter filters so workstation
@@ -490,7 +498,7 @@ references must use `TOKEN:retained-evidence` rather than bare checklist tokens,
 `LIVE_OVERRIDE_REVIEWED` reference must name the active manual override id. Required trust freshness
 and completeness gates independently block promotion. The trust provider reads the DK1 packet
 referenced by the source run's retained evidence and binds the assessment to its run ID and input
-hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
+hash. The packet's own `promotionSubject` must name that run and hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
 24 hours (`Dk1TrustGateReadinessOptions.PromotionEvidenceMaximumAge`). Missing or mismatched trust
 evidence fails closed; an operator-controls snapshot cannot substitute for it. Approved,
 checklist-blocked, missing-evidence, invalid-evidence, and execution-control-blocked live promotion

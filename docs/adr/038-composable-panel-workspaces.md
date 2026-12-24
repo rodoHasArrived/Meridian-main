@@ -78,10 +78,11 @@ reasonably support.
 - Adding a panel means a registry entry and a loader in each client. Tests fail if either is missing.
 - Two implementations of the document and context rules must change together. The shared vectors make
   a one-sided change fail.
-- Desktop windows are saved in an optional `windows` list, each with its place, size and inner layout.
-  Their panels also keep a place in the main `layout`, so the browser can show them without having
-  windows of its own; it keeps the list when it saves. The list is an addition to version 1: a build
-  from before it says the setting was left out and opens those panels docked.
+- Desktop windows are saved in an optional `windows` list, each with its place, size, inner
+  layout and whether it is maximized. Their panels also keep a place in the main `layout`, so the
+  browser can show them without having windows of its own; it keeps the list when it saves. The list
+  is an addition to version 1: a build from before it says the setting was left out and opens those
+  panels docked.
 - Collapsed tab groups are preserved but drawn open on the desktop.
 - As-of support is only as deep as each source. Terms use the bitemporal read from
   [ADR-034](034-bitemporal-security-master-terms.md). Panels whose source cannot answer for a date say so.

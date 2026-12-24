@@ -4,6 +4,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,20 +21,79 @@ namespace Meridian.Ui.Shared.Services;
 public sealed partial class BrokeragePortfolioSyncService
 {
     private sealed record BrokerRuntimeScope(string? ConnectionId, string? ExternalAccountId, string? Environment,
-        string? SelectionId = null);
+        string? SelectionId = null)
+    {
+        /// <summary>The scope whose own saved credentials this sync signs in with; null for the host's shared adapter.</summary>
+        public ProviderCredentialScope? OwnLogin { get; init; }
+    }
 
     private string? AdapterEnvironment(string providerId)
         => (_portfolioAdapters.GetValueOrDefault(providerId) as IBrokerageSyncEnvironment)?.SyncEnvironment
             ?? (_activityAdapters.GetValueOrDefault(providerId) as IBrokerageSyncEnvironment)?.SyncEnvironment
             ?? (_catalogs.GetValueOrDefault(providerId) as IBrokerageSyncEnvironment)?.SyncEnvironment;
 
-    // Runtime selection is a constraint on the registered adapter. It never selects new
-    // credentials, grants access or guesses the environment from an account number.
-    private bool TryResolveBrokerRuntime(string providerId, string? tenantId, out BrokerRuntimeScope scope)
+    // Null unless the link names a connection that account sync reads with its own credentials.
+    // Throws when it does but the connection may not be read for this tenant.
+    private ProviderCredentialScope? ResolveOwnLogin(string providerId, string? connectionId, string? tenantId)
+    {
+        return connectionId is not null && LoadOwnLoginConfig(providerId) is { } config
+            && !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, connectionId)
+                ? ConnectionBrokerageSyncRules.RequireScope(config, providerId, connectionId, tenantId)
+                : null;
+    }
+
+    // Null when this host cannot open the provider's connections one by one.
+    private AppConfig? LoadOwnLoginConfig(string providerId)
+        => _services.GetService<IConnectionBrokerageSyncSource>()?.Supports(providerId) == true
+            ? (_services.GetService<CoreConfigStore>() ?? _services.GetService<ConfigStore>()?.CoreStore)?.LoadRequired()
+            : null;
+
+    // A new link to a connection with its own login takes that connection's environment. The shared
+    // adapter's would label a live account as paper, or the reverse, and every sync would refuse it.
+    private string? LinkEnvironment(string providerId, string? connectionId, string? tenantId)
+    {
+        try
+        {
+            return ResolveOwnLogin(providerId, connectionId, tenantId)?.Environment ?? AdapterEnvironment(providerId);
+        }
+        catch (Exception ex) when (IsScopeFailure(ex))
+        {
+            return AdapterEnvironment(providerId);
+        }
+    }
+
+    private async Task<IConnectionBrokerageSync?> OpenOwnLoginAsync(string providerId, ProviderCredentialScope scope, CancellationToken ct)
+    {
+        try
+        {
+            return await _services.GetRequiredService<IConnectionBrokerageSyncSource>()
+                .OpenAsync(providerId, scope, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogProviderFailure("Brokerage connection sign-in", providerId, ex);
+            return null;
+        }
+    }
+
+    private static bool IsScopeFailure(Exception ex)
+        => ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or TimeoutException;
+
+    // Runtime selection is a constraint on the shared adapter. It never selects new credentials,
+    // grants access or guesses the environment from an account number. A link that names another
+    // connection resolves to that connection's own credentials when the host can open them.
+    private bool TryResolveBrokerRuntime(string providerId, string? tenantId, out BrokerRuntimeScope scope, string? connectionId = null)
     {
         scope = new(null, null, null);
         try
         {
+            if (ResolveOwnLogin(providerId, connectionId, tenantId) is { } own)
+            {
+                scope = new(own.ConnectionId, own.ExternalAccountId, own.Environment) { OwnLogin = own };
+                return true;
+            }
+
             var environments = new object?[]
             {
                 _catalogs.GetValueOrDefault(providerId), _portfolioAdapters.GetValueOrDefault(providerId),
@@ -62,8 +122,7 @@ public sealed partial class BrokeragePortfolioSyncService
             scope = new(selected.ConnectionId, selected.ExternalAccountId, selected.Environment, binding.SelectionId);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException
-            or InvalidOperationException or ArgumentException or TimeoutException)
+        catch (Exception ex) when (IsScopeFailure(ex))
         {
             LogProviderFailure("Brokerage scope verification", providerId, ex);
             return false;

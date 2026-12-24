@@ -14,6 +14,7 @@ internal sealed class ProviderRoutingFeatureRegistration : IServiceFeatureRegist
     public IServiceCollection Register(IServiceCollection services, CompositionOptions options)
     {
         services.AddProviderCredentialOwnershipPolicy();
+        services.TryAddSingleton<ProviderConnectionOutcomeStore>();
         services.TryAddSingleton<IProviderConnectionHealthSource, DefaultProviderConnectionHealthSource>();
         services.TryAddSingleton<IProviderCertificationRunner, DefaultProviderCertificationRunner>();
         services.TryAddSingleton<IProviderFamilyCatalogService, ProviderFamilyCatalogService>();

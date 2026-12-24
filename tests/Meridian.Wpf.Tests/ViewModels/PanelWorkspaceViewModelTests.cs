@@ -223,6 +223,99 @@ public sealed class PanelWorkspaceViewModelTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AMaximizedSeparateWindow_ReopensMaximized_AndReturnsToItsOldSize()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            using var viewModel = Create();
+            var page = new PanelWorkspacePage(viewModel);
+            var window = new Window { Width = 1280, Height = 900, Content = new Frame { Content = page } };
+            try
+            {
+                window.Show();
+                viewModel.Start("instrument-research");
+                PutTermsInAWindow(viewModel, 120, 90);
+                RunMatUiAutomationFacade.DrainDispatcher();
+                var dock = page.DockHost.DockManager;
+
+                SystemCommand(dock.FloatingWindows.Distinct().Single(), Maximize);
+                RunMatUiAutomationFacade.DrainDispatcher();
+                PlaceIn(viewModel).Should().Be((120, 90, 700, 500, true));
+
+                var id = viewModel.Document!.WorkspaceId;
+                await viewModel.SaveAsync(replace: true);
+                viewModel.GoHomeCommand.Execute(null);
+                RunMatUiAutomationFacade.DrainDispatcher();
+                await viewModel.OpenAsync(id);
+                RunMatUiAutomationFacade.DrainDispatcher();
+
+                var reopened = dock.FloatingWindows.Where(static entry => entry.IsVisible).Distinct().Should().ContainSingle().Subject;
+                reopened.WindowState.Should().Be(WindowState.Maximized);
+                viewModel.IsDirty.Should().BeFalse("opening a workspace does not change it");
+
+                SystemCommand(reopened, Restore);
+                RunMatUiAutomationFacade.DrainDispatcher();
+                reopened.WindowState.Should().Be(WindowState.Normal);
+                (reopened.Left, reopened.Top, reopened.Width, reopened.Height).Should().Be((120, 90, 700, 500));
+                PlaceIn(viewModel).Should().Be((120, 90, 700, 500, false));
+            }
+            finally
+            {
+                viewModel.GoHomeCommand.Execute(null);
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void AWindowWhoseScreenIsGone_OpensOnAnother_WithoutChangingTheWorkspace()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            using var viewModel = Create();
+            var page = new PanelWorkspacePage(viewModel);
+            var window = new Window { Width = 1280, Height = 900, Content = new Frame { Content = page } };
+            try
+            {
+                window.Show();
+                viewModel.Start("instrument-research");
+                PutTermsInAWindow(viewModel, -50_000, 90);
+                var id = viewModel.Document!.WorkspaceId;
+                await viewModel.SaveAsync(replace: true);
+                viewModel.GoHomeCommand.Execute(null);
+                RunMatUiAutomationFacade.DrainDispatcher();
+
+                await viewModel.OpenAsync(id);
+                RunMatUiAutomationFacade.DrainDispatcher();
+
+                page.DockHost.DockManager.FloatingWindows.Where(static entry => entry.IsVisible).Distinct().Should().ContainSingle().Subject.Left.Should().BeGreaterThan(-50_000);
+                viewModel.IsDirty.Should().BeFalse();
+                PlaceIn(viewModel).Left.Should().Be(-50_000, "the screen may come back");
+            }
+            finally
+            {
+                viewModel.GoHomeCommand.Execute(null);
+                window.Close();
+            }
+        });
+    }
+
+    private static void PutTermsInAWindow(PanelWorkspaceViewModel viewModel, int left, int top)
+        => viewModel.ApplyArrangement(new(
+            PanelWorkspaceEditor.ArrangementOf(PanelWorkspaceEditor.RemovePanel(viewModel.Document!, "terms")).Docked,
+            [new(left, top, 700, 500, new PanelTabsNode("tabs-9", ["terms"], "terms"))]));
+
+    private static (int Left, int Top, int Width, int Height, bool Maximized) PlaceIn(PanelWorkspaceViewModel viewModel)
+        => viewModel.VisibleArrangement.Windows.Single() is var window ? (window.Left, window.Top, window.Width, window.Height, window.Maximized) : default;
+
+    private const int Maximize = 0xF030;
+    private const int Restore = 0xF120;
+
+    /// <summary>What a title bar button or double-click sends.</summary>
+    private static void SystemCommand(Window window, int command)
+        => SendMessage(new WindowInteropHelper(window).Handle, 0x0112, command, IntPtr.Zero);
+
+    [Fact]
     public void ResizingASplitInsideASeparateWindow_IsSaved()
     {
         WpfTestThread.Run(() =>

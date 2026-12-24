@@ -46,7 +46,8 @@ public sealed class AutomatedTradeFillAccountingService(
     ILedgerJournalStore journals, IAtomicTaxLotJournalStore atomicLots,
     IGovernedLedgerPostingTarget journalTarget, IConfiguredLedgerAccountResolver accounts,
     IAccountingAutomaticPostingPolicyValidator policies, ISecurityMasterQueryService securities,
-    IAssetOperationsQueryService positions) : IAutomatedTradeFillAccountingService, IDisposable
+    IAssetOperationsQueryService positions,
+    Meridian.Contracts.Services.IOperationalTradingCalendar? calendar = null) : IAutomatedTradeFillAccountingService, IDisposable
 {
     private const string Actor = "authorized-synthetic-fill-accounting";
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -196,7 +197,7 @@ public sealed class AutomatedTradeFillAccountingService(
         var retainedGrant = await grantStore.GetAsync(grant.GrantId, grant.TenantId, ct).ConfigureAwait(false);
         if (retainedGrant is null || !retainedGrant.IsActive || retainedGrant.Reference != grant)
             throw new InvalidOperationException("The configured automatic posting grant is inactive, changed, or missing.");
-        var date = DateOnly.FromDateTime(fill.OccurredAt.UtcDateTime);
+        var date = ExchangeTradeDate.For(fill.OccurredAt, calendar);
         var book = await journals.GetLedgerBookAsync(context.LedgerBookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The configured accounting book is missing.");
         if (book.BaseCurrency != "USD" || book.AccountingPolicyId != grant.PolicyId || book.AccountingPolicyVersion != grant.PolicyVersion)
@@ -356,7 +357,7 @@ public sealed class AutomatedTradeFillAccountingService(
     {
         var securityId = security.SecurityId;
         var id = Identity(context, fill.FillId, activity + ":journal");
-        var date = DateOnly.FromDateTime(fill.OccurredAt.UtcDateTime);
+        var date = ExchangeTradeDate.For(fill.OccurredAt, calendar);
         var sourceId = Identity(context, fill.FillId, activity + ":source");
         var commandId = Identity(context, fill.FillId, activity + ":command");
         var key = $"execution:{context.PostingScope}:{fill.FillId:D}:{activity}";

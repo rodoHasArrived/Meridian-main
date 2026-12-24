@@ -121,7 +121,7 @@ public sealed class PanelWorkspaceEditorTests
     }
 
     private static PanelFloatingWindow Window(string tabsId, params string[] panelIds)
-        => new(-900, 40, 640, 480, new PanelTabsNode(tabsId, panelIds, panelIds[0]));
+        => new(-900, 40, 640, 480, new PanelTabsNode(tabsId, panelIds, panelIds[0]), Maximized: true);
 
     /// <summary>The user drags these panels out of the page and nothing else changes.</summary>
     private static PanelWorkspaceDocument DragOut(PanelWorkspaceDocument document, params string[] panelIds)

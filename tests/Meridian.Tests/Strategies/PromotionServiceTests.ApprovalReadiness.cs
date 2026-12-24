@@ -215,14 +215,14 @@ public sealed partial class PromotionServiceTests
     private static async Task<StrategyRunEntry> RecordCompletedBacktestAsync(
         StrategyRunStore store, string? provenance = null, string? tenantId = null, string? companyId = null)
     {
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper),
             DataProvenanceToken = provenance
-        };
+        }).AsTestedRevision();
         if (tenantId is not null)
             run = WithScope(run, tenantId, companyId!);
         run = WithCanonicalInputHash(run);

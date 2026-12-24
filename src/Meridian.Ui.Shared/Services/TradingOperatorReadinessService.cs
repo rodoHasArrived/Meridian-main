@@ -119,7 +119,10 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
                 workItemId: "execution-audit-empty");
         }
 
-        var controls = BuildControls(Resolve<ExecutionOperatorControlService>(), auditEntries);
+        var controls = BuildControls(Resolve<ExecutionOperatorControlService>(), auditEntries) with
+        {
+            InactiveControls = Resolve<RiskRuleRuntimeService>()?.GetInactiveControls() ?? []
+        };
         var riskRuleStatuses = await ResolveRiskRuleStatusesAsync(ct).ConfigureAwait(false);
         if (scope is not null)
         {
@@ -177,7 +180,8 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             acceptanceGates,
             promotion,
             brokerageStatus,
-            executionReconciliation);
+            executionReconciliation,
+            controls);
         var liveOperationRequirements = BuildLiveOperationRequirements(promotion, executionReconciliation);
         var warnings = BuildWarnings(workItems);
         var snapshotVersion = BuildSnapshotVersion(
@@ -308,9 +312,14 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         IReadOnlyList<TradingAcceptanceGateDto> acceptanceGates,
         TradingPromotionReadinessDto? promotion,
         WorkstationBrokerageSyncStatusDto? brokerageStatus,
-        TradingExecutionReconciliationReadinessDto? executionReconciliation)
+        TradingExecutionReconciliationReadinessDto? executionReconciliation,
+        TradingControlReadinessDto controls)
     {
         var blockers = new List<string>();
+
+        blockers.AddRange(controls.InactiveControls
+            .Where(static control => control.RequiredForLive)
+            .Select(static control => $"controlPosture:{control.RuleName}"));
 
         blockers.AddRange(acceptanceGates
             .Where(static gate => gate.Status != TradingAcceptanceGateStatusDto.Ready)

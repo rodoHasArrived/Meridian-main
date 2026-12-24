@@ -199,6 +199,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecuritySearchRequest["SecuritySearchRequest"] {
         +bool ActiveOnly
+        +string? AssetClass
         +string? CustomProfileId
         +bool PrefixOnly
         +string? ProfileFieldKey

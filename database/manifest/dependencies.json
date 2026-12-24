@@ -24922,6 +24922,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IngestionCheckpointDto"
     },
     {
@@ -76732,6 +76738,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingControlReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingControlReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingControlEvidenceDto"
     },
     {
@@ -115582,6 +115594,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ImportOnboardingOpeningBalancesRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ImportOnboardingOpeningBalancesRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InactiveRiskControlDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InactiveRiskControlDto"
     },
     {
       "classification": "dto",
