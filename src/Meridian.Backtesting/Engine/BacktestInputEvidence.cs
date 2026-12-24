@@ -145,7 +145,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         _lastPriceEvidence.Remove(symbol);
     }
 
-    public void Observe(MarketEvent item, bool revision = false)
+    public void Observe(MarketEvent item, bool revision = false, bool marksPrice = true)
     {
         _currentEvent = item;
         _currentEvidence = null;
@@ -218,7 +218,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         input = MarketDataInputEvidenceTags.ForObservation(input, date ??
             (item.Payload as Trade)?.Origin?.TradingDate ?? DateOnly.FromDateTime(item.Timestamp.UtcDateTime));
         _currentInputs = MarketDataInputEvidenceTags.Freeze([input])!;
-        if (item.Payload is HistoricalBar or Trade or BboQuotePayload { IsTwoSided: true } or AggregateBarPayload)
+        if (marksPrice && item.Payload is (HistoricalBar or Trade or BboQuotePayload { IsTwoSided: true } or AggregateBarPayload or LOBSnapshot))
         {
             _lastPriceInputs[symbol] = (item.Timestamp, _currentInputs);
             // A later unstamped mark cannot inherit evidence from a previous backfilled price.

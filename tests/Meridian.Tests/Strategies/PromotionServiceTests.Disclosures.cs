@@ -111,6 +111,47 @@ public sealed partial class PromotionServiceTests
     }
 
     [Fact]
+    public async Task Evaluate_RunWhoseLedgerDidNotReconcile_NeedsAcknowledgementButStaysEligible()
+    {
+        var service = BuildService(out var store, CreateTempRoot());
+        var day = new DateTimeOffset(2026, 2, 2, 21, 0, 0, TimeSpan.Zero);
+        var run = await RecordCompletedBacktestAsync(store);
+        run = run with
+        {
+            Metrics = run.Metrics! with
+            {
+                LedgerIntegrityBreaks =
+                [
+                    new(day, "AccountCash", "main", null, 1_000m, 993m, "Ledger Cash does not match the retained financial account."),
+                    new(day.AddDays(1), "AccountCash", "main", null, 1_000m, 993m, "Ledger Cash does not match the retained financial account.")
+                ]
+            }
+        };
+        await store.RecordRunAsync(run);
+
+        var evaluation = await service.EvaluateAsync(run.RunId);
+        var unacknowledged = await service.ApproveAsync(ReviewedApproval(run, evaluation) with { AcknowledgedDisclosures = [] });
+
+        evaluation.IsEligible.Should().BeTrue("a disclosure never changes the policy result");
+        var disclosure = Disclosure(evaluation, PromotionDisclosureCodes.LedgerIntegrity);
+        disclosure.RequiresAcknowledgement.Should().BeTrue();
+        disclosure.Detail.Should().Contain("2 differences on 2 days").And.Contain("AccountCash")
+            .And.Contain("2026-02-02").And.Contain("expected 1000, ledger 993");
+        unacknowledged.Success.Should().BeFalse();
+        unacknowledged.Reason.Should().Contain(disclosure.Title);
+        (await service.ApproveAsync(ReviewedApproval(run, evaluation))).Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Evaluate_RunWithNoLedgerDifferences_AddsNoLedgerDisclosure()
+    {
+        var service = BuildService(out var store);
+        var run = await RecordCompletedBacktestAsync(store);
+
+        (await service.EvaluateAsync(run.RunId)).Disclosures.Should().NotContain(item => item.Code == PromotionDisclosureCodes.LedgerIntegrity);
+    }
+
+    [Fact]
     public async Task Evaluate_BestOfSeveralVariants_DisclosesTrialsAndDeflatedSharpe()
     {
         var service = BuildService(out var store);

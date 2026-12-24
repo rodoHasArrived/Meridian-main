@@ -9,6 +9,7 @@ namespace Meridian.Strategies.Services;
 public static class PromotionDisclosureCodes
 {
     public const string DataQuality = "DATA_QUALITY";
+    public const string LedgerIntegrity = "LEDGER_INTEGRITY";
     public const string Selection = "SELECTION";
     public const string FillParity = "FILL_PARITY";
 }

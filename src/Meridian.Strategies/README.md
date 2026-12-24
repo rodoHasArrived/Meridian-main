@@ -480,7 +480,8 @@ Promotion requires an explicitly successful completed lifecycle; an end timestam
 metrics on a failed or cancelled attempt never establish eligibility. `PromotionReadiness.isTerminal`
 continues to classify terminal lifecycle states independently of eligibility.
 Evaluation also reports what a reviewer should weigh, without changing eligibility
-(`PromotionService.Disclosures.cs`): fills that used questionable market data, how many recorded
+(`PromotionService.Disclosures.cs`): fills that used questionable market data, day-end differences
+between a backtest's ledger and its portfolio, how many recorded
 variants the run was chosen from with its deflated Sharpe, and, for a paper run, fill timing and price
 differences from its backtest. Each disclosure's id changes with its text. `ApprovalBlockers` names
 what would refuse the approval whatever the reviewer enters, such as a backtest that recorded no
