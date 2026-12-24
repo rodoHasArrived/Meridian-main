@@ -410,6 +410,12 @@ public sealed record ProviderRouteDecision(
     public string? ExternalAccountId { get; init; }
 
     /// <summary>
+    /// True when a better-matching binding names the route's account and this candidate is not for it. Such a
+    /// candidate is listed with its <see cref="PolicyGate"/> and never selected.
+    /// </summary>
+    public bool IsForAnotherAccount { get; init; }
+
+    /// <summary>
     /// True for a backup that exists only to stand in for <see cref="FailoverForConnectionId"/> at the
     /// same institution. It is never selected while that primary is healthy.
     /// </summary>

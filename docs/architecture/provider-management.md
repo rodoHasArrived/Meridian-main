@@ -810,7 +810,10 @@ route decision and the preview then carry that account, and a backup must reach 
 views share: a binding whose account the connection does not list, or has turned off, is skipped with a
 reason and never widened to the connection. Order capabilities accept only the connection's own account.
 Tenant routing ranks such a binding by `GetAccountHealthAsync`: the shared login's tests and discovery,
-and that account's own syncs. Brokerage sync takes its account from the fund-account link, not a binding.
+and that account's own syncs; a later sync of any account also ends a failed test or discovery.
+`ProviderRouteAccount` fixes the route's account from the best-matching binding that names one. If that
+binding is refused or blocked, a candidate for another account, or a no-better match for the whole
+connection, is listed with a policy gate and never selected. Brokerage sync takes its account from the fund-account link, not a binding.
 
 `IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
 a connection from its own last test, discovery and sync. The vault retains the test;

@@ -139,6 +139,103 @@ public sealed class BindingAccountsTests : IDisposable
         (result.SelectedDecision!.ConnectionId, result.SelectedDecision.ExternalAccountId).Should().Be(("backup", "DU-1"));
     }
 
+    public static TheoryData<string, string?, bool> OtherBindings()
+    {
+        var data = new TheoryData<string, string?, bool>();
+        foreach (var problem in new[] { "turned-off", "connection-disabled", "failed-sync", "not-production-ready" })
+        {
+            foreach (var other in new[] { "DU-2", null })
+            {
+                data.Add(problem, other, false);
+                data.Add(problem, other, true);
+            }
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherBindings))]
+    public async Task Failover_KeepsTheAccount_WhenAnotherBindingCouldTakeOver(string problem, string? otherAccount, bool scored)
+    {
+        var first = problem switch
+        {
+            "turned-off" => Ib("DU-1", "DU-2") with { Accounts = [new("DU-1", Enabled: false), new("DU-2")] },
+            "connection-disabled" => Ib("DU-1", "DU-2") with { Enabled = false },
+            "not-production-ready" => Ib("DU-1", "DU-2") with { ProductionReady = false },
+            _ => Ib("DU-1", "DU-2")
+        };
+        var other = Bind("other", otherAccount, FundOne) with { ConnectionId = "second", Priority = 200 };
+        // Equal rank and priority must not let health order decide which account the route is for.
+        if (otherAccount is not null)
+            other = other with { Priority = 100 };
+        var store = await SaveAsync([first, Ib("DU-1", "DU-2") with { ConnectionId = "second" }], [Bind("one", "DU-1", FundOne), other]);
+        var health = problem == "failed-sync" ? new AccountHealth("ib/DU-1") : new AccountHealth();
+
+        var result = await RouteAsync(store, health, FundOne, scored: scored, requireProductionReady: problem == "not-production-ready");
+
+        result.SelectedDecision.Should().BeNull("the first binding names the account, and the other one is for a different account or none");
+        var cause = problem switch
+        {
+            "turned-off" => "turned off",
+            "connection-disabled" => "is disabled",
+            "not-production-ready" => "not production ready",
+            _ => "is unhealthy"
+        };
+        result.PolicyGate.Should().Contain(cause).And.NotContain("DU-");
+        var preview = ProviderRoutingMapper.ToDto(result);
+        preview.IsRoutable.Should().BeFalse();
+        preview.Candidates.Single(candidate => candidate.ConnectionId == "second").PolicyGate
+            .Should().Contain("Binding 'one' names the account for this route").And.NotContain("DU-");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TurnedOffAccount_IsNotReplacedByABroaderBindingOnTheSameConnection(bool scored)
+    {
+        var store = await SaveAsync([Ib("DU-1", "DU-2") with { Accounts = [new("DU-1", Enabled: false), new("DU-2")] }],
+            [Bind("one", "DU-1", FundOne) with { Priority = 200 }, Bind("any", null, FundOne) with { Target = null, Priority = 1 }]);
+
+        var result = await RouteAsync(store, new AccountHealth(), FundOne, scored: scored);
+
+        result.SelectedDecision.Should().BeNull();
+        result.PolicyGate.Should().Be("Binding 'one' is skipped: Connection 'ib' does not list the account this binding names, or has it turned off. "
+            + "No binding for another account, or for the whole connection, is used instead.");
+        (await RouteAsync(store, new AccountHealth(), FundTwo, scored: scored)).IsSuccess.Should().BeTrue("the named binding is for the other fund account");
+    }
+
+    [Fact]
+    public async Task WholeConnectionBindingThatRanksFirst_StillRoutes()
+    {
+        var store = await SaveAsync([Ib("DU-1", "DU-2") with { Accounts = [new("DU-1", Enabled: false), new("DU-2")] }],
+            [Bind("any", null, FundOne) with { Priority = 1 }, Bind("one", "DU-1", FundOne)]);
+
+        (await RouteAsync(store, new AccountHealth(), FundOne)).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NamedBindingOnAConnectionScopedToOtherWork_DoesNotHoldTheRoute()
+    {
+        var otherWork = Ib("DU-1") with { ConnectionId = "other", Scope = new ProviderConnectionScope(AccountId: FundTwo) };
+        var store = await SaveAsync([otherWork, Ib("DU-1", "DU-2")],
+            [Bind("elsewhere", "DU-1", FundOne) with { ConnectionId = "other", Target = null, Priority = 1 },
+                Bind("two", "DU-2", FundOne)]);
+
+        (await RouteAsync(store, new AccountHealth(), FundOne)).SelectedDecision!.ExternalAccountId.Should().Be("DU-2");
+    }
+
+    [Fact]
+    public async Task AccountsThatDifferOnlyByCase_KeepTheirOwnHealth()
+    {
+        var store = await SaveAsync([Ib("DU-a", "DU-A")],
+            [Bind("upper", "DU-A", FundOne), Bind("lower", "DU-a", FundOne) with { Priority = 200 }]);
+
+        var result = await RouteAsync(store, new AccountHealth("ib/DU-A"), FundOne);
+
+        result.Candidates.Single(candidate => candidate.ExternalAccountId == "DU-A").IsHealthy.Should().BeFalse();
+        result.Candidates.Single(candidate => candidate.ExternalAccountId == "DU-a").IsHealthy.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(ProviderSafetyMode.SameInstitutionOnly)]
     [InlineData(ProviderSafetyMode.HealthAwareFailover)]
@@ -201,6 +298,25 @@ public sealed class BindingAccountsTests : IDisposable
         (await source.GetAccountHealthAsync("ib", "ibkr", "DU-3")).Score.Should().BeNull("nothing was read for it");
     }
 
+    [Fact]
+    public async Task FailedDiscovery_EndsForEveryAccountOnceOneAccountSyncs()
+    {
+        var store = await SaveAsync([Ib("DU-1", "DU-2", "DU-3")], []);
+        var outcomes = new ProviderConnectionOutcomeStore(store);
+        IProviderConnectionHealthSource source = new DefaultProviderConnectionHealthSource(store, outcomes);
+        var failedAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        await outcomes.RecordAsync(new ProviderCredentialScope(Tenant, "ib", "DU-1", "paper"),
+            new ProviderConnectionOutcome(ProviderConnectionCheck.Discovery, false, failedAt));
+        await outcomes.RecordAsync(new ProviderCredentialScope(Tenant, "ib", "DU-2", "paper"),
+            new ProviderConnectionOutcome(ProviderConnectionCheck.Sync, true, failedAt.AddMinutes(-1)));
+        (await source.GetAccountHealthAsync("ib", "ibkr", "DU-3")).IsHealthy.Should().BeFalse("an earlier sync does not end the failure");
+
+        await RecordAsync(outcomes, "DU-2", succeeded: true);
+
+        var unread = await source.GetAccountHealthAsync("ib", "ibkr", "DU-3");
+        (unread.IsHealthy, unread.Status, unread.Score).Should().Be((true, "unknown", (double?)null), "the login works, and nothing was read for this account");
+    }
+
     // ---- Helpers ----
 
     private static Task RecordAsync(ProviderConnectionOutcomeStore outcomes, string account, bool succeeded)
@@ -239,10 +355,11 @@ public sealed class BindingAccountsTests : IDisposable
             .Capabilities.Single(row => row.Capability == capability.ToString());
 
     private static async Task<ProviderRouteResult> RouteAsync(ConfigStore store, AccountHealth health, Guid fundAccount,
-        bool tenantScoped = true, bool scored = false, ProviderCapabilityKind capability = ProviderCapabilityKind.AccountBalances)
+        bool tenantScoped = true, bool scored = false, ProviderCapabilityKind capability = ProviderCapabilityKind.AccountBalances,
+        bool requireProductionReady = false)
     {
         var router = new ProviderRoutingService(store, health, Catalog());
-        var context = new ProviderRouteContext(capability, AccountId: fundAccount);
+        var context = new ProviderRouteContext(capability, AccountId: fundAccount, RequireProductionReady: requireProductionReady);
         if (!scored)
             return tenantScoped ? await router.RouteForTenantAsync(context, Tenant) : await router.RouteAsync(context);
         var selector = new BestOfBreedProviderSelector(router, health, store);

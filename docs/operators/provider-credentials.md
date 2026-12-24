@@ -543,7 +543,14 @@ A binding can send a capability to one listed account instead of the whole conne
 - Bindings without it work as before.
 - If the connection does not list the account, or has it turned off, routing skips the binding and says
   so in the route preview. It never uses another account instead.
-- Another account's failed sync does not make this binding's route unhealthy.
+- The best-matching binding that names an account decides which account the route is for. The most specific
+  target wins, then the lowest priority number, then the order in the file. If that binding is skipped or
+  blocked, the route is refused, even when a second binding names another account or a broader one names
+  none. The route preview and the reconciliation check give the reason. To move the route on purpose, change
+  or disable that binding.
+- Another account's failed sync does not make this binding's route unhealthy. After a failed discovery or
+  test, a later successful sync of any account shows that the shared login works again.
+- The provider comparison and failover pages show account numbers only to users who can manage credentials.
 - A backup is used only when it also lists the account.
 - Order capabilities accept only the connection's own `externalAccountId`.
 - The binding does not choose what account sync reads: each fund-account link still names its own account.
