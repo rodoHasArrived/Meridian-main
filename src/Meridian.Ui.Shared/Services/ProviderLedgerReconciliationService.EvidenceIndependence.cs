@@ -88,6 +88,12 @@ public sealed partial class ProviderLedgerReconciliationService
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Marks a candidate raised by a holding, not an event. Its amount is a market value that moves
+    /// with every sync, so a new amount does not mean new evidence to review.
+    /// </summary>
+    private const string PositionEvidenceSource = "provider-position";
+
     private string BuildLatestEvaluatedDetailPath(Guid accountId)
         => Path.Combine(BuildAccountDirectory(accountId), "latest-evaluated.json");
 
@@ -101,6 +107,7 @@ public sealed partial class ProviderLedgerReconciliationService
         IReconciliationBreakQueueRepository repository,
         ReconciliationBreakQueueScope accessScope,
         IReadOnlyList<ReconciliationBreakQueueItem> items,
+        IReadOnlyDictionary<string, Func<DateTimeOffset?, string?>> eventFingerprints,
         CancellationToken ct)
     {
         var retainedCaseIds = new List<string>(items.Count);
@@ -110,14 +117,15 @@ public sealed partial class ProviderLedgerReconciliationService
         {
             ct.ThrowIfCancellationRequested();
             var candidate = item;
+            var eventFingerprint = eventFingerprints.GetValueOrDefault(item.BreakId);
             var existing = await repository.GetByIdAsync(accessScope, item.BreakId, ct).ConfigureAwait(false);
             if (existing is not null && !HasEquivalentProviderCaseIdentity(existing, item))
             {
                 allCases ??= await repository.GetAllAsync(accessScope, status: null, ct).ConfigureAwait(false);
                 candidate = item with { BreakId = $"{item.BreakId}:{item.SourceFingerprint![..16]}" };
-                existing = allCases.FirstOrDefault(retained => IsOpenCaseForSameBreak(retained, item))
+                existing = allCases.FirstOrDefault(retained => IsOpenCaseForSameBreak(retained, item, eventFingerprint))
                     ?? await repository.GetByIdAsync(accessScope, candidate.BreakId, ct).ConfigureAwait(false);
-                if (existing is not null && IsOpenCaseForSameBreak(existing, item))
+                if (existing is not null && IsOpenCaseForSameBreak(existing, item, eventFingerprint))
                 {
                     retainedCaseIds.Add(existing.BreakId);
                     continue;
@@ -156,17 +164,38 @@ public sealed partial class ProviderLedgerReconciliationService
     }
 
     /// <summary>
-    /// An unresolved case for the same break, amount and exact close scope. A later sync on the same
+    /// An unresolved case for the same break, amounts and exact close scope. A later sync on the same
     /// as-of date changes only the evidence cursor, so the open case already covers it.
     /// </summary>
     private static bool IsOpenCaseForSameBreak(
         ReconciliationBreakQueueItem retained,
-        ReconciliationBreakQueueItem item)
+        ReconciliationBreakQueueItem item,
+        Func<DateTimeOffset?, string?>? eventFingerprint)
         => (retained.BreakId.Equals(item.BreakId, StringComparison.Ordinal)
                 || retained.BreakId.StartsWith(item.BreakId + ":", StringComparison.Ordinal))
             && retained.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview
-            && retained.Variance == item.Variance
+            && HasSameAmounts(retained, item, eventFingerprint)
             && HasEquivalentProviderCaseIdentity(
                 retained,
                 item with { BreakId = retained.BreakId, SourceFingerprint = retained.SourceFingerprint });
+
+    /// <summary>
+    /// Compares both sides of a complete break, not only their difference. A dividend or other event
+    /// has no pair and keeps its amounts only in the fingerprint, so it is fingerprinted again as of
+    /// the retained case's sync: the two then differ only when the event changed. One link refuses
+    /// changed amounts under an accepted event ID, but relinking the account starts a new inbox.
+    /// </summary>
+    private static bool HasSameAmounts(
+        ReconciliationBreakQueueItem retained,
+        ReconciliationBreakQueueItem item,
+        Func<DateTimeOffset?, string?>? eventFingerprint)
+        => retained.Variance == item.Variance
+            && (retained.Measures is null || item.Measures is null || item.Measures.All(measure =>
+                retained.Measures.Any(other => other.Kind == measure.Kind
+                    && other.Expected == measure.Expected
+                    && other.Actual == measure.Actual)))
+            && (eventFingerprint is null || string.Equals(
+                eventFingerprint(retained.LastUpstreamSyncAt),
+                retained.SourceFingerprint,
+                StringComparison.OrdinalIgnoreCase));
 }

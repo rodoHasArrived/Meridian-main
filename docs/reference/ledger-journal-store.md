@@ -228,8 +228,8 @@ A comparison reports a match only when independent evidence was compared:
   includes any position that was partly or fully sold, and any option, bond or crypto holding, so an
   account with one of these stays blocked and gets two review cases for it on each as-of date.
 - A break gets its own case for each as-of date, because hard close selects cases by exact date. A
-  changed variance, or a break found by a later sync after its case was resolved, also opens a new
-  case. Earlier cases are never edited, so a break that persists for five dates leaves five cases to
+  changed amount on either side, a changed dividend or other event amount, or a break found by a later
+  sync after its case was resolved also opens a new case. Earlier cases are never edited, so a break that persists for five dates leaves five cases to
   resolve.
 
 A failed daily attempt retries against the evidence available at that time. A failed ownership or
@@ -244,8 +244,10 @@ These limits remain:
   historical position.
 - **A manually entered balance counts as independent**, whatever its true origin.
 - **Balance and broker-sync dates are not checked against each other.**
-- **A corrected corporate-action amount keeps its open case.** On the same as-of date, that case still
-  shows the earlier amount.
+- **A break with only one known side keeps its open case** when that figure changes on the same as-of
+  date, so the case can show an earlier amount.
+- **A broker cannot change an amount under an activity ID the sync already accepted.** The sync refuses
+  the new data and the run reports stale evidence. A correction under a new ID gets its own case.
 
 An `UtcHour` before the market close also makes the paper-session check log a retry warning at each
 `RetryMinutes` interval until the close.

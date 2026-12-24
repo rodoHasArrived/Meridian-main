@@ -1290,6 +1290,7 @@ public sealed partial class ProviderLedgerReconciliationService
         }
 
         var items = new List<ReconciliationBreakQueueItem>(caseCount);
+        var eventFingerprints = new Dictionary<string, Func<DateTimeOffset?, string?>>(StringComparer.Ordinal);
 
         foreach (var breakRow in detail.Breaks)
         {
@@ -1311,10 +1312,17 @@ public sealed partial class ProviderLedgerReconciliationService
             {
                 ct.ThrowIfCancellationRequested();
                 ledgerEffectsByCandidateId.TryGetValue(candidate.CandidateId, out var ledgerEffect);
-                items.Add(ApplyLedgerPeriodScope(
-                    BuildCorporateActionCandidateCase(detail, candidate, ledgerEffect, request, ledgerScope.Book),
+                ReconciliationBreakQueueItem BuildCase(ProviderLedgerReconciliationDetailDto source) => ApplyLedgerPeriodScope(
+                    BuildCorporateActionCandidateCase(source, candidate, ledgerEffect, request, ledgerScope.Book),
                     ledgerScope,
-                    accessScope));
+                    accessScope);
+                var item = BuildCase(detail);
+                items.Add(item);
+                if (candidate.EvidenceSource != PositionEvidenceSource)
+                {
+                    eventFingerprints[item.BreakId] = syncedAt => BuildCase(
+                        detail with { Summary = detail.Summary with { ProviderSyncedAt = syncedAt } }).SourceFingerprint;
+                }
             }
         }
 
@@ -1330,7 +1338,7 @@ public sealed partial class ProviderLedgerReconciliationService
             }
         }
 
-        return await RetainCasesAsync(_breakQueueRepository, accessScope, items, ct).ConfigureAwait(false);
+        return await RetainCasesAsync(_breakQueueRepository, accessScope, items, eventFingerprints, ct).ConfigureAwait(false);
     }
 
     private static bool HasEquivalentProviderCaseIdentity(

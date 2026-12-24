@@ -1,3 +1,5 @@
+using System.Globalization;
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Storage.Policies;
 
 namespace Meridian.Storage.Lifecycle;
@@ -45,6 +47,9 @@ public sealed record MarketDataPartitionScope(
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(policy);
+
+        if (fullPath.EndsWith(ParquetDayFileExtension, StringComparison.OrdinalIgnoreCase))
+            return FromParquetDayPath(options, policy, fullPath);
 
         // A partition moved into a storage tier (root/warm/AAPL/...) keeps the identity it had in the
         // root layout: parse the path inside the tier, not the tier folder as if it were a symbol.
@@ -104,6 +109,62 @@ public sealed record MarketDataPartitionScope(
             _ => new MarketDataPartitionScope(symbol, eventType, null, null)
         };
     }
+
+    private const string ParquetDayFileExtension = ".parquet";
+
+    /// <summary>
+    /// Identifies a Parquet day file, <c>{symbol}_{type}[_vN]_{yyyyMMdd}.parquet</c>, which the
+    /// Parquet sink writes in the directory the storage layout chose for that partition. The name
+    /// alone does not prove the file is market data in its layout position, so the directory is
+    /// checked by parsing the JSONL file the layout would write beside it: its symbol and event
+    /// type must match the name, and its period must include the day. A Parquet file always holds
+    /// one day, whatever the JSONL date partitioning.
+    /// </summary>
+    private static MarketDataPartitionScope FromParquetDayPath(StorageOptions options, JsonlStoragePolicy policy, string fullPath)
+    {
+        var unidentified = new MarketDataPartitionScope(null, null, null, null);
+        var directory = Path.GetDirectoryName(fullPath);
+        // A sealed day file's late rows go to a ".revision-NNNNNN" sibling of the same partition.
+        var name = JsonlStoragePolicy.StripRevision(Path.GetFileNameWithoutExtension(fullPath));
+        if (string.IsNullOrEmpty(directory) || !TryParseParquetDayName(name, out var symbolSegment, out var eventType, out var day))
+            return unidentified;
+
+        var layout = FromPath(options, policy, policy.RetentionEquivalentJsonlPath(directory, symbolSegment, eventType.ToString(), day));
+        var symbol = StoragePathSegmentCodec.Decode(symbolSegment).Trim().ToUpperInvariant();
+        if (layout.Symbol is null || !string.Equals(layout.Symbol, symbol, StringComparison.Ordinal)
+            || !string.Equals(layout.EventType, eventType.ToString(), StringComparison.OrdinalIgnoreCase)
+            || (layout.PeriodStart is { } start && day < start)
+            || (layout.PeriodEnd is { } end && day > end))
+        {
+            return unidentified;
+        }
+
+        return new MarketDataPartitionScope(symbol, layout.EventType, day, day);
+    }
+
+    // Symbol segments are encoded, so they never contain the '_' delimiter.
+    private static bool TryParseParquetDayName(string name, out string symbolSegment, out MarketEventType eventType, out DateOnly day)
+    {
+        symbolSegment = string.Empty;
+        eventType = MarketEventType.Unknown;
+        day = default;
+        var tokens = name.Split('_');
+        if (tokens.Length is not (3 or 4) || tokens[0].Length == 0
+            || (tokens.Length == 4 && !IsSchemaVersion(tokens[2]))
+            || !DateOnly.TryParseExact(tokens[^1], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day)
+            || !Enum.TryParse(tokens[1], ignoreCase: true, out eventType)
+            || eventType == MarketEventType.Unknown || !Enum.IsDefined(eventType)
+            || !string.Equals(eventType.ToString(), tokens[1], StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        symbolSegment = tokens[0];
+        return true;
+    }
+
+    private static bool IsSchemaVersion(string token) =>
+        token.Length > 1 && token[0] == 'v' && token.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0;
 
     /// <summary>
     /// True when a partition period may intersect a requested range. Unknown partition bounds are
