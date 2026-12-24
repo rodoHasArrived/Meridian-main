@@ -55,6 +55,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     // AggregatePortfolioService deduplicates by instance.
     private readonly Meridian.Execution.Services.PortfolioRegistry? _portfolioRegistry;
     private readonly IStrategyDecisionAgreementSource? _decisionAgreement;
+    private readonly StrategyRunBudgetRegistry? _runBudgets;
     private readonly Lock _pumpLock = new();
     private readonly object _disposeSync = new();
     private Task? _reportPumpTask;
@@ -83,7 +84,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
         Func<PaperFillPricing?>? paperFillPricing = null,
         IStrategyRunObservationStore? observations = null,
-        IStrategyDecisionAgreementSource? decisionAgreement = null)
+        IStrategyDecisionAgreementSource? decisionAgreement = null,
+        StrategyRunBudgetRegistry? runBudgets = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -107,6 +109,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
         _decisionAgreement = decisionAgreement;
+        _runBudgets = runBudgets;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -341,6 +344,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             if (run.RunType == RunType.Paper)
                 run = run.WithPaperFillPricing(_paperFillPricing?.Invoke());
 
+            if (run.Budget is not null && _runBudgets is null)
+                return await DeferAsync(run, "This host cannot enforce the run's budget.", ct).ConfigureAwait(false);
+            var budget = run.Budget is { } approved ? new StrategyRunBudgetTracker(approved) : null;
+
             var session = new LiveStrategyRunSession(
                 run,
                 strategy,
@@ -354,7 +361,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
                 ledgerJournals: _ledgerJournals,
-                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive);
+                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive,
+                budget: budget);
 
             session.SetObservationStore(_observations);
 
@@ -394,6 +402,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     session.CompleteExecutionReportAdmission();
                     return RunLaunchResult.Deferred("This strategy already has an active run.");
                 }
+
+                if (budget is not null)
+                    _runBudgets!.Track(run.RunId, budget);
             }
 
             try
@@ -448,6 +459,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                             }
 
                             _activeRuns.TryRemove(run.RunId, out _);
+                            if (budget is not null)
+                                _runBudgets!.Release(run.RunId, budget);
                             _lifecycleManager?.MarkSessionEnded(run.StrategyId, run.RunId);
                             _portfolioRegistry?.Deregister(run.RunId);
                         }
@@ -458,6 +471,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             catch (Exception ex)
             {
                 _activeRuns.TryRemove(run.RunId, out _);
+                if (budget is not null)
+                    _runBudgets!.Release(run.RunId, budget);
                 _lifecycleManager?.MarkSessionEnded(run.StrategyId, run.RunId);
                 _portfolioRegistry?.Deregister(run.RunId);
                 activeRun.CompleteReportAdmission();

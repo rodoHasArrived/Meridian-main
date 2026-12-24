@@ -132,7 +132,7 @@ public sealed class StrategyLiveAuthorizationService(
         if (await GetWithdrawalAsync(promotion, ct).ConfigureAwait(false) is { } withdrawal)
             return withdrawal;
         if (run is not { RunType: RunType.Live, EndedAt: null, StrategyArtifactId: { } artifactId } ||
-            run.FundAccountId != grant.FundAccountId ||
+            run.FundAccountId != grant.FundAccountId || run.Budget != promotion.RunBudget ||
             !string.Equals(run.AuditReference, promotion.AuditReference, StringComparison.Ordinal) ||
             !string.Equals(run.ParentRunId, promotion.SourceRunId, StringComparison.Ordinal) ||
             !string.Equals(artifactId, promotion.StrategyArtifactId, StringComparison.Ordinal) ||

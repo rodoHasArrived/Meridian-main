@@ -105,7 +105,8 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
                 : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper,
             observations: sp.GetService<IStrategyRunObservationStore>(),
             decisionAgreement: sp.GetService<Meridian.DataIntegration.Monitoring.DataQuality.DataQualityMonitoringService>() is { } quality
-                ? new CrossProviderDecisionAgreementSource(quality.CrossProvider) : null));
+                ? new CrossProviderDecisionAgreementSource(quality.CrossProvider) : null,
+            runBudgets: sp.GetService<StrategyRunBudgetRegistry>()));
         // What this host's engine is doing with a run, for the monitoring reading. Read-only.
         services.TryAddSingleton<IStrategyRunActivitySource>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();

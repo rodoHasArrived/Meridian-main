@@ -81,6 +81,8 @@ public sealed partial class PromotionServiceTests
     [InlineData("evidence-not-retained")]
     [InlineData("seeded")]
     [InlineData("live-authorization-on-paper")]
+    [InlineData("run-budget")]
+    [InlineData("run-budget-without-loss-limit")]
     [InlineData("deployment-draft-unreadable")]
     [InlineData("deployment-draft-malformed")]
     public async Task PreviewApproval_AgreesWithTheApprovalItPreviews(string draft)
@@ -102,6 +104,12 @@ public sealed partial class PromotionServiceTests
             "evidence-not-retained" => new PromotionApprovalRequest(
                 run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
                 EvidenceReferences: checklist.Select(item => $"{item}:evidence://evidence-vault/ev-ffffffffffffffffffffffff").ToArray()),
+            "run-budget" or "run-budget-without-loss-limit" => new PromotionApprovalRequest(
+                run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
+                EvidenceReferences: CreateEvidenceReferences(RunType.Paper))
+            {
+                RunBudget = new(MaxGrossNotional: 10_000m, MaxLoss: draft == "run-budget" ? 500m : 0m)
+            },
             "live-authorization-on-paper" => new PromotionApprovalRequest(
                 run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
                 EvidenceReferences: CreateEvidenceReferences(RunType.Paper))
@@ -127,8 +135,18 @@ public sealed partial class PromotionServiceTests
 
         var approval = await service.ApproveAsync(request);
 
+        if (draft.StartsWith("run-budget", StringComparison.Ordinal))
+        {
+            approval.Success.Should().Be(draft == "run-budget", approval.Reason);
+            if (approval.Success)
+            {
+                (await store.GetRunByIdAsync(approval.NewRunId!))!.Budget.Should().Be(request.RunBudget);
+                (await service.GetPromotionHistoryAsync()).Single().RunBudget.Should().Be(request.RunBudget);
+            }
+        }
+
         readiness.CanApprove.Should().Be(approval.Success);
-        readiness.CanApprove.Should().Be(draft == "complete");
+        readiness.CanApprove.Should().Be(draft is "complete" or "run-budget");
         if (!approval.Success)
             readiness.FirstBlocker.Should().Be(approval.Reason);
         else
