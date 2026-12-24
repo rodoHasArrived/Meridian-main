@@ -76,6 +76,8 @@ public sealed class WarmupReplayTests : IDisposable
         var warmup = result.BiasDisclosure!.Items.Single(static item => item.Code == "warm-up");
         warmup.Severity.Should().Be(BiasSeverity.Info);
         warmup.Detail.Should().Contain($"from {from.AddDays(-100):yyyy-MM-dd}").And.Contain("Nothing traded");
+        result.EngineMetadata!.InputCoverage!.Instruments.Single().ObservedSessions
+            .Should().Be(20, "June 2024 has 20 weekdays from the 3rd, and warm-up sessions cover none of the window");
     }
 
     [Fact]

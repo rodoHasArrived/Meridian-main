@@ -55,6 +55,15 @@ public sealed class WalkForwardRequest
     /// </summary>
     public bool AnchoredTraining { get; init; }
 
+    /// <summary>
+    /// Calendar days left unused between each training window's end and its test window's start
+    /// (an embargo), so the test does not start in the same market conditions training ended in.
+    /// Warm-up still replays the embargoed days, and training days before them, to the strategy.
+    /// To keep training prices out of its rolling series as well, set <see cref="WarmupDays"/> no
+    /// longer than the embargo. Zero (default) keeps the windows adjacent.
+    /// </summary>
+    public int EmbargoDays { get; init; }
+
     /// <summary>Ranking metric for training-window parameter selection.</summary>
     public WalkForwardObjective Objective { get; init; } = WalkForwardObjective.SharpeRatio;
 
