@@ -2136,13 +2136,15 @@ public sealed partial class StatementImportServiceTests : IDisposable
         var runner = new StatementFetchScheduleRunner(store, service, new RecordingStatementFetchIngestionAuthority(service));
         _fetchingConnector.EventId = "provider-outage";
         _fetchingConnector.EnvelopeStamp = "2026-07-01T00:00:00Z";
-        (await runner.BackfillAsync(schedule, default)).Should().BeNull("the Security Master is down");
+        var refused = await runner.BackfillAsync(schedule, default);
+        refused.Result.Should().BeNull("the Security Master is down");
+        refused.Refusal.Should().Contain("Security Master could not be read").And.Contain("import it again");
         var stopped = (await workflow.ListImportsAsync()).Should().ContainSingle().Subject;
 
         _fetchingConnector.EnvelopeStamp = "2026-07-02T00:00:00Z";
-        (await runner.BackfillAsync(schedule, default)).Should().BeNull("the outage continues, and an uncompared run is not a duplicate");
+        (await runner.BackfillAsync(schedule, default)).Result.Should().BeNull("the outage continues, and an uncompared run is not a duplicate");
         outage = false;
-        var retried = await runner.BackfillAsync(schedule, default);
+        var retried = (await runner.BackfillAsync(schedule, default)).Result;
 
         retried.Should().NotBeNull();
         retried!.RunId.Should().Be(stopped.ImportId);
@@ -2152,7 +2154,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
             "the evidence of this run is the delivery it was created from");
         (await workflow.GetAsync(stopped.ImportId))!.IsIncomplete.Should().BeFalse();
         (await workflow.ListImportsAsync()).Should().ContainSingle();
-        (await runner.BackfillAsync(schedule, default))!.Status.Should().Be("Duplicate");
+        (await runner.BackfillAsync(schedule, default)).Result!.Status.Should().Be("Duplicate");
     }
 
     [Fact]
@@ -2180,7 +2182,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
         compared.Should().ContainSingle();
 
         _fetchingConnector.EnvelopeStamp = "2026-07-04T00:00:00Z";
-        var backfill = await runner.BackfillAsync(schedule, default);
+        var backfill = (await runner.BackfillAsync(schedule, default)).Result;
 
         backfill!.RunId.Should().Be(compared.Single());
         backfill.Status.Should().Be("Duplicate");
