@@ -79,8 +79,8 @@ hooks-status: ## Report whether the tracked hooks are active (read-only)
 uninstall-hooks: ## Remove Meridian's core.hooksPath and restore any previous value
 	@./scripts/dev/install-git-hooks.sh --uninstall
 
-push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main)
-	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main)
+push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main; MERGE=1 also checks the merge with BASE)
+	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main) $(if $(MERGE),--merge-preview,)
 
 pr-overlap: ## List open PRs touching the same src/<Project>/ dirs and new uses of removed names (read-only; BASE=origin/main)
 	@$(BUILDCTL) pr-overlap --base $(or $(BASE),origin/main)

@@ -1,9 +1,12 @@
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import shutil
 import subprocess
+import sys
 import types
 import unittest
 from unittest.mock import patch
@@ -12,6 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('scan_commit_secrets', ROOT / 'build/scripts/ci/scan-commit-secrets.py')
 SCANNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCANNER)
+
+
+def applies(condition, github, release_evidence=False):
+    """Evaluate the small subset of GitHub expressions used by the secret-scan steps."""
+    source = condition.replace('${{', '').replace('}}', '').replace('&&', ' and ').replace('||', ' or ')
+    source = source.replace('!=', '<>').replace('!', ' not ').replace('<>', '!=')
+    source = source.replace('inputs.release-evidence', 'release_evidence')
+    return eval(source.strip(), {'__builtins__': {}}, {  # noqa: S307 - reviewed workflow text only
+        'github': types.SimpleNamespace(**github), 'release_evidence': release_evidence,
+        'startsWith': lambda value, prefix: value.startswith(prefix), 'always': lambda: True})
 
 
 class CommitSecretScanTests(unittest.TestCase):
@@ -117,10 +130,13 @@ class CommitSecretScanTests(unittest.TestCase):
         workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
         self.assertIn('merge_group', workflow['on'])
         steps = workflow['jobs']['secret-scan']['steps']
-        scan = next(step for step in steps if 'scan-commit-secrets.py' in step.get('run', ''))
+        scan = next(step for step in steps
+                    if 'scan-commit-secrets.py' in step.get('run', '') and '--base' not in step['run'])
         self.assertIn("github.event_name == 'merge_group'", scan['if'])
         self.assertIn("startsWith(github.ref, 'refs/tags/')", scan['if'])
-        self.assertIn('sha256sum -c -', scan['run'])
+        install = next(step for step in steps if step.get('name') == 'Install verified gitleaks')
+        self.assertIn('sha256sum -c -', install['run'])
+        self.assertLess(steps.index(install), steps.index(scan))
 
     def test_full_history_events_get_the_longer_timeout_and_others_keep_ten_minutes(self):
         # cicd-optimization-005: the three-pass full-history scan took about 28 minutes locally, so
@@ -128,7 +144,8 @@ class CommitSecretScanTests(unittest.TestCase):
         import yaml
         workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
         job = workflow['jobs']['secret-scan']
-        scan = next(step for step in job['steps'] if 'scan-commit-secrets.py' in step.get('run', ''))
+        scan = next(step for step in job['steps']
+                    if 'scan-commit-secrets.py' in step.get('run', '') and '--base' not in step['run'])
         self.assertEqual(job['timeout-minutes'], '${{ (' + scan['if'] + ') && 60 || 10 }}')
 
     def test_nightly_scans_only_history_reachable_from_main(self):
@@ -139,16 +156,60 @@ class CommitSecretScanTests(unittest.TestCase):
         self.assertIn('schedule', workflow['on'])
         steps = workflow['jobs']['secret-scan']['steps']
         action = next(step for step in steps if step.get('uses', '').startswith('gitleaks/gitleaks-action@'))
-        scan = next(step for step in steps if 'scan-commit-secrets.py' in step.get('run', ''))
+        scan = next(step for step in steps
+                    if 'scan-commit-secrets.py' in step.get('run', '') and '--base' not in step['run'])
         evidence = next(step for step in steps if step.get('uses', '').startswith('actions/upload-artifact@'))
-        self.assertIn("github.event_name != 'schedule'", action['if'])
-        self.assertIn("github.event_name == 'schedule'", scan['if'])
-        self.assertIn("github.event_name == 'schedule'", evidence['if'])
+        nightly = {'event_name': 'schedule', 'ref': 'refs/heads/main'}
+        self.assertFalse(applies(action['if'], nightly))
+        self.assertTrue(applies(scan['if'], nightly))
+        self.assertTrue(applies(evidence['if'], nightly))
         source = (ROOT / 'build/scripts/ci/scan-commit-secrets.py').read_text(encoding='utf-8')
         self.assertNotIn('--all', source)
         self.assertEqual([opts for _, opts in SCANNER.PASSES],
                          ['--full-history --diff-merges=remerge', '--full-history --min-parents=3 -m',
                           '--full-history --min-parents=2 --diff-merges=first-parent --no-renames'])
+
+    def test_every_event_gets_exactly_one_scanner_and_only_range_scans_filter_history(self):
+        import yaml
+        workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+        steps = workflow['jobs']['secret-scan']['steps']
+        checkout = next(step for step in steps if step.get('uses', '').startswith('actions/checkout@'))
+        install = next(step for step in steps if step.get('name') == 'Install verified gitleaks')
+        evidence = next(step for step in steps if step.get('uses', '').startswith('actions/upload-artifact@'))
+        scanners = {
+            'action': next(step for step in steps if step.get('uses', '').startswith('gitleaks/gitleaks-action@')),
+            'range': next(step for step in steps if '--base' in step.get('run', '')),
+            'complete': next(step for step in steps
+                             if 'scan-commit-secrets.py' in step.get('run', '') and '--base' not in step['run']),
+        }
+        self.assertFalse(any('continue-on-error' in step for step in steps))
+        main, tag = 'refs/heads/main', 'refs/tags/v0.1.0'
+        cases = [('pull_request', 'refs/pull/1/merge', False, 'range'), ('push', main, False, 'range'),
+                 ('push', tag, False, 'complete'), ('push', tag, True, 'complete'),
+                 ('merge_group', 'refs/heads/gh-readonly-queue/main/pr-1', False, 'complete'),
+                 ('schedule', main, False, 'complete'), ('schedule', main, True, 'complete'),
+                 ('workflow_dispatch', main, False, 'action'), ('workflow_dispatch', main, True, 'complete'),
+                 ('workflow_dispatch', tag, False, 'complete')]
+        for event, ref, release, expected in cases:
+            github = {'event_name': event, 'ref': ref}
+            with self.subTest(event=event, ref=ref, release=release):
+                self.assertEqual([name for name, step in scanners.items() if applies(step['if'], github, release)],
+                                 [expected])
+                self.assertEqual(applies(checkout['with']['filter'], github, release),
+                                 'blob:none' if expected == 'range' else '')
+                for step in (install, evidence):
+                    self.assertEqual(applies(step['if'], github, release), expected != 'action')
+
+    def test_range_scan_reads_event_boundaries_through_the_environment(self):
+        import yaml
+        workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+        step = next(step for step in workflow['jobs']['secret-scan']['steps'] if '--base' in step.get('run', ''))
+        self.assertNotIn('${{', step['run'])
+        for name, pull_request, push in (('SCAN_BASE', 'base.sha', 'github.event.before'),
+                                         ('SCAN_HEAD', 'head.sha', 'github.sha')):
+            self.assertIn(f'"${name}"', step['run'])
+            self.assertEqual(step['env'][name], "${{ github.event_name == 'pull_request' && "
+                             f'github.event.pull_request.{pull_request} || {push} }}}}')
 
 
 def git_supports_remerge_diff():
@@ -156,6 +217,175 @@ def git_supports_remerge_diff():
         return False
     version = subprocess.run(['git', 'version'], capture_output=True, text=True).stdout.split()[2]
     return tuple(int(part) for part in version.split('.')[:2] if part.isdigit()) >= (2, 36)
+
+
+@unittest.skipIf(shutil.which('git') is None, 'needs git')
+class RangeScanTests(unittest.TestCase):
+    """cicd-optimization-020: a pull request scan reads every new commit, not one first-parent API page."""
+
+    # Stands in for gitleaks: records git's own output for the requested log options, and like
+    # gitleaks fails when git writes to stderr or a marker is found.
+    FAKE = """import json, os, subprocess, sys
+args = dict(a.split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
+log = subprocess.run(['git', 'log', '-p', '-U0', *args['--log-opts'].split()], capture_output=True, text=True)
+open(os.environ['FAKE_LOG'], 'w').write(log.stdout + '\\n' + subprocess.run(
+    'git config --get-all gc.auto; git config --get-all maintenance.auto', shell=True, capture_output=True, text=True).stdout)
+if log.stderr:
+    sys.exit(1)
+commits = subprocess.run(['git', 'rev-list', '--count', *(a for a in args['--log-opts'].split() if a not in (
+    '--no-renames', '--text'))], capture_output=True, text=True).stdout.strip()
+print(os.environ.get('FAKE_COUNT') or commits, 'commits scanned.', file=sys.stderr)
+found = '+LEAK' in log.stdout
+results = [{'ruleId': 'fixture', 'partialFingerprints': {'commitSha': 'c' * 40}, 'locations': [{'physicalLocation': {
+    'artifactLocation': {'uri': 'a\\n::error::`x'}, 'region': {'startLine': 3}}}]}] if found else []
+if os.environ.get('FAKE_NO_REPORT') != '1':
+    json.dump({'version': '2.1.0', 'runs': [{'results': results}]}, open(args['--report-path'], 'w'))
+sys.exit(2 if found else 0)
+"""
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', self.repo, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name, text):
+        Path(self.repo, name).write_text(text + '\n', encoding='utf-8')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', name)
+        return self.git('rev-parse', 'HEAD')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.repo = str(Path(temp.name) / 'repo')
+        Path(self.repo).mkdir()
+        self.out = Path(temp.name)
+        self.binary = self.out / 'gitleaks'
+        self.binary.write_text(f'#!{sys.executable}\n{self.FAKE}', encoding='utf-8')
+        self.binary.chmod(0o755)
+        self.report, self.log = self.out / 'result.sarif', self.out / 'log.txt'
+        self.git('init', '-q', '-b', 'main')
+        for key, value in (('user.email', 'ci@example.invalid'), ('user.name', 'ci'), ('commit.gpgsign', 'false')):
+            self.git('config', key, value)
+        self.commit('root.txt', 'OLD_MARKER')
+        # A pull request that merges another branch and carries more commits than one API page.
+        self.git('checkout', '-q', '-b', 'merged-in')
+        self.commit('merged.txt', 'MERGED_IN_MARKER')
+        self.git('checkout', '-q', '-b', 'pr', 'main')
+        self.commit('first.txt', 'FIRST_MARKER')
+        self.git('merge', '-q', '--no-ff', 'merged-in', '-m', 'merge')
+        for index in range(35):
+            self.commit('many.txt', f'MANY_MARKER_{index}')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.git('checkout', '-q', 'main')
+        self.base = self.commit('main.txt', 'MAIN_ONLY_MARKER')
+        self.git('merge', '-q', '--no-ff', 'pr', '-m', 'Merge pull request')
+
+    def scan(self, base=None, head=None, **environment):
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with patch.dict(os.environ, {'FAKE_LOG': str(self.log), 'GITHUB_STEP_SUMMARY': str(self.out / 'summary.md'),
+                                         **environment}):
+                return SCANNER.scan_range(str(self.binary), base or self.base, head or self.head, self.report)
+        finally:
+            os.chdir(cwd)
+
+    def test_reads_merged_in_and_late_commits_but_not_the_base(self):
+        self.assertEqual(self.scan(), 0)
+        log = self.log.read_text(encoding='utf-8')
+        for marker in ('FIRST_MARKER', 'MERGED_IN_MARKER', 'MANY_MARKER_0', 'MANY_MARKER_34'):
+            self.assertIn(f'+{marker}', log)
+        for marker in ('OLD_MARKER', 'MAIN_ONLY_MARKER'):
+            self.assertNotIn(marker, log)
+        self.assertTrue(log.endswith('\n0\nfalse\n'), 'automatic maintenance must be off while gitleaks reads the log')
+        run = json.loads(self.report.read_text(encoding='utf-8'))['runs'][0]
+        self.assertEqual(run['properties']['meridianCommitCount'], 37)
+        self.assertIn('all 37 non-merge commits', (self.out / 'summary.md').read_text(encoding='utf-8'))
+
+    def test_a_merge_push_reads_the_commits_it_brought_to_main(self):
+        # The action's first-parent, no-merges range contained zero commits for this push.
+        merge = self.git('rev-parse', 'HEAD')
+        self.assertEqual(self.git('rev-list', '--no-merges', '--first-parent', f'{self.base}..{merge}'), '')
+        self.assertEqual(self.scan(head=merge), 0)
+        self.assertIn('+MERGED_IN_MARKER', self.log.read_text(encoding='utf-8'))
+
+    def test_a_renamed_file_is_read_in_full_at_its_new_path(self):
+        self.git('mv', 'first.txt', 'moved.txt')
+        self.git('commit', '-q', '-m', 'rename')
+        self.assertEqual(self.scan(base=self.git('rev-parse', 'HEAD^'), head=self.git('rev-parse', 'HEAD')), 0)
+        log = self.log.read_text(encoding='utf-8')
+        self.assertIn('+++ b/moved.txt', log)
+        self.assertIn('+FIRST_MARKER', log)
+
+    def test_content_git_treats_as_binary_is_still_read(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.commit('hidden.txt', 'ATTRIBUTE_MARKER')
+        self.commit('.gitattributes', '*.txt -diff')
+        head = self.commit('nul.dat', 'NUL_MARKER\0')
+        self.assertEqual(self.scan(base=base, head=head), 0)
+        log = self.log.read_text(encoding='utf-8')
+        self.assertIn('+ATTRIBUTE_MARKER', log)
+        self.assertIn('+NUL_MARKER', log)
+
+    def test_a_finding_fails_and_is_named_without_starting_a_workflow_command(self):
+        head = self.commit('leak.txt', 'LEAK')
+        with patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertEqual(self.scan(head=head), 2)
+        self.assertEqual(output.getvalue(), 'Secret finding: ' + 'c' * 40 + ':a\\n::error::\'x:fixture:3\n')
+        self.assertIn('fixture:3', (self.out / 'summary.md').read_text(encoding='utf-8'))
+
+    def test_unusable_boundaries_and_missing_evidence_fail_closed(self):
+        self.git('checkout', '-q', '--detach', self.base)
+        with self.assertRaisesRegex(ValueError, 'not part of the checked-out commit'):
+            self.scan()
+        self.git('checkout', '-q', 'main')
+        for base in ('', '0' * 40, 'main'):
+            with self.subTest(base=base), self.assertRaisesRegex(ValueError, 'full base commit SHA'):
+                SCANNER.scan_range(str(self.binary), base, self.head, self.report)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.scan(base='d' * 40)
+        self.report.write_text('{"version":"2.1.0","runs":[{}]}', encoding='utf-8')
+        with self.assertRaises(FileNotFoundError):
+            self.scan(FAKE_NO_REPORT='1')
+
+    def test_a_scan_that_read_fewer_commits_than_the_range_fails(self):
+        with patch('sys.stderr', new_callable=io.StringIO) as output:
+            self.assertEqual(self.scan(FAKE_COUNT='14'), 1)
+        self.assertIn("read ['14'] commits, not 37", output.getvalue())
+        self.assertIn('Incomplete: gitleaks read', (self.out / 'summary.md').read_text(encoding='utf-8'))
+
+    def test_a_git_log_that_dies_partway_fails_even_when_gitleaks_reports_success(self):
+        # Gitleaks ignores git's exit code. The wrapper prints everything, then exits like a killed git.
+        tools = self.out / 'tools'
+        tools.mkdir()
+        wrapper = tools / 'git'
+        wrapper.write_text(f'#!/bin/sh\n"{shutil.which("git")}" "$@" || exit $?\n'
+                           'case " $* " in *" log -p "*) exit 137 ;; esac\n', encoding='utf-8')
+        wrapper.chmod(0o755)
+        with patch('sys.stderr', new_callable=io.StringIO) as output:
+            self.assertEqual(self.scan(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"), 1)
+        self.assertIn("git log did not finish (exit codes: ['137'])", output.getvalue())
+
+    def test_commits_without_readable_content_do_not_fail_the_count(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.git('commit', '-q', '--allow-empty', '-m', 'empty')
+        self.git('rm', '-q', 'first.txt')
+        self.git('commit', '-q', '-m', 'delete only')
+        self.commit('kept.txt', 'KEPT_MARKER')
+        # Real gitleaks reports 1 for this range: it does not count empty or delete-only commits.
+        self.assertEqual(self.scan(base=base, head=self.git('rev-parse', 'HEAD'), FAKE_COUNT='1'), 0)
+
+    def test_shallow_history_is_refused(self):
+        with patch.object(SCANNER.subprocess, 'check_output', return_value='true'), \
+                self.assertRaisesRegex(ValueError, 'shallow'):
+            SCANNER.scan_range('gitleaks', self.base, self.head, self.report)
+
+    def test_an_empty_event_field_is_not_a_request_for_the_complete_scan(self):
+        for arguments in (['--base', '', '--head', ''], ['--base', self.base]):
+            with self.subTest(arguments=arguments), patch('sys.argv', ['scan', '--binary', 'x', *arguments]), \
+                    patch('sys.stderr', new_callable=io.StringIO), patch.object(SCANNER, 'scan') as complete:
+                with self.assertRaises((ValueError, SystemExit)):
+                    SCANNER.main()
+                complete.assert_not_called()
 
 
 @unittest.skipUnless(git_supports_remerge_diff(), 'needs git 2.36+ for --diff-merges=remerge')
