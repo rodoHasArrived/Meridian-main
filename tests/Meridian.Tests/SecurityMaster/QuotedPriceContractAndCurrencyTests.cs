@@ -181,6 +181,25 @@ public sealed class QuotedPriceContractAndCurrencyTests
     }
 
     [Fact]
+    public async Task ASourceWithoutACurrency_IsComparedInTheSecurityCurrency()
+    {
+        var store = Substitute.For<ISecurityMasterPricingStore>();
+        store.GetHierarchyAsOfAsync(SecurityId, null, AsOf, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+            .Returns(new SecurityPricingHierarchyDto(SecurityId, null, [new(1, "lse", "LSE", 3)], AsOf.AddDays(-30), "operator"));
+        store.GetRawPricesAsync(SecurityId, AsOf, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(new SecurityRawPriceDto[]
+        {
+            new("lse", 2.50m, AsOf, SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = "GBP" },
+            new("retired", 2.55m, AsOf, SecurityPriceUnit.CurrencyPerUnit)
+        });
+
+        var selection = await Pricing(store).GetGoldenCopyPriceAsOfAsync(SecurityId, null, AsOf);
+
+        var comparison = selection!.ComparisonPrices.Should().ContainSingle().Subject;
+        comparison.QuoteCurrency.Should().BeNull("what the source stated is retained as it was");
+        comparison.PctDiffFromGoldenCopy.Should().Be(2m);
+    }
+
+    [Fact]
     public void APriceWithoutACurrency_KeepsItsRetainedJson()
     {
         JsonSerializer.Serialize(Raw(null)).Should().NotContain("QuoteCurrency");
