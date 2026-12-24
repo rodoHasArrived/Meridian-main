@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as cashFlowApi from "@/lib/api/contractual-cash-flow.api";
+import * as noticeApi from "@/lib/api/exercise-notices.api";
 import * as curveApi from "@/lib/api/security-curves.api";
 import { ApiError } from "@/lib/api-errors";
 import { ContractualCashFlowWorkbench } from "./contractual-cash-flow-workbench";
@@ -23,10 +24,19 @@ vi.mock("@/lib/api/contractual-cash-flow.api", async () => {
   };
 });
 
+vi.mock("@/lib/api/exercise-notices.api", () => ({
+  listExerciseNotices: vi.fn(), getExerciseNoticeWindows: vi.fn(), recordExerciseNotice: vi.fn(), decideExerciseNotice: vi.fn()
+}));
+
 vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listCurveVersionHeaders: vi.fn() }));
 
 const api = vi.mocked(cashFlowApi);
-beforeEach(() => api.listContractualCashFlowRuns.mockResolvedValue([]));
+const notices = vi.mocked(noticeApi);
+beforeEach(() => {
+  api.listContractualCashFlowRuns.mockResolvedValue([]);
+  notices.listExerciseNotices.mockResolvedValue([]);
+  notices.getExerciseNoticeWindows.mockResolvedValue({ securityId: "sec-1", asOf: "2026-10-31", horizonDays: 366, windows: [], blockers: [] });
+});
 afterEach(() => vi.resetAllMocks());
 
 const evidence = (outputHash: string) => ({
@@ -120,6 +130,46 @@ describe("ContractualCashFlowWorkbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
     expect(await screen.findByText(/cannot follow its exercise date/)).toBeInTheDocument();
     expect(api.previewContractualCashFlows).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses an approved notice, moves an earlier cutoff to the approval, and keeps the selection when the server refuses it", async () => {
+    notices.listExerciseNotices.mockResolvedValue([{
+      noticeId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301", securityId: "sec-1", streamId: "coupon", side: "Call", noticeDate: "2026-10-01", exerciseDate: "2027-07-31",
+      price: 101, amount: "1000000", sourceDocumentSha256: "a".repeat(64), receivedDate: "2026-10-02", sourceReference: "Trustee notice", recordedBy: "maker",
+      recordedAtUtc: "2026-10-31T08:00:00Z", approvalState: "Approved", decidedBy: "checker", decidedAtUtc: "2026-10-31T10:00:00.2500000+00:00", decisionReason: null
+    }]);
+    const withTerms = { ...calculated, events: [{ ...calculated.events[0], direction: 0 as const }], resolvedContract: { streams: [{ streamId: "coupon", prepaymentAllowed: false }], exercises: [{ side: "Call" as const, startDate: "2027-01-31", streamId: "coupon", cleanPrice: "101.00" }] } };
+    api.previewContractualCashFlows.mockResolvedValueOnce(withTerms)
+      .mockResolvedValue({ ...blocked, blockers: [{ code: "NoticeEvidenceUnverified", message: "The notice cannot inform it." }] });
+    render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="sec-1" subjectLabel="ACME 5 2030" />);
+    fireEvent.change(screen.getByLabelText("Scenario valuation date"), { target: { value: "2026-10-31" } });
+    fireEvent.change(screen.getByLabelText("Scenario knowledge cutoff"), { target: { value: "2026-10-31T09:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+
+    expect(await screen.findByRole("cell", { name: "Receive" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Use call notice for 2027-07-31 in the scenario" }));
+    expect(screen.getByText(/The knowledge cutoff moved to 2026-10-31T10:00:01Z/)).toBeInTheDocument();
+    const exercise = {
+      side: "Call", entryStartDate: "2027-01-31", streamId: "coupon", exerciseDate: "2027-07-31", noticeDate: "2026-10-01",
+      amount: "1000000", hypotheticalNotice: false, noticeEvidenceId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+    };
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+      await waitFor(() => expect(api.previewContractualCashFlows).toHaveBeenCalledTimes(attempt));
+      await screen.findByText(/The notice cannot inform it/);
+      expect(api.previewContractualCashFlows).toHaveBeenLastCalledWith("Security", "sec-1", expect.objectContaining({ knowledgeCutoff: "2026-10-31T10:00:01Z", exercises: [exercise] }), expect.anything());
+    }
+    expect(screen.getByLabelText("Include call exercise on coupon")).toBeInTheDocument();
+  });
+
+  it("starts from the UTC clock, whatever the operator's time zone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-31T02:15:07Z") });
+    try {
+      render(<ContractualCashFlowWorkbench subjectKind="Loan" subjectId="loan-1" subjectLabel="Facility A" />);
+      expect((screen.getByLabelText("Scenario knowledge cutoff") as HTMLInputElement).value).toMatch(/^2026-10-31T02:15:07/);
+      await waitFor(() => expect(api.listContractualCashFlowRuns).toHaveBeenCalled());
+      expect(notices.listExerciseNotices).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
 
   it("loads a retained run and verifies replay by output hash", async () => {

@@ -45,10 +45,9 @@ jobs:
     # PR ready for review scans it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    # Events that run the commit scanner below (same condition) scan the complete reachable
-    # history in three passes: about 28 minutes on a 4-vCPU machine at 16,000 commits
-    # (cicd-optimization-005). Everything else runs the action on its own commits (about 3
-    # minutes) and keeps 10.
+    # Events in the complete-history step below (same condition) scan all reachable history in
+    # three passes: about 28 minutes on a 4-vCPU machine at 16,000 commits (cicd-optimization-005).
+    # Everything else keeps 10 minutes; a pull request or main push scans only its own commits.
     timeout-minutes: ${{ (github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence) && 60 || 10 }}
 
     steps:
@@ -58,32 +57,49 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
+          # The range scan reads the contents of its own commits only, so it skips the other 2 GB
+          # of file history (cicd-optimization-017). Never filter the complete scan: its re-merge
+          # pass writes missing-object errors.
+          filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && !startsWith(github.ref, 'refs/tags/') && !inputs.release-evidence && 'blob:none' || '' }}
 
-      # Scheduled runs use the commit scanner below: the action scans every fetched ref
-      # (git log --all), so an unmerged branch could turn main's nightly red (ci-health-014).
-      - name: Run gitleaks
-        if: github.event_name != 'merge_group' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/') && !inputs.release-evidence
+      # Manual runs only: the action scans every fetched ref (git log --all). It is not used for
+      # pull requests or pushes, where it reads one 30-commit API page and follows first parents,
+      # so it reported success without reading every new commit (cicd-optimization-020).
+      - name: Run gitleaks on every ref
+        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.release-evidence
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_VERSION: "8.25.1"
 
-      # The upstream action rejects merge_group and skips empty tag-push commit arrays.
-      # Keep the same scanner/configuration, but bind these events directly to the checkout.
-      # The nightly schedule checks out main's tip, so this scans exactly main's history.
-      # scan-commit-secrets.py documents its two passes and why they replace -m on every merge.
-      - name: Scan exact merge-group, release or scheduled main commit
-        if: github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence
+      - name: Install verified gitleaks
+        if: github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence
         run: |
           archive="$RUNNER_TEMP/gitleaks_8.25.1_linux_x64.tar.gz"
-          curl --fail --silent --show-error --location https://github.com/gitleaks/gitleaks/releases/download/v8.25.1/gitleaks_8.25.1_linux_x64.tar.gz --output "$archive"
+          curl --fail --silent --show-error --location --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.25.1/gitleaks_8.25.1_linux_x64.tar.gz --output "$archive"
           echo "3000d057342489827ee127310771873000b658f2987be7bbd21968ab7443913a  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
-          python3 build/scripts/ci/scan-commit-secrets.py --binary "$RUNNER_TEMP/gitleaks"
+
+      # Every non-merge commit the event adds, however it was merged in and however many there are.
+      - name: Scan every new pull request or main commit
+        if: (github.event_name == 'pull_request' || github.event_name == 'push') && !startsWith(github.ref, 'refs/tags/') && !inputs.release-evidence
+        env:
+          SCAN_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          SCAN_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: python3 build/scripts/ci/scan-commit-secrets.py --binary "$RUNNER_TEMP/gitleaks" --base "$SCAN_BASE" --head "$SCAN_HEAD"
+
+      # The upstream action rejects merge_group and skips empty tag-push commit arrays.
+      # Keep the same scanner/configuration, but bind these events directly to the checkout.
+      # The nightly schedule checks out main's tip, so this scans exactly main's history and an
+      # unmerged branch cannot turn it red (ci-health-014).
+      # scan-commit-secrets.py documents its passes and why they replace -m on every merge.
+      - name: Scan exact merge-group, release or scheduled main commit
+        if: github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence
+        run: python3 build/scripts/ci/scan-commit-secrets.py --binary "$RUNNER_TEMP/gitleaks"
 
       - name: Retain commit secret-scan evidence
-        if: always() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence)
+        if: always() && (github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: commit-secret-scan-${{ github.run_id }}-${{ github.run_attempt }}
