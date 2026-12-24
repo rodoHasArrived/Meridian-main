@@ -141,8 +141,8 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
 
         source.Read("AAPL", "ALPACA", _now.AddMinutes(1), TradeAt(0.00002m)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "an old comparison says nothing about this price");
-        source.Read("AAPL", "IB", _now, TradeAt(0.00002m)).Status
-            .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "other providers agreeing is not evidence about this one");
+        source.Read("AAPL", "IB", _now, TradeAt(0.000025m)).Status
+            .Should().Be(StrategyDecisionAgreementStatuses.Disputed, "a provider that was quiet until now is still judged on its price");
         source.Read("AAPL", "ALPACA", _now, new BboQuotePayload(_now, "AAPL", 0.00002m, 1, 0.00002m, 1, 0.00002m, 0m, 1)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared);
     }

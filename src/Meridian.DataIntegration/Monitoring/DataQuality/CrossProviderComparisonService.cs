@@ -146,14 +146,13 @@ public sealed class CrossProviderComparisonService : IDisposable
     }
 
     /// <summary>
-    /// The latest price checks of <paramref name="provider"/> against each other provider, taken
-    /// within the comparison window of <paramref name="at"/>. Volume is left out. Empty when the
-    /// provider was not compared then, which is not agreement.
+    /// The last price each provider reported, where it is within the comparison window of
+    /// <paramref name="at"/>. A provider that has been quiet for longer is left out.
     /// </summary>
     /// <param name="eventType"><c>Trade</c> or <c>Quote</c>.</param>
-    public IReadOnlyList<ProviderPriceVerdict> GetPriceVerdicts(string symbol, string eventType, string provider, DateTimeOffset at)
+    public IReadOnlyList<ProviderLatestPrice> GetLatestPrices(string symbol, string eventType, DateTimeOffset at)
         => _providerData.TryGetValue(GetKey(symbol, eventType), out var tracker)
-            ? tracker.GetVerdicts(provider, at, TimeSpan.FromSeconds(_config.ComparisonWindowSeconds))
+            ? tracker.GetLatestPrices(at, TimeSpan.FromSeconds(_config.ComparisonWindowSeconds))
             : [];
 
     /// <summary>
@@ -259,11 +258,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var priceDiff = Math.Abs(latestP1.Price - latestP2.Price);
                     var priceDiffPercent = priceDiff / Math.Max(latestP1.Price, latestP2.Price) * 100;
 
-                    if ((double)priceDiffPercent <= tolerances.PriceTolerancePercent)
-                    {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "Price", timestamp, latestP1.Price, latestP2.Price));
-                    }
-                    else
+                    if ((double)priceDiffPercent > tolerances.PriceTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -351,11 +346,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var bidDiff = Math.Abs(q1.BidPrice - q2.BidPrice);
                     var bidDiffPercent = bidDiff / Math.Max(q1.BidPrice, q2.BidPrice) * 100;
 
-                    if ((double)bidDiffPercent <= tolerances.QuoteTolerancePercent)
-                    {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "BidPrice", timestamp, q1.BidPrice, q2.BidPrice));
-                    }
-                    else
+                    if ((double)bidDiffPercent > tolerances.QuoteTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -383,11 +374,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var askDiff = Math.Abs(q1.AskPrice - q2.AskPrice);
                     var askDiffPercent = askDiff / Math.Max(q1.AskPrice, q2.AskPrice) * 100;
 
-                    if ((double)askDiffPercent <= tolerances.QuoteTolerancePercent)
-                    {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "AskPrice", timestamp, q1.AskPrice, q2.AskPrice));
-                    }
-                    else
+                    if ((double)askDiffPercent > tolerances.QuoteTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -417,12 +404,6 @@ public sealed class CrossProviderComparisonService : IDisposable
     {
         discrepancy = discrepancy with { Symbol = tracker.Symbol };
         tracker.RecordDiscrepancy(discrepancy);
-        if (discrepancy.Field != "Volume" && discrepancy.Inputs is { } pair)
-        {
-            tracker.RecordVerdict(new(discrepancy.Provider1, discrepancy.Provider2, discrepancy.Field, discrepancy.Timestamp,
-                pair.FirstValue, pair.SecondValue));
-        }
-
         RaiseDiscrepancyEvent(discrepancy);
     }
 
@@ -515,7 +496,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         private readonly List<ProviderDiscrepancy> _discrepancies = new();
         private readonly Dictionary<DateOnly, int> _comparisonsByUtcDate = new();
         // Read while a strategy places an order, so it does not share the observation lock.
-        private readonly ConcurrentDictionary<(string, string, string), ProviderPriceVerdict> _verdicts = new();
+        private readonly ConcurrentDictionary<(string Provider, string Field), ProviderLatestPrice> _latest = new();
 
         public ProviderDataTracker(string symbol, string eventType)
         {
@@ -527,6 +508,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
         public void RecordEvent(string provider, DateTimeOffset timestamp, decimal price, decimal volume, long? sequence)
         {
+            RecordLatest(provider, "Price", timestamp, price);
             lock (_lock)
             {
                 if (!_dataByProvider.TryGetValue(provider, out var list))
@@ -547,6 +529,8 @@ public sealed class CrossProviderComparisonService : IDisposable
 
         public void RecordQuote(string provider, DateTimeOffset timestamp, decimal bidPrice, decimal askPrice, decimal bidSize, decimal askSize)
         {
+            RecordLatest(provider, "BidPrice", timestamp, bidPrice);
+            RecordLatest(provider, "AskPrice", timestamp, askPrice);
             lock (_lock)
             {
                 if (!_quotesByProvider.TryGetValue(provider, out var list))
@@ -576,15 +560,11 @@ public sealed class CrossProviderComparisonService : IDisposable
             }
         }
 
-        public void RecordVerdict(ProviderPriceVerdict verdict)
-            => _verdicts[(verdict.Provider1, verdict.Provider2, verdict.Field)] = verdict;
+        public IReadOnlyList<ProviderLatestPrice> GetLatestPrices(DateTimeOffset at, TimeSpan window)
+            => _latest.Values.Where(price => (price.At - at).Duration() <= window).ToArray();
 
-        public IReadOnlyList<ProviderPriceVerdict> GetVerdicts(string provider, DateTimeOffset at, TimeSpan window)
-            => _verdicts.Values
-                .Where(verdict => (verdict.At - at).Duration() <= window &&
-                    (string.Equals(verdict.Provider1, provider, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(verdict.Provider2, provider, StringComparison.OrdinalIgnoreCase)))
-                .ToArray();
+        private void RecordLatest(string provider, string field, DateTimeOffset at, decimal price)
+            => _latest[(provider, field)] = new(provider, field, at, price);
 
         public void RecordComparison(DateTimeOffset timestamp)
         {
@@ -751,10 +731,9 @@ public sealed class CrossProviderComparisonService : IDisposable
     );
 }
 
-/// <summary>The latest check of one price field between two providers.</summary>
-/// <param name="At">Event time that prompted the check.</param>
-public sealed record ProviderPriceVerdict(
-    string Provider1, string Provider2, string Field, DateTimeOffset At, decimal Value1, decimal Value2);
+/// <summary>The last price one provider reported.</summary>
+/// <param name="Field">Price, BidPrice or AskPrice.</param>
+public sealed record ProviderLatestPrice(string Provider, string Field, DateTimeOffset At, decimal Price);
 
 /// <summary>
 /// Configuration for cross-provider comparison.

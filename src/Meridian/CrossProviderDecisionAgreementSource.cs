@@ -21,8 +21,10 @@ internal sealed class CrossProviderDecisionAgreementSource(CrossProviderComparis
             BboQuotePayload quote => ("Quote", [("BidPrice", quote.BidPrice), ("AskPrice", quote.AskPrice)]),
             _ => ("", [])
         };
-        var verdicts = comparisons.GetPriceVerdicts(symbol, seen.EventType, source, at);
-        if (verdicts.Count == 0)
+        var others = comparisons.GetLatestPrices(symbol, seen.EventType, at)
+            .Where(other => other.Price > 0m && !string.Equals(other.Provider, source, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (others.Length == 0)
             return new(StrategyDecisionAgreementStatuses.NotCompared);
 
         var tolerances = comparisons.ResolvePolicy(symbol).Tolerances;
@@ -33,17 +35,15 @@ internal sealed class CrossProviderDecisionAgreementSource(CrossProviderComparis
         foreach (var (field, price) in seen.Prices.Where(static item => item.Price > 0m))
         {
             var compared = false;
-            foreach (var verdict in verdicts.Where(verdict => verdict.Field == field))
+            foreach (var other in others.Where(other => other.Field == field))
             {
-                var sourceIsFirst = string.Equals(verdict.Provider1, source, StringComparison.OrdinalIgnoreCase);
-                var (provider, other) = sourceIsFirst ? (verdict.Provider2, verdict.Value2) : (verdict.Provider1, verdict.Value1);
                 compared = true;
-                comparedAt = comparedAt > verdict.At ? comparedAt : verdict.At;
-                var percent = Math.Abs(price - other) / Math.Max(price, other) * 100m;
+                comparedAt = comparedAt > other.At ? comparedAt : other.At;
+                var percent = Math.Abs(price - other.Price) / Math.Max(price, other.Price) * 100m;
                 if ((double)percent <= tolerance || percent <= largest?.DifferencePercent)
                     continue;
-                disputedAt = verdict.At;
-                largest = new(field, price.ToString(CultureInfo.InvariantCulture), provider, other.ToString(CultureInfo.InvariantCulture),
+                disputedAt = other.At;
+                largest = new(field, price.ToString(CultureInfo.InvariantCulture), other.Provider, other.Price.ToString(CultureInfo.InvariantCulture),
                     Math.Round(percent, 6, MidpointRounding.ToEven), tolerance);
             }
 

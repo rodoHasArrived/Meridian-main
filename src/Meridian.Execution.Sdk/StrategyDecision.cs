@@ -53,7 +53,7 @@ public static class StrategyDecisionAgreementStatuses
 /// placed. It never prices, sizes, routes or admits an order.
 /// </summary>
 /// <param name="Status">One of <see cref="StrategyDecisionAgreementStatuses"/>.</param>
-/// <param name="ComparedAt">When the other price was last seen in a comparison; null when there was none.</param>
+/// <param name="ComparedAt">When the other provider reported its price; null when there was none.</param>
 public sealed record StrategyDecisionAgreement(string Status, DateTimeOffset? ComparedAt = null)
 {
     /// <summary>The largest difference; null unless the price was disputed.</summary>
