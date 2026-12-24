@@ -8,6 +8,8 @@ import type { BrokerageAccountKind, ProviderRoutingConnection, WorkstationBroker
 export interface LinkableBrokerAccount {
   providerId: string;
   accountId: string;
+  /** The name the connection holds for this account when the host knows it. A broker can name one account twice. */
+  configuredAccountId?: string | null;
   displayName: string;
   status: string;
   currency: string;
@@ -16,6 +18,9 @@ export interface LinkableBrokerAccount {
   connectionId?: string | null;
   environment?: string | null;
 }
+
+/** The name to link and compare with: a sync refuses a link under any other name for the same account. */
+export const linkedAccountId = (account: LinkableBrokerAccount) => account.configuredAccountId ?? account.accountId;
 
 export interface LinkableFundAccount {
   accountId: string;
@@ -118,7 +123,7 @@ export async function loadBrokerageLinkOptions(signal: AbortSignal): Promise<Bro
 export function linkBrokerageAccount(fundAccountId: string, account: LinkableBrokerAccount) {
   return apiPostJson<BrokerageAccountLink>(`/api/fund-accounts/${encodeURIComponent(fundAccountId)}/brokerage-sync/link`, {
     providerId: account.providerId,
-    externalAccountId: account.accountId,
+    externalAccountId: linkedAccountId(account),
     accountKind: account.accountKind ?? "Unknown",
     connectionId: account.connectionId ?? null,
     environment: account.environment ?? null

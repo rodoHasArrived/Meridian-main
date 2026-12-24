@@ -221,7 +221,14 @@ public sealed partial class BrokeragePortfolioSyncService
                 visibleIds.UnionWith(ids);
                 visible.Add(new(row.ProviderId, row.AccountId, row.DisplayName, row.Status, row.Currency, row.RetrievedAt,
                     InferAccountKind(row.Metadata, row.DisplayName))
-                { ConnectionId = runtime.ConnectionId, Environment = runtime.Environment });
+                {
+                    ConnectionId = runtime.ConnectionId,
+                    Environment = runtime.Environment,
+                    // The row's own name wins when the connection lists the account under both.
+                    ConfiguredAccountId = listed is null ? runtime.ExternalAccountId
+                        : listed.Contains(row.AccountId, StringComparer.Ordinal) ? row.AccountId
+                        : listed.FirstOrDefault(name => ids.Contains(name))
+                });
             }
 
             if (visible.Count == 0)

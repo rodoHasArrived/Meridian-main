@@ -129,6 +129,8 @@ Open **Portfolio → Brokerage sync**.
 2. Choose the broker account, then the fund account. The list marks each broker account **PAPER**,
    **LIVE** or **Environment unknown**. The environment comes from the account's connection and
    needs `ManageCredentials` to read. Without it, the environment stays unknown and is not guessed.
+   Alpaca can identify one account by number or UUID. The link is saved under the name the connection
+   uses, shown as **Saved under** when it differs from the number listed.
 3. Review the link. You must confirm before linking when
    - the broker account is already linked to another fund account you can see;
    - the fund account already has a link, because a new link starts a new activity history;

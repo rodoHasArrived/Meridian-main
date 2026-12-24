@@ -506,8 +506,11 @@ function PortfolioScreenContent({
     return onBrokerageSynced?.();
   }, [onBrokerageSynced]);
 
+  // Only another provider or account clears the page. A sync reloads the same one in place, so its
+  // result stays on screen while the new snapshot loads.
+  useEffect(() => setLinkedSnapshot(null), [positionProvider, linkedAccount]);
+
   useEffect(() => {
-    setLinkedSnapshot(null);
     if (!positionProvider || !linkedAccount) return;
     const controller = new AbortController();
     void getBrokerageHouseholdPortfolio(positionProvider, {

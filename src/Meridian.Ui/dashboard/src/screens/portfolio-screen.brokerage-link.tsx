@@ -13,6 +13,7 @@ import {
   getBrokerageSyncStatus,
   isDefiniteRefusal,
   linkBrokerageAccount,
+  linkedAccountId,
   loadBrokerageLinkOptions,
   runBrokerageSync,
   type BrokerageAccountLink,
@@ -47,11 +48,19 @@ const describeLink = (status: SyncStatus) =>
 
 function namesBrokerAccount(status: SyncStatus | undefined, account: LinkableBrokerAccount) {
   if (!status?.isLinked || status.providerId?.toLowerCase() !== account.providerId.toLowerCase()
-    || status.externalAccountId !== account.accountId) return false;
+    || status.externalAccountId !== linkedAccountId(account)) return false;
   const [linked, chosen] = [brokerEnvironment(status.environment), brokerEnvironment(account.environment)];
   // Two unlike environments are two accounts. An unknown one could be either, so it still warns.
   return linked.kind === "unknown" || chosen.kind === "unknown" || linked.label === chosen.label;
 }
+
+/** What the host reports for a link it has just saved. Without it the page would still call the fund account unlinked. */
+const unsyncedStatus = (saved: BrokerageAccountLink): SyncStatus => ({
+  fundAccountId: saved.fundAccountId, providerId: saved.providerId, externalAccountId: saved.externalAccountId,
+  linkId: saved.linkId ?? null, environment: saved.environment ?? null, health: "Stale", isLinked: true, isStale: true,
+  lastAttemptedSyncAt: null, lastSuccessfulSyncAt: null, lastError: null, positionCount: 0, openOrderCount: 0, fillCount: 0,
+  cashTransactionCount: 0, securityMissingCount: 0, warnings: []
+});
 
 function EmptyAccounts({ options }: { options: BrokerageLinkOptions }) {
   if (options.fundAccounts.length === 0) {
@@ -189,9 +198,12 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
       return;
     }
     if (!token.safeSetState(setLink, saved)) return;
+    token.safeSetState(setOptions, current => current && {
+      ...current, statuses: { ...current.statuses, [fundAccount.accountId]: unsyncedStatus(saved) }
+    });
     // The saved link must be the account and environment that were reviewed. Otherwise stop before reading it.
     const savedEnvironment = brokerEnvironment(saved.environment);
-    if (saved.externalAccountId !== account.accountId || (environment.kind !== "unknown" && savedEnvironment.label !== environment.label)) {
+    if (saved.externalAccountId !== linkedAccountId(account) || (environment.kind !== "unknown" && savedEnvironment.label !== environment.label)) {
       stop("The saved link differs from what you reviewed", `The host saved ${saved.providerId} account ${saved.externalAccountId} · ${savedEnvironment.label}. It was not synced. Check it before you sync.`);
       return;
     }
@@ -260,6 +272,7 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
               ) : null}
               <DetailFields columns="auto" label="Link to be saved" fields={[
                 { label: "Broker account", value: `${account.providerId} · ${account.displayName} · ${account.accountId}` },
+                ...linkedAccountId(account) === account.accountId ? [] : [{ label: "Saved under", value: `${linkedAccountId(account)}, the name the connection uses` }],
                 { label: "Connection", value: account.connectionId ?? "Host's own sign-in" },
                 { label: "Environment", value: environment.label },
                 { label: "Fund account", value: fundLabel(fundAccount) },

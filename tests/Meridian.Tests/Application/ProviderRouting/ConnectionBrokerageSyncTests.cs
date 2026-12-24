@@ -207,6 +207,30 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             .Should().BeEquivalentTo([("fund-1", "PA-1"), ("fund-2", "PA-2")]);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("fund-1", false)]
+    [InlineData(null, true)]
+    public async Task Discovery_ForAConnectionThatNamesItsAccountByUuid_ReturnsTheNameASyncAccepts(string? selected, bool listsSeveral)
+    {
+        var connection = Alpaca("fund-1", "uuid-PA-1");
+        if (listsSeveral)
+            connection = connection with { Accounts = [new("uuid-PA-1"), new("uuid-PA-2")] };
+        await using var host = await HostAsync(selected, connection);
+        await SaveKeysAsync(host, "fund-1", "uuid-PA-1", 100m);
+        // The broker lists the account by its number and gives the UUID only as another name for it.
+        _broker.Accounts[selected is null ? "key-fund-1" : HostKey] = ("PA-1", 100m);
+
+        var row = (await Sync(host).DiscoverAccountsAsync(Allow, includeUnlinkedAccounts: true, tenantId: Tenant))
+            .Should().ContainSingle().Which;
+
+        row.ConnectionId.Should().Be("fund-1");
+        row.AccountId.Should().Be("PA-1");
+        row.ConfiguredAccountId.Should().Be("uuid-PA-1");
+        (await SyncAsync(host, await LinkAsync(host, "fund-1", row.AccountId))).Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        (await SyncAsync(host, await LinkAsync(host, "fund-1", row.ConfiguredAccountId!))).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+    }
+
     [Fact]
     public async Task Discovery_AnotherTenantOrUnauthorizedLinks_ReadNoLogin()
     {

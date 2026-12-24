@@ -194,6 +194,47 @@ describe("BrokerageLinkFlow", () => {
     expect(screen.queryByRole("group", { name: "Confirm before linking" })).toBeNull();
   });
 
+  it("links and syncs under the name the connection uses when the broker lists the account under another", async () => {
+    const { calls } = serve({
+      "/api/fund-accounts/brokerage-sync/accounts": [{ ...paper, configuredAccountId: "uuid-1" }],
+      [linkPath]: { ...savedLink, externalAccountId: "uuid-1" }, [runPath]: { ...synced, externalAccountId: "uuid-1" }
+    });
+    await open();
+    await choose(/PA-1/, /Operating/);
+    expect(screen.getByRole("group", { name: "Review the link" })).toHaveTextContent("uuid-1, the name the connection uses");
+    await userEvent.click(screen.getByRole("button", { name: "Link PAPER account and sync" }));
+    expect(await screen.findByText("Sync healthy")).toBeVisible();
+    expect(JSON.parse(String(calls(linkPath)[0][1]?.body))).toMatchObject({ externalAccountId: "uuid-1" });
+  });
+
+  it("recognizes links saved under the name the connection uses", async () => {
+    serve({
+      "/api/fund-accounts/brokerage-sync/accounts": [{ ...paper, configuredAccountId: "uuid-1" }],
+      [statusPath(FUND_A)]: linked(FUND_A, "uuid-1")
+    });
+    await open();
+    await choose(/PA-1/, /Operating/);
+    expect(screen.getByRole("button", { name: "Sync now: Operating (OPS)" })).toBeEnabled();
+    await choose(/PA-1/, /Reserve/);
+    expect(screen.getByRole("group", { name: "Confirm before linking" })).toHaveTextContent("already linked to Operating (OPS)");
+  });
+
+  it.each([
+    ["the first sync did not answer", { [runPath]: new TypeError("network") }, "Link PAPER account and sync", "The link is saved, but the first sync did not complete"],
+    ["the environment is unknown", { "/api/provider-routing/connections": [] }, "Link account", "Link saved · PAPER"]
+  ])("warns about a second link to the same broker account when %s", async (_case, overrides, submit, outcome) => {
+    const { calls } = serve(overrides);
+    await open();
+    await choose(/PA-1/, /Operating/);
+    if (submit === "Link account") await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: submit }));
+    expect(await screen.findByText(outcome)).toBeVisible();
+    await choose(/PA-1/, /Reserve/);
+    expect(screen.getByRole("group", { name: "Confirm before linking" })).toHaveTextContent("already linked to Operating (OPS)");
+    expect(screen.getByRole("button", { name: submit })).toBeDisabled();
+    expect(calls("/api/fund-accounts/brokerage-sync/accounts")).toHaveLength(1);
+  });
+
   it("explains missing visibility and missing permission instead of an empty list", async () => {
     serve({
       "/api/auth/me": { username: "ops", permissionNames: ["ManageDirectLending", "ViewTrades", "ManageOrders"] },
