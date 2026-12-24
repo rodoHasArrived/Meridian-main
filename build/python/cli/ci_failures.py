@@ -103,7 +103,7 @@ class GitHubUnavailable(CiFailuresError):
 
 def redact(text: str, environ: dict[str, str] | None = None) -> str:
     """Remove ANSI codes and anything shaped like a credential from text shown or retained."""
-    text = _ANSI.sub("", text)
+    text = _triage().printable(text)
     env = os.environ if environ is None else environ
     for name, value in env.items():
         if not value or not _SECRET_ENV_NAME.search(name):
@@ -759,8 +759,11 @@ class GitHub:
         try:
             with os.fdopen(handle, "wb") as stream:
                 if self._source.gh:
-                    result = subprocess.run([self._source.gh, "api", "-X", "GET", path], stdout=stream,
-                                            stderr=subprocess.PIPE, timeout=600, check=False)
+                    try:
+                        result = subprocess.run([self._source.gh, "api", "-X", "GET", path], stdout=stream,
+                                                stderr=subprocess.PIPE, timeout=600, check=False)
+                    except subprocess.TimeoutExpired as exc:
+                        raise GitHubUnavailable(f"artifact {artifact_id} did not download within 600 s") from exc
                     if result.returncode != 0:
                         error = self._overlap._redact(result.stderr.decode("utf-8", "replace").strip())[:300]
                         raise GitHubUnavailable(f"artifact {artifact_id} download failed: {error}")
@@ -786,8 +789,11 @@ class GitHub:
         """The plain-text log of one finished job."""
         path = f"repos/{self.repo}/actions/jobs/{int(job_id)}/logs"
         if self._source.gh:
-            result = subprocess.run([self._source.gh, "api", "-X", "GET", path], capture_output=True,
-                                    timeout=REQUEST_TIMEOUT_SECONDS, check=False)
+            try:
+                result = subprocess.run([self._source.gh, "api", "-X", "GET", path], capture_output=True,
+                                        timeout=REQUEST_TIMEOUT_SECONDS, check=False)
+            except subprocess.TimeoutExpired as exc:
+                raise GitHubUnavailable(f"log of job {job_id} did not download within {REQUEST_TIMEOUT_SECONDS} s") from exc
             if result.returncode != 0:
                 error = self._overlap._redact(result.stderr.decode("utf-8", "replace").strip())[:300]
                 raise GitHubUnavailable(f"log of job {job_id} is unavailable: {error}")
@@ -872,6 +878,7 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
     failed = (client.get(f"{base}/workflows/{WORKFLOW_FILE}/runs?status=failure&per_page=100{window}") or {})
     recent = (client.get(f"{base}/workflows/{WORKFLOW_FILE}/runs?branch=main&per_page=50") or {}).get("workflow_runs") or []
     # Superseded main runs are cancelled, so they say nothing about main.
+    recent = [r for r in recent if triage.branch_label(r) == "main"]
     finished = next((r for r in recent if r.get("conclusion") in ("success", "failure")), None)
     main = finished and {"id": finished["id"], "sha": finished.get("head_sha"), "conclusion": finished["conclusion"],
                          "createdAt": finished.get("created_at"), "url": finished.get("html_url")}
@@ -899,11 +906,12 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
         for other, failed_jobs in others:
             found = {examine(other, failed_jobs[name]) for name in job_names if name in failed_jobs}
             if "same" in found:
-                matches.append({"runId": other["id"], "branch": other.get("head_branch"),
+                matches.append({"runId": other["id"], "branch": triage.branch_label(other),
                                 "createdAt": other.get("created_at"), "url": other.get("html_url")})
             elif "different" in found:
                 related += 1
-        result = triage.verdict(matches, main, run.get("headBranch"), related)
+        result = triage.verdict(matches, main, triage.branch_label(
+            {"head_branch": run.get("headBranch"), "event": run.get("event")}), related)
         unread = any(name in failed_jobs and logs.get(failed_jobs[name]["id"], "") is None
                      for _, failed_jobs in others for name in job_names)
         if not matches and (unread or not others):
@@ -939,7 +947,7 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
         if step["name"] == STALE_STEP and step.get("_stale"):
             def same_files(other: dict, job: dict, mine=set(step["_stale"])) -> str | None:
                 theirs = stale_files(other, job)
-                return ("same" if mine & theirs else "different") if theirs else None
+                return ("same" if mine <= theirs else "different") if theirs else None
             add(step["name"], [_job_name(step)], same_files)
         elif own["kind"] == "compile":
             # One build break reaches several jobs, so look for it in all of them.
@@ -957,7 +965,7 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
                               capture_output=True, check=False).returncode
         contained = {0: True, 1: False}.get(code)
     return {"rows": rows, "main": main, "mainRunsUnjudged": unjudged, "runContainsMain": contained,
-            "runsCompared": [{"runId": other["id"], "branch": other.get("head_branch")} for other, _ in others]}
+            "runsCompared": [{"runId": other["id"], "branch": triage.branch_label(other)} for other, _ in others]}
 
 
 def render_comparison(comparison: dict, run: dict | None) -> list[str]:

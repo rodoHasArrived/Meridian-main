@@ -90,7 +90,7 @@ It merges `HEAD` with `--base` in memory, exports the result to a temporary dire
 | Check | Meaning |
 | --- | --- |
 | `merge-preview` | `blocked` for files that conflict; `attention` when only generated files do (merge, then `regen --fix`) |
-| `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`) |
+| `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`). When the base already fails, only findings it does not have are blamed on the branch |
 | `merge-names` | One side removes a type or package and the other adds a use of it. Git sees no conflict, but the merged code may not compile |
 
 The checks are read from `scripts/ci.sh`: every `build/scripts/ci/check-*.py` step that needs only the

@@ -78,7 +78,7 @@ def run_checks(tree: Path, checks: dict[str, list[str]], workers: int | None = N
         if result.returncode == 0:
             return None
         found = ci_triage.diagnose((result.stdout + "\n" + result.stderr).splitlines())
-        return ci_triage.clip(found["lines"]) if found else [f"exit code {result.returncode} without output"]
+        return found["lines"] if found else [f"exit code {result.returncode} without output"]
 
     with ThreadPoolExecutor(max_workers=workers or min(4, os.cpu_count() or 1)) as pool:
         return dict(zip(checks, pool.map(run, checks.values())))
@@ -163,8 +163,16 @@ def preview(root: Path, base: str, *, generated: tuple[set[str], tuple[str, ...]
                 # A check one side does not have yet cannot fail there.
                 alone[side] = run_checks(directory / side, {name: available[name] for name in failed if name in available})
             for name, lines in failed.items():
-                origin = ("base" if alone["base"].get(name) else "branch" if alone["head"].get(name) else "combination")
-                report["checks"].append({"name": name, "command": " ".join(checks[name]), "lines": lines, "origin": origin})
+                # A check the base already fails can still have new findings, and those are not the base's.
+                on_base, on_head = alone["base"].get(name), alone["head"].get(name)
+                added = ci_triage.new_findings(lines, on_base) if on_base else lines
+                if not added:
+                    origin, added = "base", lines
+                else:
+                    inherited = on_head and len(ci_triage.new_findings(added, on_head)) < len(added)
+                    origin = "branch" if inherited else "combination"
+                report["checks"].append({"name": name, "command": " ".join(checks[name]), "lines": ci_triage.clip(added),
+                                         "origin": origin, "baseAlsoFails": bool(on_base)})
     return report
 
 
@@ -186,10 +194,12 @@ def add_checks(report: dict, base: str, check) -> None:
               f"{row['useCount']} use(s): {', '.join(row['uses'])}",
               f"git merge {base} and compile; Git reports no conflict here, but the merged code may not build")
     explain = {"base": f"already fails on {base} without this branch",
-               "branch": "fails on this branch alone", "combination": f"passes on {base} and on this branch, fails once merged"}
+               "branch": "fails on this branch", "combination": f"passes on {base} and on this branch, fails once merged"}
     for item in report["checks"]:
         check("merge-check", "attention" if item["origin"] == "base" else "blocked",
-              f"{item['name']}: {explain[item['origin']]}\n" + "\n".join(f"| {line}" for line in item["lines"]),
+              f"{item['name']}: "
+              + (f"{base} already fails this check, and this branch or its merge adds the findings below"
+                 if item["baseAlsoFails"] and item["origin"] != "base" else explain[item["origin"]]) + "\n" + "\n".join(f"| {line}" for line in item["lines"]),
               f"git merge {base}, fix, then {item['command']}" if item["origin"] != "base"
               else "Look for an open fix first: python build/python/cli/buildctl.py ci-failures --branch main --find-prs")
     if not report["checks"] and not report["crossedNames"] and not report["generatedConflicts"]:
