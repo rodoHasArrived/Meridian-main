@@ -429,6 +429,17 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return Blocked("Plaid transfer authorization amount must match the approved Meridian payment.", request, environment);
         }
 
+        // Plaid is sent two decimals. A payment retained before initiation refused finer amounts would
+        // move a different amount than was approved.
+        if (decimal.Round(payment.Amount, 2) != payment.Amount)
+        {
+            return Blocked(
+                "The approved Meridian payment amount has more than two decimal places and cannot be sent exactly. " +
+                "Initiate a new payment in whole cents, have it approved, and request the transfer for that payment.",
+                request,
+                environment);
+        }
+
         if (!TryNormalizeCurrency(payment.Currency, out var paymentCurrency))
         {
             return Blocked(

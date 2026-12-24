@@ -61,6 +61,9 @@ internal static class PaymentCommandRules
             throw new BankingException(
                 $"External bank account id cannot exceed {MaximumExternalBankAccountIdLength} characters.");
         }
+        // A bank transfer is sent in whole cents; a finer amount would be sent as another amount than approved.
+        if (accountId is not null && decimal.Round(request.Amount, 2) != request.Amount)
+            throw new BankingException("Payment amount cannot have more than two decimal places when it is sent as a bank transfer.");
         return accountId;
     }
 

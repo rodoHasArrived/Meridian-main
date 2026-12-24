@@ -27,6 +27,7 @@ public sealed partial class BankingServiceContractTests
         await Assert.ThrowsAsync<BankingException>(() => service.InitiatePaymentAsync(entityId, request with { ExternalBankAccountId = " " }));
         await Assert.ThrowsAsync<BankingException>(() => service.InitiatePaymentAsync(entityId, request with { Direction = (PaymentDirection)9 }));
         await Assert.ThrowsAsync<BankingException>(() => service.InitiatePaymentAsync(entityId, request with { ExternalBankAccountId = new string('a', 201) }));
+        await Assert.ThrowsAsync<BankingException>(() => service.InitiatePaymentAsync(entityId, request with { Amount = 100.005m }));
 
         var pending = await service.InitiatePaymentAsync(entityId, request);
         var listed = Assert.Single(await service.GetPendingPaymentsAsync(entityId));
@@ -43,8 +44,8 @@ public sealed partial class BankingServiceContractTests
         var replay = await service.RecordPaymentBankEvidenceAsync(pending.PendingPaymentId, evidence);
         Assert.Equal(first!.BankTransactionId, replay!.BankTransactionId);
 
-        // An intent that states neither is still accepted; it just cannot become a bank transfer.
-        var unstated = await service.InitiatePaymentAsync(entityId, request with { Direction = null, ExternalBankAccountId = null });
+        // An intent that states neither is still accepted, in any amount; it just cannot become a bank transfer.
+        var unstated = await service.InitiatePaymentAsync(entityId, request with { Amount = 100.005m, Direction = null, ExternalBankAccountId = null });
         Assert.Null(unstated.Direction);
         Assert.Null(unstated.ExternalBankAccountId);
     }

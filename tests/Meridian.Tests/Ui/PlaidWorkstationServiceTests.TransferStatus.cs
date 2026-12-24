@@ -134,6 +134,22 @@ public sealed partial class PlaidWorkstationServiceTests
     }
 
     [Fact]
+    public async Task RefreshTransfer_RetainedSubCentAmount_IsComparedWithTheAmountPlaidWasSent()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        await fixture.Repository.RecordTransferAsync(latest with { Amount = 42.005m });
+        fixture.Client.TransferStatus = "posted";
+        fixture.Client.TransferObservation = observed => observed with { Amount = 42.01m };
+
+        (await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Posted);
+
+        fixture.Client.TransferObservation = observed => observed with { Amount = 42.00m };
+        var otherAmount = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+        await otherAmount.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different amount*");
+    }
+
+    [Fact]
     public async Task ResolveTransfer_ConfirmedCreated_StaysBlockedAndIsCheckedAgainstPlaid()
     {
         var (fixture, paymentId) = await UncertainTransferAsync();

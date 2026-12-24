@@ -193,7 +193,9 @@ public sealed partial class PlaidWorkstationService
         return Differs(submission.AuthorizationId, observed.AuthorizationId) ? "authorization"
             : Differs(submission.PlaidAccountId, observed.PlaidAccountId) ? "bank account"
             : Differs(submission.Direction, observed.Direction) ? "direction"
-            : submission.Amount is { } amount && observed.Amount is { } reported && amount != reported ? "amount"
+            // Plaid was sent the retained amount in whole cents, rounded the way it was formatted.
+            : submission.Amount is { } amount && observed.Amount is { } reported
+                && decimal.Round(amount, 2, MidpointRounding.AwayFromZero) != reported ? "amount"
             : null;
     }
 
