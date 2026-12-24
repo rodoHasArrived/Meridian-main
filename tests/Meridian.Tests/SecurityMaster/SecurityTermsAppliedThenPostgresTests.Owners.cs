@@ -1,6 +1,9 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -20,6 +23,31 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests
             .WithMessage($"*2 securities*{bond}*Bond*not assumed to be shares*");
         Input(await RunAsync(symbol, AfterLoad, 98m)).SecurityId.Should().Be(bond);
     }
+
+    [SecurityMasterDatabaseFact]
+    public async Task DividendStoredOnAMergedDuplicate_IsStillPaid()
+    {
+        var symbol = "OM" + _tag;
+        var duplicate = await CreateAsync("Equity", symbol, new { shareClass = "Common" });
+        await StoreAsync(duplicate, CorporateActionEventTypes.Dividend, dividend: 5m);
+        var before = (await RunAsync(symbol, BeforeLoad, 100m, quantity: 1_000)).Snapshots[^1].Cash;
+        var survivor = await CreateWithSecondaryTickerAsync("Equity", symbol, Listed);
+        await new SecurityMasterMergeService(_writer, _store, new PostgresSecurityMasterRedirectStore(_fixtureOptions), NullLogger<SecurityMasterMergeService>.Instance)
+            .MergeAsync(new(duplicate, survivor, 1, "ops", "loaded twice"));
+
+        var after = await RunAsync(symbol, BeforeLoad, 100m, quantity: 1_000);
+
+        before.Should().Be(1_905_000m);
+        after.Snapshots[^1].Cash.Should().Be(before, "a merge changes no history");
+        Input(after).SecurityId.Should().Be(survivor);
+        (await _query.FindMergedSecurityIdsAsync(survivor)).Should().Equal(duplicate);
+        (await _query.FindMergedSecurityIdsAsync(duplicate)).Should().Equal(survivor);
+        (await _query.FindMergedSecurityIdsAsync(Guid.NewGuid())).Should().BeEmpty();
+    }
+
+    private Task StoreAsync(Guid id, string type, decimal? dividend = null, decimal? split = null, int day = 2, DateOnly? from = null) =>
+        _events.AppendCorporateActionAsync(new CorporateActionDto(Guid.NewGuid(), id, type, (from ?? BeforeLoad).AddDays(day), (from ?? BeforeLoad).AddDays(day),
+            dividend, "USD", split, null, null, null, null, null, null));
 
     // One security only may carry a value as its primary identifier, so a second one holds the ticker as a secondary.
     private async Task<Guid> CreateWithSecondaryTickerAsync(string assetClass, string ticker, DateTimeOffset from)

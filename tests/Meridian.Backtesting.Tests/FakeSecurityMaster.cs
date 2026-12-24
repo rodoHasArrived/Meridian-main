@@ -111,7 +111,7 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     /// <summary>
     /// Dates the security's ticker window. A bulk import dates it from the load, not from when the security
-    /// first carried the ticker.
+    /// first carried the ticker. Call before <see cref="RecordedOn"/> when a test reads the recorded identifiers.
     /// </summary>
     public FakeSecurityMaster TickerDated(Guid id, DateOnly from, DateOnly? to = null)
     {
@@ -119,6 +119,11 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         _tickerFrom[id] = new(from, TimeOnly.MinValue, TimeSpan.Zero);
         if (to is { } end)
             _tickerTo[id] = new(end, TimeOnly.MinValue, TimeSpan.Zero);
+        _details[id] = _details[id] with
+        {
+            Identifiers = [.. _details[id].Identifiers.Select(identifier => identifier is { Kind: SecurityIdentifierKind.Ticker, IsPrimary: true }
+                ? identifier with { ValidFrom = _tickerFrom[id], ValidTo = to is null ? identifier.ValidTo : _tickerTo[id] } : identifier)]
+        };
         return this;
     }
 
@@ -141,6 +146,22 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         return id;
     }
 
+    private readonly Dictionary<Guid, Guid> _merged = [];
+
+    /// <summary>Merges a duplicate into its survivor, as the merge service does: the duplicate is retired and keeps its ticker and actions.</summary>
+    public void Merge(Guid duplicate, Guid survivor)
+    {
+        ReportsOwners = true;
+        _merged[duplicate] = survivor;
+        _details[duplicate] = _details[duplicate] with { Status = SecurityStatusDto.Inactive, EffectiveTo = DateTimeOffset.UtcNow };
+    }
+
+    public Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+    {
+        var survivor = _merged.GetValueOrDefault(securityId, securityId);
+        return Task.FromResult<IReadOnlyList<Guid>>([.. _merged.Where(pair => pair.Value == survivor).Select(pair => pair.Key).Append(survivor).Where(id => id != securityId)]);
+    }
+
     private SecurityIdentityClaimWindow[] Windows(string ticker)
     {
         if (!_tickers.TryGetValue(ticker, out var first))
@@ -159,7 +180,8 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
             {
                 FollowsAnotherValue = _tickerFrom.TryGetValue(id, out var start) && _details[id].Identifiers.Any(other =>
                     other.Kind == SecurityIdentifierKind.Ticker && !string.Equals(other.Value, ticker, StringComparison.OrdinalIgnoreCase) && other.ValidFrom < start),
-                SecurityEndedAt = _details[id].Status == SecurityStatusDto.Active ? null : _details[id].EffectiveTo
+                SecurityEndedAt = _details[id].Status == SecurityStatusDto.Active ? null : _details[id].EffectiveTo,
+                MergedInto = _merged.TryGetValue(id, out var survivor) ? new(survivor, _details[survivor].Status == SecurityStatusDto.Active) : null
             };
     }
 

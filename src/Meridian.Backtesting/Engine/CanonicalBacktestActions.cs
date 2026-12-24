@@ -57,7 +57,7 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
                 throw new InvalidOperationException("Canonical replay cannot replay multiple aliases for the same security.");
 
             resolved.Add(symbol, (security.SecurityId, security.Version));
-            var queried = await actions.GetCorporateActionsAsync(security.SecurityId, ct).ConfigureAwait(false);
+            var queried = await actions.GetCorporateActionsIncludingMergedAsync(security.SecurityId, ct).ConfigureAwait(false);
             var unique = new Dictionary<Guid, CorporateActionDto>();
             foreach (var action in queried)
             {

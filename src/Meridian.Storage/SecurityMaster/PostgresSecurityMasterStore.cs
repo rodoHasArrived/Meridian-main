@@ -977,6 +977,30 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default)
         => await LoadClaimWindowsAsync(kind, value, SecurityIdentifierNormalizer.IsProviderScoped(kind), provider, ct).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // Walked in both directions. "union" drops ids already found, so a malformed cycle still ends.
+        command.CommandText = $"""
+            with recursive same as (
+                select @security_id::uuid as id
+                union
+                select case when r.retired_security_id = same.id then r.survivor_security_id else r.retired_security_id end
+                from same
+                join {Qualified("security_master_redirects")} r on same.id in (r.retired_security_id, r.survivor_security_id)
+            )
+            select id from same where id <> @security_id order by id;
+            """;
+        command.Parameters.AddWithValue("security_id", securityId);
+        var ids = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            ids.Add(reader.GetGuid(0));
+        return ids;
+    }
+
     /// <summary>
     /// Every recorded window of one identifier, with what is needed to judge it: whether and when the security
     /// ended, what it was merged into, and whether it carried another value before.

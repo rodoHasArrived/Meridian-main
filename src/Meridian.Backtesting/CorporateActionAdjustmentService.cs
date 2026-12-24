@@ -158,11 +158,18 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         // established corporate-action representation.
         var actions = information.RecordedThroughUtc.HasValue
             ? await _queryService.GetCorporateActionRevisionsAsync(securityId.Value, ct).ConfigureAwait(false)
-            : await _queryService.GetCorporateActionsAsync(securityId.Value, ct).ConfigureAwait(false);
+            : await _queryService.GetCorporateActionsIncludingMergedAsync(securityId.Value, ct).ConfigureAwait(false);
 
         // Filter before projecting. A later cancellation must not hide its earlier confirmed parent.
         if (information.RecordedThroughUtc is { } cutoff)
         {
+            // Two histories cannot be read as one at a past record time: the merge itself was recorded later.
+            foreach (var merged in await _queryService.FindMergedSecurityIdsAsync(securityId.Value, ct).ConfigureAwait(false) ?? [])
+            {
+                if ((await _queryService.GetCorporateActionRevisionsAsync(merged, ct).ConfigureAwait(false)).Count > 0)
+                    throw new InvalidOperationException($"Corporate actions of {ticker} are also stored for {merged}, which was merged with it. A record-time cutoff cannot combine them.");
+            }
+
             if (actions.Any(a => a.RecordedAtUtc is null || a.RecordedAtUtc == DateTimeOffset.MinValue))
                 throw new InvalidOperationException($"Corporate-action record time is missing for {ticker}.");
 

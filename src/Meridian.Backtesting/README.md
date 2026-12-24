@@ -739,6 +739,8 @@ and 365-day convention.
   successor data or unsupported actions stop replay with an action-specific diagnostic.
   Distributions require explicit USD. Return of capital uses `capitalReturnPerShare` before
   the legacy dividend field. Name changes alone have no portfolio effect.
+- Actions stored under a merged duplicate apply to the survivor, once. The run is refused when the two ids
+  state different terms for one action, or when a record-time cutoff would have to combine them.
 - Existing evidence and descriptor fingerprints remain readable without migration. A fresh
   rerun of an older explicit request can produce different returns or fail validation because
   it now uses these stricter rules. Preserve the original evidence for comparison.

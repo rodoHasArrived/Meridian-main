@@ -36,11 +36,13 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests : IClassFixtur
     private readonly SecurityMasterService _writer;
     private readonly SecurityMasterQueryService _query;
     private readonly PostgresBondReferenceProjectionStore _bonds;
+    private readonly SecurityMasterOptions _fixtureOptions;
     private readonly string _tag = Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
     private readonly string _root = Directory.CreateTempSubdirectory("meridian-applied-then-").FullName;
 
     public SecurityTermsAppliedThenPostgresTests(SecurityMasterDatabaseFixture fixture)
     {
+        _fixtureOptions = fixture.Options;
         _events = new(fixture.Options, NullLogger<PostgresSecurityMasterEventStore>.Instance);
         _store = new(fixture.Options);
         _bonds = new(fixture.Options);

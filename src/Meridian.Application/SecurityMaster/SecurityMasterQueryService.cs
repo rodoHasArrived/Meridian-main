@@ -335,6 +335,10 @@ public sealed partial class SecurityMasterQueryService :
     public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
         => _eventStore.LoadCorporateActionRevisionsAsync(securityId, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+        => _store.FindMergedSecurityIdsAsync(securityId, ct);
+
     public async Task<PreferredEquityTermsDto?> GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default)
     {
         var projection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);

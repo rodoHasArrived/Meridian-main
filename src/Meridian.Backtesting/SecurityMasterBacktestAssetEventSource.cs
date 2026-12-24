@@ -78,7 +78,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             if (!processed.Add(securityId))
                 continue;
             var currentSymbol = symbol;
-            var observed = await actionsQuery.GetCorporateActionsAsync(securityId, ct).ConfigureAwait(false);
+            var observed = await actionsQuery.GetCorporateActionsIncludingMergedAsync(securityId, ct).ConfigureAwait(false);
             var actions = CorporateActionEffectiveStateProjector.Project(observed, cutoff)
                 .Where(static state => !state.IsCancelled &&
                     state.Effective.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)

@@ -103,6 +103,13 @@ public interface ISecurityMasterStore
         => Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(null);
 
     /// <summary>
+    /// Every other id of the same security after merges (<see cref="ISecurityMasterRedirectStore"/>): the
+    /// survivor and whatever was merged into it, in id order. Empty when this store does not know merges.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    /// <summary>
     /// Returns every distinct security that claims <paramref name="value"/> at
     /// <paramref name="asOfUtc"/> through an identifier, an enabled alias or a primary identifier,
     /// across all providers. Used for canonical resolution, which must report ambiguity rather

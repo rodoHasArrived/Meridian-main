@@ -114,7 +114,8 @@ replay. To replace an assumption with a record, approve a
 A retired security stops owning its ticker on the day it ended. It is still named afterwards while no other
 security is recorded with the ticker past that day. Once another is, the days between the two have no certain
 owner, even if the later record starts only at its load. Duplicates that were merged count as one owner, the
-survivor.
+survivor, and the actions stored under every merged id apply. The run is refused when those ids state different
+terms for one action.
 
 If the host cannot read dated terms, today's definition is used only when it was already effective on that
 day. The run evidence then says `CurrentDefinition`. Set `RequireTermsRecordedByEnd` to refuse every security

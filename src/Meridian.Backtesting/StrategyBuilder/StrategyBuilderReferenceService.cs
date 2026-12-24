@@ -353,7 +353,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
 
         // The same eligibility the engine applies: the effective, uncancelled, confirmed action.
         var effective = CorporateActionEffectiveStateProjector.ProjectEffectiveActions(
-            await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
+            await securityMaster.GetCorporateActionsIncludingMergedAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
         var actions = effective
             .Where(action => action.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
             .ToArray();

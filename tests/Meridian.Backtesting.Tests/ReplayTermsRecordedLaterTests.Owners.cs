@@ -1,6 +1,12 @@
 using FluentAssertions;
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage;
+using Meridian.Storage.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Backtesting.Tests;
 
@@ -51,5 +57,117 @@ public sealed partial class ReplayTermsRecordedLaterTests
             .Should().BeEmpty("the ticker passed on and was given up again");
         SecurityIdentityClaims.InWindow([Retired(first, 2000, 2010, survivor), new(survivor, true, On(2025), null)], On(2020), On(2021))
             .Should().Equal(new SecurityIdentityClaim(first, false));
+    }
+
+    [Theory]
+    [InlineData(BacktestCorporateActionMode.Legacy, false)]
+    [InlineData(BacktestCorporateActionMode.Legacy, true)]
+    [InlineData(BacktestCorporateActionMode.RawPricesWithCanonicalEvents, false)]
+    public async Task ActionsStoredOnTheMergedDuplicate_AreAppliedOnce(BacktestCorporateActionMode mode, bool storedOnBoth)
+    {
+        WriteBars("DUPE", 100m);
+        var (master, duplicate, survivor) = MergedPair("DUPE");
+        master.WithAction(duplicate, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m);
+        if (storedOnBoth)
+            master.WithAction(survivor, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m);
+
+        var result = await RunHostAsync(master, "DUPE", 1_000, mode: mode);
+
+        result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single().SecurityId.Should().Be(survivor);
+        var spent = 1_000m * result.Fills.Single().FillPrice;
+        result.Snapshots[^1].Cash.Should().Be(2_000_000m - spent + 5_000m);
+    }
+
+    [Fact]
+    public async Task ActionsThatDifferBetweenMergedDuplicates_AreRefused()
+    {
+        WriteBars("DUPE", 100m);
+        var (master, duplicate, survivor) = MergedPair("DUPE");
+        master.WithAction(duplicate, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m)
+            .WithAction(survivor, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 6m);
+
+        await FluentActions.Awaiting(() => RunAsync(master, "DUPE", 1)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*merged*differ*");
+    }
+
+    [Fact]
+    public async Task ActionsStoredOnTheSurvivor_AreApplied_WhenItsTickerStartsDuringTheRun()
+    {
+        WriteBars("DUPE", 100m);
+        var (master, _, survivor) = MergedPair("DUPE");
+        master.TickerDated(survivor, From.AddDays(1)).WithAction(survivor, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m);
+
+        var result = await RunAsync(master, "DUPE", 1_000);
+
+        result.Snapshots[^1].Cash.Should().Be(2_000_000m - 1_000m * result.Fills.Single().FillPrice + 5_000m);
+    }
+
+    [Fact]
+    public async Task AdjustedPrices_UseTheSplitOfAMergedDuplicate()
+    {
+        WriteBars("DUPE", 400m, splitOn: SplitDay, after: 100m);
+        var (master, duplicate, _) = MergedPair("DUPE");
+        master.WithAction(duplicate, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m);
+
+        (await AdjustedClosesAsync(master, "DUPE")).Should().HaveCount(5).And.OnlyContain(close => close == 100m);
+    }
+
+    [Fact]
+    public async Task FixedRecordCutoff_IsRefused_WhenAMergedDuplicateHasActions()
+    {
+        WriteBars("DUPE", 100m);
+        var (master, duplicate, _) = MergedPair("DUPE");
+        master.WithAction(duplicate, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m);
+        var adjustment = new CorporateActionAdjustmentService(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);
+
+        await FluentActions.Awaiting(() => adjustment.PrepareResearchAsync([], "DUPE", Utc(To), new CorporateActionInformation(DateTimeOffset.UtcNow)))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*merged*");
+    }
+
+    private async Task<List<decimal>> AdjustedClosesAsync(FakeSecurityMaster master, string symbol)
+    {
+        var adjustment = new CorporateActionAdjustmentService(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master, adjustment);
+        var strategy = new RecordBars();
+        await engine.RunAsync(new BacktestRequest(From, To, [symbol], DataRoot: _root) { ApplyStoredCorporateActions = false }, strategy);
+        return strategy.Closes;
+    }
+
+    private static (FakeSecurityMaster Master, Guid Duplicate, Guid Survivor) MergedPair(string ticker)
+    {
+        var master = new FakeSecurityMaster();
+        var duplicate = master.Add(ticker);
+        var survivor = master.AddClaimant(ticker);
+        master.Merge(duplicate, survivor);
+        return (master, duplicate, survivor);
+    }
+
+    /// <summary>Runs through the registered engine, which chooses the action source for each population mode.</summary>
+    private async Task<BacktestResult> RunHostAsync(FakeSecurityMaster master, string symbol, long quantity, bool explicitPopulation = false,
+        BacktestCorporateActionMode mode = BacktestCorporateActionMode.Legacy)
+    {
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton<ISecurityMasterQueryService>(master)
+            .AddSingleton<ISecurityResolver>(new OwnersResolver(master))
+            .AddMeridianBacktesting().BuildServiceProvider();
+        var request = new BacktestRequest(From, To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)
+        {
+            CorporateActionMode = mode,
+            PopulateAssetEventsFromSecurityMaster = explicitPopulation,
+            AdjustForCorporateActions = false
+        };
+        return await services.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()(request).RunAsync(request, new BuyOnce(symbol, quantity));
+    }
+
+    /// <summary>Resolves from the same windows as the query service, as the PostgreSQL resolver does.</summary>
+    private sealed class OwnersResolver(FakeSecurityMaster master) : ISecurityResolver
+    {
+        public async Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+        {
+            var at = request.AsOfUtc ?? DateTimeOffset.UtcNow;
+            return await master.FindTickerOwnersAsync(request.IdentifierValue, at, at, ct) is [var only] ? only.SecurityId : null;
+        }
+
+        public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(SecurityIdentifierKind kind, string value, CancellationToken ct = default) =>
+            master.FindClaimWindowsAsync(kind, value, ct);
     }
 }
