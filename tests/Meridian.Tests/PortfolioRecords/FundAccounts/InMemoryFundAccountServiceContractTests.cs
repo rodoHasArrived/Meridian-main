@@ -87,6 +87,9 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task ReconcileAccountAsync_SnapshotAndPositions_ProducesMatchedRun() => ReconcileAccountAsync_SnapshotAndPositions_ProducesMatchedRun_Core();
 
     [Fact]
+    public Task ReconcileAccountAsync_BalanceTheBankDatedEarlier_IsNotComparedWithThatDaysStatement() => ReconcileAccountAsync_BalanceTheBankDatedEarlier_IsNotComparedWithThatDaysStatement_Core();
+
+    [Fact]
     public Task ReconcileAccountAsync_SameDayBalances_UsesSourceSequence() => ReconcileAccountAsync_SameDayBalances_UsesSourceSequence_Core();
 
     [Fact]

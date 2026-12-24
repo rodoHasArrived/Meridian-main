@@ -375,6 +375,30 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
     }
 
     [Fact]
+    public async Task GetPopulationsAsync_BalanceTheBankDatedEarlier_DoesNotReplaceThePeriodEndBalance()
+    {
+        var periodEnd = new DateOnly(2026, 5, 31);
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Account("FUND-1", "run-1"));
+        var filedLater = Balance(periodEnd, 80m);
+        accounts.GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(new List<AccountBalanceSnapshotDto>
+            {
+                filedLater with
+                {
+                    RecordedAt = filedLater.RecordedAt.AddDays(1),
+                    ProviderBalanceAt = new DateTimeOffset(2026, 5, 30, 21, 0, 0, TimeSpan.Zero)
+                },
+                Balance(periodEnd, 100m)
+            });
+
+        var result = await new RetainedInternalReconciliationPopulationProvider(accounts)
+            .GetPopulationsAsync(Context(AccountId.ToString("D")));
+
+        result.CashBalances.Should().ContainSingle().Which.Balance.Should().Be(100m);
+    }
+
+    [Fact]
     public async Task GetPopulationsAsync_ReturnsLatestBalancePerCurrency()
     {
         var accounts = Substitute.For<IAccountQueryService>();

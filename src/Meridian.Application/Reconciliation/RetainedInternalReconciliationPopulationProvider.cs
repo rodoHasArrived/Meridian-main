@@ -6,6 +6,7 @@ using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.PortfolioRecords.FundAccounts;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.Reconciliation;
@@ -228,8 +229,9 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
             .GroupBy(snapshot => snapshot.Currency.Trim().ToUpperInvariant())
             .Select(group =>
             {
+                // The bank's own date decides: a bank balance filed later than that is not the close of the later day.
                 var latest = group
-                    .OrderByDescending(snapshot => snapshot.AsOfDate)
+                    .OrderByDescending(AccountBalanceDating.BalanceDate)
                     .ThenByDescending(snapshot => snapshot.RecordedAt)
                     .First();
                 return new InternalCashBalance(
@@ -238,7 +240,7 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
                     latest.Currency,
                     latest.CashBalance,
                     $"internal:balance:{latest.SnapshotId:D}",
-                    latest.AsOfDate);
+                    AccountBalanceDating.BalanceDate(latest));
             })
             .ToArray();
     }

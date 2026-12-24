@@ -249,8 +249,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         var now = DateTimeOffset.UtcNow;
 
         await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
-        var snapshots = await _store.GetBalanceHistoryAsync(request.AccountId, request.AsOfDate, request.AsOfDate, ct).ConfigureAwait(false)
-            ?? Array.Empty<AccountBalanceSnapshotDto>();
+        var snapshots = (await _store.GetBalanceHistoryAsync(request.AccountId, request.AsOfDate, request.AsOfDate, ct).ConfigureAwait(false)
+                ?? Array.Empty<AccountBalanceSnapshotDto>())
+            .Where(AccountBalanceDating.IsBalanceOfFiledDate).ToArray();
         var positions = await _store.GetCustodianPositionsAsync(request.AccountId, request.AsOfDate, ct).ConfigureAwait(false)
             ?? Array.Empty<CustodianPositionLineDto>();
         var custodianBatches = await _store.GetCustodianStatementBatchesAsync(request.AccountId, request.AsOfDate, ct).ConfigureAwait(false)

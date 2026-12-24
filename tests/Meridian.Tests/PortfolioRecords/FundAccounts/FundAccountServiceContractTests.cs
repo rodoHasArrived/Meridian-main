@@ -622,6 +622,27 @@ public abstract class FundAccountServiceContractTests
 
     // ── Reconciliation ────────────────────────────────────────────────────────
 
+    protected async Task ReconcileAccountAsync_BalanceTheBankDatedEarlier_IsNotComparedWithThatDaysStatement_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest());
+        var asOf = Today();
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(account.AccountId, asOf, 100m));
+        // Filed with the stored balance so that it stays the latest one, but it is the day before's balance.
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(account.AccountId, asOf, 80m) with
+        { ProviderBalanceAt = new DateTimeOffset(asOf.AddDays(-1).ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero) });
+        var batchId = Guid.NewGuid();
+        var line = MakeBankLine(batchId, account.AccountId, asOf, 10m) with { ClosingBalance = 100m, LineSequence = 1 };
+        await service.IngestBankStatementAsync(new(batchId, account.AccountId, asOf, "Bank", null, [line], "ops"));
+
+        var run = await service.ReconcileAccountAsync(new(account.AccountId, asOf, "ops"));
+
+        (await service.GetBalanceHistoryAsync(account.AccountId)).Select(snapshot => snapshot.CashBalance)
+            .Should().Equal(new[] { 80m, 100m }, "the balance recorded last comes first on the same date");
+        var cash = (await service.GetReconciliationResultsAsync(run.ReconciliationRunId)).Single(r => r.CheckLabel == "CashBalance");
+        (cash.Status, cash.ExpectedAmount, cash.ActualAmount).Should().Be(("Matched", 100m, 100m));
+    }
+
     protected async Task ReconcileAccountAsync_SameDayBalances_UsesSourceSequence_Core()
     {
         var service = CreateService();

@@ -110,6 +110,15 @@ public sealed partial class PlaidWorkstationService
             ? updatedAt
             : (DateTimeOffset?)null;
         var asOfDate = DateOnly.FromDateTime((balanceAt ?? balance.AsOf).UtcDateTime);
+        // Every reader takes the latest date first, so a balance dated by the institution behind one that
+        // is already stored would lose to an older read. File it with the latest stored one instead, but
+        // never after the day it was read. The institution's own time is retained unchanged beside it.
+        var readDate = DateOnly.FromDateTime(balance.AsOf.UtcDateTime);
+        if (asOfDate < readDate)
+        {
+            var stored = await fundAccounts.GetBalanceHistoryAsync(accountId, asOfDate, readDate, ct).ConfigureAwait(false);
+            asOfDate = stored.Select(static snapshot => snapshot.AsOfDate).Append(asOfDate).Max();
+        }
         if (prepared is not null)
         {
             prepared.Add(new(Guid.NewGuid(), accountId, account.FundId, asOfDate,

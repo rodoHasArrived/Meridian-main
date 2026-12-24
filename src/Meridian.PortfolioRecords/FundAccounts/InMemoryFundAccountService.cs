@@ -303,6 +303,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(s => (fromDate == null || s.AsOfDate >= fromDate)
                          && (toDate == null || s.AsOfDate <= toDate))
                 .OrderByDescending(s => s.AsOfDate)
+                .ThenByDescending(s => s.RecordedAt)
                 .ToList();
 
             return Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(results);
@@ -575,7 +576,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             var stored = RequireAccountLocked(request.AccountId);
 
             snapshots = stored.Snapshots
-                .Where(s => s.AsOfDate == request.AsOfDate)
+                .Where(s => s.AsOfDate == request.AsOfDate && AccountBalanceDating.IsBalanceOfFiledDate(s))
                 .ToList();
             snapshot = snapshots
                 .OrderByDescending(s => s.RecordedAt)

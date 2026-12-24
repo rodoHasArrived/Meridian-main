@@ -108,7 +108,10 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   balances, and investment account value carry different meanings and do not enter bank cash history
   through this flow. When the bank supplies the time it last updated the balance, the snapshot uses
   the UTC date of that time. Many banks do not supply it. The snapshot then uses the UTC date of the
-  read, and its age stays unknown. The read time is kept separately in both cases. Neither date
+  read, and its age stays unknown. The read time is kept separately in both cases. A new read is never
+  filed before a balance already stored for the account up to the day of the read: when the bank dates
+  it earlier, the snapshot is filed on the date of the latest stored one, so the newer read is the one
+  shown as latest. The bank's own time is still kept and shown as the bank gave it. Neither date
   establishes a statement closing date or spendable liquidity.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
@@ -158,7 +161,9 @@ time. It also shows the selected statement's closing amount, currency, header da
 revision when retained. A prior UTC date or a cached Plaid balance is stale. A Plaid balance dated
 today is `Current` only when the bank supplied its own update time; otherwise it is `Age unknown`,
 because the read time says nothing about when the bank last updated the figure. Balances retained
-before this time was kept also have an unknown age. When the same date
+before this time was kept also have an unknown age. The review dates a balance by the bank's own time
+when there is one, even if the snapshot is filed on a later date. Account and statement reconciliation
+and onboarding opening balances likewise do not use such a balance for the later date. When the same date
 and currency can be established, Meridian subtracts the final statement closing balance from a
 validated, uncached production Plaid deposit balance. The provider observation can be intraday.
 When the bank did not supply its update time, the comparison uses the read date and says so.

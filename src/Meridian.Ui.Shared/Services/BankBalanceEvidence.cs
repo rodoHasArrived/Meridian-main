@@ -23,7 +23,8 @@ public static class BankBalanceEvidence
         DateOnly reviewDate)
     {
         var observation = snapshot is not null && snapshot.AccountId == account.AccountId && snapshot.AsOfDate <= reviewDate
-            ? new BankBalanceObservationDto(snapshot.CashBalance, snapshot.Currency, snapshot.AsOfDate,
+            // The balance's age and the statement it is compared with follow the bank's own date.
+            ? new BankBalanceObservationDto(snapshot.CashBalance, snapshot.Currency, AccountBalanceDating.BalanceDate(snapshot),
                 snapshot.Source, snapshot.SnapshotId, snapshot.RecordedAt, snapshot.ProviderBalanceAt, snapshot.FetchedAt)
             : null;
         // Without the institution's own time, the snapshot date is only the day Meridian read it.

@@ -122,6 +122,11 @@ batch. PostgreSQL account creation is insert-only so concurrent requests cannot 
 existing account, and account mutations require an existing account. Balance snapshots retain
 the owning account's fund identity.
 
+The latest balance is the one with the latest filed date, then the latest recording time. Provider
+ingestion files a newer bank read no earlier than the balances already stored, and `ProviderBalanceAt`
+keeps the bank's own time. Readers that compare a balance with another record of the same day use
+`AccountBalanceDating`, which follows the bank's own date.
+
 Cash continuity compares independent run and brokerage snapshots in the same currency. If only
 foreign-currency sync evidence exists, the check remains `Unverified`. Readiness includes
 inactive or unavailable account status, incomplete sync status, and degraded provider-link state
