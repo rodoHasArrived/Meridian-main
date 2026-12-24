@@ -336,8 +336,8 @@ would discard data.
 
 ### Return to a version that gzips live market data
 
-Versions with `_wal/{workload}/sink-files.json` write an open day as plain `x.jsonl` and gzip it after it
-closes. Older versions write `x.jsonl.gz` from the first event. If an older version starts while a plain
+Current versions write an open day as plain `x.jsonl` and, when compression is on, gzip it after it closes.
+Older versions write `x.jsonl.gz` from the first event, even with `"Compress": false`. If an older version starts while a plain
 file is present, it creates the archive beside it, and every strict reader then refuses that day with
 "Conflicting JSONL archive representations". Convert the plain files first. No data is lost if this was
 missed: the same steps join the two files.
@@ -347,8 +347,9 @@ missed: the same steps join the two files.
    store them twice.
 2. Back up the data root.
 3. Skip this step if the older version runs with a profile or setting that stores plain files (for example
-   `LowLatency`). Otherwise run the script below. It turns each listed file into an archive, keeps the
-   originals under `ASIDE`, and can be run again after an interruption.
+   `LowLatency`). Otherwise run the script below. It finds every plain file of live market events by its
+   content, turns it into an archive, keeps the original under `ASIDE`, and can be run again after an
+   interruption. Historical bars and folders starting with `_` or `.` are left alone.
 4. Start the older version and replay the current day once. Delete `ASIDE` only after that succeeds.
 
 ```bash
@@ -356,8 +357,12 @@ missed: the same steps join the two files.
 # Linux, needs jq. DATA_ROOT: absolute path of the data root. ASIDE: a new folder outside it.
 set -euo pipefail
 : "${DATA_ROOT:?}" "${ASIDE:?}"
-jq -r '.[]' "$DATA_ROOT"/_wal/*/sink-files.json | sort -u | while IFS= read -r f; do
-  [ -f "$f" ] || continue
+find "$DATA_ROOT" -mindepth 1 \( -name '_*' -o -name '.*' \) -prune -o -type f -name '*.jsonl' -print0 |
+while IFS= read -r -d '' f; do
+  # Only live market events. In stored files the type is a number (8 is HistoricalBar) or a name.
+  head -n 1 "$f" | jq -e 'has("timestamp") and has("symbol") and has("payload") and has("schemaVersion")
+    and (.type != null) and (.type != 8) and ((.type | tostring | ascii_downcase) != "historicalbar")' \
+    > /dev/null 2>&1 || continue
   new="$f.gz.rollback"
   if [ ! -e "$f.gz" ]; then
     gzip -c "$f" > "$new"
@@ -377,8 +382,8 @@ jq -r '.[]' "$DATA_ROOT"/_wal/*/sink-files.json | sort -u | while IFS= read -r f
 done
 ```
 
-On Windows, gzip each file listed in `sink-files.json` to the same name plus `.gz`, check that the archive
-opens, and move the original out of the data root. If an archive already exists beside a listed file, join
+On Windows, gzip each plain `.jsonl` file of live market events (not historical bars) to the same name plus
+`.gz`, check that the archive opens, and move the original out of the data root. If an archive already exists beside a listed file, join
 the two on a Linux copy with the script.
 
 ## Recovery Posture

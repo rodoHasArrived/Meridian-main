@@ -24,7 +24,9 @@ public sealed class HistoricalDataQueryService
     public HistoricalDataQueryService(
         string dataRoot,
         ILogger<HistoricalDataQueryService>? log = null)
-        : this(dataRoot, log, File.OpenRead)
+        // The live sink keeps the current day's file open for writing, which File.OpenRead refuses on Windows.
+        : this(dataRoot, log, static path => new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     {
     }
 

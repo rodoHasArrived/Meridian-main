@@ -6,6 +6,7 @@ namespace Meridian.Storage.Replay;
 /// One JSONL capture opened for a strict read. A closed capture is leased exclusively, so nothing can
 /// change it while it is read, and an unknown writer is refused. The live sink keeps the current day's
 /// file open, so a file it holds is read as it stood when opened, up to its last complete line.
+/// <see cref="OpenSharedAsync"/> serves ordinary queries, which never refuse a writer.
 /// </summary>
 internal sealed class JsonlCapture : IAsyncDisposable
 {
@@ -44,16 +45,47 @@ internal sealed class JsonlCapture : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Opens a capture beside any writer. The line the live sink is writing at that moment is left out,
+    /// since it is unfinished rather than damaged. A torn tail that no sink is writing is still returned.
+    /// </summary>
+    public static async Task<JsonlCapture> OpenSharedAsync(string path, CancellationToken ct)
+    {
+        var file = await JsonlArchiveFiles.OpenReadAsync(path, ct).ConfigureAwait(false);
+        try
+        {
+            if (!file.Name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+                return new JsonlCapture(file, null);
+
+            var length = file.Length;
+            var complete = await CompleteLengthAsync(file, length, ct).ConfigureAwait(false);
+            if (complete < length && await IsHeldBySinkAsync(file.Name).ConfigureAwait(false))
+                length = complete;
+            file.Position = 0;
+            return new JsonlCapture(file, length);
+        }
+        catch
+        {
+            await file.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // Every sink holds the source's writer lock while its stream is open; no other writer does.
+    private static async ValueTask<bool> IsHeldBySinkAsync(string source)
+    {
+        if (!JsonlWriterLock.TryAcquireExclusive(source, out var unheld, createIfMissing: false))
+            return true;
+        if (unheld is not null)
+            await unheld.DisposeAsync().ConfigureAwait(false);
+        return false;
+    }
+
     private static async Task<JsonlCapture?> TryOpenHeldBySinkAsync(string path, long? sealedLength, CancellationToken ct)
     {
-        // Every sink holds the source's writer lock while its stream is open; no other writer does.
         var source = JsonlArchiveFiles.LogicalPath(path);
-        if (JsonlWriterLock.TryAcquireExclusive(source, out var unheld, createIfMissing: false))
-        {
-            if (unheld is not null)
-                await unheld.DisposeAsync().ConfigureAwait(false);
+        if (!await IsHeldBySinkAsync(source).ConfigureAwait(false))
             return null;
-        }
 
         var file = await JsonlArchiveFiles.OpenReadAsync(path, ct).ConfigureAwait(false);
         try
@@ -69,7 +101,7 @@ internal sealed class JsonlCapture : IAsyncDisposable
             // Between appends: a failed append is undone before the lease is released, so every complete
             // line seen here stays.
             await using (await JsonlSourceAppendLease.EnterAsync(source, ct).ConfigureAwait(false))
-                length = await CompleteLengthAsync(file, ct).ConfigureAwait(false);
+                length = await CompleteLengthAsync(file, file.Length, ct).ConfigureAwait(false);
             if (sealedLength is { } expected && expected != length)
                 throw new InvalidDataException("A verified research partition changed before replay.");
             file.Position = 0;
@@ -82,10 +114,9 @@ internal sealed class JsonlCapture : IAsyncDisposable
         }
     }
 
-    private static async Task<long> CompleteLengthAsync(FileStream file, CancellationToken ct)
+    private static async Task<long> CompleteLengthAsync(FileStream file, long end, CancellationToken ct)
     {
         var buffer = new byte[4096];
-        var end = file.Length;
         while (end > 0)
         {
             var count = (int)Math.Min(buffer.Length, end);

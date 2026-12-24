@@ -52,6 +52,39 @@ public sealed class PaperSessionIncrementalProjectionTests : IDisposable
     }
 
     [Fact]
+    public async Task LateFillFromBeforeASplit_KeepsTheShareCountOfTheFillsThatFollow()
+    {
+        await using var service = Open();
+        var session = await service.CreateSessionAsync(new("strategy", null, 5_000_000m));
+        var exDate = DateOnly.FromDateTime(session.CreatedAt.UtcDateTime).AddDays(2);
+        var split = new DateTimeOffset(exDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        ExecutionReport Buy(string id, decimal price, DateTimeOffset at) => Fill(new Random(1), at, id) with
+        {
+            Symbol = "ACME",
+            Side = OrderSide.Buy,
+            OrderQuantity = 100m,
+            FilledQuantity = 100m,
+            FillPrice = price,
+            Commission = 0m
+        };
+        decimal Held() => service.GetSession(session.SessionId)!.Portfolio!.Positions.Single(item => item.Symbol == "ACME").Quantity;
+
+        await service.RecordFillAsync(session.SessionId, Buy("first", 100m, session.CreatedAt.AddMinutes(1)));
+        (await service.RecordSplitAsync(session.SessionId, PaperSessionSplitRecord.Create(
+            PaperTradingPortfolio.DefaultAccountId, "ACME", Guid.NewGuid(), 2m, exDate, split))).Should().BeTrue();
+        Held().Should().Be(200m);
+
+        await service.RecordFillAsync(session.SessionId, Buy("late", 100m, session.CreatedAt.AddMinutes(2)));
+        Held().Should().Be(400m);
+        for (var i = 1; i <= 3; i++)
+        {
+            await service.RecordFillAsync(session.SessionId, Buy($"after-{i}", 50m, split.AddHours(i)));
+            Held().Should().Be(400m + 100m * i);
+            await AssertMatchesReplayAsync(service, session.SessionId);
+        }
+    }
+
+    [Fact]
     public async Task LongSession_StaysCorrectAcrossItsPeriodicReplay()
     {
         var random = new Random(7);

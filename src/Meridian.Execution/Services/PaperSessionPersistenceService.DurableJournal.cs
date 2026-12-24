@@ -155,7 +155,7 @@ public sealed partial class PaperSessionPersistenceService
         if (result.Status == PaperSessionFillAppendStatus.Conflict)
             throw new InvalidDataException($"Paper-session fill '{fill.FillId:D}' has a conflicting durable claim.");
 
-        var (portfolio, journal) = ProjectNextFill(session, fill);
+        var (portfolio, journal, sortedLast) = ProjectNextFill(session, fill);
         var batch = journal.Batches[^1];
         if (batch.Purpose != PaperSessionJournalPurpose.Fill || batch.SourceId != sourceId)
         {
@@ -168,9 +168,11 @@ public sealed partial class PaperSessionPersistenceService
             var previous = session.PublishedProjection;
             AddPublishedDurableFill(session, fill);
             PublishDurableEffect(session, portfolio, journal, receipt);
-            // The book just replaced lags by exactly this fill, so it can carry the next one.
+            // The book just replaced lags by exactly this fill, so it can carry the next one. Not when an
+            // effect is stamped at or after the fill: that book already applied it, and adding the fill
+            // behind it (a late buy behind a split, for example) gives a different position.
             session.PublishedProjection = new(portfolio, journal);
-            session.SpareProjection = previous is null ? null : new(previous, fill);
+            session.SpareProjection = previous is null || !sortedLast ? null : new(previous, fill);
         }
     }
 
@@ -185,7 +187,7 @@ public sealed partial class PaperSessionPersistenceService
     /// already applied it is applied alone to a private copy that is one fill behind. In every other
     /// case, and after any failure, the whole session is replayed.
     /// </summary>
-    private static (PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal) ProjectNextFill(
+    private static (PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal, bool SortedLast) ProjectNextFill(
         PaperSession session, PaperSessionFillRecord fill)
     {
         var spare = session.SpareProjection;
@@ -210,14 +212,14 @@ public sealed partial class PaperSessionPersistenceService
                 if (spare.Lacks is { } lagging)
                     ApplyNextFill(spare.Projection, lagging);
                 ApplyNextFill(spare.Projection, fill);
-                return (spare.Projection.Portfolio, spare.Projection.Journal);
+                return (spare.Projection.Portfolio, spare.Projection.Journal, true);
             }
         }
 
         var replayed = ProjectDurableSession(session, [.. session.DurableFills, fill],
             session.SettlementHistory, session.FinancingHistory, session.SplitHistory);
         ValidateReceipts(replayed.Journal.Batches, session.DurableReceipts);
-        return replayed;
+        return (replayed.Portfolio, replayed.Journal, isLast);
     }
 
     private static void ApplyNextFill(DurableProjection projection, PaperSessionFillRecord fill)

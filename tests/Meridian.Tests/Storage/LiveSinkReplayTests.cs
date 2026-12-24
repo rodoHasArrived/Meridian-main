@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Store;
 using Meridian.Core.Config;
 using Meridian.Domain.Events;
 using Meridian.Storage;
@@ -60,6 +61,27 @@ public sealed class LiveSinkReplayTests : IDisposable
             new HashSet<string> { "SPY" }, new HashSet<MarketEventType> { MarketEventType.Trade }, _options, Today.AddDays(-1), Today.AddDays(1)))
             aligned.Add(row.Event.Sequence);
         aligned.Should().Equal(1, 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryQuery_CallsAnUnfinishedLineDamagedOnlyWhenNoSinkIsWritingIt(bool live)
+    {
+        var sink = await OpenTodayAsync(1, 2);
+        if (!live)
+            await sink.DisposeAsync();
+        await using (var unfinished = new FileStream(TodayPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+            await unfinished.WriteAsync("{\"timestamp\":"u8.ToArray());
+
+        var store = new JsonlMarketDataStore(_root);
+        var sequences = new List<long>();
+        await foreach (var evt in store.QueryAsync(new MarketDataQuery()))
+            sequences.Add(evt.Sequence);
+
+        sequences.Should().Equal(1, 2);
+        store.MalformedLinesSkipped.Should().Be(live ? 0 : 1);
+        await sink.DisposeAsync();
     }
 
     [Fact]
