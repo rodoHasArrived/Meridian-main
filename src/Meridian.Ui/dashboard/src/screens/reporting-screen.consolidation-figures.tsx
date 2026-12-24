@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { formatCount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
 import { ReportingCutMetric } from "@/screens/reporting-screen.shared-components";
 import type { CrossFundReportingConsolidation } from "@/types";
