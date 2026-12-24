@@ -5,6 +5,7 @@ using FluentAssertions;
 using Meridian.ProcessTestHelper;
 using Meridian.Storage.Archival;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Meridian.Tests.Application.Pipeline;
 
@@ -13,12 +14,10 @@ namespace Meridian.Tests.Application.Pipeline;
 /// durable event in the day files exactly once and in order.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class EventPipelineSavePointCrashTests : IDisposable
+public sealed class EventPipelineSavePointCrashTests(ITestOutputHelper output) : IDisposable
 {
     private static readonly TimeSpan NoSavePoint = TimeSpan.FromHours(1);
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-save-point-crash-{Guid.NewGuid():N}");
-
-    public EventPipelineSavePointCrashTests() => Directory.CreateDirectory(_root);
+    private readonly string _root = Directory.CreateTempSubdirectory("meridian-save-point-crash-").FullName;
 
     [Fact]
     public async Task KilledBeforeTheSavePoint_RecoveryStoresEachDurableEventOnce()
@@ -28,10 +27,10 @@ public sealed class EventPipelineSavePointCrashTests : IDisposable
         beforeRecovery.Should().NotBeEmpty("part of the window had reached the files");
         beforeRecovery.Count.Should().BeLessThan(500, "the rest was still in memory");
 
-        await RecoverAsync(expectSuppressed: beforeRecovery.Count);
+        (await RecoverAsync()).Should().Be(beforeRecovery.Count);
 
         ReadStored().Should().BeEquivalentTo(Enumerable.Range(1, 500).Select(i => (long)i));
-        await RecoverAsync(expectSuppressed: 0);
+        (await RecoverAsync()).Should().Be(0);
         ReadStored().Should().HaveCount(500, "a second start has nothing to replay");
     }
 
@@ -42,27 +41,32 @@ public sealed class EventPipelineSavePointCrashTests : IDisposable
         var rounds = int.TryParse(Environment.GetEnvironmentVariable("MERIDIAN_CRASH_ROUNDS"), out var configured) ? configured : 3;
         var random = new Random(42);
         long next = 1;
+        long suppressed = 0;
+        var roundsWithStoredEventsToSkip = 0;
         for (var round = 0; round < rounds; round++)
         {
-            await RunUntilKilledAsync(next, count: 0, TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(random.Next(20, 400)));
+            await RunUntilKilledAsync(next, count: 0, TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(random.Next(0, 250)));
             var durable = await ReadWalSequencesAsync();
-            await RecoverAsync(expectSuppressed: null);
+            var skipped = await RecoverAsync();
+            suppressed += skipped;
+            roundsWithStoredEventsToSkip += skipped > 0 ? 1 : 0;
 
             var stored = ReadStored();
             stored.Should().OnlyHaveUniqueItems($"round {round} must not store an event twice");
             durable.Except(stored).Should().BeEmpty($"round {round} must keep every event its log made durable");
+            stored.Count.Should().BeGreaterThanOrEqualTo((int)next, $"round {round} must have interrupted a pipeline that was storing events");
             next = stored.Count + 1;
             stored.Order().Should().Equal(Enumerable.Range(1, stored.Count).Select(i => (long)i), "events are admitted in order, so what survives is a prefix");
         }
 
-        next.Should().BeGreaterThan(1, "at least one round must have stored something for this to prove anything");
+        output.WriteLine($"{rounds} kills, {next - 1} events stored, {suppressed} replayed events skipped across {roundsWithStoredEventsToSkip} kills");
     }
 
-    private async Task RecoverAsync(int? expectSuppressed)
+    /// <summary>Recovers and returns how many replayed events the files already held.</summary>
+    private async Task<long> RecoverAsync()
     {
         await using var recovered = await SavePointPipeline.OpenAsync(_root, NoSavePoint);
-        if (expectSuppressed is { } expected)
-            recovered.Sink.ReplayEventsSuppressed.Should().Be(expected);
+        return recovered.Sink.ReplayEventsSuppressed;
     }
 
     // Also asserts per-file order, which replay depends on.

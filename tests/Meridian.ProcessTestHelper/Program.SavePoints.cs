@@ -72,13 +72,20 @@ internal static partial class Program
         var interval = TimeSpan.FromMilliseconds(ParsePositiveInt(args[5], "interval"));
 
         await using var live = await SavePointPipeline.OpenAsync(args[1], interval).ConfigureAwait(false);
-        if (count == 0)
-            await File.WriteAllTextAsync(args[2], "publishing").ConfigureAwait(false);
+        var signalled = false;
         for (var i = first; count == 0 || i < first + count; i++)
         {
             await live.Pipeline.PublishAsync(SavePointPipeline.Event(i)).ConfigureAwait(false);
-            if (count == 0 && i % 200 == 0)
-                await Task.Delay(1).ConfigureAwait(false);
+            if (count != 0 || i % 200 != 0)
+                continue;
+
+            await Task.Delay(1).ConfigureAwait(false);
+            // The kill timer starts here, so it always interrupts a pipeline that is storing events.
+            if (!signalled && live.Pipeline.ConsumedCount > 0)
+            {
+                signalled = true;
+                await File.WriteAllTextAsync(args[2], "ingesting").ConfigureAwait(false);
+            }
         }
 
         while (live.Sink.EventsBuffered + live.Sink.EventsWritten < count)

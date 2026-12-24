@@ -84,8 +84,9 @@ worse than before. Latency now ends when the batch is durable in the WAL, not wh
 synced. The 1 ms target of SLO-ING-001 is still not met.
 
 **Crash safety:** `EventPipelineSavePointCrashTests` kills a real process during ingest and requires every
-durable event in the day files exactly once. It passed 60 consecutive kills. A process kill keeps the
-operating system's cache, so this does not prove power-loss behaviour.
+durable event in the day files exactly once. A soak of 60 kills (`MERIDIAN_CRASH_ROUNDS=60`) stored 277,100
+events with none lost or repeated; in 53 of them recovery had to skip events already in the files, 58,848
+in total. A process kill keeps the operating system's cache, so this does not prove power-loss behaviour.
 
 **Still open, not changed here.**
 - Parquet, composite and compressed sinks still sync on every batch.
