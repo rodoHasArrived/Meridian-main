@@ -142,15 +142,17 @@ reason when it refuses.
 | A broker gateway with live execution off: the paper gateway runs, and every order is refused | Rejected by host |
 | A broker gateway with live execution on: orders go to that broker account | Not configured, whatever the connection test says |
 
-To accept simulated orders, add this to the host configuration file and restart. It does not enable
+To accept simulated orders, merge this into the host configuration file and restart. It does not enable
 live trading:
 
 ```json
-"Execution": {
-  "Brokerage": {
-    "Gateway": "paper",
-    "LiveExecutionEnabled": false,
-    "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": true } }
+{
+  "Execution": {
+    "Brokerage": {
+      "Gateway": "paper",
+      "LiveExecutionEnabled": false,
+      "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": true } }
+    }
   }
 }
 ```
