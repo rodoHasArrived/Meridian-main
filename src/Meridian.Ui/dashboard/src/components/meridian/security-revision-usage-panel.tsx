@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { AsOfText } from "@/components/ui/as-of-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +7,6 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { describeApiError } from "@/lib/api-errors";
 import { getSecurityRevisionUsage, type SecurityRevisionUsage, type SecurityRevisionUsageItem } from "@/lib/api/security-revision-usage.api";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
-import { evidenceWorkbenchPath } from "@/lib/workspace";
 
 /** "certified-report" → "Certified report". */
 function kindLabel(kind: string): string {
@@ -16,21 +14,11 @@ function kindLabel(kind: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/**
- * The screen that shows a record, or null when there is none. The item's own `route` is an API route,
- * so it is never used as a link.
- */
-function recordHref(item: SecurityRevisionUsageItem): string | null {
-  // A certified report's id is "{reportId}:{version}"; the evidence workbench opens a report pack by its report id.
-  return item.kind === "certified-report" ? evidenceWorkbenchPath("report-pack", item.id.split(":")[0]) : null;
-}
-
 const columns: DenseDataTableColumn<SecurityRevisionUsageItem>[] = [
   { id: "kind", label: "Record", render: (item) => kindLabel(item.kind) },
-  { id: "label", label: "Name", rowHeader: true, render: (item) => {
-    const href = recordHref(item);
-    return href ? <Link className="text-primary underline" to={href}>{item.label}</Link> : item.label;
-  } },
+  // Plain text: no screen opens any of these records by its id. A report's id is its workflow record's,
+  // which neither the evidence workbench nor the run detail can look up.
+  { id: "label", label: "Name", rowHeader: true, render: (item) => item.label },
   { id: "asOf", label: "As of", render: (item) => (item.asOf ? <AsOfText value={item.asOf} /> : VALUE_STATE_LABELS.unavailable) },
   { id: "status", label: "Status", render: (item) => item.status ?? VALUE_STATE_LABELS.unavailable },
   { id: "journal", label: "Journal entry", render: (item) => (item.journalEntryId ? <span className="font-mono text-xs">{item.journalEntryId}</span> : "None") }

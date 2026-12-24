@@ -9,8 +9,6 @@ export interface SecurityRevisionUsageItem {
   asOf: string | null;
   status: string | null;
   journalEntryId: string | null;
-  /** A read-only API route, not a workstation screen: never link to it. */
-  route: string | null;
 }
 
 /** A kind of record that keeps no security version, so its use of the revision cannot be traced. */

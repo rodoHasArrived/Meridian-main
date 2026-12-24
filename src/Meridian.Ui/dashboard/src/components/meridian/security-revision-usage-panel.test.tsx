@@ -1,17 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { matchPath, MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import appSource from "@/app.tsx?raw";
 import { getSecurityRevisionUsage, type SecurityRevisionUsage } from "@/lib/api/security-revision-usage.api";
 import { SecurityRevisionUsagePanel } from "./security-revision-usage-panel";
 
-// What SecurityRevisionUsageReader returns: dashed kinds, and an API route on certified reports only.
+// What SecurityRevisionUsageReader returns: dashed kinds, and a certified report's id as "{reportId}:{version}".
 const reportId = "3f0c2a52-6f0e-4a5b-9d1e-5a4f2f1f0c11";
 const usage: SecurityRevisionUsage = {
   securityId: "sec-1", version: 3, truncated: false,
   items: [
-    { kind: "accounting-event-projection", id: "p-1:1:4", label: "InterestAccrual event", asOf: "2026-11-30", status: "Posted", journalEntryId: "je-9", route: null },
-    { kind: "certified-report", id: `${reportId}:2`, label: "Report for 2026-11", asOf: "2026-12-04T10:00:00Z", status: "Published", journalEntryId: "je-9", route: `/api/fund-structure/report-packs/${reportId}` }
+    { kind: "accounting-event-projection", id: "p-1:1:4", label: "InterestAccrual event", asOf: "2026-11-30", status: "Posted", journalEntryId: "je-9" },
+    { kind: "certified-report", id: `${reportId}:2`, label: "Report for 2026-11", asOf: "2026-12-04T10:00:00Z", status: "Published", journalEntryId: "je-9" }
   ],
   untraced: [
     { kind: "tax-lot", reason: "Tax lots do not record the security version they were opened or relieved under." },
@@ -20,7 +18,7 @@ const usage: SecurityRevisionUsage = {
   ]
 };
 const panel = (load: typeof getSecurityRevisionUsage, securityId = "sec-1", versions = [1, 3, 3, 2, 0]) => (
-  <MemoryRouter><SecurityRevisionUsagePanel securityId={securityId} versions={versions} load={load} /></MemoryRouter>
+  <SecurityRevisionUsagePanel securityId={securityId} versions={versions} load={load} />
 );
 
 describe("SecurityRevisionUsagePanel", () => {
@@ -35,23 +33,18 @@ describe("SecurityRevisionUsagePanel", () => {
     fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
 
     expect(await screen.findByText("2 traced records used version 3.")).toBeInTheDocument();
-    expect(screen.getByText("InterestAccrual event").closest("a")).toBeNull();
     const gaps = screen.getByRole("region", { name: "Not traced" });
     expect(gaps).toHaveTextContent("Tax lot: Tax lots do not record the security version");
     expect(gaps).toHaveTextContent("2 backtests recorded no security versions.");
     expect(gaps).toHaveTextContent("Only the 500 most recent backtests were searched.");
   });
 
-  it("links a certified report to a screen the app routes, never to the API route", async () => {
+  it("shows no record as a link, because no screen opens one by the id it is listed under", async () => {
     render(panel(vi.fn().mockResolvedValue(usage)));
     fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
 
-    const href = (await screen.findByRole("link", { name: "Report for 2026-11" })).getAttribute("href")!;
-
-    expect(href).toBe(`/reporting/evidence?subjectKind=report-pack&subjectId=${reportId}`);
-    const routes = [...appSource.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1]).filter((path) => path !== "*" && !path.endsWith("/*"));
-    expect(routes.some((path) => matchPath(path, href.split("?")[0]) !== null)).toBe(true);
-    expect(routes.some((path) => matchPath(path, usage.items[1].route!) !== null)).toBe(false);
+    expect(await screen.findByText("Report for 2026-11")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("says when older versions are missing from the list, and reads one that is entered", async () => {

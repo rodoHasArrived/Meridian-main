@@ -250,8 +250,9 @@ date links to the asset, because the passport editor cannot select a schedule.
 `SecurityRevisionUsagePanel`, under the change history, reads
 `GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
 kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
-not every version, the panel says so and accepts any other version number. An item's `route` is an API route, so the
-panel never links to it: a certified report opens in the evidence workbench, and other records have no link.
+not every version, the panel says so and accepts any other version number. Records are
+named, not linked: no screen opens one by the id it is listed under. A certified report's id is its workflow
+record's, which the evidence workbench and the run detail do not look up.
 
 ## Structured credit factor drift
 

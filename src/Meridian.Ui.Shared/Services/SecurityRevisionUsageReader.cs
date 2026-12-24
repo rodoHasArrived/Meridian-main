@@ -1,6 +1,5 @@
 using System.Globalization;
 using Meridian.Backtesting.StrategyBuilder;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.AssetOperations;
@@ -106,11 +105,11 @@ internal sealed class SecurityRevisionUsageReader(
             var shown = found.Take(MaxItemsPerSource).ToArray();
             items.AddRange(shown.Select(use => new SecurityRevisionUsageItemDto(Kinds.AccountingEventProjection,
                 string.Create(CultureInfo.InvariantCulture, $"{use.EventId:D}:{use.EventVersion}:{use.SpineVersion}"),
-                $"{use.EventKind} event", AtStartOfDay(use.EffectiveDate), use.Stage, use.PostedJournalEntryId, null)));
+                $"{use.EventKind} event", AtStartOfDay(use.EffectiveDate), use.Stage, use.PostedJournalEntryId)));
             var journals = shown.Where(use => use.PostedJournalEntryId.HasValue)
                 .GroupBy(use => use.PostedJournalEntryId!.Value).ToDictionary(group => group.Key, group => group.First());
             items.AddRange(journals.Select(pair => new SecurityRevisionUsageItemDto(Kinds.JournalEntry, pair.Key.ToString("D"),
-                $"Journal for {pair.Value.EventKind} event", AtStartOfDay(pair.Value.EffectiveDate), "Posted", pair.Key, null)));
+                $"Journal for {pair.Value.EventKind} event", AtStartOfDay(pair.Value.EffectiveDate), "Posted", pair.Key)));
             // Always stated, so its presence says nothing about whether such records exist.
             gaps.Add(new(Kinds.AccountingEventProjection, "Only ledger books in your tenant and company are included."));
             traced = (journals.Keys.ToHashSet(), funds.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
@@ -140,8 +139,7 @@ internal sealed class SecurityRevisionUsageReader(
                 truncated |= found.Length > MaxItemsPerSource;
                 items.AddRange(found.Take(MaxItemsPerSource).Select(match => new SecurityRevisionUsageItemDto(Kinds.CertifiedReport,
                     string.Create(CultureInfo.InvariantCulture, $"{match.Record.ReportId:D}:{match.Record.Version}"),
-                    $"Report for {match.Record.Period}", match.Record.UpdatedAt, match.Record.State.ToString(), match.Journal,
-                    UiApiRoutes.FundReportPackById.Replace("{reportId}", match.Record.ReportId.ToString("D"), StringComparison.Ordinal))));
+                    $"Report for {match.Record.Period}", match.Record.UpdatedAt, match.Record.State.ToString(), match.Journal)));
                 gaps.Add(new(Kinds.CertifiedReport,
                     "Certified reports keep the security version only inside a digest. A report is listed only when it is released and cites a journal listed here."));
             }
@@ -166,7 +164,7 @@ internal sealed class SecurityRevisionUsageReader(
 
             truncated |= search.Matches.Count > MaxItemsPerSource;
             items.AddRange(search.Matches.Take(MaxItemsPerSource).Select(receipt => new SecurityRevisionUsageItemDto(Kinds.CashFlowReceipt,
-                receipt.ContentSha256, $"Cash-flow calculation ({receipt.ModelVersion})", receipt.AsOf, null, null, null)));
+                receipt.ContentSha256, $"Cash-flow calculation ({receipt.ModelVersion})", receipt.AsOf, null, null)));
             if (!search.Complete)
                 gaps.Add(new(Kinds.CashFlowReceipt, $"Only the newest {MaxScannedPerSource} readable cash-flow receipts were searched."));
         }
@@ -202,7 +200,7 @@ internal sealed class SecurityRevisionUsageReader(
 
             truncated |= found.Count > MaxItemsPerSource;
             items.AddRange(found.Take(MaxItemsPerSource).Select(run => new SecurityRevisionUsageItemDto(Kinds.BacktestRun, run.RunId,
-                $"Backtest of {run.StrategyName}", run.EndedAt ?? run.StartedAt, run.TerminalStatus?.ToString(), null, null)));
+                $"Backtest of {run.StrategyName}", run.EndedAt ?? run.StartedAt, run.TerminalStatus?.ToString(), null)));
             if (oversized > 0)
                 gaps.Add(new(Kinds.BacktestRun, $"{oversized} backtests used too many securities to keep the list; only its digest remains."));
             if (unrecorded > 0)
@@ -225,7 +223,7 @@ internal sealed class SecurityRevisionUsageReader(
                 MaxScannedPerSource, ct).ConfigureAwait(false);
             truncated |= search.Matches.Count > MaxItemsPerSource;
             items.AddRange(search.Matches.Take(MaxItemsPerSource).Select(match => new SecurityRevisionUsageItemDto(Kinds.StrategyEvidence,
-                match.EvidenceId, $"Research on strategy {match.DefinitionId}", match.RecordedAt, null, null, null)));
+                match.EvidenceId, $"Research on strategy {match.DefinitionId}", match.RecordedAt, null, null)));
             if (!search.Complete)
                 gaps.Add(new(Kinds.StrategyEvidence, $"Some strategy research was not searched: at most {MaxScannedPerSource} readable records are read."));
             if (search.Unrecorded > 0)

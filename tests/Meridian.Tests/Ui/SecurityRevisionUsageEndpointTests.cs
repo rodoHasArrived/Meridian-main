@@ -148,7 +148,6 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
 
         report.Id.Should().Be($"{cited.ReportId:D}:1");
         report.JournalEntryId.Should().Be(Journal);
-        report.Route.Should().Be($"/api/fund-structure/report-packs/{cited.ReportId:D}");
         (await ReadAsync(Everything & ~UserPermission.ViewReporting)).Items.Should().NotContain(item => item.Kind == "certified-report");
 
         ReportPackWorkflowRecordDto Report(ReportPackLineProvenanceDto line) => new(Guid.NewGuid(), "own-fund", "own-account", "2026-06",
