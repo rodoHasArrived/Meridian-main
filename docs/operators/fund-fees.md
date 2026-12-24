@@ -13,7 +13,7 @@ journal for each run. A person approves and posts it in the journal workbench; t
 | Charge | How each run is calculated |
 | --- | --- |
 | Management fee | Annual rate × net assets at the close of the day before the accrual starts × days ÷ year basis |
-| Performance fee | Rate × net assets above the high-water mark and hurdle, less the performance fee already payable. It takes fee back when net assets fall |
+| Performance fee | Rate × (net assets at the high-water mark date plus income since, above the mark and hurdle), less the performance fee booked since that date. It takes fee back after a loss |
 | Fund expense | Annual amount × days ÷ year basis |
 
 Net assets are the ledger's assets less its liabilities, so post the period's other journals first.
@@ -35,6 +35,8 @@ Reading the page needs View ledger reports; changing it needs Manage ledger repo
 ## Schedule a charge
 
 1. Choose **Schedule a fee or expense** and enter the terms from the agreement. Enter 2% as `2`.
+   A performance fee also needs the **high-water mark date**: the day the mark was measured, at its close.
+   Money paid in or out after that day neither earns nor reduces a fee.
 2. Say where the signed agreement is kept.
 3. **Preview runs**. It lists every run already due and the next twelve.
 4. Confirm, then **Retain schedule**. If a reviewed amount or period changed, or the earlier
@@ -61,8 +63,12 @@ Terms cannot be edited, because a posted fee keeps the terms it was calculated w
 
 A schedule entered by mistake can end before any run, as long as no run has a journal.
 
-**After a performance fee is crystallized**, post its payment before the first run under the new high-water
-mark. An unpaid fee is deducted from the new one, so that run would charge too little or take fee back.
+**After a performance fee is crystallized** by a schedule set to crystallize, later runs measure from the
+mark it set. If the fee was crystallized any other way, enter the new mark and the day it was set. With an
+older date, fee booked since then is deducted, so the run would charge too little or take fee back.
+
+A performance fee schedule that shows **with no date** was created without a mark date and cannot run.
+End it and continue with new terms that include the date.
 
 ## Follow a run
 
@@ -79,7 +85,7 @@ mark. An unpaid fee is deducted from the new one, so that run would charge too l
 
 - Runs fall on month ends, monthly or less often. Daily accruals are not offered here.
 - The high-water mark and hurdle are amounts for the whole fund. They are not tracked per investor or share
-  class, and the mark does not advance by itself.
+  class. The mark advances by itself only on a schedule set to crystallize.
 - A minus amount takes back fee accrued earlier. It is not a refund payment.
 - Paying a fee is a separate journal.
 - A book with an enabled monthly fee schedule, created through the API, must disable it first.

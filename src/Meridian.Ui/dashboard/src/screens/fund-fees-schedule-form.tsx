@@ -20,7 +20,7 @@ import { FailureBanner } from "@/screens/ledger-book-picker";
 
 const KIND_HELP: Record<FundFeeKind, string> = {
   "management-fee-accrual": "Charged on net assets at the close of the day before each run's first accrual day.",
-  "performance-fee-accrual": "Accrued to its total above the high-water mark and hurdle. Each run drafts only the change, and takes back fee when net assets fall.",
+  "performance-fee-accrual": "Accrued to its total above the high-water mark and hurdle. Each run drafts only the change, and takes back fee after a loss. Money paid in or out never changes it.",
   "fund-expense-accrual": "An annual amount spread evenly by day."
 };
 
@@ -78,7 +78,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
     }
   };
 
-  const text = (field: "firstRunOn" | "endsOn" | "accrueFrom" | "ratePercent" | "highWaterMark" | "hurdleAmount" | "annualAmount" | "expenseId" | "fundAccountId", label: string, help?: string, type?: string) => (
+  const text = (field: "firstRunOn" | "endsOn" | "accrueFrom" | "ratePercent" | "highWaterMark" | "highWaterMarkDate" | "hurdleAmount" | "annualAmount" | "expenseId" | "fundAccountId", label: string, help?: string, type?: string) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`ff-${field}`}>{label}</Label>
       <Input id={`ff-${field}`} type={type} value={form[field]} onChange={(event) => change({ [field]: event.target.value })} aria-describedby={help ? `ff-${field}-help` : undefined} />
@@ -116,6 +116,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {expense ? text("expenseId", "Expense name", "Such as audit or administration. Each name has its own schedule.") : text("ratePercent", performance ? "Performance fee rate (%)" : "Annual rate (%)")}
           {expense ? text("annualAmount", `Annual amount (${book.currency})`) : null}
           {performance ? text("highWaterMark", `High-water mark (${book.currency})`, "The fund's total net assets to beat, not a price per unit.") : null}
+          {performance ? text("highWaterMarkDate", "High-water mark date", "The day the mark was measured, at its close. Only performance after it earns a fee.", "date") : null}
           {performance ? text("hurdleAmount", `Hurdle amount (${book.currency})`, "Enter 0 when the agreement has none.") : null}
           {performance ? null : (
             <div className="flex flex-col gap-1.5">
@@ -136,7 +137,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {text("endsOn", "Last run (optional)", "Leave empty to continue. You can end it later.", "date")}
           {text("fundAccountId", "Fund account id (optional)", "Needed only when an account or sleeve owns the book.")}
         </div>
-        {performance ? <Checkbox checked={form.crystallize} disabled={busy !== null} onCheckedChange={(crystallize) => change({ crystallize })} label="Crystallize: state the next high-water mark on each journal. This schedule keeps its own mark." /> : null}
+        {performance ? <Checkbox checked={form.crystallize} disabled={busy !== null} onCheckedChange={(crystallize) => change({ crystallize })} label="Crystallize: each posted fee sets the next high-water mark, and later runs measure from it." /> : null}
         <RetainedEvidenceFields value={evidence} onChange={(value) => { withdraw(); setEvidence(value); }} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" type="submit" busy={busy === "preview"} busyLabel="Calculating…" disabled={busy !== null || problem !== null} disabledReason={problem ?? "Another action is running."}>Preview runs</Button>
