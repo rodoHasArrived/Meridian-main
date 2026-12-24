@@ -65,6 +65,9 @@ reconciliation.
 
 These need a code decision. This review changed documentation only.
 
+**Follow-up change:** the host now loads both sections in item 1, and the unused option in item 2
+is removed. The cash-dividend gate in item 1 is unchanged and needs owner review. Items 3 and 4 remain.
+
 1. `Ledger:DailyReconciliation` and `Workstation:QuoteStream` are not bound by the shipped host, and
    `SinglePrincipalAttestation:EnableCashDividends` cannot be set from its config file.
 2. `MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE` sets an option that nothing reads.

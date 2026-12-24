@@ -861,7 +861,25 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 - Position score: quantity 50%, market value 30%, price 20%, each as a share of its tolerance. Lower is better.
 - Cash score: amount 70%, posting time 30%, less 0.2 when the rows share a reference. A settlement window of a day or longer also counts business days.
 
-`ReconciliationMatchingEngine` supplies the rows and the calendar, and records matches, breaks and evidence. `PositionTolerance` and `CashTolerance` also back the tolerance rules used by `StatementMatchingEngine`.
+`ReconciliationMatchingEngine` supplies the rows and the calendar, and records matches, breaks and evidence.
+
+### Statement matching (StatementMatching)
+
+`StatementMatchingEngine` compares a broker statement with internal positions, cash and ledger transactions. The F# `StatementMatching` decides every match. Each stage only sees rows that earlier stages left:
+
+1. Exact.
+2. Configured tolerance rules in order. Without a profile, one set of limits applies instead.
+3. Candidates that need operator review.
+
+Positions and cash take the closest pair first. A position whose stated market value cannot be compared, for example without an FX rate, can only be a candidate. Transactions differ:
+
+- Transactions outside the statement window are not compared.
+- Rows sharing an external ID are compared only with each other. A repeated ID goes to review.
+- Other transactions match on economics, as pairs and then as splits of up to four rows. Ties are never broken: all rows involved go to review as one item.
+
+`ReconciliationMatchingEngine` differs here: it picks the best of several equal splits.
+
+`StatementMatchingEngine` supplies the rows and writes rule IDs, break codes, evidence and explanations. `PositionTolerance`, `CashTolerance` and `TransactionTolerance` are the single definition of the tolerance rules both engines use.
 
 ### Matching rules (ReconciliationRules)
 

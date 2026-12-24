@@ -408,7 +408,6 @@ classDiagram
         +bool ProjectionCacheNotificationsEnabled
         +int ProjectionCacheRefreshMinutes
         +int ProjectionReplayBatchSize
-        +bool ResolveInactiveByDefault
         +string Schema
         +int SnapshotIntervalVersions
         +bool TermsFormatBackfillLegacyWritersRetired

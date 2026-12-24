@@ -10,7 +10,6 @@ public sealed class SecurityMasterOptions
     public int SnapshotIntervalVersions { get; set; } = 50;
     public int ProjectionReplayBatchSize { get; set; } = 500;
     public bool PreloadProjectionCache { get; set; } = true;
-    public bool ResolveInactiveByDefault { get; set; } = true;
 
     /// <summary>
     /// Enables development-configured native single-principal cash-dividend attestation commands.

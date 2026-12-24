@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -14,7 +15,7 @@ public sealed class ProviderStatusModel
     public string ProviderId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string StatusText { get; set; } = string.Empty;
-    public SolidColorBrush StatusColor { get; set; } = new(Colors.Gray);
+    public SolidColorBrush StatusColor { get; set; } = BrushRegistry.MutedText;
     public string LatencyText { get; set; } = string.Empty;
     public string UptimeText { get; set; } = string.Empty;
     public string ActionText { get; set; } = string.Empty;
@@ -28,7 +29,7 @@ public sealed class BackfillProviderModel
     public string ProviderId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string StatusText { get; set; } = string.Empty;
-    public SolidColorBrush StatusColor { get; set; } = new(Colors.Gray);
+    public SolidColorBrush StatusColor { get; set; } = BrushRegistry.MutedText;
     public string RateLimitText { get; set; } = string.Empty;
     public string LastUsedText { get; set; } = string.Empty;
 }
@@ -39,7 +40,7 @@ public sealed class ProviderManagementSummaryCardModel
     public string Label { get; init; } = string.Empty;
     public string Value { get; init; } = string.Empty;
     public string Detail { get; init; } = string.Empty;
-    public SolidColorBrush AccentBrush { get; init; } = new(Colors.Gray);
+    public SolidColorBrush AccentBrush { get; init; } = BrushRegistry.MutedText;
 }
 
 /// <summary>Unified provider row derived from streaming, backfill, credential, and routing posture.</summary>
@@ -65,7 +66,7 @@ public sealed class ProviderManagementRowModel
     public string FallbackText { get; init; } = string.Empty;
     public string TrustExplanationText { get; init; } = string.Empty;
     public bool IsFallbackActive { get; init; }
-    public SolidColorBrush HealthBrush { get; init; } = new(Colors.Gray);
+    public SolidColorBrush HealthBrush { get; init; } = BrushRegistry.MutedText;
     public ObservableCollection<ProviderManagementDiagnosticModel> Diagnostics { get; } = new();
 }
 
@@ -75,7 +76,7 @@ public sealed class ProviderManagementDiagnosticModel
     public string Label { get; init; } = string.Empty;
     public string StatusText { get; init; } = string.Empty;
     public string Detail { get; init; } = string.Empty;
-    public SolidColorBrush StatusBrush { get; init; } = new(Colors.Gray);
+    public SolidColorBrush StatusBrush { get; init; } = BrushRegistry.MutedText;
 }
 
 /// <summary>Display model for a connection history event row.</summary>
@@ -85,7 +86,7 @@ public sealed class ConnectionEventModel
     public string Provider { get; set; } = string.Empty;
     public DateTime Timestamp { get; set; }
     public string TimeText { get; set; } = string.Empty;
-    public SolidColorBrush EventColor { get; set; } = new(Colors.Gray);
+    public SolidColorBrush EventColor { get; set; } = BrushRegistry.MutedText;
 }
 
 /// <summary>Severity classification for connection history events.</summary>
@@ -109,11 +110,8 @@ public sealed class ProviderSparklineItem : INotifyPropertyChanged
 
     static ProviderSparklineItem()
     {
-        SparklineGreen = new SolidColorBrush(Color.FromRgb(76, 175, 80));
-        SparklineGreen.Freeze();
-
-        AmberBrush = new SolidColorBrush(Color.FromRgb(255, 193, 7));
-        AmberBrush.Freeze();
+        SparklineGreen = BrushRegistry.Success;
+        AmberBrush = BrushRegistry.Warning;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

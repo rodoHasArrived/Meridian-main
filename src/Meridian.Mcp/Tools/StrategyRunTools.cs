@@ -163,7 +163,10 @@ public sealed class StrategyRunTools(LedgerApiClient api)
             .Select(token => RequireOneOf(token, RunModes, nameof(mode)))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        return modes.Length == 0 ? null : string.Join(',', modes);
+        // "," has text but names no mode. Sending no filter would return every run, live included.
+        if (modes.Length == 0)
+            throw new ArgumentException($"Name at least one mode. Accepted values: {string.Join(", ", RunModes)}.", nameof(mode));
+        return string.Join(',', modes);
     }
 
     private static string RequireOneOf(string value, IReadOnlyList<string> allowed, string parameter)

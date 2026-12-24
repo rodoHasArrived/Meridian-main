@@ -4,6 +4,7 @@ using Meridian.Contracts.Api.Quality;
 using Meridian.Ui.Services;
 using Meridian.Ui.Services.DataQuality;
 using DesktopAuthenticationSession = Meridian.Wpf.Services.DesktopAuthenticationSession;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -27,7 +28,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     // ---- Quality report state ----
     private string _overallScoreText = "--";
     private string _gradeText = "--";
-    private Brush _gradeBadgeBackground = new SolidColorBrush(Color.FromArgb(40, 245, 101, 101));
+    private Brush _gradeBadgeBackground = BrushRegistry.ErrorBackground;
     private string _completenessText = "--";
 
     // ---- Gap analysis state ----
@@ -51,7 +52,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     // ---- InfoBar ----
     private bool _isStatusVisible;
     private string _statusIcon = string.Empty;
-    private Brush _statusBrush = new SolidColorBrush(Color.FromRgb(72, 187, 120));
+    private Brush _statusBrush = BrushRegistry.Success;
     private string _statusTitle = string.Empty;
     private string _statusMessage = string.Empty;
 
@@ -593,9 +594,9 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                         TimeRange = FormatHelpers.FormatDisplayTimeRange(g.GapStart, g.GapEnd),
                         DurationText = FormatDuration(g.Duration),
                         RepairableText = IsBarBackfillRepairable(g) ? "Bar backfill" : "Not repairable here",
-                        RepairableBackground = new SolidColorBrush(IsBarBackfillRepairable(g)
-                            ? Color.FromArgb(40, 72, 187, 120)
-                            : Color.FromArgb(40, 160, 160, 160))
+                        RepairableBackground = IsBarBackfillRepairable(g)
+                            ? BrushRegistry.SuccessBackground
+                            : BrushRegistry.NeutralBackground
                     });
                 }
             }
@@ -783,12 +784,12 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                         UsagePercent = p.UsagePercent,
                         UsageText = $"{p.RequestsUsed}/{p.RequestsPerMinute}",
                         StatusText = p.IsThrottled ? "Throttled" : (p.UsagePercent > 80 ? "High" : "OK"),
-                        UsageColor = new SolidColorBrush(p.IsThrottled
-                            ? Color.FromRgb(245, 101, 101)
-                            : (p.UsagePercent > 80 ? Color.FromRgb(237, 137, 54) : Color.FromRgb(72, 187, 120))),
-                        StatusBackground = new SolidColorBrush(p.IsThrottled
-                            ? Color.FromArgb(40, 245, 101, 101)
-                            : (p.UsagePercent > 80 ? Color.FromArgb(40, 237, 137, 54) : Color.FromArgb(40, 72, 187, 120)))
+                        UsageColor = p.IsThrottled
+                            ? BrushRegistry.Error
+                            : (p.UsagePercent > 80 ? BrushRegistry.Warning : BrushRegistry.Success),
+                        StatusBackground = p.IsThrottled
+                            ? BrushRegistry.ErrorBackground
+                            : (p.UsagePercent > 80 ? BrushRegistry.WarningBackground : BrushRegistry.SuccessBackground)
                     });
                 }
             }
@@ -825,10 +826,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
     public void CancelRepairGaps() => IsRepairConfirmationVisible = false;
 
     public void ShowSuccess(string message) =>
-        SetStatus("\uE73E", Color.FromRgb(72, 187, 120), "Success", message);
+        SetStatus("\uE73E", BrushRegistry.Success.Color, "Success", message);
 
     private void ShowError(string title, string message) =>
-        SetStatus("\uEA39", Color.FromRgb(245, 101, 101), title, message);
+        SetStatus("\uEA39", BrushRegistry.Error.Color, title, message);
 
     private void SetStatus(string icon, Color color, string title, string message)
     {
@@ -850,10 +851,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
     private static SolidColorBrush GetGradeBackground(string grade) => grade switch
     {
-        "A" or "A+" => new SolidColorBrush(Color.FromArgb(40, 72, 187, 120)),
-        "B" or "B+" => new SolidColorBrush(Color.FromArgb(40, 88, 166, 255)),
-        "C" or "C+" => new SolidColorBrush(Color.FromArgb(40, 237, 137, 54)),
-        _ => new SolidColorBrush(Color.FromArgb(40, 245, 101, 101))
+        "A" or "A+" => BrushRegistry.SuccessBackground,
+        "B" or "B+" => BrushRegistry.InfoBackground,
+        "C" or "C+" => BrushRegistry.WarningBackground,
+        _ => BrushRegistry.ErrorBackground
     };
 }
 

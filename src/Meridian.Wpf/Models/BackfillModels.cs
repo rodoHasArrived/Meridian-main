@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -16,7 +17,7 @@ public sealed class SymbolProgressInfo
     public string StatusText { get; set; } = string.Empty;
     public string TimeText { get; set; } = string.Empty;
     public string ErrorText { get; set; } = string.Empty;
-    public SolidColorBrush StatusBackground { get; set; } = new(Color.FromArgb(40, 139, 148, 158));
+    public SolidColorBrush StatusBackground { get; set; } = BrushRegistry.NeutralBackground;
 }
 
 /// <summary>Scheduled job information.</summary>
