@@ -1189,10 +1189,10 @@ public sealed partial class PostgresLedgerJournalStore :
                 $"Journal entry '{entry.Entry.JournalEntryId}' basis '{entry.AccountingBasis}' does not match ledger book '{book.DisplayName}' basis '{book.AccountingBasis}'.");
         }
 
-        // The policy that governs a journal is the one in force on its accounting date (the same UTC
+        // The policy that governs a journal is the one in force on its accounting date (the same
         // date the period guard uses), so a posting dated before a governed revision stays under the
         // prior policy instead of being stamped with the book's current one.
-        var accountingDate = DateOnly.FromDateTime(entry.Entry.Timestamp.UtcDateTime);
+        var accountingDate = LedgerPostingAccountingDate.For(entry);
         var inForce = await ResolvePolicyInForceAsync(connection, transaction, book, accountingDate, ct).ConfigureAwait(false);
         ValidateAuthoritativeBookContext(entry, book, inForce);
     }

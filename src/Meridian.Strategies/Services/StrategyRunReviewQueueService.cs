@@ -21,17 +21,21 @@ public sealed class StrategyRunReviewQueueService(
     IStrategyRepository repository,
     IStrategyRunReviewStore store,
     StrategyRunReviewService reviews,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    StrategyRunMonitoringService? monitoring = null)
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
 
     public const string Method =
-        "run-review-queue/1. Every paper and live run visible to the caller is read once. A run with a retained " +
+        "run-review-queue/2. Every paper and live run visible to the caller is read once. A run with a retained " +
         "review is read beside its research again, so a review whose figures changed is found. An ended run with " +
         "no review is listed when it is the latest ended run of its strategy, mode and account, or when a live run " +
-        "descends from it; earlier unreviewed runs are counted on that item and not listed. An unreviewed run with no " +
-        "recorded end is counted and not listed. Order: a review against the run with nothing started since, a superseded " +
+        "descends from it; earlier unreviewed runs are counted on that item and not listed. A run with no recorded end is " +
+        "listed when its monitoring reading asks for attention and no review recorded since the finding arose has answered it, " +
+        "or, when an age limit is given, when it has been open longer than that without a review; otherwise it is counted. " +
+        "A finding that the run is not running or not seen is listed until it is put right. Order: a running run past a stated limit, " +
+        "a review against the run with nothing started since, another running run that needs attention, a superseded " +
         "review, an unreviewed run with a live descendant, an unreviewed run, a stale review, a review against the " +
         "run with something started since, a request for more observation; then the most recently ended first.";
 
@@ -135,32 +139,72 @@ public sealed class StrategyRunReviewQueueService(
         var storeUnreadable = load.Reviews.Count != intact.Length || load.UnreadableLines > 0;
         var ranked = new List<(int Rank, StrategyRunReviewQueueItemDto Item)>();
         var unreviewedEnded = new List<StrategyRunEntry>();
+        int runningAttention = 0, runningReviewDue = 0;
         int notEnded = 0, adverse = 0, superseded = 0, stale = 0, observing = 0, reviewedCurrent = 0;
 
         foreach (var run in deployed)
         {
             ct.ThrowIfCancellationRequested();
             var descendants = liveChildren.GetValueOrDefault(run.RunId) ?? [];
+            var running = await ReadRunningFindingsAsync(run, scope, ct).ConfigureAwait(false);
             if (!reviewedRunIds.Contains(run.RunId))
             {
-                if (run.EndedAt is null)
-                    notEnded++;
-                else
+                if (run.EndedAt is not null)
+                {
                     unreviewedEnded.Add(run);
+                }
+                else if (running.Length > 0)
+                {
+                    runningAttention++;
+                    ranked.Add(RunningItem(run, running, running, latest: null, history: null, descendants,
+                        holdsLivePromotion: storeUnreadable && run.RunType == RunType.Paper));
+                }
+                else if (maxAgeDays is { } openLimit && (_time.GetUtcNow() - run.StartedAt).TotalDays > openLimit)
+                {
+                    runningReviewDue++;
+                    ranked.Add((4, Item(run, Queue.StateRunningReviewDue, Queue.UrgencyReview,
+                        string.Create(CultureInfo.InvariantCulture,
+                            $"The run started on {run.StartedAt:yyyy-MM-dd}, more than {openLimit} day(s) ago, is still open, and no review of it is retained."),
+                        "Read what the run has done so far and record a review.",
+                        null, [], storeUnreadable && run.RunType == RunType.Paper, descendants, 0, null)));
+                }
+                else
+                {
+                    notEnded++;
+                }
+
                 continue;
             }
 
             var history = await reviews.ReadHistoryAsync(run, load, scope, maxAgeDays, ct).ConfigureAwait(false);
             // Newest first. The deciding review is the latest that did more than ask to keep observing.
             var latest = history.Reviews[0];
+            // A review answers what it could have read. A finding that arose since, or that says the
+            // run is not running, is still open whatever that review concluded.
+            var unanswered = running.Where(finding => finding.Since is not { } since || since > latest.ReviewedAt).ToArray();
             var deciding = history.Reviews.FirstOrDefault(static review => review.Conclusion != Tokens.ConclusionContinueObserving);
             if (deciding is not null && Tokens.IsAdverse(deciding.Conclusion))
             {
                 adverse++;
                 var followUp = ReadFollowUp(run, deciding, runs);
                 // A live run that descends from a run reviewed against is never only information.
-                var pressing = followUp.Status == Queue.FollowUpNone || descendants.Count > 0;
-                ranked.Add((pressing ? 0 : 5, AdverseItem(run, history, latest, deciding, followUp, descendants, pressing)));
+                // Nor is a run that has shown something new since the review and is still open.
+                var pressing = followUp.Status == Queue.FollowUpNone || descendants.Count > 0 || unanswered.Length > 0;
+                var item = AdverseItem(run, history, latest, deciding, followUp, descendants, pressing);
+                var pastLimit = unanswered.Any(static finding => finding.Severity == StrategyRunMonitoringTokens.SeverityAct);
+                ranked.Add((pastLimit ? -1 : pressing ? 0 : 5, unanswered.Length == 0
+                    ? item with { RunningFindings = running }
+                    : item with
+                    {
+                        Reason = $"{item.Reason} Since then: {string.Join(" ", unanswered.Select(static finding => finding.Summary))}",
+                        RunningFindings = running,
+                        ConditionSince = ArisenAt(unanswered)
+                    }));
+            }
+            else if (unanswered.Length > 0)
+            {
+                runningAttention++;
+                ranked.Add(RunningItem(run, unanswered, running, latest, history, descendants, history.HoldsLivePromotion));
             }
             else if (history.Standing == Tokens.StandingSuperseded)
             {
@@ -229,10 +273,71 @@ public sealed class StrategyRunReviewQueueService(
             [.. ordered.Take(limit)],
             ordered.Length,
             new StrategyRunReviewQueueCountsDto(
-                deployed.Length, notEnded, adverse, superseded, listed.Length, stale, observing, reviewedCurrent, folded.Length),
+                deployed.Length, notEnded, adverse, superseded, listed.Length, stale, observing, reviewedCurrent, folded.Length,
+                runningAttention, runningReviewDue),
             StoreUnreadableReason(load.Reviews.Count - intact.Length, load.UnreadableLines),
             Method,
             AuthorityStatement);
+    }
+
+    /// <summary>The findings of a run with no recorded end that ask for a person; none for an ended run.</summary>
+    private async Task<StrategyRunMonitoringFindingDto[]> ReadRunningFindingsAsync(
+        StrategyRunEntry run, StrategyRunReadScope? scope, CancellationToken ct)
+    {
+        if (monitoring is null || run.EndedAt is not null)
+            return [];
+
+        try
+        {
+            return [.. (await monitoring.ReadAsync(run, scope, asOf: null, ct).ConfigureAwait(false)).Findings
+                .Where(StrategyRunMonitoringService.AsksForAttention)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            // One run's monitoring must not hide every other run's review. The run is listed as
+            // unread, so it is not mistaken for one with nothing to report.
+            return
+            [
+                new StrategyRunMonitoringFindingDto(StrategyRunMonitoringTokens.FindingMonitoringUnreadable,
+                    StrategyRunMonitoringTokens.SeverityReview, "What the run has done so far could not be read.",
+                    "Its observations, its deployment draft or the promotion history could not be opened. This does not mean the run is healthy.")
+            ];
+        }
+    }
+
+    /// <summary>When the oldest of the dated findings arose; null when none is dated.</summary>
+    private static DateTimeOffset? ArisenAt(IEnumerable<StrategyRunMonitoringFindingDto> findings) =>
+        findings.Min(static finding => finding.Since);
+
+    private static (int Rank, StrategyRunReviewQueueItemDto Item) RunningItem(
+        StrategyRunEntry run,
+        IReadOnlyList<StrategyRunMonitoringFindingDto> unanswered,
+        IReadOnlyList<StrategyRunMonitoringFindingDto> all,
+        StrategyRunReviewDto? latest,
+        StrategyRunReviewHistoryDto? history,
+        IReadOnlyList<string> descendants,
+        bool holdsLivePromotion)
+    {
+        var act = unanswered.Any(static finding => finding.Severity == StrategyRunMonitoringTokens.SeverityAct);
+        var reason = string.Join(" ", unanswered.Select(static finding => finding.Summary));
+        if (latest is not null)
+        {
+            reason += string.Create(CultureInfo.InvariantCulture,
+                $" The latest review ({latest.ReviewId}, {latest.ReviewedAt:yyyy-MM-dd}) does not answer this.");
+        }
+
+        var nextStep = act
+            ? "Read what the run has done so far. Decide whether it should keep running; read the pause or stop preview before either command. Nothing was stopped."
+            : unanswered.Any(static finding => finding.Since is null)
+                ? "Read what the run has done so far and put right why it is not running or not seen. A review does not clear that."
+                : "Read what the run has done so far beside its research and record a review.";
+        var item = Item(run, Queue.StateRunningAttention, act ? Queue.UrgencyAct : Queue.UrgencyReview,
+            reason, nextStep, latest, history?.ChangedSinceReview ?? [], holdsLivePromotion, descendants, 0, null);
+        return (act ? -1 : 1, item with
+        {
+            RunningFindings = all,
+            ConditionSince = ArisenAt(unanswered)
+        });
     }
 
     private static StrategyRunReviewQueueItemDto AdverseItem(

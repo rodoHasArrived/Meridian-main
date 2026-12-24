@@ -747,6 +747,69 @@ public sealed class TradingCalendarTests
 
     #endregion
 
+    #region One-off closures and early closes
+
+    [Theory]
+    [InlineData("1985-09-27", "Hurricane Gloria")]
+    [InlineData("1994-04-27", "National Day of Mourning for President Nixon")]
+    [InlineData("2001-09-11", "September 11 attacks")]
+    [InlineData("2001-09-14", "September 11 attacks")]
+    [InlineData("2004-06-11", "National Day of Mourning for President Reagan")]
+    [InlineData("2007-01-02", "National Day of Mourning for President Ford")]
+    [InlineData("2012-10-29", "Hurricane Sandy")]
+    [InlineData("2012-10-30", "Hurricane Sandy")]
+    [InlineData("2018-12-05", "National Day of Mourning for President George H. W. Bush")]
+    public void UnscheduledClosure_IsNamedAndHasNoSession(string closure, string name)
+    {
+        var date = DateOnly.Parse(closure);
+
+        _sut.IsTradingDay(date).Should().BeFalse();
+        _sut.GetHolidays(date.Year).Should().ContainSingle(holiday => holiday.Date == date).Which.Name.Should().Be(name);
+        _sut.GetStatusAt(EasternTime(date.Year, date.Month, date.Day, 10, 0)).Reason.Should().Be(name);
+    }
+
+    [Fact]
+    public void GetNextTradingDay_AcrossSeptember2001_ReopensOnMonday17th()
+    {
+        _sut.GetNextTradingDay(new DateOnly(2001, 9, 10)).Should().Be(new DateOnly(2001, 9, 17));
+    }
+
+    [Theory]
+    [InlineData("1997-01-20", true)]
+    [InlineData("1998-01-19", false)]
+    public void MartinLutherKingDay_ClosesTheExchangeFrom1998(string date, bool isTradingDay)
+    {
+        _sut.IsTradingDay(DateOnly.Parse(date)).Should().Be(isTradingDay);
+    }
+
+    [Theory]
+    [InlineData("1996-07-05", true)]
+    [InlineData("1997-12-26", true)]
+    [InlineData("2002-07-03", false)]
+    [InlineData("2002-07-05", true)]
+    [InlineData("2003-12-26", true)]
+    [InlineData("2013-07-03", true)]
+    [InlineData("2013-07-05", false)]
+    [InlineData("2014-12-26", false)]
+    public void IsHalfDay_FollowsTheDatesTheExchangeActuallyClosedEarly(string date, bool isHalfDay)
+    {
+        _sut.IsTradingDay(DateOnly.Parse(date)).Should().BeTrue();
+        _sut.IsHalfDay(DateOnly.Parse(date)).Should().Be(isHalfDay);
+    }
+
+    // Session counts published by the independent exchange_calendars 4.13.4 XNYS calendar.
+    [Theory]
+    [InlineData("1981-01-01", "1997-12-31", 4299)]
+    [InlineData("1998-01-01", "2026-12-31", 7294)]
+    [InlineData("2001-01-01", "2001-12-31", 248)]
+    [InlineData("2012-01-01", "2012-12-31", 250)]
+    public void GetTradingDayCount_MatchesAnIndependentExchangeCalendar(string from, string to, int sessions)
+    {
+        _sut.GetTradingDayCount(DateOnly.Parse(from), DateOnly.Parse(to)).Should().Be(sessions);
+    }
+
+    #endregion
+
     #region Concurrency
 
     [Fact]
