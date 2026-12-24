@@ -783,6 +783,19 @@ through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing
 Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
+`OrderConnectionRules` decides whether a disabled or retired connection stops new broker orders. Both
+the runtime report and `ConfiguredOrderConnectionAuthority` use it. The authority implements
+`IOrderConnectionAuthority` (`Meridian.Execution.Sdk`), which the OMS consults at admission, in the
+preview and again immediately before dispatch, and for amendments that are not a pure quantity
+reduction. Cancellation, the kill switch and recovery never consult it. A gateway account that no
+connection names is unaffected; unreadable settings refuse every session except a verified paper one.
+
+`SharedResiliencePolicies` retries only read-only HTTP methods (GET, HEAD, OPTIONS, TRACE). A POST,
+PUT, PATCH or DELETE is sent once, because a lost response does not prove the first attempt was
+refused. A request whose repeat is harmless opts in with `RetryIsRepeatSafe` and states why; the
+NYSE client-credentials token call and the Robinhood cancel do. OpenFIGI lookups and historical
+downloads own their retries through `ProviderOwnsRetries`. The circuit breaker observes every request.
+
 `IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
 account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
 sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.

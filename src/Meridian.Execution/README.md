@@ -514,6 +514,10 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
   Security Master (`SECURITY_MASTER_REJECTED_AT_DISPATCH`). A refusal releases risk reservations and
   consumed approvals, the same way an operator-control refusal does. Untyped orders have no dispatch
   recheck.
+- **Broker connection.** For an `IBrokerageGateway`, `IOrderConnectionAuthority` can refuse a new order
+  because the operator disabled or retired its connection. It is read after the placement gate and again
+  as the last step before the gateway call. An amendment that is not a pure quantity reduction gets the
+  same check. Cancellation, cancel-all and recovery never do.
 - **Security Master identity.** `SecurityMasterGate` resolves the order's ticker through the
   canonical `ISecurityResolver.ResolveCanonicalAsync` path, active securities only. Besides an
   unregistered ticker, it refuses one claimed by more than one active security (the reason lists the
@@ -717,6 +721,9 @@ Broker-backed dispatches also retain their client identity and account-scoped or
 corrupt recovery records fail startup closed. The store binds to the gateway's verified account and
 paper/live environment before dispatch or recovery. Broker-dispatched client IDs remain reserved
 after completion and restart, while generated IDs include a process-independent random identity.
+A gateway that raises `BrokerageRequestNotSentException` proves the order never left Meridian: the OMS
+retains it as an unsent rejection, releases its rate slot and reservations, restores its approvals and
+requires no recovery, unless broker evidence for the order already exists.
 An ambiguous submission stays pending (or keeps confirmed fills), and incomplete recovery remains
 visible through `GetRecoveryOrders`. Pending cancellations continue reserving exposure. Late fills
 after cancellation advance actual exposure without reopening the cancelled remainder.
