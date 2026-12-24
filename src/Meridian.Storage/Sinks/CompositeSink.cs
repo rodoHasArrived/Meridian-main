@@ -489,8 +489,8 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     /// persisted nothing must not let callers treat buffered events as durable.
     /// <para>
     /// With a backlog directory, a failed flush counts towards the child's circuit breaker like a
-    /// failed append while another child stores the events, so a child that accepts appends but can never store them does not stop the
-    /// healthy ones for good. Without one its events could only be lost, so every flush keeps failing.
+    /// failed append while another child stores the events, so a child that accepts appends but can
+    /// never store them does not stop the healthy ones for good. Without one its events could only be lost, so every flush keeps failing.
     /// </para>
     /// <para>
     /// With a backlog directory, success also means that everything a skipped child has not stored
@@ -656,6 +656,12 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     // Records what a skipped child accepted but never flushed.
     private async Task RecordUnflushedAsync(int i, CancellationToken ct)
     {
+        if (_sinks[i] is IReclaimableStorageSink reclaimable)
+        {
+            await ReclaimUnflushedAsync(reclaimable, _deliveries![i], ct).ConfigureAwait(false);
+            return;
+        }
+
         var taken = _deliveries![i].TakeUnflushed();
         var recorded = 0;
         try
@@ -666,6 +672,28 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         catch
         {
             _deliveries[i].Restore(taken.GetRange(recorded, taken.Count - recorded));
+            throw;
+        }
+    }
+
+    // The child gives up each event as the backlog records it, so exactly one of them owns it and a
+    // shutdown cannot store it a second time. Events it no longer buffers are stored.
+    private static async Task ReclaimUnflushedAsync(
+        IReclaimableStorageSink child, ChildDelivery delivery, CancellationToken ct)
+    {
+        var taken = delivery.TakeUnflushed();
+        var recorded = new HashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            await child.ReclaimUnflushedAsync(async (evt, token) =>
+            {
+                await delivery.Backlog.ReclaimAsync(evt, token).ConfigureAwait(false);
+                recorded.Add(evt);
+            }, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            delivery.Restore(taken.FindAll(evt => !recorded.Contains(evt)));
             throw;
         }
     }
@@ -717,6 +745,11 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
             {
                 return;
             }
+
+            // Recorded events the child took but could not store must not also be written at shutdown.
+            // A failure leaves them with the child, and the next flush tries again.
+            if (delivery.Backlog.ChildHoldsOfferedEvents && _sinks[i] is IReclaimableStorageSink)
+                await TryRecordUnflushedAsync(i, ct).ConfigureAwait(false);
 
             // Waiting as long as the pass took leaves live events at least half of the time.
             delivery.NextRedelivery = _timeProvider.GetUtcNow() + (result == RedeliveryResult.Refused

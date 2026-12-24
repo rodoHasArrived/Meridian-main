@@ -43,6 +43,9 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
     // this set dies with it and they are.
     private readonly HashSet<long> _heldByChild = [];
 
+    // Events of a failed redelivery that the child took and may still hand back, by reference.
+    private readonly Dictionary<MarketEvent, long> _offered = new(ReferenceEqualityComparer.Instance);
+
     private WriteAheadLog? _journal;
     private long _lastSequence;
     private long _pending;
@@ -90,6 +93,35 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
         }
     }
 
+    /// <summary>The last redelivery failed after the child had taken some of the events.</summary>
+    public bool ChildHoldsOfferedEvents { get; private set; }
+
+    /// <summary>
+    /// Takes over an event the child gave up. One that came from this backlog is still recorded
+    /// here and only becomes due again; any other is recorded.
+    /// </summary>
+    public async Task ReclaimAsync(MarketEvent evt, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_offered.Remove(evt, out var sequence))
+            {
+                _heldByChild.Remove(sequence);
+                ChildHoldsOfferedEvents = _offered.Count > 0;
+                return;
+            }
+
+            var journal = await OpenAsync(ct).ConfigureAwait(false);
+            await AppendAsync(journal, evt, ct).ConfigureAwait(false);
+            AddPending(1);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task FlushAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -129,6 +161,8 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
             // Not left to the caller: its own flush may have skipped this child.
             if (_heldByChild.Count > 0)
                 await flushChild(ct).ConfigureAwait(false);
+            _offered.Clear();
+            ChildHoldsOfferedEvents = false;
 
             await _journal.FlushAsync(ct).ConfigureAwait(false);
             _unflushed = false;
@@ -177,7 +211,13 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
         catch (Exception ex)
         {
             // Whatever the child took in this group is in its buffer. Its next flush settles it.
-            _heldByChild.UnionWith(chunk.Accepted);
+            foreach (var (sequence, evt) in chunk.Accepted)
+            {
+                _heldByChild.Add(sequence);
+                _offered[evt] = sequence;
+            }
+
+            ChildHoldsOfferedEvents = _offered.Count > 0;
             if (ex is OperationCanceledException)
                 throw;
 
@@ -224,7 +264,7 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
             {
                 var outcome = await deliver(evt, ct).ConfigureAwait(false);
                 if (outcome.Accepted)
-                    chunk.Accepted.Add(record.Sequence);
+                    chunk.Accepted.Add((record.Sequence, evt));
                 else
                     chunk.Refused.Add(evt);
 
@@ -338,7 +378,7 @@ internal sealed class SinkBacklog(string directory, string sinkName, ILogger log
 
     private sealed class Chunk
     {
-        public readonly List<long> Accepted = [];
+        public readonly List<(long Sequence, MarketEvent Event)> Accepted = [];
         public readonly List<MarketEvent> Refused = [];
         public long Through;
         public long Settled;

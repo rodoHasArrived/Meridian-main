@@ -243,7 +243,9 @@ With a backlog directory, a failed child flush counts towards that child's circu
 another child stores the events; a fault shared by every child opens no circuit. Only a successful
 flush clears the count: an accepted append says nothing about a buffering sink that cannot store.
 Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
-children keep committing. Composites without a backlog keep reporting every failed flush.
+children keep committing. A child that implements `IReclaimableStorageSink` (Parquet) gives those
+events up as they are recorded, so writing its buffers at shutdown cannot store them a second time.
+Other children keep them, and a restart may deliver them again. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 

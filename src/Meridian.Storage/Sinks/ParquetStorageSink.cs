@@ -41,7 +41,7 @@ namespace Meridian.Storage.Sinks;
 /// </summary>
 [StorageSink("parquet", "Apache Parquet Storage",
     Description = "Writes market events to columnar Parquet files for high-performance analytics.")]
-public sealed partial class ParquetStorageSink : IStorageSink
+public sealed partial class ParquetStorageSink : IReclaimableStorageSink
 {
     private readonly ILogger _log = LoggingSetup.ForContext<ParquetStorageSink>();
     private readonly StorageOptions _options;
@@ -163,13 +163,56 @@ public sealed partial class ParquetStorageSink : IStorageSink
         // Flush if buffer is full
         if (buffer.ShouldFlush(_parquetOptions.BufferSize))
         {
-            await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            try
+            {
+                await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // The event is buffered, so this append was accepted. Failing it would make the
+                // caller deliver the event again and store it twice, as in JsonlStorageSink. The
+                // next FlushAsync retries the batch and reports a failure that persists.
+                _log.Warning(ex, "Size-triggered Parquet flush for {BufferKey} failed; the batch stays buffered for the next flush", bufferKey);
+            }
         }
     }
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
         await FlushAllBuffersAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task ReclaimUnflushedAsync(
+        Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
+    {
+        // The gate keeps the periodic flush from storing an event while it changes hands.
+        await _flushGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var (bufferKey, buffer) in _buffers)
+            {
+                var events = buffer.DrainAll();
+                var taken = 0;
+                try
+                {
+                    for (; taken < events.Count; taken++)
+                        await takeOver(events[taken], ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    buffer.RestoreToFront(events.Skip(taken).ToArray());
+                    throw;
+                }
+
+                if (buffer.TryRetireWhenEmpty())
+                    _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(bufferKey, buffer));
+            }
+        }
+        finally
+        {
+            _flushGate.Release();
+        }
     }
 
     private async Task RunPeriodicFlushLoopAsync(CancellationToken ct)

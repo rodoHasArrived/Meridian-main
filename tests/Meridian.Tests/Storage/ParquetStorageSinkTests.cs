@@ -271,6 +271,46 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task AppendAsync_WhenTheFullBufferCannotBeWritten_AcceptsTheEventAndStoresItOnce()
+    {
+        var down = true;
+        _sink = CreateSink(bufferSize: 2, writeAtomicallyAsync: (path, writeAsync, ct) =>
+            down ? throw new IOException("synthetic outage") : InvokeWriteAtomicallyAsync(path, writeAsync, ct));
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await Assert.ThrowsAsync<IOException>(() => _sink.FlushAsync());
+
+        down = false;
+        await _sink.FlushAsync();
+        var part = Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories).Single();
+        (await CountRowsAsync(part)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReclaimUnflushedAsync_HandsOverEachEventOnce_AndKeepsWhatWasNotTaken()
+    {
+        _sink = CreateSink();
+        var events = Enumerable.Range(0, 3).Select(_ => CreateTradeEvent("SPY")).ToArray();
+        foreach (var evt in events)
+            await _sink.AppendAsync(evt);
+        var taken = new List<MarketEvent>();
+
+        await Assert.ThrowsAsync<IOException>(() => _sink.ReclaimUnflushedAsync((evt, _) =>
+        {
+            if (taken.Count == 1)
+                throw new IOException("synthetic outage");
+            taken.Add(evt);
+            return Task.CompletedTask;
+        }));
+        await _sink.FlushAsync();
+
+        taken.Should().ContainSingle().Which.Should().BeSameAs(events[0]);
+        var part = Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories).Single();
+        (await CountRowsAsync(part)).Should().Be(2, "the event that was taken over must not be stored here too");
+    }
+
+    [Fact]
     public async Task FlushAsync_WhenL2WriteFails_PreservesBufferedSnapshotsForRetry()
     {
         var writeAttempts = 0;

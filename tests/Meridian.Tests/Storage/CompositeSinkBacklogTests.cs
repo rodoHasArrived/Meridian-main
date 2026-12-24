@@ -222,6 +222,34 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         second.Flushed.Should().Equal(1, 2, 3);
     }
 
+    [Theory]
+    [InlineData(1)] // the live flush fails
+    [InlineData(2)] // the outage ends, and the flush of the redelivered events fails
+    public async Task EventsAChildCouldNotFlush_AreStoredOnce_WhenItWritesItsBufferAtShutdown(int failingFlush)
+    {
+        var stored = new List<long>();
+        var child = new ShutdownWritingSink(stored) { FailingFlush = failingFlush, Down = failingFlush == 2 };
+        await using (var composite = Create(new MemorySink(), child))
+        {
+            await AppendAsync(composite, 1, 3);
+            await composite.FlushAsync();
+            if (failingFlush == 2)
+            {
+                child.Down = false;
+                _clock.Advance(CircuitReset);
+                await composite.FlushAsync();
+                stored.Should().BeEmpty("the redelivered events were accepted but their flush failed");
+            }
+
+            composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(3);
+        }
+
+        await using (var restarted = Create(new MemorySink(), new ShutdownWritingSink(stored)))
+            await restarted.RecoverAsync();
+
+        stored.Should().BeEquivalentTo([1, 2, 3]);
+    }
+
     private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
         new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
             timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
@@ -297,6 +325,54 @@ public sealed class CompositeSinkBacklogTests : IDisposable
             FlushDown ? Task.FromException(new IOException("synthetic flush outage")) : _memory.FlushAsync(ct);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // Like the Parquet sink: it writes whatever it still buffers when it is disposed.
+    private sealed class ShutdownWritingSink(List<long> stored) : IReclaimableStorageSink
+    {
+        private readonly List<MarketEvent> _buffered = [];
+        private int _flushes;
+
+        public int FailingFlush { get; init; }
+
+        public bool Down { get; set; }
+
+        public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
+        {
+            if (Down)
+                throw new IOException("synthetic outage");
+            _buffered.Add(evt);
+            return ValueTask.CompletedTask;
+        }
+
+        public Task FlushAsync(CancellationToken ct = default)
+        {
+            if (++_flushes == FailingFlush)
+                throw new IOException("synthetic flush outage");
+            Store();
+            return Task.CompletedTask;
+        }
+
+        public async Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
+        {
+            while (_buffered.Count > 0)
+            {
+                await takeOver(_buffered[0], ct);
+                _buffered.RemoveAt(0);
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Store();
+            return ValueTask.CompletedTask;
+        }
+
+        private void Store()
+        {
+            stored.AddRange(_buffered.Select(evt => evt.Sequence));
+            _buffered.Clear();
+        }
     }
 
     private sealed class ManualClock : TimeProvider
