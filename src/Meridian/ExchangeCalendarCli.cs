@@ -23,6 +23,17 @@ internal static class ExchangeCalendarCli
 
     public static async Task<int> RunAsync(string[] args, CancellationToken ct)
     {
+        // A path option without a path must not fall back to its default: checking the built-in data
+        // would report success for a file that was never read.
+        foreach (var option in new[] { "--lean-market-hours", "--output" })
+        {
+            if (CliArguments.HasFlag(args, option) && string.IsNullOrWhiteSpace(CliArguments.GetValue(args, option)))
+            {
+                Console.Error.WriteLine($"{option} requires a path.");
+                return 2;
+            }
+        }
+
         LeanUsEquityHours reference;
         try
         {

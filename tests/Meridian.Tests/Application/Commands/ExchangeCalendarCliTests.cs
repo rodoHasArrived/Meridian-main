@@ -29,6 +29,10 @@ public sealed class ExchangeCalendarCliTests : IDisposable
     [InlineData("--from")]
     [InlineData("--from", "2026-02-01", "--to", "2026-01-01")]
     [InlineData("--lean-market-hours", "/does/not/exist.json")]
+    [InlineData("--lean-market-hours")]
+    [InlineData("--lean-market-hours", "")]
+    [InlineData("--lean-market-hours", "--from", "2026-01-01")]
+    [InlineData("--output")]
     public async Task CalendarCheck_NothingCheckedIsNeverSuccess(params string[] options)
     {
         (await ExternalEngineCli.RunAsync(["--calendar-check", .. options])).Should().Be(2);
