@@ -13,6 +13,30 @@ public sealed partial class PostgresLedgerJournalStore
         return tenant;
     }
 
+    /// <summary>
+    /// The tenant that owns a ledger book, for a background worker bound to that book by the host's
+    /// configuration. The book and its fund's ownership record must name the same tenant. Returns
+    /// null where the deployment does not enforce tenants.
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">The book has no confirmed owner.</exception>
+    public async Task<string?> ResolveOwnerTenantAsync(Guid ledgerBookId, CancellationToken ct = default)
+    {
+        if (!_tenantScope.IsFailClosed)
+            return null;
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select trim(b.tenant_id) from {Qualified("ledger_books")} b
+            join {Qualified("fund_profile_tenancy")} t on t.fund_profile_id = lower(trim(b.fund_profile_id))
+            where b.ledger_book_id = @id and lower(trim(b.tenant_id)) = lower(trim(t.tenant_id))
+            """;
+        command.Parameters.AddWithValue("id", ledgerBookId);
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is string tenant && tenant.Length > 0
+            ? tenant
+            : throw new UnauthorizedAccessException(
+                $"Ledger book '{ledgerBookId:D}' and its fund do not name the same owning tenant, so nothing can be posted to it in the background.");
+    }
+
     private async Task EnsureTenantRowAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,
         string table, string idColumn, Guid id, bool allowMissing, CancellationToken ct, bool retainLock = true)
     {

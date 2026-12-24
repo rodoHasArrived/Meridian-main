@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
@@ -58,6 +59,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private readonly ITradeFillPostingStore _postingStore;
     private readonly TradeFillLedgerPostingContext _postingContext;
     private readonly ITradeFillLotEvidenceSource? _lotEvidence;
+    private readonly Func<CancellationToken, Task<string?>>? _ownerTenant;
     private readonly string _postingScope;
     private readonly TradeFillPostingScopeIdentity _scopeIdentity;
     private readonly TaskCompletionSource _recoveryLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,10 +177,11 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
         TimeSpan? failedPostingRetryInterval = null,
-        ITradeFillLotEvidenceSource? lotEvidence = null)
+        ITradeFillLotEvidenceSource? lotEvidence = null,
+        Func<CancellationToken, Task<string?>>? ownerTenant = null)
         => new(postingTarget, logger, postingStore, postingContext, requireCurrentAccountingEvidence,
             automatedAccounting, projectionLedger, channelCapacity, securityValidationGate,
-            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval, lotEvidence);
+            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval, lotEvidence, ownerTenant);
 
     private LedgerPostingConsumer(
         ITradeFillLedgerPostingTarget postingTarget,
@@ -194,7 +197,8 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
         TimeSpan? failedPostingRetryInterval = null,
-        ITradeFillLotEvidenceSource? lotEvidence = null)
+        ITradeFillLotEvidenceSource? lotEvidence = null,
+        Func<CancellationToken, Task<string?>>? ownerTenant = null)
     {
         ArgumentNullException.ThrowIfNull(postingTarget);
         ArgumentNullException.ThrowIfNull(logger);
@@ -233,6 +237,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             throw new InvalidOperationException("An automatic accounting service cannot reinterpret a legacy posting scope.");
         _automatedAccounting = automatedAccounting;
         _lotEvidence = lotEvidence;
+        _ownerTenant = ownerTenant;
         _postingTarget = postingTarget;
         _requireCurrentAccountingEvidence = requireCurrentAccountingEvidence;
         _projectionLedger = projectionLedger;
@@ -788,8 +793,12 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         var lotEvidence = _postingContext.AccountingProtocolVersion == 1
             && evt is { AccountingEvidenceVersion: 1, AccountingEvidence: null } ? _lotEvidence : null;
         LedgerPostingSecurityGateResult securityGate;
+        string? tenant = null;
         try
         {
+            // Canonical accounting enters the tenant of its own posting grant.
+            if (_ownerTenant is not null && _postingContext.AccountingProtocolVersion == 1)
+                tenant = await _ownerTenant(ct).ConfigureAwait(false);
             securityGate = await EvaluateSecurityMasterPostingGateAsync(evt, ct).ConfigureAwait(false);
         }
         catch (Exception) when (lotEvidence is not null && !ct.IsCancellationRequested)
@@ -797,6 +806,9 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             await lotEvidence.HoldAsync(evt, ct).ConfigureAwait(false);
             throw;
         }
+
+        // Posting runs outside any request, so the stores refuse it unless it names its tenant.
+        using var authority = tenant is null ? null : FundScopeTenantAuthority.Enter(tenant, "trade-fill-posting");
 
         if (!securityGate.CanPost)
         {
@@ -1530,6 +1542,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         _projectionLedger.Post(expected);
     }
 
+    // Times and amounts are compared at the precision the store keeps: a broker reports finer times.
     private static void EnsureCanonicalJournalMatches(
         JournalEntry expected,
         JournalEntry retained,
@@ -1537,7 +1550,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         string activityType)
     {
         var matches = expected.JournalEntryId == retained.JournalEntryId
-            && expected.Timestamp == retained.Timestamp
+            && LedgerRetainedValueComparison.TimestampsMatch(retained.Timestamp, expected.Timestamp)
             && string.Equals(expected.Description, retained.Description, StringComparison.Ordinal)
             && MetadataMatches(expected.Metadata, retained.Metadata)
             && expected.Lines.Count == retained.Lines.Count;
@@ -1549,10 +1562,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 var retainedLine = retained.Lines[index];
                 if (expectedLine.EntryId != retainedLine.EntryId
                     || expectedLine.JournalEntryId != retainedLine.JournalEntryId
-                    || expectedLine.Timestamp != retainedLine.Timestamp
+                    || !LedgerRetainedValueComparison.TimestampsMatch(retainedLine.Timestamp, expectedLine.Timestamp)
                     || !LedgerSecurityKeyMigration.IsRetainedEquivalent(expectedLine.Account, retainedLine.Account)
-                    || expectedLine.Debit != retainedLine.Debit
-                    || expectedLine.Credit != retainedLine.Credit
+                    || !LedgerRetainedValueComparison.AmountsMatch(retainedLine.Debit, expectedLine.Debit)
+                    || !LedgerRetainedValueComparison.AmountsMatch(retainedLine.Credit, expectedLine.Credit)
                     || !string.Equals(expectedLine.Description, retainedLine.Description, StringComparison.Ordinal)
                     || !DimensionsMatch(expectedLine.Dimensions, retainedLine.Dimensions))
                 {

@@ -25,12 +25,15 @@ public sealed class BrokerFillLedgerScopeReader(ILedgerJournalStore ledger, IAcc
             ?? throw Refuse(financialAccountId, $"ledger book '{ledgerBookId:D}' is unavailable");
         if (!string.Equals(book.BaseCurrency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
             throw Refuse(financialAccountId, $"ledger book '{ledgerBookId:D}' is kept in {book.BaseCurrency}, and broker fills post only to {SupportedCurrency} books");
-        var owner = book.FundStructureNodeKind switch
+        Guid? owner = book.FundStructureNodeKind switch
         {
             FundStructureNodeKindDto.Account => accountId,
             FundStructureNodeKindDto.Entity => entityId,
             FundStructureNodeKindDto.Fund => account.FundId,
-            _ => book.FundStructureNodeId
+            FundStructureNodeKindDto.Sleeve => account.SleeveId,
+            FundStructureNodeKindDto.Vehicle => account.VehicleId,
+            // The account does not say which organization, business, client or portfolio it is in.
+            _ => throw Refuse(financialAccountId, $"ledger book '{ledgerBookId:D}' has an owner of kind {book.FundStructureNodeKind}, which a fund account cannot be checked against")
         };
         if (owner != book.FundStructureNodeId)
             throw Refuse(financialAccountId, $"it does not belong to the {book.FundStructureNodeKind} that owns ledger book '{ledgerBookId:D}'");

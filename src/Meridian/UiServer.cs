@@ -275,6 +275,12 @@ public sealed class UiServer : IAsyncDisposable
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
                         options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
+                        if (!useFileLedger)
+                        {
+                            options.OwnerTenantSource = (sp, ct) => sp.GetRequiredService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger
+                                ? ledger.ResolveOwnerTenantAsync(postingContext.LedgerBookId, ct)
+                                : Task.FromResult<string?>(null);
+                        }
                     });
                 if (useFileLedger)
                 {

@@ -90,6 +90,10 @@ public sealed class BrokerFillLedgerPostingHostTests
             source.Should().BeOfType<BrokerFillLotBook>().Which.LedgerScopeSource.Should().Match(
                 scope => (scope != null) == (store == "Postgres"));
 
+            // It also refuses a background caller that names no tenant.
+            (typeof(LedgerPostingConsumer).GetField("_ownerTenant", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(app.Services.GetRequiredService<LedgerPostingConsumer>()) != null).Should().Be(store == "Postgres");
+
             // Without the merge records a merged duplicate would hold every fill in the account.
             typeof(BrokerFillLotBook).GetField("_redirects", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(source).Should().NotBeNull();

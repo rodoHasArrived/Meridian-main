@@ -243,7 +243,9 @@ line. The fund comes from the ledger book and the entity from the fund account. 
 the reason in the handoff status, when:
 
 - `FinancialAccountId` is not a fund account, or that account names no legal entity;
-- the account does not belong to the fund, entity or account that owns the ledger book;
+- the account does not belong to the fund, sleeve, vehicle, entity or account that owns the ledger book, or
+  the book has another kind of owner;
+- tenants are enforced (the default) and the ledger book and its fund do not name the same owning tenant;
 - the ledger book is not kept in USD;
 - the security is not active in the Security Master.
 
@@ -252,7 +254,8 @@ change if the account later moves to another one.
 
 Versions before this one could not post broker fills to the Postgres ledger: they stayed pending with
 "without Security Master provenance". After an upgrade those fills take their fund and entity, keep their
-lots, and post at the next retry.
+lots, and post at the next retry. Once one of them has, an older version can no longer read the lot log,
+so going back stops broker posting for that book.
 
 To correct a fill whose period is closed:
 

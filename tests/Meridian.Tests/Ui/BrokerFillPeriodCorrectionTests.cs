@@ -1,9 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
@@ -37,13 +39,17 @@ public sealed class BrokerFillPeriodCorrectionTests
     [InlineData(FundStructureNodeKindDto.Account)]
     [InlineData(FundStructureNodeKindDto.Entity)]
     [InlineData(FundStructureNodeKindDto.Fund)]
+    [InlineData(FundStructureNodeKindDto.Sleeve)]
+    [InlineData(FundStructureNodeKindDto.Vehicle)]
     public async Task Reader_TakesScopeFromTheFundAccountAndItsBook(FundStructureNodeKindDto owner)
     {
-        var account = AccountSummary();
+        var account = AccountSummary() with { SleeveId = Guid.NewGuid(), VehicleId = Guid.NewGuid() };
         var node = owner switch
         {
             FundStructureNodeKindDto.Account => AccountId,
             FundStructureNodeKindDto.Entity => EntityId,
+            FundStructureNodeKindDto.Sleeve => account.SleeveId!.Value,
+            FundStructureNodeKindDto.Vehicle => account.VehicleId!.Value,
             _ => account.FundId!.Value
         };
 
@@ -62,6 +68,9 @@ public sealed class BrokerFillPeriodCorrectionTests
         await Refuses(Reader(account, book with { BaseCurrency = "EUR" }), "*kept in EUR*");
         await Refuses(Reader(account, book with { FundStructureNodeId = Guid.NewGuid() }), "*does not belong to the Account*");
         await Refuses(Reader(account with { FundId = null }, Book(Guid.NewGuid(), FundStructureNodeKindDto.Fund)), "*does not belong to the Fund*");
+        await Refuses(Reader(account with { SleeveId = Guid.NewGuid() }, Book(Guid.NewGuid(), FundStructureNodeKindDto.Sleeve)), "*does not belong to the Sleeve*");
+        await Refuses(Reader(account, Book(Guid.NewGuid(), FundStructureNodeKindDto.Vehicle)), "*does not belong to the Vehicle*");
+        await Refuses(Reader(account, Book(Guid.NewGuid(), FundStructureNodeKindDto.InvestmentPortfolio)), "*owner of kind InvestmentPortfolio*");
 
         static async Task Refuses(BrokerFillLedgerScopeReader reader, string message)
             => await reader.Invoking(value => value.ReadAsync(AccountId.ToString("D")))
@@ -74,12 +83,19 @@ public sealed class BrokerFillPeriodCorrectionTests
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();
         var store = database.JournalStore;
+        await new PostgresFundProfileTenancyRegistry(database.Options).BindAsync(Fund, Tenant, Company);
+        // Posting uses the default tenant setting, which refuses a caller that names no tenant.
+        var strict = new PostgresLedgerJournalStore(database.Options, new RetainedAuthorityFundScopeTenantAccessor(),
+            TenantScopeEnforcementOptions.FailClosed, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
         var book = await store.SaveLedgerBookAsync(Book(AccountId, FundStructureNodeKindDto.Account));
         var period = await store.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, 2026, 11, "November",
             new(2026, 11, 1), new(2026, 11, 30), "Open", Start, null, 0), 0);
         var next = await store.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, 2026, 12, "December",
             new(2026, 12, 1), new(2026, 12, 31), "Open", Start, null, 0), 0);
+        (await strict.ResolveOwnerTenantAsync(book.LedgerBookId)).Should().Be(Tenant);
+        await strict.Invoking(value => value.ResolveOwnerTenantAsync(Guid.NewGuid())).Should().ThrowAsync<UnauthorizedAccessException>();
         using var governed = new DurableLedgerPostingTarget(store);
+        using var strictGoverned = new DurableLedgerPostingTarget(strict);
         var context = new TradeFillLedgerPostingContext("broker-scope", book.LedgerBookId, period.PeriodId, book.LedgerBookId,
             ExpectedPeriodVersion: period.Version);
         var securities = Securities();
@@ -87,7 +103,7 @@ public sealed class BrokerFillPeriodCorrectionTests
         await using var lots = new BrokerFillLotBook(Path.Combine(root, "lots"), Declare(), securities)
         {
             LedgerBookId = book.LedgerBookId,
-            LedgerScopeSource = new BrokerFillLedgerScopeReader(store, Accounts(AccountSummary()), book.LedgerBookId).ReadAsync
+            LedgerScopeSource = new BrokerFillLedgerScopeReader(strict, Accounts(AccountSummary()), book.LedgerBookId).ReadAsync
         };
         var buy = Fill(OrderSide.Buy, 10m, 100m, 1);
         var sale = Fill(OrderSide.Sell, 4m, 110m, 2, commission: 1m);
@@ -97,9 +113,10 @@ public sealed class BrokerFillPeriodCorrectionTests
             await using var handoff = new WalTradeFillPostingStore(
                 new TradeFillPostingStoreOptions(Path.Combine(root, handoffName), context), NullLogger<WalTradeFillPostingStore>.Instance);
             await using (var consumer = LedgerPostingConsumer.CreateWithAccountingAdapter(
-                new GovernedTradeFillLedgerPostingTarget(governed, store), NullLogger<LedgerPostingConsumer>.Instance, handoff, context,
+                new GovernedTradeFillLedgerPostingTarget(strictGoverned, strict), NullLogger<LedgerPostingConsumer>.Instance, handoff, context,
                 automatedAccounting: null, requireCurrentAccountingEvidence: true, securityValidationGate: ValidationGate(),
-                drainTimeout: TimeSpan.FromSeconds(30), lotEvidence: lots))
+                drainTimeout: TimeSpan.FromSeconds(30), lotEvidence: lots,
+                ownerTenant: ct => strict.ResolveOwnerTenantAsync(book.LedgerBookId, ct)))
             {
                 await consumer.PublishAsync(buy);
                 await consumer.PublishAsync(sale);
@@ -211,8 +228,9 @@ public sealed class BrokerFillPeriodCorrectionTests
     private static BrokerFillLotOptions Declare()
         => new() { Accounts = [new BrokerAccountOpeningLots { FinancialAccountId = AccountId.ToString("D"), AsOf = Start.AddDays(-1) }] };
 
+    // A broker reports times finer than the microseconds that the database keeps.
     private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m)
-        => new(Guid.NewGuid(), $"order-{hours}", "AAPL", side, quantity, price, commission, 0m, 0m, Start.AddHours(hours), AccountId.ToString("D"))
+        => new(Guid.NewGuid(), $"order-{hours}", "AAPL", side, quantity, price, commission, 0m, 0m, Start.AddHours(hours).AddTicks(1_234_567), AccountId.ToString("D"))
         {
             AccountingEvidenceVersion = 1
         };

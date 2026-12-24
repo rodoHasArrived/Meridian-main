@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Tenancy;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.Ledger;
@@ -104,6 +105,48 @@ public sealed class BrokerFillLedgerScopeTests
 
         (await host.PendingAsync()).Should().BeEmpty();
         AssertScoped((await host.LedgerAsync()).Journal.SelectMany(static entry => entry.Lines), Scope);
+    }
+
+    [Fact]
+    public async Task Posting_ActsForTheTenantThatOwnsTheBook()
+    {
+        string? tenant = null;
+        await using var host = new BrokerFillLedgerHarness(Declare())
+        {
+            OwnerTenant = static _ => Task.FromResult<string?>("synthetic-tenant"),
+            LedgerScopeSource = (_, _) =>
+            {
+                tenant = FundScopeTenantAuthority.CurrentTenantId;
+                return Task.FromResult(Scope);
+            }
+        };
+
+        await host.PostAsync(Fill(OrderSide.Buy, 10m, 100m, 1));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        tenant.Should().Be("synthetic-tenant");
+    }
+
+    [Fact]
+    public async Task UnknownOwner_KeepsTheFillAndLaterSalesPendingUntilItIsFixed()
+    {
+        var lookups = 0;
+        await using var host = new BrokerFillLedgerHarness(Declare())
+        {
+            LedgerScopeSource = Returns(Scope),
+            // Only the purchase fails, so the sale after it must wait for its lots.
+            OwnerTenant = _ => ++lookups == 1
+                ? throw new UnauthorizedAccessException("The ledger book has no confirmed owner.")
+                : Task.FromResult<string?>("synthetic-tenant")
+        };
+
+        await host.PostAsync(Fill(OrderSide.Buy, 10m, 100m, 1), Fill(OrderSide.Sell, 4m, 110m, 2));
+        (await host.PendingAsync()).Should().HaveCount(2);
+        (await host.LedgerAsync()).Journal.Should().BeEmpty();
+
+        await host.PostAsync();
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).Journal.Should().HaveCount(2);
     }
 
     private static void AssertScoped(IEnumerable<LedgerEntry> lines, BrokerFillLedgerScope scope)
