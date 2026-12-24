@@ -291,6 +291,20 @@ public sealed record ProviderConnectionDto(
     DateTimeOffset UpdatedAt,
     string? ApprovalEvidenceId);
 
+/// <summary>
+/// The operator's statement that a manifest connection and a routed connection are one relationship.
+/// Retained apart from the connection, so it never carries or changes an activation state.
+/// </summary>
+/// <param name="ConnectionId">The manifest connection.</param>
+/// <param name="RoutingConnectionId">The routed connection, or null when the link was removed.</param>
+/// <param name="ChangedBy">The operator who last set or removed the link.</param>
+/// <param name="ChangedAt">When that happened.</param>
+public sealed record ManifestConnectionLinkDto(
+    string ConnectionId,
+    string? RoutingConnectionId,
+    string ChangedBy,
+    DateTimeOffset ChangedAt);
+
 public sealed record RawIngestionPayloadDto(
     string PayloadId,
     string ProviderId,
@@ -845,6 +859,12 @@ public interface IProviderIntegrationManifestStore
 
     /// <summary>Every retained connection, whatever its state.</summary>
     Task<IReadOnlyList<ProviderConnectionDto>> ListConnectionsAsync(CancellationToken ct = default);
+
+    /// <summary>Retains the connection's link to a routed connection, replacing any earlier one.</summary>
+    Task SaveConnectionLinkAsync(ManifestConnectionLinkDto link, CancellationToken ct = default);
+
+    /// <summary>Every retained link, including removed ones, whose routed connection is null.</summary>
+    Task<IReadOnlyList<ManifestConnectionLinkDto>> ListConnectionLinksAsync(CancellationToken ct = default);
 
     Task SaveRawPayloadAsync(RawIngestionPayloadDto payload, CancellationToken ct = default);
 

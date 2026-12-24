@@ -2770,6 +2770,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.SetManifestConnectionLinkRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest"
     },
     {
@@ -12239,6 +12245,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.IntegrationTypeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.ManifestConnectionLinkDto"
     },
     {
       "kind": "contract-set-member",
@@ -93487,6 +93499,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.SetManifestConnectionLinkRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.SetManifestConnectionLinkRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest"
@@ -102958,6 +102976,12 @@
       "id": "contract:Meridian.Contracts.Integrations.IntegrationTypeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.IntegrationTypeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Integrations.ManifestConnectionLinkDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.ManifestConnectionLinkDto"
     },
     {
       "classification": "dto",

@@ -819,6 +819,13 @@ tenant's manifest connections to the capability, entitlement and institution rep
 `Source = IntegrationManifest` and state `NotRouted`. The router does not read them. Connection
 identifiers are chosen separately in the two places, so match on `Source` as well as `ConnectionId`.
 
+An operator can link a manifest connection to a routed one
+(`PUT /api/provider-routing/manifest-connections/{connectionId}/link`). `ManifestConnectionLinkService`
+retains the link, with who set it and when, apart from both connection records: saving a link cannot
+restore an old activation state, and saving setup again cannot erase the link. A linked connection
+takes the routed connection's institution in the reports. The link changes no route, credential or
+account evidence.
+
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the
 family's adapter registered it, or, for account relationships no adapter describes, when the
