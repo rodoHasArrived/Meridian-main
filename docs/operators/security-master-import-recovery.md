@@ -63,7 +63,11 @@ A CSV file cannot carry bond terms, so a bond row in one is an `InvalidRow`. Use
 
 The data quality rule `VC004` lists Fixed and InflationLinked bonds stored with a 0% coupon. A stored 0
 cannot be told apart from a rate that was missing when the record was written. Check each against its
-source document and amend the ones that are wrong. `MA002` lists bonds whose rate is visibly missing.
+source document and amend the ones that are wrong. The finding is Info, so it has no due date and opens no
+exception case. `MA002` lists bonds whose fixed or real rate is visibly missing.
+
+To correct a coupon type, stage `assetSpecificTerms.couponStructure` in the passport editor's field path,
+for example `{"couponType":"Fixed","couponRate":4.25}`. The type and the rate are one revision.
 
 ## Scope of the evidence
 

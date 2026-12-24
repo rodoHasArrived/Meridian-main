@@ -16,7 +16,13 @@ public sealed class SecurityMasterProposedTermsBuilder(
         if (!revision.FieldValueRecorded || revision.FieldValue is null || revision.FieldPath is null
             || !SecurityAssetTermsFieldEditValidator.TargetsAssetSpecificTerms(revision.FieldPath))
             return projection.AssetSpecificTerms.Clone();
-        var remainder = revision.FieldPath.Trim()[SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix.Length..];
+        return Build(projection, revision.FieldPath, revision.FieldValue);
+    }
+
+    /// <summary>The terms after one <c>assetSpecificTerms.*</c> value is merged into the canonical ones.</summary>
+    internal JsonElement Build(SecurityProjectionRecord projection, string fieldPath, string fieldValue)
+    {
+        var remainder = fieldPath.Trim()[SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix.Length..];
         var separator = remainder.IndexOf('.', StringComparison.Ordinal);
         var key = separator < 0 ? remainder : remainder[..separator];
         var nested = separator < 0 ? string.Empty : remainder[(separator + 1)..];
@@ -24,15 +30,17 @@ public sealed class SecurityMasterProposedTermsBuilder(
         if (nested.Length > 0 && (!profile || nested.Contains('.', StringComparison.Ordinal)))
             return projection.AssetSpecificTerms.Clone();
         var merged = JsonNode.Parse(projection.AssetSpecificTerms.GetRawText())!.AsObject();
-        if (profile && nested.Length > 0)
-            ApplyProfileField(merged, projection, nested, revision.FieldValue);
+        if (SecurityCouponStructureEdit.IsPath(fieldPath))
+            SecurityCouponStructureEdit.Apply(merged, projection.AssetClass, fieldValue);
+        else if (profile && nested.Length > 0)
+            ApplyProfileField(merged, projection, nested, fieldValue);
         else if (profile)
         {
             RemoveKeyVariants(merged, ProfileFieldsKey);
-            merged[ProfileFieldsKey] = JsonNode.Parse(revision.FieldValue);
+            merged[ProfileFieldsKey] = JsonNode.Parse(fieldValue);
         }
         else
-            ApplyDeclaredTerm(merged, projection.AssetClass, key, revision.FieldValue);
+            ApplyDeclaredTerm(merged, projection.AssetClass, key, fieldValue);
         return JsonSerializer.SerializeToElement(merged);
     }
 

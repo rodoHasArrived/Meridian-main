@@ -270,7 +270,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         var assetClassOverride = GetProfileBackedAssetClassOverride(currentProjection, request.AssetSpecificTermsPatch);
         var assetTermsOverride = GetProfileBackedAssetSpecificTermsOverride(currentProjection, request.AssetSpecificTermsPatch);
         EnsureAmendTermsAreDeclared(request, currentProjection, kindSourceProjection);
-        var result = SecurityMasterCommandFacade.Amend(currentRecord, MapRequestOrRefuse(() => SecurityMasterMapping.ToAmendCommand(request, kindSourceProjection)));
+        var result = SecurityMasterCommandFacade.Amend(currentRecord, MapRequestOrRefuse(() => ToAmendCommand(request, kindSourceProjection)));
         var projection = SecurityEconomicDefinitionAdapter.CarryRetainedEconomicTerms(
             currentProjection,
             CreateProjectionFromResult(
@@ -278,7 +278,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 currentProjection.Aliases,
                 assetClassOverride,
                 assetTermsOverride));
-        if (request.AssetSpecificTermsPatch is null)
+        if (request.AssetSpecificTermsPatch is null || LeavesCouponAbsent(currentProjection, request.AssetSpecificTermsPatch))
             projection = KeepAbsentCouponAbsent(currentProjection, projection);
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom, currentProjection.AssetSpecificTerms);

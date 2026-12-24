@@ -29,6 +29,22 @@ public sealed partial class SecurityMasterService
     }
 
     /// <summary>
+    /// The request-side refusals of an amendment that replaces the terms of <paramref name="current"/>, run
+    /// without writing. The workbench calls it before it stages an edit, so staging and publishing cannot
+    /// disagree about what the record may say.
+    /// </summary>
+    internal static void EnsureTermsReplacementIsWritable(SecurityProjectionRecord current, JsonElement terms)
+    {
+        EnsureAssetClassIsRecognizedHere(current);
+        EnsureClassificationTextIsUnambiguous(current.AssetClass, terms);
+        ScheduleTermsWriteRules.EnsureAmendmentDoesNotPromoteStrayContainers(current.AssetClass, current.AssetSpecificTerms, terms);
+        EnsureAssetClassRoundTripsSafely(current, terms);
+        _ = MapRequestOrRefuse(() => ToAmendCommand(
+            new AmendSecurityTermsRequest(current.SecurityId, current.Version, null, terms, [], [], DateTimeOffset.UtcNow,
+                SecurityMasterWriteAuthority.WorkbenchSourceSystem, "preflight", null, null), current));
+    }
+
+    /// <summary>
     /// The amendment side of <see cref="EnsureCreateTermsAreDeclared"/>. Residue the stored document
     /// already carries, resubmitted unchanged because the amendment was built from that document, is not
     /// a new assertion: it is dropped as it always was, and named in the log.
@@ -110,18 +126,45 @@ public sealed partial class SecurityMasterService
     }
 
     /// <summary>
-    /// Keeps an absent coupon absent when a stored bond is written again without new terms. The typed
+    /// Maps the amendment in Write mode. A bond recorded without its coupon rate stays amendable: terms that
+    /// keep the coupon type and still state no rate assert nothing new about it. The typed command cannot
+    /// hold "no rate", so it carries 0, and <see cref="KeepAbsentCouponAbsent"/> restores the absence.
+    /// </summary>
+    private static Meridian.FSharp.Domain.AmendTerms ToAmendCommand(AmendSecurityTermsRequest request, SecurityProjectionRecord current)
+    {
+        if (LeavesCouponAbsent(current, request.AssetSpecificTermsPatch))
+        {
+            var terms = JsonNode.Parse(request.AssetSpecificTermsPatch!.Value.GetRawText())!.AsObject();
+            terms["couponRate"] = 0m;
+            request = request with { AssetSpecificTermsPatch = JsonSerializer.SerializeToElement(terms) };
+        }
+
+        return SecurityMasterMapping.ToAmendCommand(request, current);
+    }
+
+    /// <summary>True when the stored bond has no coupon rate and the replacement terms keep it that way, under the same coupon type.</summary>
+    private static bool LeavesCouponAbsent(SecurityProjectionRecord stored, JsonElement? replacement)
+        => replacement is { ValueKind: JsonValueKind.Object } terms
+            && LacksCouponRate(stored.AssetClass, stored.AssetSpecificTerms)
+            && LacksCouponRate(stored.AssetClass, terms)
+            && string.Equals(SelectedCouponArm(stored.AssetSpecificTerms), SelectedCouponArm(terms), StringComparison.Ordinal);
+
+    /// <summary>True for a bond whose coupon type has a rate and whose terms state none, flat or nested.</summary>
+    private static bool LacksCouponRate(string assetClass, JsonElement terms)
+        => SecurityAssetClassCatalog.GetOrDefault(assetClass).CarriesBondCouponStructure
+            && terms.ValueKind == JsonValueKind.Object
+            && CouponArmReads(SelectedCouponArm(terms), "couponRate")
+            && !CarriesValue(terms, "couponRate")
+            && !(terms.TryGetProperty("coupon", out var nested) && nested.ValueKind == JsonValueKind.Object && CarriesValue(nested, "rate"));
+
+    /// <summary>
+    /// Keeps an absent coupon absent when a stored bond is written again without stating one. The typed
     /// record cannot hold "no rate", so its writer would emit 0; a bond recorded without a coupon would
-    /// then read as a real 0% bond after an unrelated identifier change.
+    /// then read as a real 0% bond after an unrelated change.
     /// </summary>
     private static SecurityProjectionRecord KeepAbsentCouponAbsent(SecurityProjectionRecord stored, SecurityProjectionRecord rewritten)
     {
-        var terms = stored.AssetSpecificTerms;
-        if (!SecurityAssetClassCatalog.GetOrDefault(stored.AssetClass).CarriesBondCouponStructure
-            || terms.ValueKind != JsonValueKind.Object
-            || !CouponArmReads(SelectedCouponArm(terms), "couponRate")
-            || CodecCanRead(terms, "couponRate")
-            || (terms.TryGetProperty("coupon", out var nested) && nested.ValueKind == JsonValueKind.Object && CarriesValue(nested, "rate"))
+        if (!LacksCouponRate(stored.AssetClass, stored.AssetSpecificTerms)
             || !IsNumericZero(rewritten.AssetSpecificTerms, "couponRate"))
         {
             return rewritten;
