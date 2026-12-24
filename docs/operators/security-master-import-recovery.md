@@ -28,10 +28,15 @@ again is safe: rows that were loaded are reported as known and count as skipped,
 | DraftPending | `pendingRevisionId` is a draft an earlier run left open. Nothing was written. If `changedFields` is present, the file now states other terms: discard the draft, then import again. Counted as skipped. |
 | ApprovalRequired | New securities need independent approval and this host cannot stage drafts. Nothing was written. See [Under the Institutional profile](#under-the-institutional-profile). Counted as failed. |
 | DuplicateRow | An earlier row of the file has the same primary identifier. Nothing to do. Counted as skipped. |
-| Ambiguous | `candidateSecurityIds` all claim the row. Resolve the duplicate securities before importing. |
+| Ambiguous | Two securities claim the row, or one shares its ticker but holds a different ISIN, CUSIP, SEDOL or FIGI. `candidateSecurityIds` names them. Resolve the duplicate, or decide which security the row is, before importing. Counted as failed. |
 | InvalidRow or Refused | `message` gives the reason. Resolve it and submit only the reviewed corrections. |
 | Unconfirmed | Look up the requested ID and provider identifier, inspect history and compare the intended terms. Resolve ambiguous ownership with a steward. Retry only after establishing that no write committed. |
 | First unattempted source row | Start the remainder here after reconciling earlier outcomes. Preserve original IDs and source line references. |
+
+A ticker or provider symbol belongs to the active security that holds it now. One that an old security
+released, or whose security is inactive, is free for a new row. The exception is an old security that still
+records the ticker as its primary identifier: the row is Refused and the message names that security. Give
+the row another primary, such as its ISIN. An ISIN, CUSIP, SEDOL or FIGI keeps naming its security.
 
 An increased open-conflict count measures the net change between two refreshes. Other writers can
 change that count. When the final comparison fails, refresh the conflict queue without resubmitting

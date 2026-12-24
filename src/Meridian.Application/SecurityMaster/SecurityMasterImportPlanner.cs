@@ -16,7 +16,10 @@ public enum SecurityMasterImportRowDisposition
     /// <summary>One security claims the row and its terms differ; the diff needs a governed amendment.</summary>
     AmendProposal,
 
-    /// <summary>The row's identifiers are claimed by more than one security; nothing is picked.</summary>
+    /// <summary>
+    /// The row's identifiers are claimed by more than one security, or by one that holds a different ISIN,
+    /// CUSIP, SEDOL or FIGI; nothing is picked.
+    /// </summary>
     Ambiguous,
 
     /// <summary>The row carries no usable identifier.</summary>
@@ -252,9 +255,7 @@ public sealed class SecurityMasterImportPlanner
         {
             if (SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(identifier.Kind))
                 continue;
-            claims.AddRange(await _store
-                .FindIdentityClaimsAsync(identifier.Kind, identifier.Value, identifier.Provider, asOf, ignoreValidityWindow: true, ct)
-                .ConfigureAwait(false));
+            claims.AddRange(await SecurityIdentifierOwnership.FindOwnersAsync(_store, identifier, asOf, ct).ConfigureAwait(false));
         }
 
         var byId = request.SecurityId == Guid.Empty ? null : await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
@@ -264,6 +265,12 @@ public sealed class SecurityMasterImportPlanner
         var candidates = candidateIds.Order().ToArray();
         if (candidates.Length == 0)
         {
+            if (await SecurityIdentifierOwnership.FindFormerPrimaryHolderAsync(_store, primary, asOf, ct).ConfigureAwait(false) is { } former)
+            {
+                return new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, [former.SecurityId], [],
+                    former.Describe(primary));
+            }
+
             return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
         }
 
@@ -286,6 +293,16 @@ public sealed class SecurityMasterImportPlanner
             };
         }
 
+        // A row that names the security by id may correct any identifier. Any other row that shares a ticker
+        // but states another ISIN, CUSIP, SEDOL or FIGI is another security, or a wrong ticker.
+        if (existing.SecurityId != request.SecurityId
+            && SecurityMasterFeedOwnerLookup.ContradictedIdentifier(request.Identifiers, existing.Identifiers) is { } contradicted)
+        {
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Ambiguous, null, candidates, [],
+                $"Security '{existing.SecurityId:D}' ({existing.DisplayName}) shares an identifier with this row but holds a different {contradicted.Kind} than '{contradicted.Value}'. "
+                + "Decide which of the two the row is; nothing was picked.");
+        }
+
         var changed = new List<string>();
         if (!string.Equals(existing.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
             changed.Add("assetClass");
@@ -301,7 +318,10 @@ public sealed class SecurityMasterImportPlanner
         return changed.Count == 0
             ? new(index, primary.Value, SecurityMasterImportRowDisposition.Unchanged, existing.SecurityId, candidates, [], null)
             : new(index, primary.Value, SecurityMasterImportRowDisposition.AmendProposal, existing.SecurityId, candidates, changed,
-                $"Differs from the mastered record on {changed.Count} field(s); stage a governed amendment to apply them.");
+                $"Differs from the mastered record on {changed.Count} field(s); "
+                + (existing.Status == SecurityStatusDto.Active
+                    ? "stage a governed amendment to apply them."
+                    : "the security is inactive and accepts no amendment, so check that the row should still be loaded."));
     }
 
     /// <summary>
