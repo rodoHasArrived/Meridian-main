@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Link, MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import {
   getStrategyDesignerDraft,
   getStrategyDesignerDrafts,
@@ -11,6 +11,7 @@ import {
   runStrategyDesignerBacktest,
   saveStrategyDesignerDraft
 } from "@/lib/api";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { ApiError } from "@/lib/api-errors";
 import type { StrategyDesignDocument, StrategyDesignRunBacktestResponse, StrategyRunSummaryApiRecord } from "@/types";
 
@@ -338,6 +339,34 @@ describe("StrategyDesignerScreen", () => {
     await screen.findByText("Saved draft opened.");
     expect(getStrategyDesignerDraft).toHaveBeenLastCalledWith("second");
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
+  });
+
+  it("asks before another draft link replaces unsaved edits, and keeps the open draft on Cancel", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyDesignerDraft).mockImplementation(async (documentId) => ({ ...template, documentId, revision: "revision-1" }));
+    function Address() { return <output data-testid="address">{useLocation().search}</output>; }
+    render(
+      <MemoryRouter initialEntries={["/strategy/designer?draft=first"]}>
+        <Link to="/strategy/designer?draft=second">Open another design</Link>
+        <StrategyDesignerScreen /><Address /><ConfirmationHost />
+      </MemoryRouter>
+    );
+    await user.click(screen.getByText("Templates and backtest proof"));
+    await screen.findByText("Saved draft opened.");
+    fireEvent.change(screen.getByLabelText("Share quantity"), { target: { value: "77" } });
+
+    await user.click(screen.getByRole("link", { name: "Open another design" }));
+    await screen.findByRole("dialog", { name: "Discard unsaved changes to this draft?" });
+    expect(getStrategyDesignerDraft).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("?draft=first"));
+    expect(screen.getByLabelText("Share quantity")).toHaveValue("77");
+
+    await user.click(screen.getByRole("link", { name: "Open another design" }));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(getStrategyDesignerDraft).toHaveBeenLastCalledWith("second"));
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("?draft=second"));
+    expect(screen.getByLabelText("Share quantity")).not.toHaveValue("77");
   });
 
   it("keeps the requested draft id when the linked draft cannot be opened", async () => {

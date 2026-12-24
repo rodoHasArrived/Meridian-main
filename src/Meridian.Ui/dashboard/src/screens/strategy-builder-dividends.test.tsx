@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -20,6 +21,7 @@ import { buildInstrumentDividendCoverage, isValidDividendSymbol, normaliseDivide
 import { DIVIDEND_SYMBOL_RULE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -98,7 +100,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([pcgPa, other]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue({ isRunnable: true, diagnostics: [] });
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
 });
 
 describe("dividend symbols and coverage", () => {
@@ -232,9 +234,9 @@ describe("Strategy Builder dividend history", () => {
     expect(rows.map((row) => row.textContent)).toEqual(["2024-03-150.4375", "2024-06-140.375"]);
     expect(panel().getByTestId("strategy-builder-dividend-rows")).toHaveTextContent("2 payments, last replaced");
 
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(panel().getByRole("button", { name: "Delete dividend history for PCG-PA" }));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Delete the dividend history recorded for PCG-PA?"));
+    expect(requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete the dividend history recorded for PCG-PA?" }));
     expect(deleteStrategyBuilderDividends).not.toHaveBeenCalled();
 
     vi.mocked(getStrategyBuilderDividends).mockResolvedValue([other]);

@@ -31,6 +31,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -1435,6 +1436,7 @@ function AppShell({
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
       />
+      <ConfirmationHost />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
         scopeApplicability={scopeApplicability}
