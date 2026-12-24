@@ -58,12 +58,14 @@ export function SecurityContractNoticesPanel({ load = getSecurityContractNotices
   const [list, setList] = useState<SecurityContractNoticeList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const limitTo = heldOnly ? account : null;
+  // Without an account "held" names no holdings; reading every security instead would answer another question.
+  const needsAccount = heldOnly && account === null;
 
   useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
     setList(null);
     setError(null);
+    if (!open || needsAccount) return;
+    const controller = new AbortController();
     load({ days, accountId: limitTo }, controller.signal)
       .then((value) => { if (!controller.signal.aborted) setList(value); })
       .catch((loadError) => {
@@ -72,7 +74,7 @@ export function SecurityContractNoticesPanel({ load = getSecurityContractNotices
         }
       });
     return () => controller.abort();
-  }, [days, limitTo, load, open]);
+  }, [days, limitTo, load, needsAccount, open]);
 
   return (
     <section id="security-contract-notices" className="scroll-mt-28 rounded border border-border p-4" aria-label="Contract notices">
@@ -97,7 +99,7 @@ export function SecurityContractNoticesPanel({ load = getSecurityContractNotices
                 <option value="held" disabled={!account}>{account ? "Held in the selected account" : "Held (choose an account first)"}</option>
               </Select>
             </div>
-            {error ? <p role="alert">{error}</p> : !list ? <p role="status">Reading contract dates…</p> : <NoticeList list={list} />}
+            {needsAccount ? <p role="status">Choose an account to list the securities it holds.</p> : error ? <p role="alert">{error}</p> : !list ? <p role="status">Reading contract dates…</p> : <NoticeList list={list} />}
           </>
         )}
       </div>
@@ -112,6 +114,7 @@ function NoticeList({ list }: { list: SecurityContractNoticeList }) {
         {pluralizeCount(list.notices.length, "date")} from <LocalDateText value={list.asOf} /> to <LocalDateText value={list.through} />, across {list.accountId ? "held" : "active"} securities
         ({list.securitiesRead} read{list.holdingsAsOf ? <>; position statement of <LocalDateText value={list.holdingsAsOf} /></> : null}).
         {list.unidentifiedHoldings > 0 ? ` ${pluralizeCount(list.unidentifiedHoldings, "held position")} could not be matched to a security, so any dates on them are missing.` : ""}
+        {" "}Missed notice deadlines stay listed until their contract date.
       </p>
       <DenseDataTable
         columns={columns}

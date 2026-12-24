@@ -26,9 +26,9 @@ public enum SecurityNoticeDateRole
 }
 
 /// <summary>One date that needs attention. It is a reading of recorded terms, never an instruction.</summary>
-/// <param name="NoticeDate">The date to act by.</param>
+/// <param name="NoticeDate">The date to act by; the contract date itself once <paramref name="DeadlineElapsed"/> is true.</param>
 /// <param name="ContractDate">The contractual event the notice concerns; equal to <paramref name="NoticeDate"/> when the terms state no separate notice.</param>
-/// <param name="DeadlineElapsed">The last notice day has passed but the event itself has not.</param>
+/// <param name="DeadlineElapsed">The last notice day has passed but the event itself has not. Such a notice stays listed until the event, even beyond the requested window.</param>
 /// <param name="FieldPath">The recorded term the date came from.</param>
 public sealed record SecurityContractNoticeDto(
     Guid SecurityId,

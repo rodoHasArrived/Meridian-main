@@ -161,7 +161,9 @@ public sealed class SecurityContractNoticeService : ISecurityContractNoticeServi
         {
             var elapsed = window.Status == BondExerciseNoticeStatus.DeadlineElapsed;
             var noticeDate = elapsed ? window.ExerciseDate : window.LatestNoticeDate ?? window.ExerciseDate;
-            if (noticeDate < asOf || noticeDate > through)
+            // A missed deadline stays listed until the exercise date, however far ahead that is: hiding it
+            // the day after it passes would hide it when it matters most.
+            if (noticeDate < asOf || (!elapsed && noticeDate > through))
             {
                 continue;
             }

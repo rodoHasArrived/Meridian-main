@@ -243,7 +243,9 @@ instead of calling a full page the total. "Load more securities" reads the next 
 
 `SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
 which dates are covered, which are not, and which call or put schedules could not be read. The list can be
-limited to the account in the operating scope.
+limited to the account in the operating scope; with **Held** selected and no account, it reads nothing and asks for
+one. A missed notice deadline stays listed, marked "Notice deadline passed", until its contract date. A schedule
+date links to the asset, because the passport editor cannot select a schedule.
 
 `SecurityRevisionUsagePanel`, under the change history, reads
 `GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
