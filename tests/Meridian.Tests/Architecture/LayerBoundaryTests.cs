@@ -308,6 +308,7 @@ public sealed class LayerBoundaryTests
             "Meridian.Wpf/Services/BackendServiceManager.cs",
             "Meridian.Wpf/Services/SetupWizardStateService.cs",
             "Meridian.Wpf/ViewModels/DiagnosticsPageViewModel.cs",
+            "Meridian.Wpf/ViewModels/InvestigationsViewModel.cs",
             "Meridian.Wpf/ViewModels/SettingsViewModel.cs",
             "Meridian.Wpf/ViewModels/WelcomePageViewModel.cs",
             "Meridian.Wpf/Views/HelpPage.xaml.cs"
