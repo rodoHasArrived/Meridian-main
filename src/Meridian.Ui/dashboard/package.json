@@ -27,6 +27,7 @@
     "verify:financial-ui": "node scripts/verify-financial-ui.mjs",
     "verify:personalization": "node scripts/verify-personalization.mjs",
     "verify:strategy-comparison": "node scripts/verify-strategy-comparison.mjs",
+    "verify:demo-session": "node scripts/verify-demo-session.mjs",
     "verify:investigations": "node scripts/verify-investigations.mjs",
     "smoke:workstation": "node scripts/smoke-workstation.mjs",
     "e2e:historical-window": "node scripts/e2e-historical-identifier-window.mjs",

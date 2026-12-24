@@ -8,6 +8,8 @@ on:
       - ".github/actions/setup-dotnet-nuget/**"
       - "src/Meridian/Program.cs"
       - "src/Meridian/DemoWorkspaceCli.cs"
+      - "src/Meridian/DemoPaperBookHostedService.cs"
+      - "src/Meridian.Execution/Services/PaperTradingPortfolio.SampleHoldings.cs"
       - "src/Meridian/WorkstationAssetTree.cs"
       - "src/Meridian.Ui/dashboard/**"
       - "build/scripts/ensure-workstation-assets.py"
@@ -143,6 +145,17 @@ jobs:
           echo "The demo served /workstation/ from a clean environment."
 
           demo_run --no-build --reset-demo
+
+      - name: Open every workspace in a browser on a fresh demo
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+        run: |
+          # Seeds its own temporary demo, finishes setup, visits all seven workspaces inside a
+          # minute and reloads. Fails on a blank workspace, a refused read or any 429.
+          cd src/Meridian.Ui/dashboard
+          npx playwright install --with-deps chromium
+          host="$(find ../../Meridian/bin/Release -name Meridian.dll -not -path '*/ref/*' | head -n 1)"
+          npm run verify:demo-session -- --host "$host" --output ../../../artifacts/test-results/demo-smoke/browser
 
       - name: Upload demo-smoke evidence
         if: always()

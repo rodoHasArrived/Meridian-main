@@ -4661,6 +4661,16 @@ server using the same Chromium and port settings as `verify:shell`. The syntheti
 covers Today, Close, reconciliation, keyboard inspection, responsive queue navigation
 and scoped accessibility scans. It performs no financial commands.
 
+Run `npm run verify:demo-session -- --host <path to Meridian.dll>` to check the first session on a
+real host. It seeds a temporary demo with no credentials and no network access, finishes setup,
+opens all seven workspaces inside a minute and reloads. It fails on a blank workspace, an empty
+Portfolio, a refused (401) read or any 429 answer.
+
+Opening a workspace reads that workspace and the shared shell data when they are older than 30
+seconds; other workspaces refresh when they are opened. When one read answers 401, the shell asks
+for the session again. It clears every figure when the session is refused or gives no answer within
+five seconds. When the session still stands, only the refused read is withdrawn.
+
 `/today` and the compatible `/` home render the same ranked queue. Source filtering and the
 Queue/Operational readiness view are URL state, preserving the operating scope and anchor.
 Readiness is available from Today; the old `/trading/readiness` bookmark redirects to Settings
