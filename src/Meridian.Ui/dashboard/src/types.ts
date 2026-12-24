@@ -121,3 +121,4 @@ export * from "./types/source-agreement.types";
 export type * from "./types/cash-transfer-trace";
 export type * from "./types/reference-rates.types";
 export type * from "./types/obligation-agenda.types";
+export * from "./types/exercise-notices.types";
