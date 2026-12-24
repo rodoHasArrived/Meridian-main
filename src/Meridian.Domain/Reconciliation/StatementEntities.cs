@@ -326,4 +326,10 @@ public static class ReconciliationBreakClassifications
     /// </summary>
     public const string InternalTransactionPopulationUnavailable =
         "internal-transaction-population-unavailable";
+
+    /// <summary>
+    /// The unmatched record's identifier is ambiguous or unknown in the Security Master, so the likely
+    /// fix is a security mapping. The break blocks close outputs like any other.
+    /// </summary>
+    public const string SecurityMapping = "security-mapping";
 }

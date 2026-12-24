@@ -93,6 +93,27 @@ public sealed class DirectLendingEndpointsTests
     }
 
     [Fact]
+    public async Task SecurityDrift_ListsUnlinkedLoans_NeedsTheSecurityMaster_AndALendingPermission()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using (var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service)
+            .AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>())))
+        {
+            var loan = await service.CreateLoanAsync(BuildCreateRequest());
+            var report = await app.GetTestClient().GetFromJsonAsync<LoanSecurityDriftReportDto>("/api/loans/security-drift");
+            report!.LoansCompared.Should().Be(0);
+            report.LoansNotCompared.Should().Be(1);
+            report.Loans.Should().ContainSingle().Which.LoanId.Should().Be(loan.LoanId);
+        }
+
+        await using (var withoutMaster = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service)))
+            (await withoutMaster.GetTestClient().GetAsync("/api/loans/security-drift")).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        await using var denied = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service), UserPermission.ViewStrategies);
+        (await denied.GetTestClient().GetAsync("/api/loans/security-drift")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task ObligationAgenda_ListsUnprojectedLoansWithoutMutation_AndValidatesTheWindows()
     {
         var service = new InMemoryDirectLendingService();

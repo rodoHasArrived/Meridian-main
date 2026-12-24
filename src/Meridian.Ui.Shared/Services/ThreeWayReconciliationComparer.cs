@@ -93,8 +93,10 @@ public static class ThreeWayReconciliationComparer
         var brokerSource = normalized[2];
         checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, options.FillPriceTolerance, options.FillFeeTolerance,
             maximumDrift > TimeSpan.Zero ? maximumDrift : TimeSpan.FromMinutes(5)));
+        // Sources read too far apart may differ only because one is later, so nothing can be called unbooked.
+        var driftedApart = (ledgerSource.AsOfUtc - brokerSource.AsOfUtc).Duration() > maximumDrift;
         checks.AddRange(ThreeWayCorporateActionMatcher.Match(ledgerSource, brokerSource, checks,
-            options.CashTolerance, options.CorporateActionDateToleranceDays));
+            options.CashTolerance, options.CorporateActionDateToleranceDays, driftedApart));
         return checks;
     }
 }

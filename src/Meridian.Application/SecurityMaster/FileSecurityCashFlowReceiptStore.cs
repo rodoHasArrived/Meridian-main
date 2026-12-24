@@ -48,6 +48,40 @@ public sealed class FileSecurityCashFlowReceiptStore : ISecurityCashFlowReceiptS
         return receipt;
     }
 
+    public async Task<SecurityCashFlowReceiptSearch?> FindBySecurityVersionAsync(
+        Guid securityId, long version, int maxScanned, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxScanned);
+        if (!Directory.Exists(_directory))
+            return new([], Complete: true);
+        var files = new DirectoryInfo(_directory).EnumerateFiles("*.json")
+            .OrderByDescending(static file => file.LastWriteTimeUtc).ThenBy(static file => file.Name, StringComparer.Ordinal)
+            .Take(maxScanned + 1).ToArray();
+        var matches = new List<SecurityCashFlowReceiptMatch>();
+        var complete = files.Length <= maxScanned;
+        var id = securityId.ToString("D");
+        foreach (var file in files.Take(maxScanned))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                // Most receipts belong to other securities; only a possible match is parsed and verified.
+                if (!(await File.ReadAllTextAsync(file.FullName, ct).ConfigureAwait(false)).Contains(id, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var receipt = await GetAsync(Path.GetFileNameWithoutExtension(file.Name), ct).ConfigureAwait(false);
+                if (receipt?.Security.SecurityId == securityId && receipt.Security.Version == version)
+                    matches.Add(new(receipt.ContentSha256, receipt.ModelVersion, receipt.Context.AsOf));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+                or JsonException or ArgumentException)
+            {
+                complete = false;
+            }
+        }
+
+        return new(matches, complete);
+    }
+
     private string ReceiptPath(string digest)
     {
         if (digest is null || digest.Length != 64 || digest.Any(c => !char.IsAsciiHexDigitLower(c)))
