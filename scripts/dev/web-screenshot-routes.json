@@ -515,6 +515,21 @@
       ]
     },
     {
+      "id": "W03D6",
+      "name": "web-accounting-fund-fees",
+      "path": "/accounting/fund-fees?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting — Fund Fees",
+      "waitForText": "Schedules",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/ledger/fund-fees"
+      ],
+      "waitForTexts": [
+        "2% a year of opening net assets, 365-day year",
+        "Awaiting approval"
+      ]
+    },
+    {
       "id": "W03D5",
       "name": "web-accounting-fixed-assets",
       "path": "/accounting/fixed-assets?ledgerBookId=00000000-0000-0000-0000-0000000000aa",

@@ -10,7 +10,7 @@ import { behaviourReading, formatBehaviourRange, formatBehaviourRatio, formatBeh
  * One measure as a stacked block. The panel sits in a narrow dialog, where a seven-column table
  * pushed the run's own figures and the reading off screen.
  */
-function MeasureItem({ measure }: { measure: StrategyRunBehaviourMeasure }) {
+export function MeasureItem({ measure }: { measure: StrategyRunBehaviourMeasure }) {
   const reading = behaviourReading(measure.reading);
   return (
     <li aria-label={`${measure.label}: ${reading.label}`} className="space-y-1 rounded border border-border p-2">
