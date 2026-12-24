@@ -1281,6 +1281,7 @@ function AppShell({
                         brokeragePortfolio={brokeragePortfolio}
                         multiAssetCoverage={portfolioMultiAssetCoverage}
                         refreshStatus={portfolioRefreshStatus}
+                        onBrokerageSynced={refreshPortfolio}
                       />
                     )} />
                   ))}
