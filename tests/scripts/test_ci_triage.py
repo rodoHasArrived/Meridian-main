@@ -52,7 +52,7 @@ class StepsTests(unittest.TestCase):
             self.assertTrue((REPO_ROOT / argv[1]).is_file(), argv)
 
     def test_continuations_inline_interpreter_and_operators(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             script = Path(tmp) / "scripts/ci.sh"
             script.parent.mkdir()
             script.write_text('run_step() {\n  :\n}\n  run_step "A" \\\n    "$python_cmd" a.py \\\n    --summary\n'
@@ -271,7 +271,7 @@ class ExplainAndCompareTests(unittest.TestCase):
         self.assertEqual(step["_stale"], ["docs/generated/a.md"])
 
     def test_offline_build_log_supplies_compile_errors(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             for name, content in (("build-logs/web-workstation-build.log", COMPILE_LINE + "\n"),
                                   ("ci-summary/verify-dotnet/steps.tsv", "Build web workstation .NET lane\t1\t9\n")):
                 path = Path(tmp) / name
