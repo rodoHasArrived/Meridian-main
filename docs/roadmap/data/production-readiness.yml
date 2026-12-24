@@ -252,6 +252,18 @@ items:
   evidence_links: []
   pr_references: []
   detail_anchor: p0--release-blockers
+- id: PRD-021
+  priority: P0
+  owner: Storage + SRE/Operations
+  title: Archive the production PostgreSQL write-ahead log continuously and prove point-in-time recovery.
+  status: open
+  release_status: open
+  remaining_gate: Before go-live, archive WAL off-host with archive_timeout at most 300 seconds, pass the nightly restore check with -RequireContinuousArchiving on the production host, and retain one point-in-time recovery drill into a clean target.
+  decision_ids: []
+  evidence_links:
+  - docs/operators/failover-and-recovery.md#continuous-archiving-before-go-live
+  pr_references: []
+  detail_anchor: p0--release-blockers
 - id: PRD-100
   priority: P1
   owner: Product + owning lanes

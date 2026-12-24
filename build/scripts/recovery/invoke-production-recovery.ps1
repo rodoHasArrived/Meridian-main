@@ -20,6 +20,12 @@
     recovery unit is possible only in Restore mode with -RestoreInPlace, which takes
     the place of both targets and is recorded in the receipt. These checks run before
     any backup, archive, PostgreSQL or file-system work.
+
+    Every backup also records an encrypted fingerprint of the database: a row count and
+    content hash per table, sequence positions, and the definition of each constraint,
+    index, trigger, rule, function, view, enum, domain and row policy. Restore and Drill recompute it on the
+    target and fail when anything is missing or different. Supply -MeridianPath to also
+    check the ledger's audit chain on the restored database.
 #>
 
 [CmdletBinding()]
@@ -73,12 +79,30 @@ param(
 
     [string]$PsqlPath = "psql",
 
+    # The Meridian executable or Meridian.dll. When supplied, Restore and Drill also verify the
+    # ledger audit chain on the restored database.
+    [string]$MeridianPath,
+
+    # Take a backup without a database fingerprint, for example through a connection pooler that
+    # cannot hold a snapshot. Restores of that backup cannot prove that the database is complete.
+    [switch]$SkipDatabaseFingerprint,
+
+    # Back up the data root while the host still has files open. Each file is copied as it is at
+    # that moment, so the files may not agree with each other or with the database dump.
+    [switch]$AllowLiveDataRoot,
+
+    # Stop waiting for the ledger audit check after this long and fail the run.
+    [ValidateRange(1, 1440)]
+    [int]$LedgerAuditTimeoutMinutes = 120,
+
     [string]$ReceiptPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "recovery-evidence.ps1")
+. (Join-Path $PSScriptRoot "postgres-tools.ps1")
+. (Join-Path $PSScriptRoot "database-verification.ps1")
 
 function Resolve-FullPath([string]$Value) {
     return [IO.Path]::GetFullPath($Value)
@@ -382,27 +406,6 @@ function Unprotect-RecoveryFile([string]$InputPath, [string]$OutputPath, [byte[]
     }
 }
 
-function Get-ConnectionParts([string]$Value) {
-    $builder = [Data.Common.DbConnectionStringBuilder]::new()
-    # PowerShell adapts DbConnectionStringBuilder as a dictionary, so a property-style assignment
-    # would store one literal "ConnectionString" entry instead of parsing Host/Database/Username.
-    # Invoking the CLR setter keeps the parsed key/value semantics.
-    $builder.set_ConnectionString($Value)
-    function Value-For([string[]]$Names, [string]$Default = "") {
-        foreach ($name in $Names) {
-            if ($builder.ContainsKey($name)) { return [string]$builder[$name] }
-        }
-        return $Default
-    }
-    return [ordered]@{
-        Host = Value-For @("Host", "Server") "localhost"
-        Port = Value-For @("Port") "5432"
-        Database = Value-For @("Database", "Initial Catalog")
-        Username = Value-For @("Username", "User ID", "UserId")
-        Password = Value-For @("Password", "Pwd")
-    }
-}
-
 function Get-NormalizedDatabaseHost([string]$Value) {
     $normalized = $Value.Trim().TrimEnd('.').ToLowerInvariant()
     if ($normalized -in @("localhost", "127.0.0.1", "::1", "[::1]")) { return "localhost" }
@@ -454,39 +457,13 @@ function Assert-RestoreTargets {
     }
 }
 
-function Invoke-PostgresTool([string]$Tool, [string[]]$Arguments, [string]$Password) {
-    $psi = [Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = $Tool
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.Environment["PGPASSWORD"] = $Password
-    foreach ($argument in $Arguments) { [void]$psi.ArgumentList.Add($argument) }
-    $process = [Diagnostics.Process]::Start($psi)
-    $stdout = $process.StandardOutput.ReadToEndAsync()
-    $stderr = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
-    $output = $stdout.GetAwaiter().GetResult()
-    $errorOutput = $stderr.GetAwaiter().GetResult()
-    if ($process.ExitCode -ne 0) {
-        throw "$Tool failed with exit code $($process.ExitCode): $errorOutput"
-    }
-    return $output
-}
-
-function Get-PgArguments([System.Collections.IDictionary]$Parts) {
-    if ([string]::IsNullOrWhiteSpace($Parts.Database) -or [string]::IsNullOrWhiteSpace($Parts.Username)) {
-        throw "PostgreSQL connection string must include Database and Username/User ID."
-    }
-    return @("--host", $Parts.Host, "--port", $Parts.Port, "--username", $Parts.Username, "--dbname", $Parts.Database)
-}
-
 function Copy-BackupEvidence([System.Collections.IDictionary]$VerifiedArchive, [string]$SelectedBackup) {
     $Manifest = $VerifiedArchive.manifest
     $receipt.backupPath = Resolve-FullPath $SelectedBackup
     $receipt.backupId = $Manifest.backupId
     # The execution checkout is drillSourceCommit; it must never relabel retained data.
     $receipt.sourceCommit = if ($Manifest.Contains("sourceCommit")) { $Manifest.sourceCommit } else { $null }
+    $receipt.dataRootCapturedLive = if ($Manifest.Contains("dataRootCapturedLive")) { $Manifest.dataRootCapturedLive } else { $null }
     $receipt.manifestAuthenticated = $VerifiedArchive.manifestAuthenticated
     $receipt.manifestSha256 = $VerifiedArchive.manifestSha256
     if ($VerifiedArchive.manifestAuthenticated) {
@@ -516,7 +493,11 @@ function Get-VerifiedRecoveryArchive([string]$SelectedBackup, [byte[]]$Key) {
     if (-not $manifest.Contains("backupId") -or [string]::IsNullOrWhiteSpace([string]$manifest.backupId)) {
         throw "Backup manifest requires a backupId."
     }
-    foreach ($kind in @("database", "dataRoot")) {
+    $kinds = @("database", "dataRoot")
+    # Backups from before fingerprints existed, or taken without one, hold only the first two.
+    $hasFingerprint = $manifest.Contains("databaseFingerprint")
+    if ($hasFingerprint) { $kinds += "databaseFingerprint" }
+    foreach ($kind in $kinds) {
         if (-not $manifest.Contains($kind) -or $manifest[$kind] -isnot [System.Collections.IDictionary]) {
             throw "Backup manifest is missing its $kind archive description."
         }
@@ -548,12 +529,21 @@ function Get-VerifiedRecoveryArchive([string]$SelectedBackup, [byte[]]$Key) {
             (Get-Sha256 $dataArchive) -ne $manifest.dataRoot.plaintextSha256) {
             throw "Decrypted backup checksum verification failed."
         }
+        $databaseFingerprint = $null
+        if ($hasFingerprint) {
+            $databaseFingerprint = Join-Path $validationStage "database-fingerprint.jsonl"
+            Unprotect-RecoveryFile (Join-Path $selected $manifest.databaseFingerprint.archive) $databaseFingerprint $Key
+            if ((Get-Sha256 $databaseFingerprint) -ne $manifest.databaseFingerprint.plaintextSha256) {
+                throw "Decrypted backup checksum verification failed."
+            }
+        }
         return [ordered]@{
             manifest = $manifest
             manifestAuthenticated = $verifiedManifest.authenticated
             manifestSha256 = $verifiedManifest.sha256
             databaseDump = $databaseDump
             dataArchive = $dataArchive
+            databaseFingerprint = $databaseFingerprint
             stagePath = $validationStage
         }
     }
@@ -567,6 +557,43 @@ function Remove-VerifiedRecoveryArchive([System.Collections.IDictionary]$Verifie
     if ($null -ne $VerifiedArchive -and (Test-Path -LiteralPath $VerifiedArchive.stagePath)) {
         Remove-Item -LiteralPath $VerifiedArchive.stagePath -Recurse -Force
     }
+}
+
+# ZipFile.CreateFromDirectory refuses files another process is writing on Windows. This copy shares
+# them for reading, writing and deletion, so the running host can carry on.
+function Compress-LiveDataRoot([string]$Root, [string]$ArchivePath) {
+    $zip = [IO.Compression.ZipFile]::Open($ArchivePath, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($item in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
+            $name = [IO.Path]::GetRelativePath($Root, $item.FullName).Replace('\', '/')
+            if ($item.PSIsContainer) { [void]$zip.CreateEntry("$name/"); continue }
+            # Empty *.lock files only mark a running writer; they hold no state and are often held open.
+            if ($item.Extension -eq ".lock" -and $item.Length -eq 0) { continue }
+            $source = $null
+            for ($attempt = 1; $null -eq $source; $attempt++) {
+                try {
+                    $source = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+                        [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                }
+                catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { break }
+                catch [IO.IOException] {
+                    if ($attempt -ge 25) { throw "The data root file $name stayed locked by another process." }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+            # Deleted since it was listed: the host removed it, for example a finished temporary file.
+            if ($null -eq $source) { continue }
+            try {
+                $entry = $zip.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+                $modified = [DateTimeOffset]$item.LastWriteTime
+                if ($modified.Year -ge 1980 -and $modified.Year -le 2107) { $entry.LastWriteTime = $modified }
+                $target = $entry.Open()
+                try { $source.CopyTo($target) } finally { $target.Dispose() }
+            }
+            finally { $source.Dispose() }
+        }
+    }
+    finally { $zip.Dispose() }
 }
 
 function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte[]]$Key) {
@@ -593,13 +620,31 @@ function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte
         $dataArchive = Join-Path $stage "data-root.zip"
         $parts = Get-ConnectionParts $SourceConnection
         $pgArgs = (Get-PgArguments $parts) + @("--format", "custom", "--no-owner", "--no-privileges", "--file", $databaseDump)
-        [void](Invoke-PostgresTool $PgDumpPath $pgArgs $parts.Password)
-        [IO.Compression.ZipFile]::CreateFromDirectory($sourceRoot, $dataArchive, [IO.Compression.CompressionLevel]::Optimal, $false)
+        $fingerprintFile = Join-Path $stage "database-fingerprint.jsonl"
+        if ($SkipDatabaseFingerprint) { [void](Invoke-PostgresTool $PgDumpPath $pgArgs $parts.Password) }
+        else {
+            $fingerprint = Open-DatabaseFingerprint $parts $PsqlPath
+            try {
+                [void](Invoke-PostgresTool $PgDumpPath ($pgArgs + @("--snapshot", $fingerprint.SnapshotId)) $parts.Password)
+                Write-DatabaseFingerprint (Complete-DatabaseFingerprint $fingerprint) $fingerprintFile
+            }
+            finally { Close-DatabaseFingerprint $fingerprint }
+        }
+        if ($AllowLiveDataRoot) { Compress-LiveDataRoot $sourceRoot $dataArchive }
+        else { [IO.Compression.ZipFile]::CreateFromDirectory($sourceRoot, $dataArchive, [IO.Compression.CompressionLevel]::Optimal, $false) }
         $databaseHash = Get-Sha256 $databaseDump
         $dataHash = Get-Sha256 $dataArchive
         Protect-RecoveryFile $databaseDump "$databaseDump.enc" $Key
         Protect-RecoveryFile $dataArchive "$dataArchive.enc" $Key
         Remove-Item -LiteralPath $databaseDump, $dataArchive -Force
+        $fingerprintEntry = $null
+        if (-not $SkipDatabaseFingerprint) {
+            # Encrypted like the dump: it describes the size and shape of the whole business.
+            $fingerprintHash = Get-Sha256 $fingerprintFile
+            Protect-RecoveryFile $fingerprintFile "$fingerprintFile.enc" $Key
+            Remove-Item -LiteralPath $fingerprintFile -Force
+            $fingerprintEntry = [ordered]@{ archive = "database-fingerprint.jsonl.enc"; plaintextSha256 = $fingerprintHash; encryptedSha256 = Get-Sha256 "$fingerprintFile.enc" }
+        }
         $manifest = [ordered]@{
             schemaVersion = 2
             backupId = "backup-$stamp"
@@ -610,10 +655,12 @@ function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte
             recoverablePointVerifiedAtUtc = $null
             recoverablePointEvidence = $RecoverablePointEvidence
             sourceCommit = $SourceCommit
+            dataRootCapturedLive = [bool]$AllowLiveDataRoot
             database = [ordered]@{ archive = "database.dump.enc"; plaintextSha256 = $databaseHash; encryptedSha256 = Get-Sha256 "$databaseDump.enc" }
             dataRoot = [ordered]@{ archive = "data-root.zip.enc"; plaintextSha256 = $dataHash; encryptedSha256 = Get-Sha256 "$dataArchive.enc" }
             encryption = "AES-256-CBC-HMAC-SHA256; independent per-file keys"
         }
+        if ($null -ne $fingerprintEntry) { $manifest.databaseFingerprint = $fingerprintEntry }
         Write-AuthenticatedManifest $manifest $stage $Key
         $verifiedArchive = Get-VerifiedRecoveryArchive $stage $Key
         Remove-VerifiedRecoveryArchive $verifiedArchive
@@ -651,6 +698,75 @@ function Invoke-Backup([string]$SourceConnection, [string]$SourceDataRoot, [byte
     return $final
 }
 
+function Assert-RestoredDatabase([string]$FingerprintPath, [System.Collections.IDictionary]$Parts) {
+    if ([string]::IsNullOrEmpty($FingerprintPath)) {
+        $receipt.databaseVerification = [ordered]@{ status = "not-recorded" }
+        Write-Warning "This backup carries no database fingerprint, so the restored database was not compared with its source."
+        return
+    }
+    $receipt.databaseVerification = [ordered]@{ status = "failed" }
+    $comparison = Compare-DatabaseFingerprint (Read-DatabaseFingerprint $FingerprintPath) (Get-DatabaseFingerprint $Parts $PsqlPath)
+    $verification = $receipt.databaseVerification
+    $verification.tables = $comparison.Tables
+    $verification.rows = $comparison.Rows
+    $verification.schemaObjects = $comparison.Objects
+    $verification.definitionsCompared = $comparison.DefinitionsCompared
+    $verification.differences = $comparison.Differences.Count
+    $verification.unexpectedObjects = $comparison.Unexpected.Count
+    # A drill target must be clean. A real restore may run over a database that already held more;
+    # pg_restore --clean leaves those objects in place, so say so without rejecting the recovery.
+    $failures = @($comparison.Differences)
+    if ($Mode -eq "Drill") { $failures += @($comparison.Unexpected | ForEach-Object { "$_ is not in the backup" }) }
+    elseif ($comparison.Unexpected.Count -gt 0) {
+        Write-Warning "The target database also holds $($comparison.Unexpected.Count) object(s) that are not in the backup: $(@($comparison.Unexpected | Select-Object -First 5) -join '; ')"
+    }
+    if ($failures.Count -gt 0) {
+        $shown = @($failures | Select-Object -First 10) -join "; "
+        throw "The restored database does not match the backup ($($failures.Count) difference(s)): $shown"
+    }
+    if (-not $comparison.DefinitionsCompared) {
+        Write-Warning "The target runs another PostgreSQL major version, so schema definitions were checked for presence only."
+    }
+    $verification.status = "verified"
+}
+
+function Assert-RestoredLedgerAudit([string]$TargetConnection) {
+    if ([string]::IsNullOrWhiteSpace($MeridianPath)) { return }
+    $receipt.ledgerAudit = [ordered]@{ status = "could-not-check" }
+    $psi = [Diagnostics.ProcessStartInfo]::new()
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $executable = Resolve-FullPath $MeridianPath
+    if ([IO.Path]::GetExtension($executable) -eq ".dll") {
+        $psi.FileName = "dotnet"
+        [void]$psi.ArgumentList.Add($executable)
+    }
+    else { $psi.FileName = $executable }
+    [void]$psi.ArgumentList.Add("--verify-ledger-audit")
+    # The child reads only this variable (and the ledger schema name), so it sees the restored copy.
+    $psi.Environment["MERIDIAN_LEDGER_CONNECTION_STRING"] = $TargetConnection
+    $process = [Diagnostics.Process]::Start($psi)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        # A Meridian build from before this command existed would start normally and never exit.
+        if (-not $process.WaitForExit([TimeSpan]::FromMinutes($LedgerAuditTimeoutMinutes))) {
+            $process.Kill($true)
+            throw "The ledger audit check did not finish within $LedgerAuditTimeoutMinutes minutes."
+        }
+        $line = @($stdout.GetAwaiter().GetResult() -split "`r?`n" | Where-Object { $_.StartsWith("{") }) | Select-Object -Last 1
+        [void]$stderr.GetAwaiter().GetResult()
+        $result = if ($line) { ConvertFrom-Json $line -AsHashtable } else { @{} }
+        if ($result.ContainsKey("status")) { $receipt.ledgerAudit = [ordered]@{ status = $result.status; chainedEvents = $result.chainedEvents } }
+        # Exit code 0 without a recognized answer is not a pass.
+        if ($process.ExitCode -ne 0 -or $receipt.ledgerAudit.status -cnotin @("verified", "not-started")) {
+            throw "The ledger audit check on the restored database failed ($($receipt.ledgerAudit.status), exit code $($process.ExitCode)): $($result['detail'])"
+        }
+    }
+    finally { $process.Dispose() }
+}
+
 function Invoke-Restore([string]$SelectedBackup, [string]$TargetConnection, [string]$TargetDataRoot, [byte[]]$Key) {
     $started = [DateTimeOffset]::UtcNow
     $receipt.restoreStartedAtUtc = $started.ToString("o")
@@ -682,6 +798,8 @@ function Invoke-Restore([string]$SelectedBackup, [string]$TargetConnection, [str
         $restoreArgs = (Get-PgArguments $parts) + @("--clean", "--if-exists", "--no-owner", "--no-privileges", $verifiedArchive.databaseDump)
         [void](Invoke-PostgresTool $PgRestorePath $restoreArgs $parts.Password)
         [void](Invoke-PostgresTool $PsqlPath ((Get-PgArguments $parts) + @("--tuples-only", "--command", "SELECT 1")) $parts.Password)
+        Assert-RestoredDatabase $verifiedArchive.databaseFingerprint $parts
+        Assert-RestoredLedgerAudit $TargetConnection
         return $manifest
     }
     finally {
@@ -762,6 +880,9 @@ $receipt = [ordered]@{
     measuredRtoSeconds = $null
     objectiveErrors = @()
     restoreInPlace = [bool]$RestoreInPlace
+    dataRootCapturedLive = $null
+    databaseVerification = [ordered]@{ status = "not-run" }
+    ledgerAudit = [ordered]@{ status = "not-run" }
 }
 try {
     if (-not $PSBoundParameters.ContainsKey('SourceCommit') -and
@@ -776,6 +897,9 @@ try {
     }
     # Target refusals run before any backup, archive or PostgreSQL work, and leave a failed receipt.
     Assert-RestoreTargets
+    if (-not [string]::IsNullOrWhiteSpace($MeridianPath) -and -not (Test-Path -LiteralPath $MeridianPath -PathType Leaf)) {
+        throw "MeridianPath does not exist: $MeridianPath"
+    }
     # Key validation belongs inside the receipt lifecycle, so rejected keys leave a failure receipt.
     $key = Get-RecoveryKey
     switch ($Mode) {
