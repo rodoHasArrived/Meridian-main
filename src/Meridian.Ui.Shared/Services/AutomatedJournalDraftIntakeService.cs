@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Contracts.Integrity;
 using System.Text.Json;
@@ -26,6 +27,9 @@ internal sealed class DailyValuationPendingDraftException : InvalidOperationExce
     public IReadOnlyList<Guid> PendingJournalEntryIds { get; }
 
     public string? PendingBatchCorrelationId { get; }
+
+    /// <summary>What the interrupted valuation left unmarked; the pending batch does not cover it either.</summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; set; } = [];
 }
 
 /// <summary>

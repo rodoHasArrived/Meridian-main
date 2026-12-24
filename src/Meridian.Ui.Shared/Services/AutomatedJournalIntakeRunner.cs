@@ -302,19 +302,28 @@ public sealed partial class AutomatedJournalIntakeRunner
             return new DailyMarkToMarketIntakeRunResult(valuation, EmptyIntake, batchCorrelationId);
         }
 
-        var intake = await _intake.IntakeDraftsAsync(
-            new AutomatedJournalPreparedDraftIntakeRequest(
-                request.FundProfileId,
-                request.Currency,
-                valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
-                request.Actor,
-                request.LedgerBookId,
-                request.PeriodId.ToString("D"),
-                request.EntityId,
-                request.TenantId,
-                request.CompanyId,
-                BatchCorrelationId: batchCorrelationId),
-            ct).ConfigureAwait(false);
+        AutomatedJournalDraftIntakeResult intake;
+        try
+        {
+            intake = await _intake.IntakeDraftsAsync(
+                new AutomatedJournalPreparedDraftIntakeRequest(
+                    request.FundProfileId,
+                    request.Currency,
+                    valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
+                    request.Actor,
+                    request.LedgerBookId,
+                    request.PeriodId.ToString("D"),
+                    request.EntityId,
+                    request.TenantId,
+                    request.CompanyId,
+                    BatchCorrelationId: batchCorrelationId),
+                ct).ConfigureAwait(false);
+        }
+        catch (DailyValuationPendingDraftException pending)
+        {
+            pending.ExcludedHoldings = valuation.ExcludedHoldings;
+            throw;
+        }
 
         return new DailyMarkToMarketIntakeRunResult(valuation, intake, batchCorrelationId);
     }

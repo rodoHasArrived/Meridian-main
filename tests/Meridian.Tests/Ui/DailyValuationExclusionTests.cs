@@ -84,6 +84,34 @@ public sealed class DailyValuationExclusionTests
     }
 
     [Fact]
+    public async Task ARunThatMeetsAPendingDraft_StillNamesTheExcludedHoldingAfterTheDraftIsPosted()
+    {
+        var fixture = await CreateAsync(Exclude(OptionId));
+        // An earlier same-day intake marked eight shares; its draft is still waiting for approval.
+        await fixture.Runner.RunDailyMarkToMarketIntakeAsync(new RunDailyMarkToMarketDraftIntakeRequest(
+            "fund-a", "USD", "preparer-a", BookId, PeriodId, DueAt, [new MarkToMarketPosition("SHR", 8m, 150m, "account-a", SecurityId: SharesId)],
+            "policy-a", "Close", "Provider close", "controller", DueAt.AddDays(-1), "Daily close", EntityId: "entity-a",
+            TenantId: "tenant-a", CompanyId: "company-a"));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(DailyValuationScheduleStateDto.Blocked);
+        run.JournalEntryIds.Should().ContainSingle();
+        run.Summary.Should().Contain(Partial);
+        var status = await StatusAsync(fixture);
+        status.ExcludedHoldings.Should().ContainSingle().Which.Symbol.Should().Be("OPT1");
+        status.EvidenceLinks.Should().Contain(static link => link.Route == "evidence://broker/statement-2026-07-15");
+
+        await PostDraftAsync(fixture);
+        (await ApproveAsync(fixture)).IsComplete.Should().BeTrue();
+
+        (await StatusAsync(fixture)).Summary.Should().Contain("posted all 1").And.Contain(Partial);
+        var lane = await LaneAsync(fixture);
+        lane.IsReady.Should().BeFalse("the option was never valued");
+        lane.Summary.Should().Contain(Partial);
+    }
+
+    [Fact]
     public async Task AnExclusionCannotHideAHoldingTheDailyMarkValues()
     {
         // The shares have no mark today; excluding them would drop a missing mark out of sight.
@@ -137,6 +165,23 @@ public sealed class DailyValuationExclusionTests
     public async Task AnExclusionNeedsARationaleEvidenceAndAnActor(string rationale, string evidence, string? actor)
         => await FluentActions.Awaiting(() => CreateAsync(new DailyValuationExclusionDto(OptionId, null, rationale, evidence, actor)))
             .Should().ThrowAsync<ArgumentException>();
+
+    /// <summary>Stands in for the ledger posting, which this fixture has no journal store for.</summary>
+    private static async Task PostDraftAsync(Fixture fixture)
+    {
+        var draft = (await fixture.Drafts.ListAsync("fund-a", BookId, default, "tenant-a", "company-a")).Single();
+        await fixture.Drafts.SaveAsync(draft with { Status = ManualJournalEntryStatusDto.Posted });
+    }
+
+    private static Task<DailyValuationBatchLifecycleResultDto> ApproveAsync(Fixture fixture)
+        => new DailyValuationBatchLifecycleService(fixture.Schedules, fixture.Drafts, fixture.Workbench).ApproveAndPostAsync(
+            new DailyValuationBatchLifecycleRequestDto("daily-a", "fund-a", "approver-a", "Reviewed the marks", ["evidence://operator/approval"],
+                "tenant-a", "company-a", OperationsActionOriginDto.HumanOperator));
+
+    private static async Task<PrivateCapitalCloseCockpitLaneDto> LaneAsync(Fixture fixture)
+        => (await new PrivateCapitalCloseCockpitService(fixture.Workbench, null, fixture.Schedules)
+                .GetCockpitAsync("fund-a", BookId, periodId: "2026-07", entityId: "entity-a", tenantId: "tenant-a", companyId: "company-a"))
+            .Lanes.Single(static lane => lane.LaneId == "daily-valuation");
 
     private static DailyValuationExclusionDto Exclude(Guid securityId)
         => new(securityId, null, "Valued from the broker statement", "evidence://broker/statement-2026-07-15", "controller", DueAt.AddDays(-1));

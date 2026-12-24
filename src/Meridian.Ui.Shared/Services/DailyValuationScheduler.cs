@@ -588,9 +588,11 @@ public sealed class DailyValuationScheduledWorker
                 ex.Message,
                 retainedIds,
                 ex.PendingBatchCorrelationId ?? BuildRecoveredBatchCorrelationId(item, retainedIds),
-                item.EvidenceLinks,
+                [.. item.EvidenceLinks.Where(link => !link.EvidenceId.StartsWith(ExclusionEvidencePrefix(item), StringComparison.Ordinal)),
+                    .. BuildExclusionEvidence(item, ex.ExcludedHoldings, nowUtc)],
                 [ex.Message],
-                ct).ConfigureAwait(false);
+                ct,
+                ex.ExcludedHoldings).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -712,14 +714,20 @@ public sealed class DailyValuationScheduledWorker
                 uri,
                 "daily-valuation-scheduler",
                 capturedAtUtc)))
-            .Concat(run.Valuation.ExcludedHoldings.Select((holding, index) => new OperationsEvidenceLinkDto(
-                $"daily-valuation-excluded:{item.ScheduleId}:{index + 1}",
-                $"{holding.Symbol} is valued elsewhere: {holding.Rationale}",
-                holding.EvidenceReference,
-                "daily-valuation-scheduler",
-                holding.AuthorizedAtUtc ?? capturedAtUtc)))
+            .Concat(BuildExclusionEvidence(item, run.Valuation.ExcludedHoldings, capturedAtUtc))
             .ToArray();
     }
+
+    private static string ExclusionEvidencePrefix(DailyValuationScheduleWorkItem item) => $"daily-valuation-excluded:{item.ScheduleId}:";
+
+    private static IEnumerable<OperationsEvidenceLinkDto> BuildExclusionEvidence(
+        DailyValuationScheduleWorkItem item, IReadOnlyList<DailyValuationExcludedHoldingDto> excluded, DateTimeOffset capturedAtUtc)
+        => excluded.Select((holding, index) => new OperationsEvidenceLinkDto(
+            $"{ExclusionEvidencePrefix(item)}{index + 1}",
+            $"{holding.Symbol} is valued elsewhere: {holding.Rationale}",
+            holding.EvidenceReference,
+            "daily-valuation-scheduler",
+            holding.AuthorizedAtUtc ?? capturedAtUtc));
 
     private static string BuildBatchCorrelationId(
         DailyValuationScheduleWorkItem item,
