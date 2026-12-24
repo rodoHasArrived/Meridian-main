@@ -56,10 +56,10 @@ public sealed record PerformanceFeeBasisResult(
     decimal Hurdle)
 {
     /// <summary>
-    /// Net assets the ledger already held at the close of the mark date although a later opening balance date is stated,
-    /// or null when it held none. Capital paid in between the two dates then counts as held at the mark.
+    /// The first day before the stated opening balance date on which the ledger already reached the mark, otherwise the
+    /// mark date when the ledger held net assets then, or null. Capital paid in after it counts as held at the mark.
     /// </summary>
-    public decimal? HeldBeforeOpening { get; init; }
+    public (DateOnly Date, decimal NetAssets)? HeldBeforeOpening { get; init; }
 }
 
 /// <summary>
@@ -200,9 +200,8 @@ public static class PerformanceFeeBasis
         var rateHurdle = hurdleRate <= 0m ? 0m
             : LedgerCurrencyRounding.RoundCurrency(mark.HighWaterMark * hurdleRate * (asOf.DayNumber - mark.MarkDate.DayNumber) / yearBasisDays!.Value,
                 currency ?? "USD");
-        var held = mark.ReadFrom > mark.MarkDate ? NetAssets(ledger, EndOfDay(mark.MarkDate)) : 0m;
         return new(mark, asOf, atMark, now, performance, feeAccrued, now - atMark - income, atMark + performance, hurdleAmount + rateHurdle)
-        { HeldBeforeOpening = held > 0m ? held : null };
+        { HeldBeforeOpening = HeldBeforeOpening(ledger, mark) };
     }
 
     /// <summary>Net assets at the close of a crystallization, after the crystallized fee: the next mark.</summary>
@@ -217,6 +216,17 @@ public static class PerformanceFeeBasis
     public static IReadOnlyDictionary<string, string> CrystallizationTags(string fundId) =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [CrystallizationTag] = fundId.Trim() };
 
+    private static (DateOnly Date, decimal NetAssets)? HeldBeforeOpening(IReadOnlyLedger ledger, PerformanceFeeMark mark)
+    {
+        if (mark.ReadFrom <= mark.MarkDate)
+            return null;
+        var held = ledger.Journal.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime))
+            .Where(date => date > mark.MarkDate && date < mark.ReadFrom).Append(mark.MarkDate).Distinct().Order()
+            .Select(date => (Date: date, NetAssets: NetAssets(ledger, EndOfDay(date)))).Where(static day => day.NetAssets > 0m).ToArray();
+        return held.Where(day => day.NetAssets >= mark.HighWaterMark || day.Date == mark.MarkDate)
+            .OrderByDescending(day => day.NetAssets >= mark.HighWaterMark).Select(static day => ((DateOnly, decimal)?)day).FirstOrDefault();
+    }
+
     /// <summary>
     /// Refuses to compare a mark with books that did not exist yet. Reading an unopened ledger as net
     /// assets of zero would put the fund far below its mark and lose the fee without a word. A mark of
@@ -227,7 +237,11 @@ public static class PerformanceFeeBasis
         if (mark.HighWaterMark <= 0m || atMark >= mark.HighWaterMark)
             return;
         var later = ledger.Journal.Where(entry => entry.Timestamp > markClose && entry.Timestamp <= close).ToArray();
-        var lastOpening = later.Where(IsOpeningBalance).Select(static entry => (DateOnly?)DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Max();
+        var openings = later.Where(IsOpeningBalance).Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Distinct().Order().ToArray();
+        // Books brought in over several days are complete once they reach the mark; what follows is new capital. When
+        // they never reach it, they are complete on the last day at the latest.
+        DateOnly? completed = openings.Length == 0 ? null
+            : openings.Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) >= mark.HighWaterMark) ?? openings[^1];
         DateOnly? opened;
         string reason, confirm = "";
         if (atMark <= 0m)
@@ -237,15 +251,18 @@ public static class PerformanceFeeBasis
                 : FormattableString.Invariant($"The ledger holds no journal by the close of {mark.ReadFrom:yyyy-MM-dd}");
             opened = later.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Distinct().Order()
                 .Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) > 0m);
-            // Books brought in over several days are complete only on the last of them.
-            if (opened < lastOpening)
-                opened = lastOpening;
+            if (opened is { } first && first < completed && NetAssets(ledger, EndOfDay(first)) < mark.HighWaterMark)
+            {
+                opened = completed;
+                confirm = FormattableString.Invariant(
+                    $" If what was posted after {first:yyyy-MM-dd} is new capital and the books were complete that day, state 'highWaterMarkDate' and 'openingBalanceDate' both as {first:yyyyMMdd}.");
+            }
         }
-        else if (lastOpening is not null && mark.OpeningBalanceDate != mark.MarkDate)
+        else if (completed is not null && mark.OpeningBalanceDate != mark.MarkDate)
         {
             // Below the mark with an opening balance still to come: the shortfall may only be the part
             // of the books not brought in yet. Stating the opening date as the mark date itself says it is not.
-            opened = lastOpening;
+            opened = completed;
             reason = FormattableString.Invariant(
                 $"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd} and an opening balance was posted after it, on {opened:yyyy-MM-dd}");
             confirm = mark.ReadFrom == mark.MarkDate
@@ -257,7 +274,7 @@ public static class PerformanceFeeBasis
             return;
         }
         var state = opened is { } date
-            ? FormattableString.Invariant($"state the schedule term 'openingBalanceDate' as {date:yyyyMMdd}, the day the books were complete")
+            ? FormattableString.Invariant($"state the schedule term 'openingBalanceDate' as {date:yyyyMMdd}, {(confirm.Length == 0 ? "the day the books were complete" : "if the opening balances posted through that day complete the books the mark was measured on")}")
             : "state the schedule term 'openingBalanceDate' once it is posted";
         throw new InvalidOperationException(FormattableString.Invariant(
             $"{reason}, so performance since the high-water mark {mark.HighWaterMark:0.00##} cannot be measured. Date the opening balance on or before {mark.ReadFrom:yyyy-MM-dd}, or {state}.{confirm}"));

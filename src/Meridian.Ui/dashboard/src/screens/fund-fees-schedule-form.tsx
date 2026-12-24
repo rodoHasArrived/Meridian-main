@@ -117,7 +117,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {expense ? text("annualAmount", `Annual amount (${book.currency})`) : null}
           {performance ? text("highWaterMark", `High-water mark (${book.currency})`, "The fund's total net assets to beat, not a price per unit.") : null}
           {performance ? text("highWaterMarkDate", "High-water mark date", "The day the mark was measured, at its close. Net assets already above the mark are charged too.", "date") : null}
-          {performance ? text("openingBalanceDate", "Opening balance date (optional)", "Only when the mark was measured before this book's opening balances were posted: the last day one was posted.", "date") : null}
+          {performance ? text("openingBalanceDate", "Opening balance date (optional)", "Only when the mark was measured before this book's opening balances were posted: the day they made the books complete, not the day later capital was added.", "date") : null}
           {performance ? text("hurdleAmount", `Hurdle amount (${book.currency})`, "Enter 0 when the agreement has none.") : null}
           {performance ? null : (
             <div className="flex flex-col gap-1.5">

@@ -230,7 +230,9 @@ public sealed class FundFeeScheduleService(
             return null;
         // Once another schedule continues from this end, moving it back would leave the days between charged by neither.
         if (ActualLastRun(session, definition) is { } currentEnd && (lastRunOn ?? definition.Schedule.AnchorDate.AddDays(-1)) < currentEnd
-            && Follower(session, definition, currentEnd) is { } follower)
+            && Follower(session, definition, currentEnd) is { } follower
+            // A later crystallization charged the performance of those days too, so giving up their runs loses nothing.
+            && !(IsPerformanceFee(session, definition) && await PerformanceFeeScheduleHistory.FindLaterCrystallizationAsync(session, drafts, definition.Scope, currentEnd, ct).ConfigureAwait(false) is not null))
             throw new InvalidOperationException($"Another schedule of this fee continues after {currentEnd:yyyy-MM-dd}, with its first run on {follower.Schedule.AnchorDate:yyyy-MM-dd}. "
                 + "An earlier end would leave days uncharged. End that schedule before its first run, then change this one.");
         // A run interrupted after its draft was saved is still only claimed in the registry.
@@ -288,6 +290,8 @@ public sealed class FundFeeScheduleService(
 
             if (index == 0 && start is { } first)
                 (measurable, coveredThrough) = RequireContinuation(kind, first, date, input.HighWaterMarkDate, history.Others, warnings);
+            if (index == 0 && history.CrystallizedLater is { } crystallized)
+                blocker ??= $"This book's performance fee was already crystallized on {crystallized:yyyy-MM-dd}, so this run would charge it again. Choose a first run after that date.";
             // The runner measures the ledger once the run date has ended and any earlier schedule's last run is
             // posted; until then a posting can still change the amount.
             var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today && measurable ? "Exact" : "Estimate";
@@ -325,7 +329,7 @@ public sealed class FundFeeScheduleService(
     /// <param name="Crystallizes">Whether its posted performance fees move the high-water mark.</param>
     private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, DateOnly? WaitsFor, bool Crystallizes);
 
-    private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<SettledCrystallization> SettledCrystallizations);
+    private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<SettledCrystallization> SettledCrystallizations, DateOnly? CrystallizedLater);
 
     /// <summary>
     /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.
@@ -476,6 +480,9 @@ public sealed class FundFeeScheduleService(
     private static decimal YearBasis(int? days) => days is 360 or 365 or 366 ? days.Value
         : throw new ArgumentException("Choose a year basis of 360, 365 or 366 days.");
 
+    private static bool IsPerformanceFee(IRecurringJournalSession session, RecurringScheduleDefinition item)
+        => PerformanceFeeScheduleHistory.IsPerformanceFee(session.GetCurrentTemplate(item.Schedule.TemplateId));
+
     private static bool IsFee(JournalTemplate template) => template.Calculation?.Kind is ManagementFee or PerformanceFee or FundExpense;
 
     private static RecurringScheduleDefinition[] FeeSchedules(IRecurringJournalSession session, RecurringJournalScope scope)
@@ -566,7 +573,8 @@ public sealed class FundFeeScheduleService(
             found.Add(new(item.Schedule.AnchorDate, last, waitsFor, item.Schedule.Parameters.GetValueOrDefault("crystallize") == 1m));
         }
 
-        return new(found, performance ? PerformanceFeeScheduleHistory.SettledCrystallizations(session, prepared.Scope, firstRun) : []);
+        return new(found, performance ? PerformanceFeeScheduleHistory.SettledCrystallizations(session, prepared.Scope, firstRun) : [],
+            performance ? (await PerformanceFeeScheduleHistory.FindLaterCrystallizationAsync(session, drafts, prepared.Scope, firstRun, ct).ConfigureAwait(false))?.Date : null);
     }
 
     private async Task<bool> IsSettledAsync(IRecurringJournalSession session, RecurringScheduleDefinition item, DateOnly? date, CancellationToken ct)

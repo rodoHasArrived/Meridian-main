@@ -339,6 +339,48 @@ public sealed class PerformanceFeeBasisTests
     }
 
     [Fact]
+    public void BooksThatReachTheMarkOnTheirFirstDay_NameThatDay_WhenAFurtherAccountIsImported()
+    {
+        // The fund opens at its 10,000,000 mark. The 3,000,000 imported on 10 January is new capital, not a gain.
+        var books = Books(new(2026, 1, 1), 10_000_000m);
+        PostTo(books, new(2026, 1, 10), "Opening balances from Broker account 2", (LedgerAccounts.Cash, 3_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-2"), 0m, 3_000_000m));
+        DateOnly asOf = new(2026, 1, 31);
+
+        var unstated = () => PerformanceFeeBasis.Measure(books, new(10_000_000m, MarkDate, null), asOf, 0m);
+
+        unstated.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("'openingBalanceDate' as 20260101").And.NotContain("20260110", "that day charges 600,000 on no performance");
+        Fee(Opened(books, 10_000_000m, new(2026, 1, 1), asOf)).PerformanceFee.Should().Be(0m);
+    }
+
+    [Fact]
+    public void BooksCompletedOverSeveralDays_NameTheDayTheyReachTheMark_NotALaterImport()
+    {
+        var books = new DomainLedger();
+        foreach (var (day, amount) in new[] { (1, 4_000_000m), (5, 6_000_000m), (10, 3_000_000m) })
+            PostTo(books, new(2026, 1, day), $"Opening balances from Broker account {day}", (LedgerAccounts.Cash, amount, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, amount));
+        DateOnly asOf = new(2026, 1, 31);
+
+        foreach (var act in new Action[] { () => PerformanceFeeBasis.Measure(books, new(10_000_000m, MarkDate, null), asOf, 0m), () => Opened(books, 10_000_000m, new(2026, 1, 1), asOf) })
+            act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("'openingBalanceDate' as 20260105").And.NotContain("20260110");
+        Fee(Opened(books, 10_000_000m, new(2026, 1, 5), asOf)).PerformanceFee.Should().Be(0m);
+    }
+
+    [Fact]
+    public void BooksOpenedBelowTheMark_NameBothDays_AndWhenEachApplies()
+    {
+        // 10,000,000 opened below a 12,000,000 mark. The ledger cannot tell whether the later 3,000,000 was part of the fund at the mark.
+        var books = Books(new(2026, 1, 1), 10_000_000m);
+        PostTo(books, new(2026, 1, 10), "Opening balances from Broker account 2", (LedgerAccounts.Cash, 3_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-2"), 0m, 3_000_000m));
+        DateOnly first = new(2026, 1, 1), asOf = new(2026, 1, 31);
+
+        var unstated = () => PerformanceFeeBasis.Measure(books, new(12_000_000m, MarkDate, null), asOf, 0m);
+
+        unstated.Should().Throw<InvalidOperationException>().WithMessage("*'openingBalanceDate' as 20260110*new capital*'highWaterMarkDate' and 'openingBalanceDate' both as 20260101*");
+        Fee(Opened(books, 12_000_000m, new(2026, 1, 10), asOf)).PerformanceFee.Should().Be(200_000m);
+        Fee(PerformanceFeeBasis.Measure(books, PerformanceFeeBasis.CurrentMark(books, Fund, 12_000_000m, first, asOf, openingBalanceDate: first), asOf, 0m)).PerformanceFee.Should().Be(0m);
+    }
+
+    [Fact]
     public void MarkAboveTheBooks_WithALaterAccountImported_IsConfirmedByMovingBothDates()
     {
         // The fund opens at 10,000,000, below its 12,000,000 mark. A further account of 3,000,000 is new capital, not a gain.

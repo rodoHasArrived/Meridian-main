@@ -335,7 +335,7 @@ public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculatio
         // With the whole fee already accrued, a crystallizing occurrence completes without a journal and
         // later occurrences take the mark from its date while the fee it settled stays booked.
         var warning = basis.HeldBeforeOpening is { } held ? FormattableString.Invariant(
-            $"The ledger already holds net assets of {money(held)} at the close of {mark.MarkDate:yyyy-MM-dd}. The opening balance date counts everything posted through {mark.ReadFrom:yyyy-MM-dd} as held at the mark, so money paid in by then would be charged as a gain. Leave it empty unless the books were still incomplete at the mark date.") : null;
+            $"The ledger already holds net assets of {money(held.NetAssets)} at the close of {held.Date:yyyy-MM-dd}{(held.NetAssets >= mark.HighWaterMark ? ", which reaches the high-water mark" : "")}. The opening balance date counts everything posted through {mark.ReadFrom:yyyy-MM-dd} as held at the mark, so money paid in by then would be charged as a gain. {(held.Date == mark.MarkDate ? "Leave it empty unless the books were still incomplete at the mark date" : $"Enter {held.Date:yyyy-MM-dd} unless the books were still incomplete that day")}.") : null;
         if (result.Draft is null)
             return RecurringJournalCalculationResult.NothingDue(
                 $"Cumulative performance fee {money(result.PerformanceFee)} needs no further accrual ({basisText}){crystallizedText}.") with

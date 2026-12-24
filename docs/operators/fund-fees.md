@@ -61,19 +61,26 @@ again never creates a second draft. Post or reject each fee journal before the n
 | --- | --- |
 | High-water mark | The fund's total net assets to beat |
 | High-water mark date | The close the mark was measured at. It is required, and must be before the first run |
-| Opening balance date | Only when the mark was measured before this book's opening balances were posted: the last day one was posted |
+| Opening balance date | Only when the mark was measured before this book's opening balances were posted: the day they made the books complete |
 
 For example, a 10,000,000 mark was measured at the close of 31 December 2025 and the book opened on 1 January
 2026. Enter 2025-12-31 as the mark date and 2026-01-01 as the opening balance date. With 1,000,000 earned by
 31 January, a 20% fee is 200,000. Without the opening balance date the preview is blocked, because the
 book holds nothing at the mark date.
 
-If a further opening balance was posted while the fund is below its mark, the run is blocked, because the books
-may have been incomplete. When that balance is new capital, enter the day the books were complete as both the mark
-date and the opening balance date.
+When opening balances were posted on several days, the blocked preview names the day to enter:
 
-The preview warns when you enter an opening balance date although the book already held net assets at the mark
-date. Money paid in between the two dates would be charged as a gain.
+- If they brought the book up to the mark, it is the day they did. For example, 10,000,000 opened on 1 January
+  and an account with 3,000,000 of new capital followed on 10 January. Enter 1 January. With 10 January, the
+  3,000,000 would be charged as a gain: a 600,000 fee on no performance.
+- If the book opened below the mark, only you know what the later balance was. If it completes the books the mark
+  was measured on, enter the later day. If it is new capital, enter the day the book opened, which the message
+  names too, as both the mark date and the opening balance date.
+
+A further opening balance posted while the fund is below its mark blocks the run in the same way.
+
+The preview warns when the book already reached the mark on a day before the opening balance date, or already held
+net assets at the mark date. Money paid in after that would be charged as a gain.
 
 Performance fee booked after the mark date counts as already charged. Fee booked by that date does not.
 

@@ -259,16 +259,18 @@ public sealed class RecurringJournalRunner(
 
     /// <summary>
     /// Performance fees of one book are cumulative across its schedules, such as a monthly accrual and a year-end
-    /// crystallization, or a schedule that continues an ended one. Every run waits for the others' earlier runs.
+    /// crystallization, or a schedule that continues an ended one. Every run waits for the others' earlier runs and for
+    /// the retained ones of its own schedule, and none is made once a later run has crystallized the fee.
     /// </summary>
     private async Task RequireOtherPerformanceFeesSettledAsync(IRecurringJournalSession session,
         RecurringScheduleDefinition definition, DateOnly date, CancellationToken ct)
     {
-        foreach (var other in session.CurrentSchedules.Where(item => !Same(item.ScheduleId, definition.ScheduleId)
-                     && FundFeeScheduleService.SameBook(item.Scope, definition.Scope)
+        if (await PerformanceFeeScheduleHistory.FindLaterCrystallizationAsync(session, drafts, definition.Scope, date, ct).ConfigureAwait(false) is { } later)
+            throw new InvalidOperationException(later.Reason(definition.ScheduleId, date));
+        foreach (var other in session.CurrentSchedules.Where(item => FundFeeScheduleService.SameBook(item.Scope, definition.Scope)
                      && PerformanceFeeScheduleHistory.IsPerformanceFee(session.GetCurrentTemplate(item.Schedule.TemplateId))))
         {
-            if (await PerformanceFeeScheduleHistory.FindUnsettledRunAsync(session, drafts, other, date, ct).ConfigureAwait(false) is { } unsettled)
+            if (await PerformanceFeeScheduleHistory.FindUnsettledRunAsync(session, drafts, other, date, ct, Same(other.ScheduleId, definition.ScheduleId)).ConfigureAwait(false) is { } unsettled)
                 throw new InvalidOperationException(unsettled.Reason);
         }
     }

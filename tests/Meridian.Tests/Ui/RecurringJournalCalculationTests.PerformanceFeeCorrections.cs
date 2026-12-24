@@ -174,6 +174,201 @@ public sealed partial class RecurringJournalCalculationTests
         (await Preview(new(2025, 12, 31))).Warnings.Should().BeEmpty("the mark date itself only confirms that the books were complete");
     }
 
+    [Fact]
+    public async Task FundFees_OpeningBalanceDate_WarnsWhenTheBooksReachedTheMarkOnAnEarlierDay()
+    {
+        Post(new(2026, 1, 1), (LedgerAccounts.Cash, 10_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, 10_000_000m));
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 3_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-2"), 0m, 3_000_000m));
+        var (service, _) = await CreateFeesAsync(Due(JanuaryEnd));
+
+        async Task<FundFeePreviewDto> Preview(DateOnly opened)
+            => await service.PreviewAsync(PerformanceInput() with { OpeningBalanceDate = opened }, Tenant, Company, CancellationToken.None);
+
+        (await Preview(new(2026, 1, 10))).Warnings.Should().ContainSingle().Which.Should().Contain("10000000.00 at the close of 2026-01-01").And.Contain("Enter 2026-01-01");
+        (await Preview(new(2026, 1, 1))).Warnings.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PerformanceFee_UndraftedRunRestoredAfterALaterYearEnd_IsNotChargedAgain_AndIsReleasedByEndingItsSchedule(bool yearEndHasJournal)
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        if (!yearEndHasJournal)
+            Post(new(2026, 2, 10), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var fixture = await CreateFixtureAsync();
+        _closedMonths.Add(1);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await RegisterEndAsync(ScheduleId, JanuaryEnd, 1);
+        await RegisterFromAsync("annual", Crystallizing(), RecurringJournalCadence.Annually, FebruaryEnd, FebruaryEnd);
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        foreach (var yearEnd in await fixture.Drafts.ListAsync(Fund, Book))
+            await PostInWorkbenchAsync(fixture, yearEnd);
+        var journals = yearEndHasJournal ? 1 : 0;
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().HaveCount(journals);
+
+        _closedMonths.Clear();
+        await RestoreAsync(ScheduleId, 1);
+        var restored = Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1)), ScheduleId, JanuaryEnd);
+
+        restored.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
+        restored.Blockers.Should().ContainSingle().Which.Should().Contain("'annual' already crystallized").And.Contain("2026-02-28").And.Contain("End this schedule before 2026-01-31");
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().HaveCount(journals, "the year end already charged the 200,000");
+
+        // Neither the run it cannot make nor its schedule's end holds up what follows.
+        await RegisterFromAsync("next", PerformanceTerms(), RecurringJournalCadence.Monthly, MarchEnd, MarchEnd);
+        Gain(new(2026, 3, 10), 500_000m);
+        await RegistryAsync(session => session.StopScheduleAsync(ScheduleId, 1, null, "controller", "Charged by the year end", Registered));
+        await fixture.Runner.RunDueAsync(Due(MarchEnd));
+        (await fixture.Drafts.ListAsync(Fund, Book)).Single(static draft => draft.AccountingDate == MarchEnd).TotalDebits.Should().Be(100_000m, "20% above the 10,800,000 mark");
+    }
+
+    [Fact]
+    public async Task FundFees_RunRestoredAfterAYearEndThatContinuesItsSchedule_CanStillBeGivenUp()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var monthly = await RetainAsync(service, PerformanceInput());
+        _closedMonths.Add(1);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await RegisterEndAsync(monthly.ScheduleId, JanuaryEnd, 1);
+        await RetainAsync(service, PerformanceInput(FebruaryEnd) with { Cadence = RecurringJournalCadence.Annually, Crystallize = true });
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        await PostInWorkbenchAsync(fixture, (await fixture.Drafts.ListAsync(Fund, Book)).Single());
+        _closedMonths.Clear();
+        await RestoreAsync(monthly.ScheduleId, 1);
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+        (await RunAsync(service, monthly.ScheduleId, JanuaryEnd)).State.Should().Be("Blocked");
+
+        await EndFeeAsync(service, monthly, null);
+
+        (await RunAsync(service, monthly.ScheduleId, JanuaryEnd)).State.Should().Be("NoDraftRequired");
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task FundFees_ANewScheduleBeforeAPostedYearEnd_IsBlockedInItsPreview()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        await RegistryAsync(session => session.StopScheduleAsync(ScheduleId, 1, null, "controller", "Not used", Registered));
+        await RegisterFromAsync("annual", Crystallizing(), RecurringJournalCadence.Annually, FebruaryEnd, FebruaryEnd);
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        await PostInWorkbenchAsync(fixture, (await fixture.Drafts.ListAsync(Fund, Book)).Single());
+        // The next version starts a year later and is then given up, so no schedule covers January any more.
+        await RegisterFromAsync("annual", Crystallizing(), RecurringJournalCadence.Annually, new(2027, 2, 28), new(2027, 2, 28), version: 1);
+        await RegistryAsync(session => session.StopScheduleAsync("annual", 2, null, "controller", "Terms changed", Registered));
+
+        var preview = await service.PreviewAsync(PerformanceInput(), Tenant, Company, CancellationToken.None);
+
+        preview.Runs[0].Blocker.Should().Contain("already crystallized on 2026-02-28");
+    }
+
+    [Theory]
+    [InlineData(RecurringJournalCadence.Monthly, 3, 3)]
+    [InlineData(RecurringJournalCadence.Quarterly, 1, 4)]
+    [InlineData(RecurringJournalCadence.Monthly, 1, 1)]
+    public async Task PerformanceFee_OpenDraftOffTheNewVersionsDates_KeepsEveryScheduleWaiting_UntilItIsRestoredAndPosted(RecurringJournalCadence cadence, int firstMonth, int lastMonth)
+    {
+        static DateOnly End(int month) => new DateOnly(2026, month, 1).AddMonths(1).AddDays(-1);
+        Capitalize(10_000_000m);
+        Gain(new(2026, 2, 10), 1_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var fixture = await CreateFixtureAsync();
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+        var draft = (await fixture.Drafts.ListAsync(Fund, Book)).Single();
+        draft.AccountingDate.Should().Be(FebruaryEnd);
+        await RegisterFromAsync(ScheduleId, PerformanceTerms(), cadence, End(firstMonth), End(lastMonth), version: 1);
+        // A version that starts in March must itself wait for the February journal of the version before it.
+        var waits = firstMonth == 3 ? ScheduleId : "second";
+        if (waits == "second")
+            await RegisterFromAsync("second", PerformanceTerms(), RecurringJournalCadence.Monthly, MarchEnd, MarchEnd);
+
+        Occurrence(await fixture.Runner.RunDueAsync(Due(MarchEnd)), waits, MarchEnd).Blockers.Should().ContainSingle()
+            .Which.Should().Contain("a journal for 2026-02-28").And.Contain("Restore the schedule version");
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle("the 200,000 is already waiting to be posted");
+
+        await RestoreAsync(ScheduleId, 1);
+        await PostInWorkbenchAsync(fixture, draft);
+        await RestoreAsync(ScheduleId, 2);
+        Occurrence(await fixture.Runner.RunDueAsync(Due(MarchEnd).AddHours(1)), waits, MarchEnd).State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+    }
+
+    [Fact]
+    public async Task PerformanceFee_UndraftedRunRestoredAfterItsOwnScheduleCrystallized_IsReleasedByRestoringThatVersion()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var fixture = await CreateFixtureAsync();
+        _closedMonths.Add(1);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await RegisterFromAsync(ScheduleId, Crystallizing(), RecurringJournalCadence.Monthly, FebruaryEnd, MarchEnd, version: 1);
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        await PostInWorkbenchAsync(fixture, (await fixture.Drafts.ListAsync(Fund, Book)).Single());
+        _closedMonths.Clear();
+
+        await RestoreAsync(ScheduleId, 1);
+        Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1)), ScheduleId, JanuaryEnd).Blockers.Should().ContainSingle()
+            .Which.Should().Contain("already crystallized").And.Contain("Restore the schedule version that ran on 2026-02-28");
+
+        await RestoreAsync(ScheduleId, 2);
+        Occurrence(await fixture.Runner.RunDueAsync(Due(MarchEnd)), ScheduleId, MarchEnd).State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PerformanceFee_UndraftedYearEndOffTheNewVersionsDates_KeepsOthersWaiting_UntilItIsCompletedOrItsScheduleEnds(bool complete)
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms(), endsOn: JanuaryEnd);
+        await RegistryAsync(session => session.StopScheduleAsync(ScheduleId, 1, null, "controller", "Not used", Registered));
+        await RegisterFromAsync("annual", Crystallizing(), RecurringJournalCadence.Annually, JanuaryEnd, new(2027, 1, 31));
+        var fixture = await CreateFixtureAsync();
+        _closedMonths.Add(1);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        _closedMonths.Clear();
+        await RegisterFromAsync("annual", Crystallizing(), RecurringJournalCadence.Annually, MarchEnd, new(2027, 3, 31), version: 1);
+        await RegisterFromAsync("monthly", PerformanceTerms(), RecurringJournalCadence.Monthly, FebruaryEnd, FebruaryEnd);
+
+        var waiting = Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd)), "monthly", FebruaryEnd);
+
+        waiting.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
+        waiting.Blockers.Should().ContainSingle().Which.Should().Contain("'annual' crystallizes on 2026-01-31").And.Contain("restore").And.Contain("or end that schedule");
+        if (complete)
+        {
+            await RestoreAsync("annual", 1);
+            await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+            await PostInWorkbenchAsync(fixture, (await fixture.Drafts.ListAsync(Fund, Book)).Single(static draft => draft.AccountingDate == JanuaryEnd));
+            var february = Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(2)), "monthly", FebruaryEnd);
+            february.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+            february.Summary.Should().Contain("high-water mark 10800000.00 at 2026-01-31");
+            return;
+        }
+
+        // The new version has no January date to end before, so ending it at all gives the old year end up.
+        await RegistryAsync(session => session.StopScheduleAsync("annual", 2, null, "controller", "No year end was agreed", Registered));
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Which.TotalDebits.Should().Be(200_000m);
+    }
+
+    private static readonly DateOnly MarchEnd = new(2026, 3, 31);
+
+    private static Dictionary<string, decimal> Crystallizing() => new(PerformanceTerms()) { ["crystallize"] = 1m };
+
+    private Task RegisterFromAsync(string scheduleId, Dictionary<string, decimal> terms, RecurringJournalCadence cadence, DateOnly firstRun, DateOnly endsOn, int version = 0)
+        => RegistryAsync(session => session.RegisterScheduleAsync(new RecurringJournalSchedule(scheduleId, TemplateId, new LedgerBookKey(Fund, "Fund"),
+            cadence, firstRun, "controller", Registered, terms, endsOn: endsOn, monthEnd: true), Scope, [Source()], "controller", version, Registered));
+
     /// <summary>Submits, approves and posts through the workbench, then books the posted entry in the ledger the runs read.</summary>
     private async Task<ManualJournalEntryDraftDto> PostInWorkbenchAsync(Fixture fixture, ManualJournalEntryDraftDto draft)
     {

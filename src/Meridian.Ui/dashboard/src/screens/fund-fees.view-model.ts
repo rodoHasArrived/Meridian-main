@@ -56,8 +56,6 @@ export function feeFormProblem(form: FeeForm): string | null {
   if (form.endsOn && (!isMonthEnd(form.endsOn) || form.endsOn < form.firstRunOn)) return "The last run must be a month end on or after the first.";
   if (form.endsOn && monthsBetween(form.firstRunOn, form.endsOn) % MONTHS[form.cadence] !== 0) return "The last run must be one of the schedule's own run dates.";
   if (form.kind === "performance-fee-accrual") {
-    if (!form.highWaterMarkDate) return "Enter the date of the high-water mark: the close it was measured at.";
-    if (form.highWaterMarkDate >= form.firstRunOn) return "The date of the high-water mark must be before the first run.";
     return form.openingBalanceDate && (form.openingBalanceDate < form.highWaterMarkDate || form.openingBalanceDate >= form.firstRunOn)
       ? "The opening balance date must be on or after the date of the high-water mark and before the first run." : null;
   }
