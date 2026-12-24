@@ -31,6 +31,7 @@ public static partial class ProviderServiceExtensions
         Func<IServiceProvider, AppConfig> configFactory,
         ILogger? log = null,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? sidecars = null,
+        Microsoft.Extensions.Logging.ILogger? discoveryLog = null,
         params Assembly[] pluginAssemblies)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -43,7 +44,7 @@ public static partial class ProviderServiceExtensions
         services.TryAddSingleton<IProviderCredentialResolver, EnvironmentCredentialResolver>();
 
         var contexts = BuildModuleContexts(registrationConfig.ProviderModules?.Modules ?? [], sidecars);
-        var registry = new DataSourceRegistry();
+        var registry = new DataSourceRegistry(discoveryLog);
         registry.ConfigureModules(contexts);
         var assemblies = new[] { typeof(ProviderFactory).Assembly }.Concat(pluginAssemblies).Distinct().ToArray();
         registry.DiscoverFromAssemblies(assemblies);

@@ -118,3 +118,12 @@ export function sumAmounts(values: MoneyValue[]): number {
   const total = parsed.reduce((acc, value) => acc + (value.negative ? -1n : 1n) * rescale(value, scale), 0n);
   return decimalToNumber({ negative: total < 0n, units: total < 0n ? -total : total, scale });
 }
+
+/** Mirrors Meridian.Contracts.Ledger.CurrencyMinorUnits. */
+export function currencyMinorUnits(currency?: string): number {
+  const code = currency?.toUpperCase();
+  if (["CLF", "UYW"].includes(code ?? "")) return 4;
+  if (["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].includes(code ?? "")) return 3;
+  if (["BIF", "BYR", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"].includes(code ?? "")) return 0;
+  return 2;
+}

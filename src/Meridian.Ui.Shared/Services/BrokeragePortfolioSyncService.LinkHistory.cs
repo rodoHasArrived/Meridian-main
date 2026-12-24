@@ -20,9 +20,18 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed partial class BrokeragePortfolioSyncService
 {
+    /// <param name="ExternalAccountId">
+    /// The account this read is for; for discovery, the connection's own account. Null when unconstrained.
+    /// </param>
     private sealed record BrokerRuntimeScope(string? ConnectionId, string? ExternalAccountId, string? Environment,
         string? SelectionId = null)
     {
+        /// <summary>The accounts discovery may show, separated by line breaks; null when only one is named.</summary>
+        public string? ListedAccounts { get; init; }
+
+        /// <summary>Whether the scope was refused only because sync is turned off for the account.</summary>
+        public bool AccountSyncOff { get; init; }
+
         /// <summary>The scope whose own saved credentials this sync signs in with; null for the host's shared adapter.</summary>
         public ProviderCredentialScope? OwnLogin { get; init; }
     }
@@ -83,15 +92,18 @@ public sealed partial class BrokeragePortfolioSyncService
     // Runtime selection is a constraint on the shared adapter. It never selects new credentials,
     // grants access or guesses the environment from an account number. A link that names another
     // connection resolves to that connection's own credentials when the host can open them.
-    private bool TryResolveBrokerRuntime(string providerId, string? tenantId, out BrokerRuntimeScope scope, string? connectionId = null)
+    // Naming an account narrows the scope to it, and refuses one the connection does not list or has
+    // turned off. Changing one account therefore never disturbs a read of another.
+    private bool TryResolveBrokerRuntime(string providerId, string? tenantId, out BrokerRuntimeScope scope,
+        string? connectionId = null, string? accountId = null)
     {
         scope = new(null, null, null);
         try
         {
             if (ResolveOwnLogin(providerId, connectionId, tenantId) is { } own)
             {
-                scope = new(own.ConnectionId, own.ExternalAccountId, own.Environment) { OwnLogin = own };
-                return true;
+                return TryNarrow(new(own.ConnectionId, own.ExternalAccountId, own.Environment) { OwnLogin = own },
+                    LoadOwnLoginConfig(providerId)!, accountId, out scope);
             }
 
             var environments = new object?[]
@@ -119,14 +131,29 @@ public sealed partial class BrokeragePortfolioSyncService
                 return false;
             var binding = current.ProviderConnections!.RuntimeCredentials!.Single(item =>
                 item.ConnectionId == selected.ConnectionId && item.TenantId == selected.TenantId);
-            scope = new(selected.ConnectionId, selected.ExternalAccountId, selected.Environment, binding.SelectionId);
-            return true;
+            return TryNarrow(new(selected.ConnectionId, selected.ExternalAccountId, selected.Environment, binding.SelectionId),
+                current, accountId, out scope);
         }
         catch (Exception ex) when (IsScopeFailure(ex))
         {
             LogProviderFailure("Brokerage scope verification", providerId, ex);
             return false;
         }
+    }
+
+    private static bool TryNarrow(BrokerRuntimeScope connection, AppConfig config, string? accountId, out BrokerRuntimeScope scope)
+    {
+        var accounts = ConnectionBrokerageSyncRules.RequireAccounts(config, connection.ConnectionId!);
+        if (accountId is null)
+        {
+            scope = accounts.Count == 1 ? connection
+                : connection with { ListedAccounts = string.Join('\n', accounts.Where(static a => a.Enabled).Select(static a => a.ExternalAccountId)) };
+            return true;
+        }
+
+        var account = accounts.SingleOrDefault(candidate => string.Equals(candidate.ExternalAccountId, accountId, StringComparison.Ordinal));
+        scope = connection with { ExternalAccountId = accountId, AccountSyncOff = account is { Enabled: false } };
+        return account is { Enabled: true };
     }
 
     private static bool SameProvider(string? left, string? right)

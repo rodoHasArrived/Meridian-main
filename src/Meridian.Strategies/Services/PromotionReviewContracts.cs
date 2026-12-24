@@ -13,6 +13,7 @@ public static class PromotionDisclosureCodes
     public const string Selection = "SELECTION";
     public const string FillParity = "FILL_PARITY";
     public const string SimulationAssumptions = "SIMULATION_ASSUMPTIONS";
+    public const string PaperFillPricing = "PAPER_FILL_PRICING";
 }
 
 public static class PromotionDisclosureSeverity

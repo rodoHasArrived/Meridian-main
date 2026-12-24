@@ -116,7 +116,7 @@ export function assetStatus(asset: FixedAssetPosition, today: string): { label: 
 export const canStateEarlier = (asset: FixedAssetPosition, today: string) =>
   asset.depreciatedThrough === null && asset.retiredOn === null && needsEarlierAnswer(asset.inServiceDate, today);
 
-export function runStatus(run: DepreciationRun): { label: string; severity: Severity } {
+export function runStatus(run: Pick<DepreciationRun, "state" | "journalStatus">): { label: string; severity: Severity } {
   if (run.state === "NoDraftRequired") return { label: "Nothing to charge", severity: "info" };
   if (run.journalStatus === "Posted" || run.journalStatus === "CloseLocked") return { label: "Posted", severity: "ready" };
   if (run.journalStatus === "Rejected") return { label: "Rejected", severity: "blocked" };

@@ -49,6 +49,25 @@ it("sets the research slippage assumption beside the cost observed against decis
   expect(cost).toHaveTextContent("This changes no assumption, limit or approval.");
 });
 
+it("compares the observed cost with the parent backtest's own cost from its decision prices when retained", async () => {
+  // The backtest's next-bar fills cost 120 bp from its decision prices; paper cost 150 bp: 30 bp above the backtest.
+  vi.spyOn(api, "apiGetJson").mockResolvedValue({
+    ...report,
+    cost: {
+      assumptionRunId: "backtest", assumptionSource: "parent-run", assumedSlippageBasisPoints: 5, assumedMarketImpactCoefficient: 0.1,
+      filledOrders: 2, measuredOrders: 2, dispatchToFillBasisPoints: 10,
+      decisionMeasuredOrders: 2, fromDecisionBasisPoints: 150, fromDecisionLessAssumedBasisPoints: 30, status: "above-assumption",
+      explicitSlippageIncluded: true, benchmark: "backtest-decision-cost", backtestFromDecisionBasisPoints: 120, backtestMeasuredFills: 2
+    }
+  });
+  renderWithRouter(<StrategyRunParityPanel runId="paper" accountId="a" />);
+  const cost = await screen.findByTestId("parity-cost");
+  expect(cost).toHaveTextContent("Observed cost is above the backtest's own cost from its decision prices.");
+  expect(cost).toHaveTextContent("Backtest against decision prices120.00 bp · 2 fills");
+  expect(cost).toHaveTextContent("Observed less backtest+30.00 bp");
+  expect(cost).not.toHaveTextContent("size-dependent impact");
+});
+
 it("keeps an unmeasured observed cost apart from zero and shows no block without an assumption", async () => {
   vi.spyOn(api, "apiGetJson").mockResolvedValue({
     ...report,
