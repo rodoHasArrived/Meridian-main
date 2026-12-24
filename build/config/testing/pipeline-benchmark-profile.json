@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "prd112-linux-x64-net10-v1",
+  "id": "prd112-linux-x64-net10-v2",
   "runnerLabel": "ubuntu-24.04",
   "os": "Linux",
   "architecture": "x86_64",
@@ -16,6 +16,9 @@
   "buildTimeoutSeconds": 300,
   "generatedBuildTimeoutSeconds": 600,
   "benchmarkTimeoutSeconds": 1200,
+  "buildProperties": {
+    "MeridianPipelineBudgetOnly": "true"
+  },
   "environment": {
     "DOTNET_ROLL_FORWARD": "Disable",
     "DOTNET_ROLL_FORWARD_TO_PRERELEASE": "0",
