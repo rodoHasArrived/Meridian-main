@@ -103,7 +103,8 @@ added together. Directions are for the party that buys the base currency.
 The preview needs a positive notional and forward rate; a position quantity or spot rate is not used
 instead. A settlement type other than physical delivery, a past value date, and exercise, prepayment or
 curve inputs are refused. Rate scenarios do not change the rows. The result has no single-currency
-contract, so it cannot be retained as a run, and like every preview it cannot post. Non-deliverable
+contract, so it cannot be retained as a run: the screen does not offer it, and the retention route answers 409
+with `ContractNotRetainable`. Like every preview it cannot post. Non-deliverable
 forwards are still refused: they settle one net amount that depends on a fixing.
 
 ## Shared APIs and retention
