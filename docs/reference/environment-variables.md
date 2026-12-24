@@ -386,8 +386,8 @@ least 256 bits.
 |----------|------------|-------------|----------|---------|
 | `MDC_STORAGE_NAMING` | `Storage:NamingConvention` | File naming: `BySymbol`, `ByDate`, `ByType`, `Flat` | No | `BySymbol` |
 | `MDC_STORAGE_PARTITION` | `Storage:DatePartition` | Partitioning: `None`, `Daily`, `Hourly`, `Monthly` | No | `Daily` |
-| `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data JSONL age limit; files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |
-| `MDC_STORAGE_MAX_MB` | `Storage:MaxTotalMegabytes` | Market-data JSONL capacity in MB; the writer deletes the oldest eligible files and can stay over budget | No | — (no limit) |
+| `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data age limit (JSONL and Parquet day files); files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |
+| `MDC_STORAGE_MAX_MB` | `Storage:MaxTotalMegabytes` | Market-data capacity in MB (JSONL and Parquet day files); the writer deletes the oldest eligible files and can stay over budget | No | — (no limit) |
 
 ## Backfill Configuration
 

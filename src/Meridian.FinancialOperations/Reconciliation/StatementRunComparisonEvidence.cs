@@ -6,21 +6,37 @@ using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
+/// <summary>Matching rules to apply. Earlier revisions only verify evidence they retained.</summary>
+internal enum StatementMatcherRevision
+{
+    Current,
+    V5,
+    V4
+}
+
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
 internal static class StatementRunComparisonEvidence
 {
     // Changes to matching/normalization semantics must advance this token before comparisons can
     // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v5";
+    private const string CurrentMatcherRevision = "statement-run-matcher-v6";
+    // v5 sent every unconverted position to review, even when the book stated no value to compare.
+    private const string UnconditionalReviewRevision = "statement-run-matcher-v5";
     // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
     private const string BeforeFxEvidenceRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
-        bool legacy = false, bool? bankFeed = null, bool beforeFxEvidence = false)
+        bool legacy = false, bool? bankFeed = null,
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
     {
         var revision = legacy ? PreviousMatcherRevision
-            : beforeFxEvidence ? BeforeFxEvidenceRevision : CurrentMatcherRevision;
+            : matcher switch
+            {
+                StatementMatcherRevision.V4 => BeforeFxEvidenceRevision,
+                StatementMatcherRevision.V5 => UnconditionalReviewRevision,
+                _ => CurrentMatcherRevision
+            };
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
         return mapping is null
@@ -28,6 +44,14 @@ internal static class StatementRunComparisonEvidence
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
     }
+
+    /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
+    internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
+        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations) =>
+        retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
+            bankFeed: populations.BankActivity?.FeedConnected, matcher: StatementMatcherRevision.V5)
+            ? StatementMatcherRevision.V5
+            : StatementMatcherRevision.V4;
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.
@@ -139,7 +163,7 @@ internal static class StatementRunComparisonEvidence
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
         IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations,
         StatementToleranceProfile tolerance, string? executedMappingFingerprint = null, DateOnly? effectiveDate = null,
-        bool beforeFxEvidence = false)
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
     {
         var kinds = rows.Select(row => row.ActivityType.Trim().ToLowerInvariant() switch
         {
@@ -161,7 +185,7 @@ internal static class StatementRunComparisonEvidence
             complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
                 match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
         var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected,
-            beforeFxEvidence: beforeFxEvidence);
+            matcher: matcher);
         return artifact with
         {
             BankEvidenceDigest = BankDigest(populations),
