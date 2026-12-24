@@ -14,6 +14,7 @@ using Meridian.Platform.Monitoring;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Store;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.Composition.Features;
 
@@ -29,7 +30,8 @@ internal sealed class DiagnosticsFeatureRegistration : IServiceFeatureRegistrati
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            return new HistoricalDataQueryService(config.DataRoot);
+            return new HistoricalDataQueryService(
+                config.DataRoot, sp.GetService<ILogger<HistoricalDataQueryService>>());
         });
 
         // Unified market data read abstraction (IMarketDataStore)
