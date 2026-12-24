@@ -28,7 +28,7 @@ public sealed class BacktestProxy
     private decimal _commissionMinimum = 1.00m;
     private decimal _commissionMaximum = decimal.MaxValue;
     private decimal _slippageBasisPoints = 5m;
-    private decimal _maxParticipationRate;
+    private decimal _maxParticipationRate = BacktestDefaults.MaxParticipationRate;
     private decimal _marketImpactCoefficient = 0.1m;
     private decimal _orderBookQueueAheadFraction;
     private OrderBookReplayPolicy? _orderBookReplay;
@@ -145,8 +145,8 @@ public sealed class BacktestProxy
     }
 
     /// <summary>
-    /// Caps the fraction of a bar's volume a single fill may consume (e.g. 0.05 for 5%).
-    /// Zero (default) preserves unconstrained fills.
+    /// Caps the fraction of a bar's volume all orders on the bar may fill together (e.g. 0.05 for 5%).
+    /// Defaults to the engine's 10%. Zero removes the cap; a bar with no traded volume still fills nothing.
     /// </summary>
     public BacktestProxy WithParticipationCap(decimal maxParticipationRate)
     {

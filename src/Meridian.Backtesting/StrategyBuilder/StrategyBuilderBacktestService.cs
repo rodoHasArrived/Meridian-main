@@ -144,7 +144,8 @@ public sealed class StrategyBuilderBacktestService(
         {
             ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
             BarSources = request.BarSources,
-            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim()
+            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
+            WarmupFrom = request.WarmupFrom
         };
 
         BacktestResult result;

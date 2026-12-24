@@ -41,6 +41,13 @@ public interface IBacktestContext
     Guid PlaceOrder(OrderRequest request);
 
     /// <summary>
+    /// True while the engine replays warm-up history before the backtest window
+    /// (<see cref="BacktestRequest.WarmupFrom"/>). Orders placed then are discarded, so a strategy
+    /// that tracks its own working orders should only place them when this is false.
+    /// </summary>
+    bool IsWarmingUp => false;
+
+    /// <summary>
     /// Submit an entry order that automatically creates contingent exit orders after the
     /// entry fills. Exits are linked OCO-style when both a take-profit and stop-loss are set.
     /// </summary>

@@ -83,10 +83,11 @@ public enum BacktestCommissionKind
 /// </param>
 /// <param name="MaxParticipationRate">
 /// Maximum fraction of a bar's traded volume that bar-midpoint and market-impact fill models are
-/// allowed to fill in a single bar. When set to a value greater than zero (e.g. 0.05 for 5 %
-/// participation), large orders will receive partial fills across multiple bars, improving
-/// fill-realism for strategies that trade illiquid names or hold large positions. Set to zero
-/// (default) to use the original unconstrained behaviour.
+/// allowed to fill in a single bar, shared by every order on that bar. Defaults to
+/// <see cref="BacktestDefaults.MaxParticipationRate"/> (0.10, 10 % of the bar's volume), so large
+/// orders receive partial fills across several bars, or none when partial fills are disabled.
+/// Set to zero to remove the cap and reproduce results from before the default changed; a bar
+/// with no traded volume still fills nothing, and the run's bias disclosure flags the missing cap.
 /// </param>
 /// <param name="FailOnUnknownSymbols">
 /// When <see langword="true"/>, the backtest engine aborts with an error if any symbol in the
@@ -152,7 +153,7 @@ public sealed record BacktestRequest(
     bool AdjustForCorporateActions = true,
     double RiskFreeRate = 0.04,
     IReadOnlyDictionary<DateOnly, double>? RiskFreeRateSeries = null,
-    decimal MaxParticipationRate = 0m,
+    decimal MaxParticipationRate = BacktestDefaults.MaxParticipationRate,
     bool FailOnUnknownSymbols = false,
     decimal OrderBookQueueAheadFraction = 0m,
     FillTiming FillTiming = FillTiming.NextBar,
@@ -257,6 +258,35 @@ public sealed record BacktestRequest(
     public string? CommissionScheduleId { get; init; }
 
     /// <summary>
+    /// Optional first date of a warm-up replay before <see cref="BacktestRequest.From"/>. Bars and other
+    /// events from this date are dispatched to the strategy so indicators are formed when the
+    /// window opens. <see cref="IBacktestContext.IsWarmingUp"/> is true while they replay. Orders
+    /// placed during warm-up are discarded and counted in the bias disclosure; no fills, cash flows,
+    /// snapshots or metrics are produced before <see cref="BacktestRequest.From"/>, so equity on
+    /// <see cref="BacktestRequest.From"/> is the initial cash. Must be earlier than
+    /// <see cref="BacktestRequest.From"/>. Not supported with canonical corporate-action replay.
+    /// <c>null</c> (the default) starts the strategy cold at <see cref="BacktestRequest.From"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? WarmupFrom { get; init; }
+
+    /// <summary>
+    /// Problems with <see cref="WarmupFrom"/>: it must be earlier than <see cref="BacktestRequest.From"/>,
+    /// and canonical corporate-action replay does not support it. Empty when the request has none.
+    /// </summary>
+    public IReadOnlyList<string> ValidateWarmup()
+    {
+        if (WarmupFrom is not { } warmup)
+            return [];
+        var problems = new List<string>();
+        if (warmup >= From)
+            problems.Add($"The warm-up start {warmup:yyyy-MM-dd} must be earlier than the backtest start {From:yyyy-MM-dd}.");
+        if (CorporateActionMode != BacktestCorporateActionMode.Legacy)
+            problems.Add("A warm-up replay is not supported with canonical corporate-action replay.");
+        return problems;
+    }
+
+    /// <summary>
     /// The exact schedule version the run is pinned to. The engine refuses the run when the catalog
     /// carries a different version, so a changed rate table can never be mistaken for a re-run of an
     /// earlier result. Required with <see cref="CommissionScheduleId"/>.
@@ -306,7 +336,8 @@ public sealed record BacktestRequest(
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
         CorporateActionMode = CorporateActionMode,
         CommissionScheduleId = CommissionScheduleId,
-        CommissionScheduleVersion = CommissionScheduleVersion
+        CommissionScheduleVersion = CommissionScheduleVersion,
+        WarmupFrom = WarmupFrom
     };
 
     /// <summary>

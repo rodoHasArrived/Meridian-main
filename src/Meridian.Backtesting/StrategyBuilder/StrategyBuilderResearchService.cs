@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.WalkForward;
 
@@ -284,13 +285,15 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: gridError);
         if (request.TrainingDays < 1 || request.TestDays < 1 || request.StepDays < 0)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "Training and test periods must be at least one day, and the step cannot be negative.");
+        if (request.WarmupDays is < 0 || request.EmbargoDays < 0)
+            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "Warm-up and embargo periods cannot be negative.");
         if (request.StepDays > 0 && request.StepDays < request.TestDays)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "A step shorter than the test period would make test periods overlap and count days twice.");
         if (backtest.To < backtest.From)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The end date is before the start date.");
 
         var windows = WalkForwardService.BuildWindows(
-            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining);
+            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining, request.EmbargoDays);
         if (windows.Count == 0)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The window is too short for one training period followed by a test period.");
         if ((long)windows.Count * (grid.Count + 1) > MaxWalkForwardRuns)
@@ -300,9 +303,12 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         }
 
         (backtest, var storedDividends) = await backtests.FreezeStoredDividendsAsync(backtest, ct).ConfigureAwait(false);
+        var warmupDays = request.EffectiveWarmupDays;
         var warnings = new List<string>
         {
-            "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
+            warmupDays > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"Each period replays {warmupDays} calendar days of earlier history to the rules before it opens, so rolling series with a lookback up to that long can signal from its first day. Positions are still established afresh in each period.")
+                : "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
         };
         string? dataset = null;
         var coverageGaps = new HashSet<string>(StringComparer.Ordinal);
@@ -321,7 +327,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         {
             ct.ThrowIfCancellationRequested();
             var training = await RunGridAsync(
-                backtest with { From = window.TrainFrom, To = window.TrainTo }, grid, request.Objective, ct).ConfigureAwait(false);
+                backtest with { From = window.TrainFrom, To = window.TrainTo, WarmupFrom = WalkForwardService.WarmupStart(window.TrainFrom, warmupDays) }, grid, request.Objective, ct).ConfigureAwait(false);
             if (!training.All(SameDataset))
                 return new(validation, request.Objective, Error: mismatch);
 
@@ -343,7 +349,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
 
             var chosen = training[bestIndex];
             var test = await RunOneAsync(
-                backtest with { From = window.TestFrom, To = window.TestTo }, chosen.Parameters, request.Objective, ct).ConfigureAwait(false);
+                backtest with { From = window.TestFrom, To = window.TestTo, WarmupFrom = WalkForwardService.WarmupStart(window.TestFrom, warmupDays) }, chosen.Parameters, request.Objective, ct).ConfigureAwait(false);
             if (!SameDataset(test))
                 return new(validation, request.Objective, Error: mismatch);
 

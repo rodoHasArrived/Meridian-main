@@ -79,6 +79,13 @@ public sealed record ExecutionRealismDescriptor(
     public string? CommissionScheduleVersion { get; init; }
 
     /// <summary>
+    /// First date of the warm-up replay the strategy saw before the window; null when it started
+    /// cold. Warm-up history changes the signals, so it is part of the fingerprint when present.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? WarmupFrom { get; init; }
+
+    /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
     /// silently alias an existing one.
@@ -105,6 +112,9 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(CommissionScheduleVersion), CommissionScheduleVersion);
         Append(builder, nameof(SlippageBasisPoints), Canonical(SlippageBasisPoints));
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
+        // Emitted only when present so descriptors retained before warm-up existed keep their form.
+        if (WarmupFrom is { } warmup)
+            Append(builder, nameof(WarmupFrom), warmup.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
         if (OrderBookReplay is { } book)

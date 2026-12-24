@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -146,7 +147,16 @@ public sealed record StrategyBuilderBacktestRequest(
     bool IncludeDailySeries = false,
     string? RegimeSeries = null,
     IReadOnlyList<string>? BarSources = null,
-    string? WorkingSetId = null);
+    string? WorkingSetId = null)
+{
+    /// <summary>
+    /// Optional first day of history replayed to the rules before <see cref="From"/> so rolling
+    /// series are formed when the window opens; nothing trades before <see cref="From"/>. Set by
+    /// walk-forward studies (backtesting-010). Null starts the rules cold.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? WarmupFrom { get; init; }
+}
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(

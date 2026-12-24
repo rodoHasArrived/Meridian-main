@@ -83,6 +83,8 @@ public sealed partial class BacktestEngine(
             throw new InvalidOperationException("A record-time cutoff requires enabled corporate-action adjustment and a configured service without portfolio action accounting.");
 
         request.OrderBookReplay?.Validate();
+        if (request.ValidateWarmup() is { Count: > 0 } warmupProblems)
+            throw new ArgumentException(string.Join(" ", warmupProblems), nameof(request));
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
@@ -325,6 +327,7 @@ public sealed partial class BacktestEngine(
             conservatism: request.FillConservatism)
         { TickHistory = tickSizes };
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays);
+        var participation = new BarParticipationTally();
 
         var pendingOrders = new List<Order>();
         var allSnapshots = new List<PortfolioSnapshot>();
@@ -336,9 +339,13 @@ public sealed partial class BacktestEngine(
             request.From,
             request.To);
 
-        // 3. Initialise strategy
-        ctx.CurrentTime = startTimestamp;
-        ctx.CurrentDate = request.From;
+        // 3. Initialise strategy. With a warm-up, the clock starts where the warm-up replay does.
+        var warmup = new WarmupReplay(request.WarmupFrom, request.From);
+        ctx.CurrentTime = warmup.Active
+            ? new DateTimeOffset(request.WarmupFrom!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
+            : startTimestamp;
+        ctx.CurrentDate = request.WarmupFrom ?? request.From;
+        ctx.IsWarmingUp = warmup.Active;
         strategy.Initialize(ctx);
         ApplyScheduledAssetEvents(request.From, assetEventsByDate, portfolio, ctx);
 
@@ -347,9 +354,11 @@ public sealed partial class BacktestEngine(
         var evidence = new List<CorporateActionPlanEvidence>();
         // Position/cash economics and backwards-adjusted bars cannot both account for the same
         // action. Retain the original request and the captured events as run provenance.
+        // A warm-up reads from its own start date; adjustment still uses the window's factors.
+        var streamRequest = request.WarmupFrom is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -401,6 +410,36 @@ public sealed partial class BacktestEngine(
 
             var evtDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
 
+            // Warm-up history before the window reaches the strategy only: no fills, day-end
+            // accounting, delisting or split screening, and no orders survive.
+            if (evtDate < request.From)
+            {
+                warmup.AdvanceTo(evtDate, strategy, ctx);
+                ctx.CurrentTime = evt.Timestamp;
+                ctx.CurrentDate = evtDate;
+                if (action is StreamAction.Cancel or StreamAction.Withdraw)
+                {
+                    ctx.MarkUnavailable(evt.EffectiveSymbol);
+                    inputEvidence.InvalidatePrice(evt.EffectiveSymbol);
+                    if (action == StreamAction.Cancel)
+                        continue;
+                }
+
+                var warmupRevision = action == StreamAction.Replace;
+                inputEvidence.Observe(evt, warmupRevision, projection.MarksPrice);
+                if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
+                    ctx.MarkAvailable(evt.EffectiveSymbol);
+                if (warmupRevision || evt.Payload is AggregateBarPayload)
+                    continue;
+
+                warmup.CountEvent();
+                DispatchEvent(strategy, ctx, evt);
+                warmup.DiscardOrders(strategy, ctx);
+                continue;
+            }
+
+            warmup.Finish(strategy, ctx);
+
             // Day boundary — close out the previous day and apply any gap-day asset events.
             if (evtDate > currentDay)
             {
@@ -445,7 +484,7 @@ public sealed partial class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay, participation);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
@@ -453,6 +492,9 @@ public sealed partial class BacktestEngine(
             // whatever is left from here on.
             ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
         }
+
+        // A window with no events of its own still ends the warm-up before its first day-end.
+        warmup.Finish(strategy, ctx);
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
         ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
@@ -499,7 +541,9 @@ public sealed partial class BacktestEngine(
             inactiveSecurityMasterSymbols,
             delistingMonitor,
             storedCorporateActionsApplied: portfolioActionAccounting,
-            snapshots: allSnapshots);
+            snapshots: allSnapshots,
+            participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
+            warmup: warmup);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -1029,7 +1073,8 @@ public sealed partial class BacktestEngine(
         ExecutionModel requestDefault,
         FillTiming fillTiming,
         decimal maxParticipationRate,
-        OrderBookReplayPolicy? bookPolicy)
+        OrderBookReplayPolicy? bookPolicy,
+        BarParticipationTally participation)
     {
         if (pendingOrders.Count == 0)
             return;
@@ -1123,6 +1168,8 @@ public sealed partial class BacktestEngine(
 
                 ContingentOrderManager.ReconcileOcoSiblings(pendingOrders, order, fill);
                 allFills.Add(fill);
+                if (evt.Payload is HistoricalBar tradedBar && model is not OrderBookFillModel)
+                    participation.Record(tradedBar, evt.Timestamp, fill.FilledQuantity);
                 acceptedFilledQuantity += fill.FilledQuantity;
                 acceptedCommission += fill.Commission;
                 acceptedNotional += Math.Abs(fill.FilledQuantity) * fill.FillPrice;
@@ -1339,6 +1386,35 @@ public sealed partial class BacktestEngine(
             charged.Count == 0 ? "Short borrow cost not modelled" : "Short borrow fees charged", fees);
     }
 
+    /// <summary>
+    /// Says how much of each bar's volume the run assumed it could trade. A missing cap is a
+    /// caution even when no bar was heavily traded, because the result could not have been limited
+    /// by liquidity; heavy participation on any bar is a warning (backtesting-009).
+    /// </summary>
+    internal static BiasDisclosureItem LiquidityDisclosure(decimal maxParticipationRate, BarParticipationSummary? participation)
+    {
+        var threshold = BacktestDefaults.ParticipationDisclosureThreshold;
+        var capped = maxParticipationRate > 0m;
+        var cap = capped
+            ? $"Orders on a bar could fill at most {Math.Min(maxParticipationRate, 1m).ToString("P0", CultureInfo.InvariantCulture)} of its traded volume, shared between them."
+            : "Orders were not limited to a share of each bar's traded volume, so any size filled at the bar price. Bars with no traded volume filled nothing.";
+
+        var figures = participation is not { BarsTraded: > 0 } summary
+            ? " No order filled against bar volume."
+            : string.Create(CultureInfo.InvariantCulture,
+                $" {summary.BarsAboveThreshold} of {summary.BarsTraded} traded bar(s) had more than {threshold:P0} of their volume filled; the largest share was {summary.LargestParticipation.GetValueOrDefault():P1} ({summary.LargestSymbol} at {summary.LargestAt?.UtcDateTime:yyyy-MM-dd HH:mm}Z).")
+                + (summary.ZeroVolumeBars > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $" {summary.ZeroVolumeBars} bar(s) with no recorded volume were filled.")
+                    : string.Empty);
+
+        var heavy = participation is { } p && (p.BarsAboveThreshold > 0 || p.ZeroVolumeBars > 0);
+        var severity = heavy ? BiasSeverity.Warning : capped ? BiasSeverity.Info : BiasSeverity.Caution;
+        var title = heavy
+            ? "Fills took a large share of bar volume"
+            : capped ? "Fills limited by bar volume" : "Fills not limited by bar volume";
+        return new BiasDisclosureItem("liquidity", severity, title, cap + figures);
+    }
+
     private static BiasDisclosureReport BuildBiasDisclosure(
         BacktestRequest request,
         bool corporateActionsApplied,
@@ -1346,7 +1422,9 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<string> inactiveSecurityMasterSymbols,
         DelistingMonitor? delistingMonitor,
         bool storedCorporateActionsApplied = false,
-        IReadOnlyList<PortfolioSnapshot>? snapshots = null)
+        IReadOnlyList<PortfolioSnapshot>? snapshots = null,
+        BarParticipationSummary? participation = null,
+        WarmupReplay? warmup = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1367,6 +1445,10 @@ public sealed partial class BacktestEngine(
             : new BiasDisclosureItem(
                 "fill-conservatism", BiasSeverity.Info, "Conservative limit/stop fills",
                 "Limit orders require the bar to trade through the limit (a bare touch does not fill) and stop fills are anchored to the worse of the stop and the open, so simulated executions cannot beat prices achievable live."));
+
+        items.Add(LiquidityDisclosure(request.MaxParticipationRate, participation));
+        if (request.WarmupFrom is { } warmupStart)
+            items.Add(WarmupReplay.Disclosure(warmupStart, request.From, warmup));
 
         items.Add(universeIsExplicit
             ? new BiasDisclosureItem(
