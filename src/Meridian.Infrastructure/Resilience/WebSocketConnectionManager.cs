@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net.WebSockets;
 using System.Net;
 using System.Security.Authentication;
@@ -730,15 +731,18 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             return;
 
         var buffer = new byte[64 * 1024];
-        var messageBuilder = new StringBuilder(128 * 1024);
+        // Frames are joined as bytes and decoded once. A character split between two frames would be
+        // lost if each were decoded alone, and the usual single-frame message needs no copy.
+        var assembled = new ArrayBufferWriter<byte>(64 * 1024);
 
         try
         {
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
-                messageBuilder.Clear();
+                assembled.ResetWrittenCount();
                 WebSocketReceiveResult result;
                 var oversized = false;
+                string? message = null;
 
                 do
                 {
@@ -757,14 +761,25 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     // draining frames but discard the content.
                     if (!oversized)
                     {
-                        messageBuilder.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-
-                        if (messageBuilder.Length > _config.MaxMessageSizeBytes)
+                        if (assembled.WrittenCount + result.Count <= _config.MaxMessageSizeBytes)
+                        {
+                            if (result.EndOfMessage && assembled.WrittenCount == 0)
+                            {
+                                message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                            }
+                            else
+                            {
+                                assembled.Write(buffer.AsSpan(0, result.Count));
+                                if (result.EndOfMessage)
+                                    message = Encoding.UTF8.GetString(assembled.WrittenSpan);
+                            }
+                        }
+                        else
                         {
                             _log.Warning(
                                 "{Provider} WebSocket message exceeds max size {MaxBytes} bytes — discarding",
                                 _providerName, _config.MaxMessageSizeBytes);
-                            messageBuilder.Clear();
+                            assembled.ResetWrittenCount();
                             oversized = true;
                         }
                     }
@@ -774,7 +789,6 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 if (oversized)
                     continue;
 
-                var message = messageBuilder.ToString();
                 if (!string.IsNullOrWhiteSpace(message))
                 {
                     // Record activity for heartbeat monitoring

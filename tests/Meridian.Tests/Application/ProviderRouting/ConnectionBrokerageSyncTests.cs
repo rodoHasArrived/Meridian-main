@@ -4,6 +4,7 @@ using System.Text;
 using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.UI;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
@@ -571,6 +572,26 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         health.Status.Should().StartWith("impaired: last sync failed");
         if (kind is not null)
             health.Status.Should().Contain(kind);
+    }
+
+    [Theory]
+    [InlineData("own-keys", ProviderConnectionAccountDiscoveryStatus.Found)]
+    [InlineData("no-saved-keys", ProviderConnectionAccountDiscoveryStatus.NotReadable)]
+    [InlineData("another-accounts-keys", ProviderConnectionAccountDiscoveryStatus.DifferentLogin)]
+    public async Task FindingAConnectionsAccounts_UsesOnlyItsOwnSavedKeys(string keys, ProviderConnectionAccountDiscoveryStatus expected)
+    {
+        await using var host = await HostAsync("fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        _broker.Accounts[HostKey] = ("PA-2", 1m); // Host keys that would work must still not be used.
+        if (keys != "no-saved-keys")
+            await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        if (keys == "another-accounts-keys")
+            _broker.Accounts["key-fund-2"] = ("PA-7", 700m);
+
+        var found = (await Sync(host).DiscoverConnectionAccountsAsync("fund-2", Tenant))!;
+
+        found.Status.Should().Be(expected);
+        found.Accounts.Should().ContainSingle().Which.ExternalAccountId.Should().Be("PA-2", "another login's account is never offered");
+        _broker.Requests.Should().NotContain(request => request.Key == HostKey);
     }
 
     // ---- Helpers ----

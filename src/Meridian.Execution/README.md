@@ -859,7 +859,8 @@ provenance. `AutomatedTradeFillAccountingService` dates postings by exchange tra
 after-hours fills stay on the same trade date until 20:00 Eastern, then move to the next trading day.
 The ledger store places those trade, commission and fee postings in the accounting period, and under the
 policy, of that trade date (`LedgerPostingAccountingDate`); every other journal is still placed by the UTC day
-it occurred on. `CanonicalPaperPortfolioBootstrapper` reads the book to the current trade date, so a restart
+it occurred on. Period closes, certified reports and the required-events close check use the same date
+(`JournalAccountingDate`). `CanonicalPaperPortfolioBootstrapper` reads the book to the current trade date, so a restart
 or order check on a weekend sees fills dated to the next session.
 The paper-session completeness check uses the same date. The generic `LedgerPostingConsumer` route still
 dates postings by UTC day.
