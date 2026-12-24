@@ -68,6 +68,8 @@ public sealed partial class PostgresLedgerJournalStore
             ?? throw new LedgerValidationException("The atomic posting period does not exist.");
         if (observedPeriod.LedgerBookId != command.LedgerBookId)
             throw new LedgerValidationException("Atomic tax-lot posting ledger book does not match the retained accounting period.");
+        await using var queue = await LedgerPostingQueue
+            .EnterAsync(connection, _options.SchemaName, LedgerPostingQueue.LongestWait, ct).ConfigureAwait(false);
         IAsyncDisposable? entitlement = null;
         try
         {

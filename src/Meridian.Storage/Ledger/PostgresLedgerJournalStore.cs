@@ -107,6 +107,8 @@ public sealed partial class PostgresLedgerJournalStore :
     private async Task AppendOnceAsync(LedgerJournalEntryWrite entry, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var queue = await LedgerPostingQueue
+            .EnterAsync(connection, _options.SchemaName, LedgerPostingQueue.LongestWait, ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 
         await AcquireAppendEntitlementBookAsync(connection, transaction, entry, ct).ConfigureAwait(false);
