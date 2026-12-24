@@ -359,6 +359,15 @@ loan event type must be mapped to accounts or listed as non-accounting in `ForEv
 refused instead of being recorded without a journal. Public compatibility line helpers use registry definitions without
 inventing a posting scope; zero-line filtering cannot discard a malformed monetary component.
 
+Loan discount and premium follow the lender's side. A `loan.drawdown-booked` event carrying
+`discountAmount` or `premiumAmount` debits `LoanPrincipal` at par, credits `Cash` for par less discount
+plus premium, and puts the difference in `LoanDiscount` (credit) or `UnamortizedLoanPremium` (debit).
+Amortization debits `LoanDiscount` against `DiscountAccretionIncome` and credits `UnamortizedLoanPremium`
+against `PremiumAmortizationExpense`, so both run down to zero. No command writes those drawdown members
+yet; see the [discount and premium blueprint](../../docs/engineering/blueprints/direct-lending-discount-premium-accounting.md).
+`LoanAccountingProjector` derives journal and line ids from the loan, event type and source event id, so
+replaying an event reproduces the same journal. Proof: `DirectLendingLedgerProperties`.
+
 Loan restructuring uses shared haircut validation against outstanding principal in both the in-memory
 and PostgreSQL command paths. Null means zero; a negative amount or one above outstanding principal
 is rejected before terms, state or history changes. The admitted amount reduces principal and
@@ -1977,6 +1986,8 @@ version dated on or before the projection date and carries the curve key, versio
 into `RateSource`; several definitions for one index are logged and leave the leg flat forward.
 `GetProjectionAsOfAsync` projects as of a requested date and reads curves as of that date;
 `GetProjectionAsync` is that method at `UtcNow`, so existing callers are unchanged.
+A stored leg or reset schedule that cannot be read returns a blocked projection with code
+`InvalidEconomicSchedule` and the failing path, including when only an earlier term period is malformed.
 With an explicit knowledge cutoff, the security valuation dispatcher selects the governing
 ADR-034 revision at the economic instant and includes its stream version and recording time
 in the result. Multiple governing periods block historical DCF because its projection uses one

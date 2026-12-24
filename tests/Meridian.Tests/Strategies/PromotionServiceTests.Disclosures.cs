@@ -324,12 +324,159 @@ public sealed partial class PromotionServiceTests
 
         var result = await service.EvaluateAsync(paper.RunId);
 
-        var disclosure = result.Disclosures.Should().ContainSingle().Which;
-        disclosure.Code.Should().Be(PromotionDisclosureCodes.FillParity);
+        var disclosure = Disclosure(result, PromotionDisclosureCodes.FillParity);
         disclosure.RequiresAcknowledgement.Should().BeTrue();
         disclosure.Detail.Should().Contain("10 minutes later").And.Contain("50 bp worse").And.Contain(covering.RunId);
         result.ApprovalBlockers.Should().BeEmpty("a live promotion cites a different source for each item");
     }
+
+    [Theory]
+    [InlineData("default", false, "Same-bar fills: no. Commission: charged. Slippage: 5 bp.")]
+    [InlineData("same-bar", true, "Same-bar fills: yes")]
+    [InlineData("free", true, "Commission: none charged")]
+    [InlineData("free-schedule", true, "Commission: none charged")]
+    [InlineData("charging-schedule", false, "Commission: charged")]
+    [InlineData("no-slippage", true, "Slippage: none")]
+    [InlineData("order-book", false, "Slippage: from the order book")]
+    [InlineData("optimistic", true, "Same-bar fills: no")]
+    [InlineData("biased-universe", true, "Universe discovered from local data")]
+    [InlineData("adjusted-prices", false, "Corporate-action adjusted prices")]
+    [InlineData("other-engine", true, "did not retain how its orders were filled")]
+    public async Task Evaluate_Backtest_DisclosesAssumptionsThatFlatterIt(string scenario, bool acknowledge, string expected)
+    {
+        var service = BuildService(out var store);
+        var run = CompletedBacktest();
+        var metrics = run.Metrics!;
+        var request = metrics.Request;
+        metrics = scenario switch
+        {
+            "same-bar" => metrics with { Request = request with { FillTiming = FillTiming.SameBar } },
+            "free" => metrics with { Request = request with { CommissionKind = BacktestCommissionKind.Free } },
+            "free-schedule" or "charging-schedule" => metrics with
+            {
+                Request = request with { CommissionKind = BacktestCommissionKind.BrokerSchedule },
+                Fills = [new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10, 100m, 0m, DateTimeOffset.UnixEpoch)],
+                Metrics = metrics.Metrics with { TotalCommissions = scenario == "free-schedule" ? 0m : 5m }
+            },
+            "no-slippage" => metrics with { Request = request with { SlippageBasisPoints = 0m } },
+            "order-book" => metrics with
+            {
+                Request = request with { SlippageBasisPoints = 0m, DefaultExecutionModel = ExecutionModel.OrderBook }
+            },
+            "optimistic" => metrics with { Request = request with { FillConservatism = FillConservatism.Optimistic } },
+            "biased-universe" => metrics with { BiasDisclosure = Bias("universe", "Universe discovered from local data") },
+            "adjusted-prices" => metrics with { BiasDisclosure = Bias("corporate-actions", "Corporate-action adjusted prices") },
+            _ => metrics
+        };
+        run = run with { Metrics = metrics, Engine = scenario == "other-engine" ? "Lean" : run.Engine };
+        await store.RecordRunAsync(scenario == "other-engine" ? WithCanonicalInputHash(run) : run);
+
+        var disclosure = Disclosure(await service.EvaluateAsync(run.RunId), PromotionDisclosureCodes.SimulationAssumptions);
+
+        disclosure.RequiresAcknowledgement.Should().Be(acknowledge);
+        disclosure.Detail.Should().Contain(expected);
+    }
+
+    [Fact]
+    public async Task Evaluate_SameSettingsFromEditedCode_CountsEachDifferentResultOnce()
+    {
+        var service = BuildService(out var store);
+        await store.RecordRunAsync(FromArtifact('a', 0.5d));
+        await store.RecordRunAsync(FromArtifact('a', 0.5d));
+        // A rebuild gives the code a new identity but the same result.
+        await store.RecordRunAsync(FromArtifact('b', 0.5d));
+        await store.RecordRunAsync(FromArtifact('c', 1.0d));
+        // Recorded without an artifact, so it cannot show that its rules differed.
+        await store.RecordRunAsync(WithCanonicalInputHash(Variant("10", 0.2d) with { StrategyArtifactId = null }));
+        var run = FromArtifact('d', 1.5d);
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId);
+
+        result.Selection!.TrialCount.Should().Be(3);
+        Disclosure(result, PromotionDisclosureCodes.Selection).Detail.Should().Contain("Treat this count as a minimum");
+
+        static StrategyRunEntry FromArtifact(char content, double sharpe) =>
+            Variant("10", sharpe).WithStrategyArtifact("sa1-" + new string(content, 64));
+    }
+
+    [Fact]
+    public async Task Evaluate_OnlyVariant_ReportsHowMuchItsLengthSupports()
+    {
+        var service = BuildService(out var store);
+        var run = Variant("10", 1.5d);
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId);
+
+        // One year of normal daily returns: 1.5 / sqrt(365) * sqrt(364) = 1.5 standard errors, or 93%.
+        result.Selection!.ProbabilisticSharpeRatio.Should().BeApproximately(0.933d, 0.005d);
+        result.Selection.DeflatedSharpeProbability.Should().BeNull();
+        var disclosure = Disclosure(result, PromotionDisclosureCodes.Selection);
+        disclosure.RequiresAcknowledgement.Should().BeFalse();
+        disclosure.Detail.Should().Contain("above zero is 93%, assuming normally distributed daily returns");
+    }
+
+    [Fact]
+    public async Task Evaluate_PaperRun_CarriesItsBacktestsCaveatsIntoTheLiveDecision()
+    {
+        var service = BuildService(out var store);
+        var source = Variant("10", 1.5d) with { SweepId = "sweep-1", SweepDefinitionHash = "a" };
+        source = source with
+        {
+            Metrics = source.Metrics! with
+            {
+                Request = source.Metrics.Request with { FillTiming = FillTiming.SameBar },
+                LedgerIntegrityBreaks = [new(DateTimeOffset.UnixEpoch, "AccountCash", "main", null, 1_000m, 993m, "Cash differs.")],
+                BiasDisclosure = Bias("ledger-integrity-break", "1 ledger integrity difference(s) on 1 day(s)")
+            }
+        };
+        await store.RecordRunAsync(source);
+        await store.RecordRunAsync(Variant("20", 0.4d) with { StrategyId = "s1-v2", SweepId = "sweep-1", SweepDefinitionHash = "a" });
+        var paper = CompletedPaper(source.RunId);
+        await store.RecordRunAsync(paper);
+
+        var result = await service.EvaluateAsync(paper.RunId);
+
+        result.Selection!.TrialCount.Should().Be(2);
+        var selection = Disclosure(result, PromotionDisclosureCodes.Selection);
+        selection.Title.Should().Be("Chosen from 2 recorded variants");
+        selection.Detail.Should().Contain($"Source backtest: {source.RunId}.");
+        var assumptions = Disclosure(result, PromotionDisclosureCodes.SimulationAssumptions);
+        assumptions.RequiresAcknowledgement.Should().BeTrue();
+        assumptions.Detail.Should().Contain("Same-bar fills: yes").And.Contain(source.RunId)
+            .And.NotContain("ledger integrity", "the ledger disclosure already says it");
+        Disclosure(result, PromotionDisclosureCodes.LedgerIntegrity).Detail.Should().Contain($"Source backtest: {source.RunId}.");
+    }
+
+    [Fact]
+    public async Task Evaluate_PaperRunWhoseBacktestIsMissing_SaysTheCaveatsAreUnknown()
+    {
+        var service = BuildService(out var store);
+        var paper = CompletedPaper("removed-run");
+        await store.RecordRunAsync(paper);
+
+        var result = await service.EvaluateAsync(paper.RunId);
+
+        result.Selection.Should().BeNull();
+        var disclosure = Disclosure(result, PromotionDisclosureCodes.Selection);
+        disclosure.RequiresAcknowledgement.Should().BeTrue();
+        disclosure.Detail.Should().Contain("removed-run could not be read");
+    }
+
+    private static StrategyRunEntry CompletedPaper(string sourceRunId) =>
+        (StrategyRunEntry.Start("s1", "Strategy One", RunType.Paper) with
+        {
+            EndedAt = DateTimeOffset.UtcNow,
+            LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
+            ParentRunId = sourceRunId,
+            Metrics = BuildPassingResult()
+        }).AsTestedRevision();
+
+    private static BiasDisclosureReport Bias(string code, string title) => new(
+        FillTiming.NextBar, FillConservatism.Conservative, DelistingPolicy.LiquidateAtLastPrice,
+        BiasDisclosureReport.UniverseSourceExplicit, true, [], [], [],
+        [new BiasDisclosureItem(code, BiasSeverity.Warning, title, "Detail.")]);
 
     private static PromotionDisclosure Disclosure(PromotionEvaluationResult result, string code) =>
         result.Disclosures.Single(disclosure => disclosure.Code == code);

@@ -28,11 +28,12 @@ Meridian CI's `integration-gate` job runs the PostgreSQL-backed suites itself on
 The one exception uses the .NET lane's change classification (the same steps, verbatim): a pull
 request that changes only recognized documentation skips the suites, and the gate passes only for
 that explicit, successfully classified skip.
-The Meridian suite runs as the two complementary processes declared in
-`integration_evidence.MERIDIAN_PROCESSES` (the serial `AtomicTaxLotJournalStoreTests` class
-against its own `meridian_tax_lot` database, every other test against `meridian`), and Direct
-Lending, Demo and the acceptance rehearsal run one after another in a third concurrent lane against
-`meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
+The Meridian suite runs as the three processes declared in
+`integration_evidence.MERIDIAN_PROCESSES`, which partition its tests: the serial
+`AtomicTaxLotJournalStoreTests` class against its own `meridian_tax_lot` database, the rest of
+`Meridian.Tests.Storage` against `meridian_storage`, and every other test against `meridian`.
+Direct Lending, Demo and the acceptance rehearsal run one after another in a fourth concurrent lane
+against `meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
 builds made beforehand, with isolated outputs. The four canonical `scripts/ci.sh` lanes and
 their `quality-gate` remain unchanged. Production Certification runs the same action through
 `service-backed-integrations.yml`.
@@ -164,8 +165,9 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
 run unless the lane reported for one commit, ran every default roster entry exactly once, and no
-entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`. A local or unsharded run still
-executes the whole lane.
+entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
+`test-results/dotnet/`, and only the lane's own summary under `dotnet-shards/`. A local or
+unsharded run still executes the whole lane.
 
 `verify-dotnet` also classifies the pull request itself with `detect-dotnet-changes.py`; there is
 no separate `changes` job for any lane to queue behind. On a docs-only PR it runs, skips its .NET
@@ -211,7 +213,8 @@ every merge against every parent (`-m`) did not finish inside the job's timeout
 lint, the strict typecheck, the test files (`run-vitest-stable.mjs`), the production bundle and
 its validation, then `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
 every dashboard test file in the checkout ran exactly once with no failure. It publishes
-`meridian-ci-browser-<run>-<attempt>`. `vitest-files.mjs` is the single definition of the
+`meridian-ci-browser-<run>-<attempt>`, with results once under `test-results/browser/` and only the
+lane's own summary under `browser-shards/`. `vitest-files.mjs` is the single definition of the
 test-file roster for both the runner and the verdict. No change classification may skip it.
 When a batch fails, the runner names each failed test (or test file that did not load) from the
 batch's Vitest JSON report: up to ten `::error` annotations on the file, a `#### Failed tests`

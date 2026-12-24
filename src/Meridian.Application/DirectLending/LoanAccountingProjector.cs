@@ -58,7 +58,10 @@ public sealed class LoanAccountingProjector
         LedgerAdjustmentApprovalMetadataDto? adjustmentApproval = null)
     {
         var accountingDate = effectiveDate ?? contract.EffectiveDate;
-        var journalEntryId = Guid.NewGuid();
+        // Identity derives from the source event, so projecting the same event again gives the same
+        // journal and line ids.
+        var idempotencyKey = $"direct-lending:{loanId:N}:{eventType}:{sourceEventId:N}";
+        var journalEntryId = StableId(idempotencyKey);
         var timestamp = new DateTimeOffset(accountingDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var currency = contract.CurrentTerms.BaseCurrency.ToString();
         var lines = new List<LedgerEntry>();
@@ -104,7 +107,7 @@ public sealed class LoanAccountingProjector
             }
 
             lines.Add(new LedgerEntry(
-                Guid.NewGuid(),
+                StableId(FormattableString.Invariant($"{idempotencyKey}|line={lines.Count + 1}")),
                 journalEntryId,
                 timestamp,
                 account,
@@ -166,7 +169,6 @@ public sealed class LoanAccountingProjector
             lines = await ResolveConfiguredAccountsAsync(lines, period, configuredBook, currency, ct).ConfigureAwait(false);
         }
         var postingCommandId = metadata.CommandId.GetValueOrDefault(sourceEventId);
-        var idempotencyKey = $"direct-lending:{loanId:N}:{eventType}:{sourceEventId:N}";
         var sourceEvidence = new JournalEvidenceReference(
             $"direct-lending-event-{sourceEventId:N}",
             $"direct-lending://events/{sourceEventId:D}",
@@ -479,6 +481,9 @@ public sealed class LoanAccountingProjector
 
         return false;
     }
+
+    private static Guid StableId(string seed) =>
+        new(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8($"direct-lending-ledger-journal|{seed}").AsSpan(0, 16));
 
     private static bool TokenMatches(string? value, string symbol) =>
         string.Equals(NormalizeSymbol(value), symbol, StringComparison.OrdinalIgnoreCase);

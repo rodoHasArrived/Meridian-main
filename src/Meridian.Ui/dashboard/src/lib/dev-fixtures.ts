@@ -624,13 +624,15 @@ const fixturePromotionEvaluations: Record<string, PromotionEvaluationResult> = {
     checklistItems: ["DK1_TRUST_PACKET_REVIEWED", "RUN_LINEAGE_REVIEWED", "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED", "RISK_CONTROLS_REVIEWED"],
     citableEvidenceReferences: ["evidence://evidence-vault/ev-0123456789abcdef01234567"],
     approvalBlockers: [],
-    selection: { trialCount: 6, rawSharpeRatio: 1.25, expectedMaximumSharpeRatio: 0.71, deflatedSharpeProbability: 0.7, returnsRetained: false },
+    selection: { trialCount: 6, rawSharpeRatio: 1.25, expectedMaximumSharpeRatio: 0.71, deflatedSharpeProbability: 0.7, returnsRetained: false, probabilisticSharpeRatio: 0.89 },
     disclosures: [
       { id: "DATA_QUALITY:fixture", code: "DATA_QUALITY", severity: "warning", title: "Some fills used questionable market data",
         detail: "Some fills may depend on gap-filled market data: 3 fills.", requiresAcknowledgement: true },
       { id: "SELECTION:fixture", code: "SELECTION", severity: "warning", title: "Chosen from 6 recorded variants",
-        detail: "With no skill, the best of 6 variants would be expected to show a Sharpe ratio of about 0.71. This run shows 1.25, and the probability that its true ratio is above that level is 70% (deflated Sharpe). Variants tried in Strategy Builder, or outside Meridian, are not counted.",
-        requiresAcknowledgement: true }
+        detail: "With no skill, the best of 6 variants would be expected to show a Sharpe ratio of about 0.71. This run shows 1.25, and the probability that its true ratio is above that level is 70% (deflated Sharpe). Judged alone, for the length of this run, the probability that its true ratio is above zero is 89%. Treat this count as a minimum: variants tried in Strategy Builder, or outside Meridian, are not counted.",
+        requiresAcknowledgement: true },
+      { id: "SIMULATION_ASSUMPTIONS:fixture", code: "SIMULATION_ASSUMPTIONS", severity: "info", title: "Simulation assumptions",
+        detail: "Same-bar fills: no. Commission: charged. Slippage: 5 bp.", requiresAcknowledgement: false }
     ]
   }
 };

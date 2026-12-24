@@ -29,38 +29,108 @@ public sealed partial class PromotionService
     private async Task<(IReadOnlyList<PromotionDisclosure> Disclosures, PromotionSelectionAssessment? Selection)> BuildDisclosuresAsync(
         StrategyRunEntry run, StrategyRunReadScope? scope, CancellationToken ct)
     {
-        IReadOnlyList<StrategyRunEntry>? backtests;
+        // A sweep can record its variants under different strategy ids.
+        var backtests = await ReadCompletedBacktestsAsync(
+            run.RunType == RunType.Backtest && run.SweepId is not null ? null : run.StrategyId, run.RunId, scope, ct).ConfigureAwait(false);
+
+        if (run.RunType != RunType.Backtest)
+        {
+            var parity = DescribeFillParity(run, backtests);
+            var source = backtests?.FirstOrDefault(candidate => candidate.RunId == run.ParentRunId);
+            if (source is null)
+                return ([parity, DescribeMissingSource(run)], null);
+            if (source.SweepId is not null)
+                backtests = await ReadCompletedBacktestsAsync(null, run.RunId, scope, ct).ConfigureAwait(false);
+
+            // The decision to go live still rests on the backtest that was chosen, so its caveats
+            // travel with the paper run.
+            var note = $" Source backtest: {source.RunId}.";
+            var (sourceSelection, sourceDisclosure) = AssessSelection(source, backtests, note);
+            return ([parity, .. DescribeSimulation(source, note), sourceDisclosure], sourceSelection);
+        }
+
+        var (selection, disclosure) = AssessSelection(run, backtests);
+        return ([DescribeDataQuality(run), .. DescribeSimulation(run), disclosure], selection);
+    }
+
+    private static PromotionDisclosure[] DescribeSimulation(StrategyRunEntry run, string source = "") =>
+        DescribeLedgerIntegrity(run, source) is { } ledger
+            ? [ledger, DescribeAssumptions(run, source)]
+            : [DescribeAssumptions(run, source)];
+
+    private async Task<IReadOnlyList<StrategyRunEntry>?> ReadCompletedBacktestsAsync(
+        string? strategyId, string evaluatedRunId, StrategyRunReadScope? scope, CancellationToken ct)
+    {
         try
         {
             var visible = await _repository.QueryVisibleRunsAsync(
-                new StrategyRunRepositoryQuery(
-                    // A sweep can record its variants under different strategy ids.
-                    StrategyId: run.RunType == RunType.Backtest && run.SweepId is not null ? null : run.StrategyId,
-                    RunTypes: [RunType.Backtest]),
-                scope,
-                ct).ConfigureAwait(false);
-            backtests = visible.Where(candidate => candidate.Metrics is not null && candidate.EndedAt.HasValue).ToArray();
+                new StrategyRunRepositoryQuery(StrategyId: strategyId, RunTypes: [RunType.Backtest]), scope, ct).ConfigureAwait(false);
+            return visible.Where(static candidate => candidate.Metrics is not null && candidate.EndedAt.HasValue).ToArray();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Earlier backtests could not be read for the promotion evaluation of run {RunId}.", run.RunId);
-            backtests = null;
+            _logger.LogWarning(ex, "Earlier backtests could not be read for the promotion evaluation of run {RunId}.", evaluatedRunId);
+            return null;
+        }
+    }
+
+    private static PromotionDisclosure DescribeMissingSource(StrategyRunEntry run) => PromotionDisclosure.Create(
+        PromotionDisclosureCodes.Selection, true, "The backtest behind this paper run is not available",
+        (string.IsNullOrWhiteSpace(run.ParentRunId)
+            ? "This paper run does not name the backtest it was promoted from"
+            : $"Backtest {run.ParentRunId} could not be read") +
+        ", so its fill and cost assumptions and how many variants it was chosen from are unknown.");
+
+    /// <summary>
+    /// How the backtest filled and charged its orders. Only choices that can flatter the result need
+    /// acknowledging. Corporate-action caveats are listed without it because every replay carries one.
+    /// </summary>
+    private static PromotionDisclosure DescribeAssumptions(StrategyRunEntry run, string source = "")
+    {
+        const string code = PromotionDisclosureCodes.SimulationAssumptions;
+        // Other engines keep a placeholder request, which would misstate what they simulated. Only the
+        // native engine writes a bias disclosure, whichever surface recorded the run.
+        if ((!StrategyRunReadService.IsMeridianNative(run) && run.Metrics?.BiasDisclosure is null) ||
+            run.Metrics?.CoveredCallPerformance is not null || run.Metrics?.Request is not { } request)
+        {
+            return PromotionDisclosure.Create(code, true, "Simulation assumptions are unknown",
+                $"This run did not retain how its orders were filled or what they cost, so same-bar fills and zero costs cannot be ruled out.{source}");
         }
 
-        if (run.RunType != RunType.Backtest)
-            return ([DescribeFillParity(run, backtests)], null);
+        var sameBar = request.FillTiming == FillTiming.SameBar;
+        var noCommission = request.CommissionKind == BacktestCommissionKind.Free ||
+            (request.CommissionKind is BacktestCommissionKind.PerShare or BacktestCommissionKind.Percentage &&
+                request.CommissionRate == 0m && request.CommissionMinimum == 0m) ||
+            // Some broker schedules charge nothing for some instruments, so what the run paid decides.
+            (request.CommissionKind == BacktestCommissionKind.BrokerSchedule &&
+                run.ObservedFillCount > 0 && run.Metrics.Metrics.TotalCommissions == 0m);
+        // An order-book replay pays the recorded spread, so it needs no slippage assumption.
+        var noSlippage = request.SlippageBasisPoints == 0m && request.DefaultExecutionModel != ExecutionModel.OrderBook;
+        // Ledger differences have a disclosure of their own whenever the run retained them.
+        var ledgerDisclosed = run.Metrics.LedgerIntegrityBreaks is { Count: > 0 };
+        var warnings = (run.Metrics.BiasDisclosure?.Items ?? [])
+            .Where(item => item.Severity == BiasSeverity.Warning && item.Code != "fill-timing" &&
+                !(ledgerDisclosed && item.Code == "ledger-integrity-break"))
+            .ToArray();
+        var flattering = sameBar || noCommission || noSlippage ||
+            request.FillConservatism == FillConservatism.Optimistic ||
+            warnings.Any(static item => item.Code != "corporate-actions");
 
-        var (selection, disclosure) = AssessSelection(run, backtests);
-        return (DescribeLedgerIntegrity(run) is { } ledger
-            ? [DescribeDataQuality(run), ledger, disclosure]
-            : [DescribeDataQuality(run), disclosure], selection);
+        var detail = string.Create(CultureInfo.InvariantCulture,
+            $"Same-bar fills: {(sameBar ? "yes, so orders could trade inside the bar that triggered them" : "no")}. Commission: {(noCommission ? "none charged" : "charged")}. Slippage: {(noSlippage ? "none" : request.SlippageBasisPoints == 0m ? "from the order book" : $"{request.SlippageBasisPoints:0.##} bp")}.");
+        if (warnings.Length > 0)
+            detail += $" Also disclosed by the run: {string.Join("; ", warnings.Select(static item => item.Title))}.";
+        else if (run.Metrics.BiasDisclosure is null)
+            detail += " The run retained no further bias disclosure.";
+        return PromotionDisclosure.Create(code, flattering,
+            flattering ? "Simulation assumptions may flatter this result" : "Simulation assumptions", detail + source);
     }
 
     /// <summary>
     /// The run's recorded ledger differences, or null when it recorded none. A run can record none
     /// because nothing checked it, so their absence is not reported as a reconciled ledger.
     /// </summary>
-    private static PromotionDisclosure? DescribeLedgerIntegrity(StrategyRunEntry run)
+    private static PromotionDisclosure? DescribeLedgerIntegrity(StrategyRunEntry run, string source = "")
     {
         if (run.Metrics?.LedgerIntegrityBreaks is not { Count: > 0 } breaks)
             return null;
@@ -70,7 +140,7 @@ public sealed partial class PromotionService
         var checks = string.Join(", ", breaks.Select(static item => item.Check).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
         return PromotionDisclosure.Create(PromotionDisclosureCodes.LedgerIntegrity, true, "The ledger did not reconcile",
             string.Create(CultureInfo.InvariantCulture,
-                $"At day end the run's ledger differed from its portfolio: {breaks.Count} {(breaks.Count == 1 ? "difference" : "differences")} on {days} {(days == 1 ? "day" : "days")} ({checks}). First on {first.AsOf:yyyy-MM-dd}: {first.Message.TrimEnd('.')} (expected {first.Expected}, ledger {first.Actual}). Reported cash, cost basis and P&L are unverified until this is explained."));
+                $"At day end the run's ledger differed from its portfolio: {breaks.Count} {(breaks.Count == 1 ? "difference" : "differences")} on {days} {(days == 1 ? "day" : "days")} ({checks}). First on {first.AsOf:yyyy-MM-dd}: {first.Message.TrimEnd('.')} (expected {first.Expected}, ledger {first.Actual}). Reported cash, cost basis and P&L are unverified until this is explained.{source}"));
     }
 
     private static PromotionDisclosure DescribeDataQuality(StrategyRunEntry run)
@@ -94,14 +164,14 @@ public sealed partial class PromotionService
     }
 
     private static (PromotionSelectionAssessment?, PromotionDisclosure) AssessSelection(
-        StrategyRunEntry run, IReadOnlyList<StrategyRunEntry>? backtests)
+        StrategyRunEntry run, IReadOnlyList<StrategyRunEntry>? backtests, string source = "")
     {
         const string code = PromotionDisclosureCodes.Selection;
-        const string scopeNote = "Variants tried in Strategy Builder, or outside Meridian, are not counted.";
+        var scopeNote = $"Treat this count as a minimum: variants tried in Strategy Builder, or outside Meridian, are not counted.{source}";
         if (backtests is null)
         {
             return (null, PromotionDisclosure.Create(code, true, "Number of variants tried is unknown",
-                "Earlier backtests could not be read, so the Sharpe ratio is not adjusted for how many variants were tried."));
+                "Earlier backtests could not be read, so the Sharpe ratio is not adjusted for how many variants were tried." + source));
         }
 
         var trials = backtests
@@ -110,15 +180,14 @@ public sealed partial class PromotionService
                 string.Equals(candidate.StrategyId, run.StrategyId, StringComparison.OrdinalIgnoreCase) ||
                 (run.SweepId is not null && candidate.SweepId == run.SweepId && candidate.SweepDefinitionHash == run.SweepDefinitionHash))
             .GroupBy(BuildTrialKey, StringComparer.Ordinal)
-            // The run under review stands for its own variant; otherwise the latest repeat does.
-            .Select(group => group.FirstOrDefault(candidate => candidate.RunId == run.RunId) ?? group.MaxBy(static candidate => candidate.StartedAt)!)
+            .SelectMany(group => DistinctStrategies(group, run))
             .ToArray();
         var assessment = Deflate(run, trials);
         var raw = run.Metrics!.Metrics.SharpeRatio.ToString("0.00", CultureInfo.InvariantCulture);
         if (trials.Length == 1)
         {
             return (assessment, PromotionDisclosure.Create(code, false, "One variant recorded",
-                $"This is the only recorded backtest variant of the strategy, so its Sharpe ratio of {raw} needs no adjustment. {scopeNote}"));
+                $"This is the only recorded backtest variant of the strategy, so its Sharpe ratio of {raw} is not adjusted for selection.{DescribeProbability(assessment)} {scopeNote}"));
         }
 
         var detail = assessment.NotComputedReason is { } missing
@@ -127,36 +196,67 @@ public sealed partial class PromotionService
                 $"With no skill, the best of {trials.Length} variants would be expected to show a Sharpe ratio of about {assessment.ExpectedMaximumSharpeRatio:0.00}. This run shows {raw}, and the probability that its true ratio is above that level is {assessment.DeflatedSharpeProbability!.Value * 100d:0}% (deflated Sharpe).")
                 + (assessment.ReturnsRetained ? string.Empty : " Daily returns were not retained, so this assumes they are normally distributed.");
         return (assessment, PromotionDisclosure.Create(code, true,
-            string.Create(CultureInfo.InvariantCulture, $"Chosen from {trials.Length} recorded variants"), $"{detail} {scopeNote}"));
+            string.Create(CultureInfo.InvariantCulture, $"Chosen from {trials.Length} recorded variants"), $"{detail}{DescribeProbability(assessment)} {scopeNote}"));
+    }
+
+    private static string DescribeProbability(PromotionSelectionAssessment assessment) =>
+        assessment.ProbabilisticSharpeRatio is { } probability
+            ? string.Create(CultureInfo.InvariantCulture,
+                $" Judged alone, for the length of this run, the probability that its true ratio is above zero is {probability * 100d:0}%{(assessment.NotComputedReason is null || assessment.ReturnsRetained ? string.Empty : ", assuming normally distributed daily returns")}.")
+            : string.Empty;
+
+    /// <summary>
+    /// Runs with the same settings are repeats of one variant, unless they came from different saved
+    /// strategy artifacts that produced different results: then the rules were edited between them.
+    /// A rebuild that changes the artifact but not the result is still a repeat.
+    /// </summary>
+    private static IEnumerable<StrategyRunEntry> DistinctStrategies(IEnumerable<StrategyRunEntry> repeats, StrategyRunEntry run)
+    {
+        var byArtifact = repeats
+            .GroupBy(static candidate => candidate.StrategyArtifactId, StringComparer.Ordinal)
+            // The run under review stands for its own variant; otherwise the latest repeat does.
+            .Select(group => group.FirstOrDefault(candidate => candidate.RunId == run.RunId) ?? group.MaxBy(static candidate => candidate.StartedAt)!)
+            .OrderByDescending(candidate => candidate.RunId == run.RunId)
+            .ThenByDescending(static candidate => candidate.StartedAt)
+            .ToArray();
+        // A run recorded before artifacts existed cannot show whether its rules differed.
+        return byArtifact
+            .Where(candidate => candidate.StrategyArtifactId is not null || candidate.RunId == run.RunId ||
+                byArtifact.All(static other => other.StrategyArtifactId is null))
+            .DistinctBy(static candidate => (candidate.Metrics!.Metrics.SharpeRatio, candidate.Metrics.Metrics.FinalEquity,
+                candidate.Metrics.Metrics.TotalTrades));
     }
 
     private static PromotionSelectionAssessment Deflate(StrategyRunEntry run, StrategyRunEntry[] trials)
     {
         var raw = run.Metrics!.Metrics.SharpeRatio;
-        PromotionSelectionAssessment NotComputed(string reason) => new(trials.Length, raw, null, null, false, reason);
+        var observations = run.OutputMetadata.TryGetValue("snapshotCount", out var retained) &&
+            int.TryParse(retained, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+                ? count : run.Metrics.Snapshots.Count;
+        var periodRoot = Math.Sqrt(BacktestPeriodsPerYear);
+        var shape = run.Metrics.Snapshots.Count == observations ? ResearchStatistics.Describe(ReadDailyExcessReturns(run)) : null;
+        double? Probability(double level) => ResearchStatistics.ProbabilisticSharpe(
+            raw / periodRoot, level, observations, shape?.Skewness ?? 0d, shape?.Kurtosis ?? 3d);
+        var alone = HasNativeSharpe(run) && observations >= MinimumSelectionObservations ? Probability(0d) : null;
+        PromotionSelectionAssessment NotComputed(string reason) =>
+            new(trials.Length, raw, null, null, alone is not null && shape is not null, reason) { ProbabilisticSharpeRatio = alone };
 
         if (trials.Length < 2)
             return NotComputed("Only one variant is recorded.");
         if (trials.Any(static trial => !HasNativeSharpe(trial)))
             return NotComputed("some variants report a Sharpe ratio calculated by a different method.");
-        var observations = run.OutputMetadata.TryGetValue("snapshotCount", out var retained) &&
-            int.TryParse(retained, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
-                ? count : run.Metrics.Snapshots.Count;
         if (observations < MinimumSelectionObservations)
             return NotComputed($"it needs at least {MinimumSelectionObservations} daily returns.");
 
-        var periodRoot = Math.Sqrt(BacktestPeriodsPerYear);
         var level = ResearchStatistics.SampleVariance(trials.Select(trial => trial.Metrics!.Metrics.SharpeRatio / periodRoot).ToArray())
             is { } variance ? ResearchStatistics.ExpectedMaximumSharpe(trials.Length, variance) : null;
         if (level is null)
             return NotComputed("the variants' Sharpe ratios do not differ.");
 
-        var shape = run.Metrics.Snapshots.Count == observations ? ResearchStatistics.Describe(ReadDailyExcessReturns(run)) : null;
-        var probability = ResearchStatistics.ProbabilisticSharpe(
-            raw / periodRoot, level.Value, observations, shape?.Skewness ?? 0d, shape?.Kurtosis ?? 3d);
+        var probability = Probability(level.Value);
         return probability is null
             ? NotComputed("this run's returns are too irregular for the calculation.")
-            : new(trials.Length, raw, level.Value * periodRoot, probability, shape is not null, null);
+            : new(trials.Length, raw, level.Value * periodRoot, probability, shape is not null, null) { ProbabilisticSharpeRatio = alone };
     }
 
     private static bool HasNativeSharpe(StrategyRunEntry run) =>

@@ -851,7 +851,8 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         var outcomes = new List<ProviderConnectionOutcome>();
         if (_outcomes is not null)
             outcomes.AddRange(await _outcomes.GetAsync(scope, ct).ConfigureAwait(false));
-        if (await GetLastTestAsync(owned.ProviderFamilyId, scope, ct).ConfigureAwait(false) is { } test)
+        var (credentials, credentialsUnread) = await ReadCredentialStatusAsync(owned.ProviderFamilyId, scope, ct).ConfigureAwait(false);
+        if (LastTest(credentials) is { } test)
             outcomes.Add(test);
         if (outcomes.Count == 0)
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
@@ -862,7 +863,13 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             .Where(outcome => !outcome.Succeeded && !outcomes.Any(later =>
                 later.Succeeded && later.Check >= outcome.Check && later.ObservedAt > outcome.ObservedAt))
             .MaxBy(static outcome => outcome.ObservedAt);
-        var decisive = failure ?? outcomes.MaxBy(static outcome => outcome.ObservedAt)!;
+        // A success proves only the credentials it signed in with. It still ends the failures before it, so
+        // replacing credentials leaves the connection unknown rather than bringing an old failure back.
+        var decisive = failure ?? outcomes
+            .Where(outcome => !credentialsUnread && UsedCurrentCredentials(outcome, credentials))
+            .MaxBy(static outcome => outcome.ObservedAt);
+        if (decisive is null)
+            return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
         var check = decisive.Check.ToString().ToLowerInvariant();
         return new ProviderConnectionHealthSnapshot(
             ConnectionId: connectionId,
@@ -875,32 +882,50 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             CheckedAt: decisive.ObservedAt);
     }
 
-    // The vault keeps the last verification of each connection's saved credentials, and clears it when
-    // they change, so a test of replaced credentials is never reported.
-    private async Task<ProviderConnectionOutcome?> GetLastTestAsync(string providerFamilyId, ProviderCredentialScope scope, CancellationToken ct)
+    // Without a vault, or for a family the vault does not hold, there are no credentials to compare.
+    private async Task<(ProviderCredentialStoreStatus? Status, bool Unread)> ReadCredentialStatusAsync(
+        string providerFamilyId, ProviderCredentialScope scope, CancellationToken ct)
     {
-        if (_vault is null || ProviderCredentialCatalog.Find(providerFamilyId) is not { } provider)
-            return null;
+        if (_vault is null || ProviderCredentialCatalog.Find(providerFamilyId) is not { RequiresCredentials: true } provider)
+            return (null, false);
         try
         {
-            var status = await _vault.GetScopedStatusAsync(provider.ProviderId, scope, ct).ConfigureAwait(false);
-            return status.VerificationState switch
-            {
-                ProviderVerificationStateDto.Verified when (status.LastSuccessfulAt ?? status.LastVerifiedAt) is { } at
-                    => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, true, at),
-                ProviderVerificationStateDto.Failed when (status.LastFailureAt ?? status.LastVerifiedAt) is { } at
-                    => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, false, at),
-                _ => null
-            };
+            return (await _vault.GetScopedStatusAsync(provider.ProviderId, scope, ct).ConfigureAwait(false), false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // An unreadable vault proves nothing about the connection. Its message can name secret paths.
-            _logger?.LogWarning("Last connection test could not be read for {ConnectionId}; failure type {FailureType}",
+            _logger?.LogWarning("Saved credential status could not be read for {ConnectionId}; failure type {FailureType}",
                 scope.ConnectionId, ex.GetType().Name);
-            return null;
+            return (null, true);
         }
     }
+
+    // The vault keeps the last verification of each connection's saved credentials, and clears it when
+    // they change, so a test of replaced credentials is never reported.
+    private static ProviderConnectionOutcome? LastTest(ProviderCredentialStoreStatus? status)
+    {
+        if (status is null)
+            return null;
+        var generation = status.AuditMetadata.GetValueOrDefault("credentialGeneration");
+        return status.VerificationState switch
+        {
+            ProviderVerificationStateDto.Verified when (status.LastSuccessfulAt ?? status.LastVerifiedAt) is { } at
+                => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, true, at) { CredentialGeneration = generation },
+            ProviderVerificationStateDto.Failed when (status.LastFailureAt ?? status.LastVerifiedAt) is { } at
+                => new ProviderConnectionOutcome(ProviderConnectionCheck.Test, false, at) { CredentialGeneration = generation },
+            _ => null
+        };
+    }
+
+    // An outcome that does not name its credentials, from the host's shared adapter or an earlier
+    // version, counts when it is no older than the saved ones.
+    private static bool UsedCurrentCredentials(ProviderConnectionOutcome outcome, ProviderCredentialStoreStatus? credentials)
+        => credentials is null
+            || credentials.UpdatedAt is { } savedAt
+                && (string.IsNullOrEmpty(outcome.CredentialGeneration)
+                    ? outcome.ObservedAt >= savedAt
+                    : outcome.CredentialGeneration == credentials.AuditMetadata.GetValueOrDefault("credentialGeneration"));
 
     private ValueTask<ProviderConnectionHealthSnapshot> GetCoreAsync(string connectionId, string providerFamilyId)
     {
