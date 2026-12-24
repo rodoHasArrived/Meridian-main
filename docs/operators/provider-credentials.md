@@ -486,12 +486,16 @@ account the running order gateway is connected to.
   order's price, trail or size upwards. The order preview shows the reason.
 - **Still allowed:** cancelling an order, cancel-all, the kill switch, recovery, and reducing the
   quantity of a working order. Orders already at the broker stay there until you cancel them.
-- If another enabled connection names the same account and environment, orders continue.
+- If another enabled connection names the same account and environment, orders continue. An enabled
+  connection that is not of type `Brokerage` counts only when no current `Brokerage` connection names
+  the account.
+- The connection's type does not matter for stopping orders. `live` and `production` mean the same
+  environment, as do `paper` and `sandbox`; any other label is treated as a possible match.
 - If the gateway does not say which account it reached, orders stop when a connection it could be using
   is disabled and none is enabled.
 - A connection with no external account cannot be matched, so disabling it does not stop orders. A
   gateway that no connection names keeps running on provider-wide credentials.
-- If the connection settings cannot be read, new live orders are refused until they can. An order
+- If the connection settings cannot be read, or their file is missing, new live orders are refused until they can. An order
   session the broker has verified as paper continues.
 
 Meridian's paper simulator uses no broker connection and is not affected. In production and packaged

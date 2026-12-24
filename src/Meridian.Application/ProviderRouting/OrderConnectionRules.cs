@@ -30,25 +30,25 @@ public static class OrderConnectionRules
     {
         ArgumentNullException.ThrowIfNull(matchAccount);
         var family = ProviderCredentialCatalog.NormalizeProviderId(providerFamilyId);
-        var stopped = OrderConnectionState.NotConfigured;
-        foreach (var connection in (section?.Connections ?? []).Concat(section?.RetiredConnections ?? []))
-        {
-            if (connection.ConnectionType is not ProviderConnectionType.Brokerage
-                || !string.Equals(ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId), family, StringComparison.OrdinalIgnoreCase)
-                || !EnvironmentsAgree(environment, connection.CredentialEnvironment))
-                continue;
-            // A connection that names no account cannot be tied to the gateway, so it neither allows nor stops orders.
-            var matches = AccountsOf(connection).Select(matchAccount)
-                .Where(static match => match is not ProviderRuntimeAccountMatch.Different).ToArray();
-            if (matches.Length == 0)
-                continue;
-            if (connection is { Enabled: true, IsRetired: false })
-                return OrderConnectionState.Enabled;
-            stopped = matches.Contains(ProviderRuntimeAccountMatch.Same)
-                ? OrderConnectionState.Disabled : OrderConnectionState.DisabledAccountUnconfirmed;
-        }
+        // A connection that names no account cannot be tied to the gateway, so it neither allows nor stops orders.
+        var candidates = (section?.Connections ?? []).Concat(section?.RetiredConnections ?? [])
+            .Where(connection => string.Equals(ProviderCredentialCatalog.NormalizeProviderId(connection.ProviderFamilyId), family, StringComparison.OrdinalIgnoreCase)
+                && EnvironmentsAgree(environment, connection.CredentialEnvironment))
+            .Select(connection => (Connection: connection, Matches: AccountsOf(connection).Select(matchAccount)
+                .Where(static match => match is not ProviderRuntimeAccountMatch.Different).ToArray()))
+            .Where(static candidate => candidate.Matches.Length > 0).ToArray();
+        if (candidates.Length == 0)
+            return OrderConnectionState.NotConfigured;
 
-        return stopped;
+        // The type is only a label that defaults to DataVendor: the host can take a gateway's keys from
+        // a connection of any type, so none is ignored. A current brokerage connection decides for its
+        // account; without one, any current connection does.
+        var current = candidates.Where(static candidate => !candidate.Connection.IsRetired).ToArray();
+        var brokerage = current.Where(static candidate => candidate.Connection.ConnectionType is ProviderConnectionType.Brokerage).ToArray();
+        if ((brokerage.Length > 0 ? brokerage : current).Any(static candidate => candidate.Connection.Enabled))
+            return OrderConnectionState.Enabled;
+        return candidates.Any(static candidate => candidate.Matches.Contains(ProviderRuntimeAccountMatch.Same))
+            ? OrderConnectionState.Disabled : OrderConnectionState.DisabledAccountUnconfirmed;
     }
 
     /// <summary>
@@ -60,7 +60,17 @@ public static class OrderConnectionRules
             .Append(connection.ExternalAccountId).OfType<string>()
             .Where(static account => !string.IsNullOrWhiteSpace(account)).Distinct(StringComparer.Ordinal);
 
+    /// <summary>
+    /// False only when both sides clearly name different environments. Labels are free text for most
+    /// brokers, so one that is not recognised cannot rule a connection out.
+    /// </summary>
     internal static bool EnvironmentsAgree(string? running, string? configured)
-        => string.IsNullOrWhiteSpace(running) || string.IsNullOrWhiteSpace(configured)
-            || string.Equals(running.Trim(), configured.Trim(), StringComparison.OrdinalIgnoreCase);
+        => IsLive(running) is not { } runningLive || IsLive(configured) is not { } configuredLive || runningLive == configuredLive;
+
+    private static bool? IsLive(string? environment) => environment?.Trim().ToLowerInvariant() switch
+    {
+        "live" or "production" => true,
+        "paper" or "sandbox" => false,
+        _ => null
+    };
 }

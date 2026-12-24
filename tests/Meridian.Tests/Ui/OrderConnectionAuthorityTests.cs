@@ -45,7 +45,13 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
     [InlineData("other-account", false)]
     [InlineData("other-environment", false)]
     [InlineData("other-provider", false)]
-    [InlineData("data-only", false)]
+    [InlineData("disabled-of-the-default-type", true)]
+    [InlineData("disabled-brokerage-and-enabled-data", true)]
+    [InlineData("disabled-data-and-enabled-brokerage", false)]
+    [InlineData("retired-brokerage-and-enabled-replacement-of-the-default-type", false)]
+    [InlineData("disabled-in-production", true)]
+    [InlineData("disabled-with-an-unknown-environment-label", true)]
+    [InlineData("disabled-in-sandbox", false)]
     [InlineData("names-no-account", false)]
     public async Task NewOrders_AreStoppedOnlyWhenEveryConnectionForTheAccountIsOff(string setup, bool refused)
     {
@@ -70,7 +76,15 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
             "other-account" => new ProviderConnectionsConfig([off with { ExternalAccountId = "PA-2" }]),
             "other-environment" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "paper" }]),
             "other-provider" => new ProviderConnectionsConfig([off with { ProviderFamilyId = "robinhood" }]),
-            "data-only" => new ProviderConnectionsConfig([off with { ConnectionType = ProviderConnectionType.DataVendor }]),
+            "disabled-of-the-default-type" => new ProviderConnectionsConfig([off with { ConnectionType = ProviderConnectionType.DataVendor }]),
+            "disabled-brokerage-and-enabled-data" => new ProviderConnectionsConfig([off, Connection("data") with { ConnectionType = ProviderConnectionType.DataVendor }]),
+            "disabled-data-and-enabled-brokerage" => new ProviderConnectionsConfig([off with { ConnectionType = ProviderConnectionType.DataVendor }, Connection("on")]),
+            "retired-brokerage-and-enabled-replacement-of-the-default-type" => new ProviderConnectionsConfig(
+                [Connection("new") with { ConnectionType = ProviderConnectionType.DataVendor }])
+            { RetiredConnections = [retired] },
+            "disabled-in-production" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "Production" }]),
+            "disabled-with-an-unknown-environment-label" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "public" }]),
+            "disabled-in-sandbox" => new ProviderConnectionsConfig([off with { CredentialEnvironment = "sandbox" }]),
             "names-no-account" => new ProviderConnectionsConfig([off with { ExternalAccountId = null }]),
             _ => new ProviderConnectionsConfig()
         };
@@ -112,6 +126,32 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
         (refusal?.ReasonCode).Should().Be(refused ? ConfiguredOrderConnectionAuthority.UnreadableCode : null);
         if (refused)
             refusal!.Reason.Should().Contain("could not read the connection settings");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task SettingsFileThatDisappears_IsNotReadAsNoConnections(bool verifiedPaper, bool refused)
+    {
+        var store = await SaveAsync(new([Connection("desk") with { Enabled = false }]));
+        File.Delete(store.ConfigPath);
+
+        (Authority(store).EvaluateNewOrder(new Broker { VerifiedPaper = verifiedPaper })?.ReasonCode)
+            .Should().Be(refused ? ConfiguredOrderConnectionAuthority.UnreadableCode : null);
+    }
+
+    [Fact]
+    public async Task DisablingWithoutRepeatingTheType_KeepsTheRetainedType()
+    {
+        var store = await SaveAsync(new());
+        var service = new ProviderConnectionService(store);
+        var request = new CreateProviderConnectionRequest("desk", "ibkr", "Desk", "Brokerage", ExternalAccountId: "U100");
+        await service.UpsertForTenantAsync(request, "tenant-a", "live");
+
+        var disabled = await service.UpsertForTenantAsync(request with { ConnectionType = null, Enabled = false }, "tenant-a", "live");
+
+        disabled.ConnectionType.Should().Be("Brokerage");
+        store.Load().ProviderConnections!.Connections!.Single().ConnectionType.Should().Be(ProviderConnectionType.Brokerage);
     }
 
     // ---- What the order path does with it ----

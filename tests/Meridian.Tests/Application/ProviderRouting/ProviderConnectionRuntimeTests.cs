@@ -239,6 +239,21 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         orders.Reason.Should().Contain("the connection is disabled, so new orders are refused");
     }
 
+    [Theory]
+    [InlineData(ProviderRuntimeAccountMatch.Same, true)]
+    [InlineData(ProviderRuntimeAccountMatch.Different, false)]
+    public async Task Orders_DisabledConnectionOfTheDefaultType_IsReportedWhenTheGatewayMayUseItsAccount(
+        ProviderRuntimeAccountMatch account, bool reported)
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false, ConnectionType = ProviderConnectionType.DataVendor });
+
+        var orders = (await ReportAsync(store, Facts(account))).Single().Runtime!.Where(static path => path.Path == "OrderRouting").ToArray();
+
+        orders.Should().HaveCount(reported ? 1 : 0);
+        if (reported)
+            orders[0].Reason.Should().Contain("new orders are refused");
+    }
+
     [Fact]
     public async Task Orders_DisabledConnectionWithAnEnabledOneForTheSameAccount_IsReportedAsStillServed()
     {

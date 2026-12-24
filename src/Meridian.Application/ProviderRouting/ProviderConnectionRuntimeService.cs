@@ -116,6 +116,13 @@ public sealed class ProviderConnectionRuntimeService(
                 paths.Add(new(OrderRouting, NotConfirmed, "The running brokerage adapters could not be read."));
             }
         }
+        // The type is only a label: orders may still use this connection's account, and turning it off matters.
+        else if (source?.ReadBrokerage(family, connection.ExternalAccountId) is { OrderRoute: ProviderRuntimeOrderRoute.BrokerGateway } facts
+            && string.Equals(ProviderCredentialCatalog.NormalizeProviderId(facts.OrderGatewayId ?? string.Empty), family, StringComparison.OrdinalIgnoreCase)
+            && MatchOrderAccount(connection, family, facts) is { OrderAccount: not ProviderRuntimeAccountMatch.Different } matched)
+        {
+            paths.Add(DescribeOrderRouting(config, connection, family, matched));
+        }
 
         return paths;
     }

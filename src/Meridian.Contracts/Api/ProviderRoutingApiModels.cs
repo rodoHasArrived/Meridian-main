@@ -10,13 +10,14 @@ namespace Meridian.Contracts.Api;
 public sealed record ProviderConnectionAccountDto(string ExternalAccountId, string? DisplayName = null, bool Enabled = true);
 
 /// <summary>
-/// Request to create or update a provider connection.
+/// Request to create or update a provider connection. Leaving out <paramref name="ConnectionType"/> keeps
+/// the retained type on an update and means DataVendor for a new connection.
 /// </summary>
 public sealed record CreateProviderConnectionRequest(
     string? ConnectionId,
     string ProviderFamilyId,
     string DisplayName,
-    string ConnectionType = "DataVendor",
+    string? ConnectionType = null,
     string ConnectionMode = "ReadOnly",
     bool Enabled = true,
     string? CredentialReference = null,

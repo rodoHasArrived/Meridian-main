@@ -20,7 +20,8 @@ public sealed class ConfiguredOrderConnectionAuthority(
         ArgumentNullException.ThrowIfNull(gateway);
         try
         {
-            return OrderConnectionRules.Evaluate(store.Load().ProviderConnections, gateway.GatewayId,
+            // A missing file must not read as "no connections", which would let every order through.
+            return OrderConnectionRules.Evaluate(store.LoadRequired().ProviderConnections, gateway.GatewayId,
                     (gateway as IBrokerageSyncEnvironment)?.SyncEnvironment, account => MatchAccount(gateway, account)) switch
             {
                 OrderConnectionState.Disabled => new(DisabledCode,

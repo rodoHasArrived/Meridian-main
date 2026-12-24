@@ -138,7 +138,7 @@ public sealed class ProviderConnectionService
                 ConnectionId: connectionId,
                 ProviderFamilyId: request.ProviderFamilyId.Trim(),
                 DisplayName: request.DisplayName.Trim(),
-                ConnectionType: ProviderRoutingMapper.ParseEnum(request.ConnectionType, ProviderConnectionType.DataVendor),
+                ConnectionType: ProviderRoutingMapper.ParseEnum(request.ConnectionType, existing?.ConnectionType ?? ProviderConnectionType.DataVendor),
                 ConnectionMode: ProviderRoutingMapper.ParseEnum(request.ConnectionMode, ProviderConnectionMode.ReadOnly),
                 Enabled: request.Enabled,
                 CredentialReference: request.CredentialReference,
