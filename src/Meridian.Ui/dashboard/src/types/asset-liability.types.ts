@@ -23,6 +23,15 @@ export interface AssetLiabilityAnalysisRequest {
   fundingStresses?: AlmFundingStress[];
   /** Widens every holding's calibrated credit spread while the liability basis stays fixed. */
   assetSpreadWideningBps?: BondDecimal;
+  /** Bases for liabilities in other currencies, at most one per currency. */
+  additionalLiabilityDiscounts?: AlmLiabilityDiscount[];
+}
+
+/** Breaking points of one contractual funding ladder. Each tolerance changes one input alone. */
+export interface AlmHoldingReliance { securityId: string; receiptsInHorizon: BondDecimal; toleratedLossPercent: BondDecimal; firstShortfallDate: string | null; largestShortfall: BondDecimal | null; isCritical: boolean }
+export interface AlmFundingResilience {
+  methodologyVersion: string; currency: string; status: "Funded" | "AlreadyShort" | "Unavailable"; headroom: BondDecimal | null; tightestDate: string | null;
+  holdings: AlmHoldingReliance[]; notes: string[]; fundedWithoutReceipts?: boolean | null; toleratedReceiptDelayDays?: number | null; toleratedProjectedIncreasePercent?: BondDecimal | null;
 }
 
 export interface AlmFundingStress {
@@ -88,10 +97,13 @@ export interface AssetLiabilityAnalysisResult {
   liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
   arrangementLiability?: { definitionHash: string; profile: AlmLiabilityProfile };
   fundingStresses?: AlmFundingStressResult[] | null;
+  additionalLiabilityDiscounts?: AlmDiscountBasis[] | null;
+  /** Absent on runs retained before breaking points were calculated. */
+  fundingResilience?: AlmFundingResilience[] | null;
   limitations: string[]; issues: string[]; isComplete: boolean; generatedAt: string;
 }
 
-export interface AlmCurrencyHeadline { currency: string; surplus: BondDecimal | null; fundingRatio: BondDecimal | null; netDv01: BondDecimal | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null }
+export interface AlmCurrencyHeadline { fundingHeadroom?: BondDecimal | null; currency: string; surplus: BondDecimal | null; fundingRatio: BondDecimal | null; netDv01: BondDecimal | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null }
 export interface AssetLiabilityRunSummary { runId: string; generatedAt: string; analysisStart: string; liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; isComplete: boolean; currencies: AlmCurrencyHeadline[] }
 export type AlmSurplusEffectKind = "HoldingsChange" | "AssetRevaluation" | "SettledCash" | "LiabilitiesDue" | "LiabilityRevision" | "LiabilityTimePassage" | "LiabilityDiscountBasis" | "Rounding";
 export interface AlmSurplusAttribution {
@@ -102,7 +114,7 @@ export interface AlmSurplusAttribution {
 export interface AssetLiabilityRunComparison {
   surplusAttribution?: AlmSurplusAttribution[] | null;
   baseRunId: string; compareRunId: string; holdingsChanged: boolean; liabilityProfileChanged: boolean; discountBasisChanged: boolean; economicDateChanged: boolean;
-  currencies: Array<{ currency: string; surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; surplusChange: BondDecimal | null; fundingRatioBase: BondDecimal | null; fundingRatioCompare: BondDecimal | null; netDv01Base: BondDecimal | null; netDv01Compare: BondDecimal | null; largestShortfallBase: BondDecimal | null; largestShortfallCompare: BondDecimal | null }>;
+  currencies: Array<{ fundingHeadroomBase?: BondDecimal | null; fundingHeadroomCompare?: BondDecimal | null; currency: string; surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; surplusChange: BondDecimal | null; fundingRatioBase: BondDecimal | null; fundingRatioCompare: BondDecimal | null; netDv01Base: BondDecimal | null; netDv01Compare: BondDecimal | null; largestShortfallBase: BondDecimal | null; largestShortfallCompare: BondDecimal | null }>;
   notes: string[];
 }
 
@@ -136,10 +148,12 @@ export interface AlmCashContribution { currency: string; amount: BondDecimal; so
 export interface AlmPortfolioAlternative { name: string; trades: AlmAlternativeTrade[]; exercises?: AlmExerciseAssumption[] | null; contributions?: AlmCashContribution[] | null }
 export interface AssetLiabilityAlternativesRequest { baseRunId: string; alternatives: AlmPortfolioAlternative[]; runId?: string }
 export interface AlmAlternativeMeasures {
+  /** Absent before alm-alternatives-v2. */
+  fundingHeadroom?: BondDecimal | null;
   settledCash: BondDecimal | null; surplusIncludingCash: BondDecimal | null; fundingRatioIncludingCash: BondDecimal | null; netDv01: BondDecimal | null;
   largestNetKeyRateDv01: BondDecimal | null; durationGap: BondDecimal | null; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
 }
-export type AlmAlternativeMeasure = "FundingShortfall" | "SurplusIncludingCash" | "ParallelRateExposure" | "KeyRateExposure";
+export type AlmAlternativeMeasure = "FundingShortfall" | "FundingHeadroom" | "SurplusIncludingCash" | "ParallelRateExposure" | "KeyRateExposure";
 export type AlmEffectDirection = "Improved" | "Unchanged" | "Worsened" | "Unavailable";
 export interface AlmAlternativeCurrency {
   currency: string; base: AlmAlternativeMeasures; alternative: AlmAlternativeMeasures;
