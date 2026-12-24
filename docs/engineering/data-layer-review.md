@@ -1,8 +1,10 @@
 # Data layer review — 2026-12-24
 
-**Status:** dated review; Phase 1 (read-only). Nothing below is approved or implemented.
+**Status:** dated review; Phase 1 (read-only). Fixes for several findings are merged or open: see
+[Progress](#progress). This document does not itself approve any of them.
 **Owner:** core-team
-**Reviewed:** 2026-12-24; second pass the same day at `main` `7213e473e` (see [Second pass](#second-pass))
+**Reviewed:** 2026-12-24; second pass the same day at `main` `7213e473e` (see [Second pass](#second-pass)), and
+a third at `a9599a0f5` (see [Third pass](#third-pass))
 
 This record reviews database setup, types, data structures, file storage and data access at `main`
 `ba8e244aa`. It changes no delivery status; the [roadmap registry](../roadmap/README.md) stays
@@ -54,6 +56,24 @@ the same event identities during recovery.
 - **Schema control:** the generated catalog and policy tooling, and one database variable for all domains.
 - **Encrypted backups** that cover the database and data root together.
 
+## Progress
+
+As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here.
+
+| Finding | State |
+| --- | --- |
+| DL-06, DL-07 | **Merged** in #4769 |
+| DL-01, DL-34 | Open: #4762 |
+| DL-04, then DL-02 | Open: #4765, then #4784 (stacked on #4762) |
+| DL-05, DL-15 | Open: #4755, also carried by #4770; #4785 follows |
+| DL-03, DL-20 | Open: #4732 and #4730, which still need decision C |
+| DL-11 | Open: #4759 |
+| DL-43, part of DL-36 and DL-37 | Open: #4788 |
+| DL-32 | Open draft: #4794 |
+| DL-42 | Open draft: #4789 |
+| DL-08 | **Partly** open: #4751 refuses amounts finer than a cent only for payments sent as bank transfers. Other payments are still rounded |
+| All others, including DL-45 to DL-47 | No pull request found |
+
 ## Findings
 
 Effort: S under a day, M a few days, L longer. Migration risk covers stored data and rollback.
@@ -86,6 +106,7 @@ Effort: S under a day, M a few days, L longer. Migration risk covers stored data
 | DL-22 | Medium, **Confirmed** | `src/Meridian.Application/Commands/EtlCommands.cs:179-180` | An unreadable `--etl-from` becomes "no limit" | A typing error exports everything | Require `yyyy-MM-dd`; fail otherwise | S | None |
 | DL-23 | Medium, **Confirmed** | `src/Meridian.Infrastructure/Adapters/Tiingo/TiingoHistoricalDataProvider.cs:233,240` | Adjusted volume is cast from `decimal` to `long` | Fractional adjusted volume is cut off without a marker | Nullable exact volume beside the `long` | M | Medium. Affects content hashes and the Parquet layout |
 | DL-24 | Medium, **Likely** | `src/Meridian.PortfolioRecords/FundAccounts/FundAccountStatementValidation.cs:71` | The six-decimal check on bank lines runs only for feed deliveries | Other imports with more decimals would be rounded by the column | Run the check on every path | S | None |
+| DL-46 | Medium, **Confirmed** (reproduced) | `src/Meridian.Storage/Services/ParquetConversionService.cs:59-61,83,170-177` | `x.jsonl` and `x.jsonl.gz` map to one Parquet file. With 1,000 rows in the archive and 2 in the plain file, the output held 2 rows and the archive was counted as already converted, with no error. Zstandard, LZ4 and Brotli files, and every file when the storage path contains `_archive`, `_wal` or `_parquet`, are skipped without being counted | Queries on converted data miss rows. The JSONL is intact, and conversion runs only on request | Group both forms as one archive and read it through `JsonlArchiveFiles`, which refuses unequal copies. Test exclusions relative to the root; report skipped formats | S | None. Affected files must be converted again |
 | DL-25 | Medium, **Likely** | `NYSEDataSource.cs:628,647,667`; `NyseHistoricalDataProvider.cs:137` | Timestamps are parsed without an assumed zone. No real payload was checked | Hosts in different zones would store different instants | State the zone and invariant culture | S | Existing files may hold shifted times |
 
 ### Integrity and availability
@@ -107,6 +128,8 @@ Effort: S under a day, M a few days, L longer. Migration risk covers stored data
 | DL-34 | Low, **Confirmed** | `MarketDepthCollector.cs:140-162` | The resync event has the same key as the integrity event before it, so it is dropped. *(Code trace)* | The archive never shows the resync request | Include the event kind; do with DL-01 | S | None |
 | DL-42 | Medium, **Confirmed** (in code and schema) | `src/Meridian.FinancialOperations/Banking/PaymentCommandRules.cs:22`; `src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs:75`; `banking.pending_payments` | Every initiation gets a new `Guid`. The request has no idempotency key, and only the primary key is unique. Two rows with the same entity, amount, date and `external_ref` insert cleanly | A client retry after a timeout leaves two payments awaiting approval. An approver can still catch it, and nothing is sent without approval. #4731 does not add a key | Optional request key, unique per entity, that returns the retained payment. Do not make `external_ref` unique: it can repeat legitimately | S | Low. New nullable column and partial unique index. **Adds a field to a public contract, so needs approval** |
 | DL-35 | Low, **Confirmed** | `Contracts/Domain/Enums/OrderSide.cs:6`; `Execution.Sdk/Models.cs:17` | The value 1 means Buy in one type and Sell in the other. No numeric crossing was found | A future cast would reverse the trade side | Mapping tests and a ban on numeric casts. Never renumber | S | None |
+| DL-45 | Medium, **Confirmed** (reproduced) | `src/Meridian.Storage/Backfill/JsonlBackfillBarWriter.cs:40`; `src/Meridian.Storage/Replay/JsonlArchiveFiles.cs:128` | The backfill writer appends to `x.jsonl` without checking for `x.jsonl.gz`. After compression, downloading one AAPL session again left two unequal copies. Replay of the whole data root then failed, including a replay limited to MSFT. Without compression, the session is stored and replayed twice. Reached by a schedule with `skipExistingData: false`; the default is `true` | Every backtest on that root stops until someone reconciles the files. Without compression, one session counts twice. #4730 edits this writer but does not add the check | Follow the live sink's rule and extend the published archive. Skip identical bars, and refuse changed ones (decision F) | S | None. No stored bytes are lost, but existing pairs need a repair step |
+| DL-47 | Medium, **Confirmed** (crash state simulated) | `src/Meridian.Storage/Services/FileMaintenanceService.cs:408,837-869`; `ScheduledArchiveMaintenanceService.cs:821-850` | Defragmentation publishes the merged file, then deletes the sources, with no record linking them. With one source left behind, 2 events replayed as 3. The scheduled task also returns `Success = true` and drops the service's errors, so a failed delete is hidden. The separate one-off scheduler does report them | Duplicate events after a crash or failed delete, with nothing to clean them up | Record the merge plan first and finish or undo it on the next run; report errors as failures | M | None |
 
 ### Performance
 
@@ -162,6 +185,9 @@ moved down, because the parent rows named as the reason are never deleted.
 | | `reconciliation_result(projected_flow_id)`, `(cash_transaction_id)`; `reconciliation_run(projection_run_id)` | Committed runs are never deleted. The flow delete runs only for a new run, so it matches nothing |
 | | `option_contract_projection(underlying_security_id)` | The parent is `securities`, which is never deleted, and no query filters on it |
 | **Skip** | The rest | Parents such as books, periods and journals are never deleted, and no join uses the column |
+
+The third pass counts two more keys, 86 in all. Both reference `legal_entity` from the new entity-master link
+tables. No `DELETE` on that parent was found in the code, so they belong in **Skip**.
 
 ### Row-level security
 
@@ -229,6 +255,24 @@ under owner review in #4726.
 adds risk without fixing anything. Extract the audit chain while doing DL-10 and the read queries while doing
 DL-36. All parts must share one connection and transaction.
 
+### Duplicate indexes
+
+These ten pairs have the same table, columns, order and filter (DL-40). Keep the constraint or unique index of
+each pair and drop the other.
+
+| Schema | Drop | Covered by |
+| --- | --- | --- |
+| `ledger` | `ix_legacy_intercompany_attribution_scope` | the table's unique key |
+| `reporting` | `ix_reporting_artifact_catalog_package` | primary key |
+| | `ix_reporting_governed_runs_series` | the table's unique key |
+| `security_master` | `ix_security_events_security_id_sequence` | the table's unique key |
+| | `ix_corporate_actions_supersedes` | `ux_corporate_actions_single_successor` |
+| | `ix_loan_event_event_position` | `ux_loan_event_position` |
+| | `ix_cash_transaction_loan` or `ix_cash_txn_loan_settle` | each other |
+| | `ux_cash_transaction_external_ref` or `ux_cash_txn_external_ref` | each other; both unique |
+| | `ix_journal_entry_loan` or `ix_journal_entry_loan_date` | each other |
+| | `ix_outbox_message_pending` or `ix_outbox_unprocessed` | each other |
+
 ## Proposed type standard
 
 For **new** columns, and for existing columns only when a finding justifies the change. System `decimal` holds
@@ -293,6 +337,8 @@ Each row is one PR with one concern. Order is value against risk. Items marked *
 | 16 | Restore verification | DL-32 | Synthetic backup, restore, ledger audit | None |
 | 17 | Bounded reads, batches, `COPY` | DL-36, DL-37, DL-38, DL-44 | Benchmarks before and after | Trigger change is brief |
 | 18 | Parquet nullable values and layout | DL-09, DL-23 | Old and new files read together | New versioned files; old files stay readable |
+| 19 | Backfill writer respects compressed archives | DL-45 | Backfill, compress, backfill again, replay | None. Revert |
+| 20 | Parquet conversion of paired archives; safe defragmentation (two PRs) | DL-46, DL-47 | Row counts match the source; crash between publish and delete | None. Revert |
 | **Owner** | Audit verification schedule | DL-10 | Tamper-detection tests | Decision A |
 | **Owner** | Currency-aware rounding | DL-18 | Old results replay unchanged | Decision B |
 
@@ -312,6 +358,9 @@ DL-39 follows PR 17, and DL-41 starts with measurements.
   row-level security until there is more than one real tenant.*
 - **E. Payment request key (DL-42).** Add an optional idempotency key to payment initiation? *Recommended: yes.
   Existing callers are unaffected.*
+
+- **F. A re-downloaded bar that differs from the stored one (DL-45).** *Recommended: refuse it and report the
+  difference, as the CSV import already does. Replacing history silently would change past backtests.*
 
 ## Checks
 
@@ -353,3 +402,24 @@ writing another one.
 - **Added:** DL-42, DL-43 and DL-44, and four rows in [Leads checked](#leads-checked).
 - **Not repeated:** the pipeline reproductions behind DL-01 to DL-05, the Parquet and DuckDB probe, the backup
   test, and the DL-38 timings. Findings not listed above were not checked again.
+
+### Third pass
+
+The same scheduled task ran again after both earlier passes had merged. It re-checked what they left unread and
+read the main write-ahead log, Parquet, compression, tiering and retention paths.
+
+- **New, reproduced:** DL-45, DL-46 and DL-47, with a scratch program outside the repository that calls the
+  real storage classes.
+- **Read again and still present:** DL-08, DL-12 to DL-14, DL-16 to DL-19, DL-21 to DL-28, DL-30, DL-32, DL-35,
+  DL-39 and the L3 rebuild in DL-41. For DL-17 and DL-18 only the column types and the rounding helper were
+  re-read, not every caller. DL-40 was derived again from the catalog.
+- **Catalog counts now:** 340 policy warnings, up from 335. #4727 added three tables without comments and two
+  unindexed foreign keys. There are 191 `jsonb` columns, up from 188; numeric types are unchanged.
+- **DL-13 grows with each release.** Ledger migration 095 replaces two indexes from 066, so replaying an edited
+  066 would now also undo 095. Read, not run.
+- **Pending migrations do not collide.** The four in open pull requests use Banking 006 and 007 and Fund
+  Accounts 021 and 022.
+- **No new defect found** in write-ahead log rotation, recovery, repair and truncation, archive compression, tier
+  migration or retention deletion. This was a reading, not a power-loss test.
+- **Not run:** `schema-control.py`, the repository test suites and `scripts/ci.sh`. Earlier reproductions were
+  not repeated, and the open pull requests were not reviewed.
