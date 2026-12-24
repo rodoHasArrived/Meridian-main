@@ -3178,9 +3178,13 @@ function buildTradingConfirmResultPanel(result: TradingActionResult): TradingCon
   };
 }
 
+const UNRESOLVED_KILL_SWITCH_SWEEP_PROBLEM = "urn:meridian:execution:unresolved-kill-switch-sweep";
+
+// Only the unresolved-sweep refusal is answered with an acknowledgement. A 409 saying the halt
+// changed while the reset was checked must be reviewed afresh, not acknowledged away.
 function isUnresolvedSweepRefusal(action: TradingConfirmAction, err: unknown): boolean {
   return action.kind === "close-circuit-breaker" && action.acknowledgeUnresolvedSweep !== true &&
-    isApiError(err) && err.status === 409;
+    isApiError(err) && err.status === 409 && (err.responseBody ?? "").includes(UNRESOLVED_KILL_SWITCH_SWEEP_PROBLEM);
 }
 
 async function executeTradingConfirmAction(

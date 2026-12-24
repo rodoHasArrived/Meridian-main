@@ -3751,7 +3751,8 @@ describe("execution circuit breaker control", () => {
       .mockRejectedValueOnce(new ApiError({
         path: "/api/execution/controls/circuit-breaker",
         status: 409,
-        detail: "The kill-switch sweep ended Partial without establishing an empty broker book. Verify the broker book, then reset again acknowledging the unresolved sweep."
+        detail: "The kill-switch sweep ended Partial without establishing an empty broker book. Verify the broker book, then reset again acknowledging the unresolved sweep.",
+        responseBody: JSON.stringify({ type: "urn:meridian:execution:unresolved-kill-switch-sweep", status: 409 })
       }))
       .mockResolvedValueOnce({
         ...executionControlsSnapshot,
@@ -3795,6 +3796,19 @@ describe("execution circuit breaker control", () => {
 
     expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
     expect(vm.state.error).toContain("A reason is required");
+  });
+
+  it("does not offer the acknowledgement when the halt changed during the reset", async () => {
+    const update = vi.fn().mockRejectedValue(new ApiError({
+      path: "/api/execution/controls/circuit-breaker",
+      status: 409,
+      detail: "The circuit breaker changed while this reset was being checked. Review the current halt before resetting it.",
+      responseBody: JSON.stringify({ type: "urn:meridian:execution:circuit-breaker-changed", status: 409 })
+    }));
+    const vm = await runBreakerAction(breakerServices(update), { kind: "close-circuit-breaker" });
+
+    expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
+    expect(vm.state.error).toContain("changed while this reset was being checked");
   });
 
   it("says so when the halt could not be saved", async () => {

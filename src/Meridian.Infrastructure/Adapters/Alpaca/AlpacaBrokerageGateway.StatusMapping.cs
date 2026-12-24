@@ -11,8 +11,9 @@ public sealed partial class AlpacaBrokerageGateway
     /// it is logged once per status value instead of being absorbed silently.
     /// <para>
     /// Statuses for orders that are still open at Alpaca but will not trade right now
-    /// (<c>done_for_day</c>, <c>stopped</c>, <c>suspended</c>, <c>calculated</c>) map to Accepted:
-    /// they remain cancellable working orders, and a cumulative fill on them reads as a partial fill.
+    /// (<c>done_for_day</c>, <c>stopped</c>, <c>suspended</c>, <c>calculated</c>) map to Accepted in
+    /// the broker open-order listing: they remain cancellable working orders. Execution reports use
+    /// <see cref="MapAlpacaReportStatus"/>, which keeps their earlier reading.
     /// <c>replaced</c> stays PendingNew because the modification and recovery flows read the raw
     /// status and resolve the replacement chain themselves; <c>held</c> is a bracket leg waiting on
     /// its parent.
@@ -38,6 +39,22 @@ public sealed partial class AlpacaBrokerageGateway
         "expired" => OrderStatus.Expired,
         "rejected" => OrderStatus.Rejected,
         _ => MapUnrecognisedAlpacaStatus(status)
+    };
+
+    /// <summary>
+    /// The status an <see cref="Meridian.Execution.Sdk.ExecutionReport"/> built from an Alpaca order
+    /// carries. It is the reading these reports had before the explicit mapping above:
+    /// <c>accepted_for_bidding</c>, <c>done_for_day</c>, <c>stopped</c>, <c>suspended</c> and
+    /// <c>calculated</c> stay PendingNew. The trade-update store hashes the whole normalized report
+    /// (<c>AlpacaTradeUpdateStateCodec.ComputeContentHash</c>) and refuses a redelivered event whose
+    /// hash changed, so a different status here would make every such order saved by an earlier
+    /// version fail reconciliation on each reconnect. Both readings are working states, so the OMS
+    /// treats them alike. Only the broker open-order listing uses <see cref="MapAlpacaStatus"/>.
+    /// </summary>
+    private static OrderStatus MapAlpacaReportStatus(string? status) => status switch
+    {
+        "accepted_for_bidding" or "done_for_day" or "stopped" or "suspended" or "calculated" => OrderStatus.PendingNew,
+        _ => MapAlpacaStatus(status)
     };
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_unrecognisedAlpacaStatuses =

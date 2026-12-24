@@ -900,6 +900,9 @@ public sealed class AlpacaTradeUpdatesClient : IAsyncDisposable
             ? parsed
             : null;
 
+    // The trade-update mapping is part of each persisted event's content hash, so its values must
+    // not change; a status outside Alpaca's documented set still reads as a working order but is
+    // logged once per value rather than absorbed silently.
     private static (OrderStatus status, ExecutionReportType type) Map(string? status) =>
         status?.ToLowerInvariant() switch
         {
@@ -908,8 +911,36 @@ public sealed class AlpacaTradeUpdatesClient : IAsyncDisposable
             "canceled" => (OrderStatus.Cancelled, ExecutionReportType.Cancelled),
             "rejected" => (OrderStatus.Rejected, ExecutionReportType.Rejected),
             "expired" => (OrderStatus.Expired, ExecutionReportType.Expired),
-            _ => (OrderStatus.Accepted, ExecutionReportType.New)
+            var other => NoteWorkingStatus(other)
         };
+
+    private static readonly HashSet<string> DocumentedWorkingStatuses = new(StringComparer.Ordinal)
+    {
+        "new", "accepted", "accepted_for_bidding", "pending_new", "held", "replaced", "pending_replace",
+        "pending_cancel", "done_for_day", "stopped", "suspended", "calculated"
+    };
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_unrecognisedStatuses =
+        new(StringComparer.Ordinal);
+
+    /// <summary>Statuses the trade-update mapping has had to read as working because it does not model them.</summary>
+    internal static IReadOnlyCollection<string> UnrecognisedStatusesSeen => s_unrecognisedStatuses.Keys.ToArray();
+
+    private static (OrderStatus status, ExecutionReportType type) NoteWorkingStatus(string? status)
+    {
+        if (status is null || !DocumentedWorkingStatuses.Contains(status))
+        {
+            var key = status ?? "<null>";
+            if (s_unrecognisedStatuses.Count < 64 && s_unrecognisedStatuses.TryAdd(key, 0))
+            {
+                Meridian.Core.Logging.LoggingSetup.ForContext("AlpacaTradeUpdates").Warning(
+                    "Alpaca trade update carried order status {AlpacaStatus}, which Meridian does not model; it is read as a working order",
+                    key);
+            }
+        }
+
+        return (OrderStatus.Accepted, ExecutionReportType.New);
+    }
 
     public async ValueTask DisposeAsync()
     {

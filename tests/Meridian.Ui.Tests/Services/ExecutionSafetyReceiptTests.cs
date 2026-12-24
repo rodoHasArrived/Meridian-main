@@ -183,6 +183,38 @@ public sealed class ExecutionSafetyReceiptTests
             .And.NotContain("private reason").And.NotContain("incident-2");
     }
 
+    [Theory]
+    [InlineData("""{"isOpen":true}""", null, null, true, "Circuit breaker open. Paper cancellation complete.")]
+    [InlineData("""{"isOpen":true}""", true, null, true, "Circuit breaker open. Paper cancellation complete.")]
+    [InlineData("""{"isOpen":true}""", false, true, false, "a restart reopens it from its recovery marker")]
+    public void Stop_AnUnsavedHaltIsNeverAFullSuccess(
+        string breakerJson, bool? haltPersisted, bool? markerWritten, bool expectedSuccess, string expected)
+    {
+        var sweepJson = JsonSerializer.Serialize(KillSwitchSweepResult.From(1, 1, []) with { LocalBookOnly = true }, DesktopJsonOptions.Api);
+        var body = $$"""{"circuitBreaker":{{breakerJson}},"sweep":{{sweepJson}}"""
+            + (haltPersisted is { } persisted ? $$""","haltPersisted":{{(persisted ? "true" : "false")}}""" : "")
+            + (markerWritten is { } marker ? $$""","haltPendingTripMarkerWritten":{{(marker ? "true" : "false")}}""" : "")
+            + "}";
+
+        var receipt = Stop(body);
+
+        receipt.Succeeded.Should().Be(expectedSuccess);
+        receipt.Headline.Should().Contain(expected);
+    }
+
+    [Fact]
+    public void Stop_AHaltHeldOnlyInMemorySaysARestartWouldResume()
+    {
+        var sweep = KillSwitchSweepResult.From(1, 1, []) with { LocalBookOnly = true };
+        var receipt = Stop(JsonSerializer.Serialize(
+            new { circuitBreaker = new { isOpen = true }, sweep, haltPersisted = false, haltPendingTripMarkerWritten = false },
+            DesktopJsonOptions.Api));
+
+        receipt.Succeeded.Should().BeFalse();
+        receipt.Headline.Should().Contain("in memory only").And.Contain("a restart would resume submissions");
+        receipt.Details.Should().Contain("The halt could not be saved");
+    }
+
     private static ExecutionSafetyReceipt Cancel(TradingActionResult result) =>
         ExecutionSafetyReceipt.FromCancelAll(ApiResponse<TradingActionResult>.Ok(result));
 

@@ -91,6 +91,62 @@ public sealed class OperatorKillSwitchFailClosedTests : IDisposable
         Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task OpenTwice_OverAStoreThatStillCannotBeWritten_ReportsBothUnsavedAndRewritesTheMarker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        Directory.CreateDirectory(Path.Combine(root, "controls.json"));
+        var marker = Path.Combine(root, "pending-circuit-breaker-trip.txt");
+
+        var first = await controls.OpenCircuitBreakerFailClosedAsync("first pull", "ops");
+        File.Delete(marker);
+        var second = await controls.OpenCircuitBreakerFailClosedAsync("second pull", "ops");
+
+        first.Persisted.Should().BeFalse();
+        second.Persisted.Should().BeFalse("the breaker being open in memory is not a saved halt");
+        second.MarkerWritten.Should().BeTrue();
+        File.Exists(marker).Should().BeTrue("an unsaved halt must always leave a marker for the restart");
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Open_AQueuedControlChangeWhoseSaveAlsoFails_CannotCloseTheBreaker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        Directory.CreateDirectory(Path.Combine(root, "controls.json"));
+
+        var open = controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+        var limit = Assert.ThrowsAnyAsync<Exception>(() => controls.SetDefaultPositionLimitAsync(10m, "ops", "limit"));
+        await Task.WhenAll(open, limit);
+
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue(
+            "a failed save restores the state it captured, and the latched open state is what it captured");
+    }
+
+    [Fact]
+    public async Task CloseIfCurrent_RefusesToCloseANewerHalt()
+    {
+        var controls = Create(Path.Combine(_root, "controls"));
+        await controls.OpenCircuitBreakerFailClosedAsync("first halt", "ops");
+        var examined = controls.GetSnapshot().CircuitBreaker;
+        await Task.Delay(5);
+        await controls.OpenCircuitBreakerFailClosedAsync("second halt", "risk");
+
+        var closed = await controls.CloseCircuitBreakerIfCurrentAsync(
+            examined.IsOpen, examined.ChangedAt, "resume", "ops");
+
+        closed.Should().BeNull();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+        controls.GetSnapshot().CircuitBreaker.Reason.Should().Be("second halt");
+
+        var current = controls.GetSnapshot().CircuitBreaker;
+        (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "resume", "ops"))
+            .Should().NotBeNull();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
+    }
+
     private static ExecutionOperatorControlService Create(string root) =>
         new(new ExecutionOperatorControlOptions(root), NullLogger<ExecutionOperatorControlService>.Instance);
 

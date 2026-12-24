@@ -15,6 +15,9 @@ public static partial class ExecutionEndpoints
     /// <summary>Problem type returned when a reset is refused over an unresolved kill-switch sweep.</summary>
     public const string UnresolvedKillSwitchSweepProblemType = "urn:meridian:execution:unresolved-kill-switch-sweep";
 
+    /// <summary>Problem type returned when the halt a reset examined is no longer the current one.</summary>
+    public const string CircuitBreakerChangedProblemType = "urn:meridian:execution:circuit-breaker-changed";
+
     /// <summary>Longest reason the breaker endpoint accepts.</summary>
     public const int CircuitBreakerReasonMaxLength = 1000;
 
@@ -189,6 +192,11 @@ public static partial class ExecutionEndpoints
         var unresolved = current.IsOpen
             ? await FindUnresolvedKillSwitchSweepAsync(context, current, context.RequestAborted).ConfigureAwait(false)
             : null;
+        // A demanded halt whose save failed leaves a marker even while the breaker reads closed
+        // (the automated trip's durable flip failed, for example). A reset would delete that marker,
+        // so a restart before the risk engine's retry lands would lose the halt.
+        if (unresolved is null && controls.HasPendingTripMarker)
+            unresolved = "A circuit-breaker trip was demanded but never saved; its pending-trip marker is still on disk.";
         if (unresolved is not null && request.AcknowledgeUnresolvedSweep != true)
         {
             return Results.Problem(
@@ -198,9 +206,20 @@ public static partial class ExecutionEndpoints
                 type: UnresolvedKillSwitchSweepProblemType);
         }
 
+        // The reset is decided against the halt read above. If another open landed in between, this
+        // reset was never about it: refuse rather than close a halt nobody examined. Past this point
+        // the decision is committed, so the request's cancellation no longer applies.
         var snapshot = await controls
-            .SetCircuitBreakerAsync(false, reason, actor, request.CorrelationId, context.RequestAborted)
+            .CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, reason, actor, request.CorrelationId, CancellationToken.None)
             .ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            return Results.Problem(
+                "The circuit breaker changed while this reset was being checked. Review the current halt before resetting it.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The circuit breaker changed",
+                type: CircuitBreakerChangedProblemType);
+        }
 
         if (unresolved is not null && context.RequestServices.GetService<ExecutionAuditTrailService>() is { } auditTrail)
         {
@@ -252,9 +271,12 @@ public static partial class ExecutionEndpoints
                 : "No kill-switch sweep outcome was recorded for the current halt.";
         }
 
-        var requiresAction = sweep.Metadata is { } metadata
-            && metadata.TryGetValue(ExecutionAuditTrailService.RequiresOperatorActionKey, out var flag)
-            && string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase);
+        // A sweep record without the flag predates it and cannot say whether the broker book was
+        // established empty (a Completed outcome over an uncertified listing still needed action),
+        // so it counts as unresolved.
+        var requiresAction = sweep.Metadata is not { } metadata
+            || !metadata.TryGetValue(ExecutionAuditTrailService.RequiresOperatorActionKey, out var flag)
+            || !string.Equals(flag, "false", StringComparison.OrdinalIgnoreCase);
         if (!requiresAction && string.Equals(sweep.Outcome, nameof(KillSwitchSweepOutcome.Completed), StringComparison.Ordinal))
             return null;
 

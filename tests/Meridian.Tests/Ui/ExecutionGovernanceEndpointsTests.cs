@@ -398,6 +398,46 @@ public sealed class ExecutionGovernanceEndpointsTests
     }
 
     [Fact]
+    public async Task CircuitBreakerReset_WhileADemandedHaltWasNeverSaved_KeepsTheMarkerUnlessAcknowledged()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        // The risk engine's trip could not be saved: the breaker reads closed, the marker is on disk.
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        (await controls.TryRecordPendingCircuitBreakerTripAsync("critical rule tripped")).Should().BeTrue();
+        var marker = Path.Combine(tempRoot, "controls", "pending-circuit-breaker-trip.txt");
+
+        var refused = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("pending-trip marker");
+        File.Exists(marker).Should().BeTrue("a reset must not silently delete a halt a restart would restore");
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_OverASweepRecordThatPredatesTheActionFlag_NeedsAnExplicitAcknowledgement()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        await controls.SetCircuitBreakerAsync(true, "halt", "ops-user");
+        // A sweep outcome written by an earlier version: Completed, with no requiresOperatorAction flag.
+        await app.Services.GetRequiredService<ExecutionAuditTrailService>().RecordAsync(
+            "controls", "CircuitBreakerCancelAll", "Completed", actor: "ops-user", message: "legacy sweep");
+
+        var refused = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CircuitBreakerReset_WhenNoSweepWasRecordedForTheHalt_NeedsAnExplicitAcknowledgement()
     {
         var tempRoot = CreateTempRoot();

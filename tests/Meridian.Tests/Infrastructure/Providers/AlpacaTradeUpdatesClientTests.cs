@@ -488,6 +488,44 @@ public sealed class AlpacaTradeUpdatesClientTests
         }
     }
 
+    // Reports for these statuses were saved as PendingNew before the explicit status mapping. The
+    // trade-update store hashes the whole report and refuses a redelivered event whose hash changed,
+    // so reconciliation must keep producing the reading those saved events carry.
+    [Theory]
+    [InlineData("accepted_for_bidding")]
+    [InlineData("done_for_day")]
+    [InlineData("stopped")]
+    [InlineData("suspended")]
+    [InlineData("calculated")]
+    public async Task GatewayReconciliation_KeepsThePreUpgradeStatusSoSavedEventHashesStillMatch(string alpacaStatus)
+    {
+        var orders = $$"""
+            [{
+              "id":"open-1","client_order_id":"client-open-1","symbol":"AAPL","side":"buy","type":"limit",
+              "qty":"10","filled_qty":"0","filled_avg_price":null,"limit_price":"100","status":"{{alpacaStatus}}",
+              "created_at":"2026-08-05T14:00:00Z","updated_at":"2026-08-05T14:01:00Z"
+            }]
+            """;
+        var handler = new RecordingHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                request.RequestUri!.AbsolutePath.EndsWith("/account/activities/FILL", StringComparison.Ordinal) ? "[]" : orders,
+                Encoding.UTF8,
+                "application/json")
+        });
+        await using var gateway = new AlpacaBrokerageGateway(
+            new StubHttpClientFactory(handler),
+            new AlpacaOptions(KeyId: "test-key", SecretKey: "test-secret", UseSandbox: true),
+            NullLogger<AlpacaBrokerageGateway>.Instance);
+
+        var report = (await gateway.ReconcileExecutionSnapshotsAsync(null, CancellationToken.None)).Single().Report;
+
+        report.OrderStatus.Should().Be(OrderStatus.PendingNew);
+        var savedBeforeUpgrade = report with { OrderStatus = OrderStatus.PendingNew };
+        AlpacaTradeUpdateStateCodec.ComputeContentHash(report, report.Timestamp)
+            .Should().Be(AlpacaTradeUpdateStateCodec.ComputeContentHash(savedBeforeUpgrade, savedBeforeUpgrade.Timestamp));
+    }
+
     [Fact]
     public async Task GatewayReconciliation_StatusAll_MapsOpenAndTerminalOrdersWithFillPrices()
     {

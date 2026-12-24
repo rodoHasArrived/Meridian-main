@@ -105,7 +105,7 @@ public sealed partial class AlpacaBrokerageGateway
             { ClientOrderId = clientOrderId });
         }
         return Current(BuildReplacementSnapshotReport(order, clientOrderId,
-            predecessorId is null ? MapReconciliationReportType(MapAlpacaStatus(order.Status)) : ExecutionReportType.Modified)
+            predecessorId is null ? MapReconciliationReportType(MapAlpacaReportStatus(order.Status)) : ExecutionReportType.Modified)
             with
         { OrderId = clientOrderId, ReplacesOrderId = predecessorId });
     }
