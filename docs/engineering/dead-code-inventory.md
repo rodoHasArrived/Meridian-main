@@ -189,7 +189,7 @@ diff. The solution builds without them.
 
 | Removed | Evidence | Notes |
 | --- | --- | --- |
-| `CredentialTestingService.OnTokenRefreshed` | Its pragma said it would be raised "when OAuth refresh is implemented". Refresh is implemented in `OAuthTokenRefreshService`, whose own `OnTokenRefreshed` is raised and subscribed to by three test classes. | Superseded marker. The working event is untouched. |
+| `CredentialTestingService.OnTokenRefreshed` | Its pragma said it would be raised "when OAuth refresh is implemented". Refresh is implemented in `OAuthTokenRefreshService`, whose own `OnTokenRefreshed` is raised and subscribed to by three test classes. | Superseded marker. The service itself was removed on 2026-12-23. |
 | `BackfillScheduleManager.ScheduleDue` | Its pragma said "when schedule timer is implemented". Scheduling polls instead: `ScheduledBackfillService` calls `GetDueSchedules()`. | Superseded marker. |
 | `BackfillRequestQueue.OnRequestReady` | "Reserved for future extensibility" on a sealed class; no subscriber. | Removed. `StateChanged` and the completion events stay. |
 | `EventReplayService.EventReplayed` and `.ProgressChanged`, with `ReplayEventArgs` and `ReplayProgressEventArgs` | Never raised, no subscriber. The three tests that only checked the args classes' property defaults went with them. | `StateChanged` and `ReplayStateChangedEventArgs` (raised and tested) stay. |
@@ -590,7 +590,7 @@ Candidates found, not acted on:
 
 | Area | Finding |
 | --- | --- |
-| `QuotaEnforcementService` | Tests only, yet `storage-design.md` marks per-source quotas "Implemented". Wire it or correct the document. |
+| `QuotaEnforcementService` | Tests only. Decided 2026-12-24: not connected, because it can refuse new market data or call for deleting stored data. `storage-design.md` now says quotas are not active. Removing the service and `StorageOptions.Quotas` is a later candidate. |
 | `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
 | `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. |
 | `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
@@ -630,7 +630,25 @@ Candidates found, not acted on:
 | `Meridian.Core.Currency.CurrencyMinorUnits` and the private minor-unit tables | The Core type wraps the Contracts one. Private tables in `AccountCashForecastEngine` and `Bai2StatementConnector` disagree with it: the forecast lacks CLF, UYW and BYR, and the BAI2 parser lacks BYR. Correct those rounding rules first, with worked amounts, then keep one table. |
 | `BatchOperationsService`, `SchedulingService`, `SymbolImportExportService`, `IndexSubscriptionService`, `TemplateService` in `Meridian.Application/Subscriptions` | Registered and never resolved. Schedules and templates have no other implementation, so removing them drops a capability: an owner decision. |
 | Structured reporting export helpers in the fund-structure and workstation endpoints | Two identical renderers and two copies of `BuildReportAccessQueryContext`. The read-service payload helpers beside them format decimals differently, which changes exported amounts and row hashes, so only the identical parts can merge. |
-| `OAuthTokenRefreshService`, `CredentialTestingService` | Registered and never resolved, while the docs describe OAuth refresh as running. Possibly missing wiring rather than dead code. |
+| `CredentialTestingService` | Registered and never resolved. Possibly missing wiring rather than dead code. `OAuthTokenRefreshService`, listed here with it, was removed in the third pass below. |
+
+### 2026-12-23 third pass: dormant OAuth refresh and unused provider-routing contracts
+
+Baseline `2b6855f5`. Each name was searched as a whole word in C#, F#, XAML, TypeScript, JSON and docs.
+Only the generated contract manifest and the tests listed here used them.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `OAuthTokenRefreshService` (`Meridian.Application`) | Registered, but never resolved or started, and `RegisterProvider` had no caller, so it could not refresh anything. It was provider-wide, which production ownership rules refuse, and ADR-023 needs a refresh-propagation contract first. The WPF, QuickBooks and brokerage paths refresh their own tokens. | Removed, not wired, with its registration, the `oauth-token-refresh` HTTP client, `OAuthProviderConfig` and `OAuthRefreshResult` in `Meridian.DataIntegration`, and the two `CredentialExpirationConfig.AutoRefresh*` members only it read. |
+| Tests of that service | Many proved vault durability, ownership isolation and recovery through the service. | Those now test `FileProviderCredentialStore` directly. Tests of the refresh loop, its HTTP handling and its cache are removed with it. |
+| `ProviderConnectionsConfigDto` and its six member types, `RunCertificationRequest`, `ApplyProviderPresetRequest`, `Meridian.Contracts.Credentials.OAuthProviderConfig` | No route accepted or returned them. One test deserialized the first; it now reads the retained configuration. Hosts use `ProviderConnectionsConfig`. | Removed. See the 2026-12-23 note in `docs/reference/contract-compatibility-matrix.md`. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `OAuthRefreshService` (`Meridian.Ui.Services`), `OAuthTokenResponse` | The WPF host starts the first and deserializes the second. | Live. |
+| `IOAuthTokenVault`, `IScopedOAuthTokenVault` | No production caller now, but the vault format, ownership transfer and rollback retain the token records. | Retain; ADR-023 owns them. |
 
 ## Removal Rules
 

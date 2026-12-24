@@ -307,7 +307,8 @@ whole host use?** Facts in the current code shape the answer:
    is never a change to propagate to providers already running in any host.
    - The store boundary refuses to save, rotate or delete the credential of any bound scope. That
      includes the scoped OAuth token records, which have their own mutator,
-     `IScopedOAuthTokenVault.SaveScopedOAuthTokenAsync`, used by `OAuthTokenRefreshService`: the
+     `IScopedOAuthTokenVault.SaveScopedOAuthTokenAsync` (its only caller, the never-started
+     `OAuthTokenRefreshService`, was removed on 2026-12-23): the
      bound marks freeze them too, so an automatic refresh cannot change a bound connection's
      effective credential. A family whose credential depends on a refreshable OAuth token therefore
      cannot be bound until a refresh-propagation contract exists, just like plugin families; under

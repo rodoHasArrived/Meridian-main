@@ -440,6 +440,14 @@ which their activity sync reads. New connection templates for Plaid no longer
 request positions or execution history; a template saved earlier keeps what it requested, and the
 router skips what the provider does not declare.
 
+### Connections set up through an integration manifest
+
+The provider list in Settings ends with **Connections set up through an integration manifest**. It
+lists your organization's manifest connections, whether each import is active, and what it imports,
+in the same capability words as other connections. It is read-only. These connections import records
+on their own path: provider routing never selects them, and they cannot be backups. A connection
+saved without an organization has no owner and is not listed.
+
 ### Whether the running host uses the connection
 
 The host shares one adapter per provider, so a second connection to the same provider can be saved

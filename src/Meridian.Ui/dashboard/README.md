@@ -3966,8 +3966,11 @@ Run `npm run smoke:design-system` against a dev server started with
 The script accepts `--url` and `--output`; `CHROMIUM_EXECUTABLE_PATH` selects a
 system Chromium when needed. Its report and screenshots record theme values,
 loaded fonts, workspace navigation, proof-dialog keyboard behavior, density,
-native Accounting borders/selection, and fresh accessibility scans. Fixture API
-gaps remain explicit in the report and are not backend validation.
+native Accounting borders/selection, the populated Cash Ladder and Portfolio tools
+in light and dark, a forced Cash Ladder failure, and fresh accessibility scans.
+Requests the fixture server leaves unanswered are listed in `knownFixtureGaps` with
+the reason for each; any other unanswered request fails the run. The signed-in
+operator is synthetic and has no permissions. None of this is backend validation.
 
 The full PR #3501 adoption review is recorded in
 `Meridian Design System/api/project-compatibility.json`. It covers every browser
@@ -4717,14 +4720,32 @@ For the coordinated implementation and validation record, see
 
 ## Security Master review inbox
 
-`components/meridian/security-master-review-inbox.tsx`, mounted on the Accounting screen, lists
+`/accounting/security-master` keeps security search at the top and splits the rest into three views,
+named by the `view` query parameter:
+
+- **Needs attention** (`attention`, the default) is `security-master-attention-view.tsx`: four counts that
+  move to their queue, then the review inbox, exception queue, identifier conflicts and held amendments.
+  Each count is what its queue last read; a failed read shows "Not available", never zero. It chooses no
+  security.
+- **Securities** (`securities`) holds the explorer, the selected record directly below it, and the command
+  deck. The record opens with `security-record-header.tsx`: name, identifiers, status, version, and the
+  trust verdict, score and reason from the trust snapshot's `trustPosture`. The server owns that
+  assessment; while it is loading or unreadable the header says so and shows no score.
+- **Bonds & curves** (`tools`) holds rate-unit repair, factor drift, bond research, ladders, curves and
+  provider discovery.
+
+Without `view`, `resolveSecurityMasterView` opens Securities for links that carry `securityId`, `tab` or
+`bondAction`, and Bonds & curves for `#bond-ladders`. A view mounts when first opened and then stays, so
+typed input survives a switch.
+
+`components/meridian/security-master-review-inbox.tsx` lists
 pending Security Master workbench revisions from `listPendingSecurityMasterRevisions`. An operator
 can discard a revision through `discardSecurityMasterRevision`. Both functions are in
 `lib/api/security-master-workbench.api.ts` and use endpoint helpers in `workstation-endpoints.ts`.
 The passport editor's banner view model names the first stager when the server refuses with
 `field-already-staged`.
 
-Below the inbox, two more panels read the shared review-queue routes through
+Beside the inbox, two more panels read the shared review-queue routes through
 `lib/api/security-master-review-queues.api.ts`. Their types mirror the C# contracts in
 `Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs`.
 

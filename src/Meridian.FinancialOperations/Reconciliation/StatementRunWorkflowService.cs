@@ -230,6 +230,7 @@ public sealed partial class StatementRunWorkflowService(
         if (checkpoint.Stage < StatementRunRecoveryStage.Matched)
         {
             StatementRunMatchArtifact expectedArtifact;
+            InternalReconciliationPopulations? populations = null;
             if (checkpoint.PendingBankMatch is { } pending)
             {
                 if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
@@ -239,7 +240,7 @@ public sealed partial class StatementRunWorkflowService(
             }
             else
             {
-                var populations = captured ?? await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
+                populations = captured ?? await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
                 if (imported.Import.ExpectedBankStatementReceiptId is { } receipt &&
                     (receipt == Guid.Empty || populations.BankActivity?.ReceiptId != receipt))
                     throw new InvalidDataException("The published bank receipt could not be verified. Restore access to the same account and retry reconciliation.");
@@ -248,6 +249,17 @@ public sealed partial class StatementRunWorkflowService(
             var retainedArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (retainedArtifact is not null)
             {
+                // Evidence retained by an earlier matcher revision must be verified under that
+                // revision's rules, which accepted unconverted positions and kept no FX rates.
+                if (populations is not null &&
+                    retainedArtifact.SourceComparisonPolicyFingerprint != expectedArtifact.SourceComparisonPolicyFingerprint)
+                {
+                    expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
+                        beforeFxEvidence: true);
+                    if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
+                        expectedArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(expectedArtifact);
+                }
+
                 // A retained artifact without match groups was written before groups were retained
                 // (a crash between the artifact write and the Matched checkpoint, replayed after the
                 // schema upgrade). Verify it against the group-free projection of the expected
@@ -261,8 +273,6 @@ public sealed partial class StatementRunWorkflowService(
                 // comparison. A checkpointed receipt must always reproduce its exact payload.
                 if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
                     comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
-                if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
-                    comparableArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(comparableArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {
@@ -287,8 +297,8 @@ public sealed partial class StatementRunWorkflowService(
                 // the write and this replay, not that the retained bytes are corrupt; name that so
                 // an operator investigates the right thing.
                 EnsureSameArtifact(
-                    retainedArtifact,
-                    comparableArtifact,
+                    StatementRunComparisonEvidence.WithoutFxSource(retainedArtifact),
+                    StatementRunComparisonEvidence.WithoutFxSource(comparableArtifact),
                     StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact,
                     isLegacyArtifact
                         ? $"Statement run '{runId}' retained a pre-upgrade match artifact that the current matcher does not reproduce; " +
@@ -473,8 +483,24 @@ public sealed partial class StatementRunWorkflowService(
         var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations);
         return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
             HashMatchArtifact(preview) == retained.MatchArtifactSha256
-            // A run retained before skipped value checks were recorded has not changed because of the note.
-            || HashMatchArtifact(StatementRunComparisonEvidence.WithoutSkippedValueNotes(preview)) == retained.MatchArtifactSha256);
+            || await AgreesAcrossEvidenceChangesAsync().ConfigureAwait(false));
+
+        async Task<bool> AgreesAcrossEvidenceChangesAsync()
+        {
+            var artifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
+            if (artifact is null || HashMatchArtifact(artifact) != retained.MatchArtifactSha256)
+                return false;
+            if (artifact.SourceComparisonPolicyFingerprint == preview.SourceComparisonPolicyFingerprint)
+                return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(preview))
+                    == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
+
+            // An earlier-revision run agrees only if its own rules still reproduce it and today's
+            // rules reach the same outcome. Differences in evidence detail alone do not count.
+            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, beforeFxEvidence: true);
+            return earlier.MatchCount == preview.MatchCount && earlier.Breaks.Count == preview.Breaks.Count
+                && (HashMatchArtifact(earlier) == retained.MatchArtifactSha256
+                    || HashMatchArtifact(StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier)) == retained.MatchArtifactSha256);
+        }
     }
 
     private Task<InternalReconciliationPopulations> ReadPopulationsAsync(
@@ -493,7 +519,8 @@ public sealed partial class StatementRunWorkflowService(
         BrokerStatementImportResult imported,
         string importedBy,
         StatementToleranceProfile toleranceProfile,
-        InternalReconciliationPopulations populations)
+        InternalReconciliationPopulations populations,
+        bool beforeFxEvidence = false)
     {
         var baseCurrency = StatementRunMatcher.DefaultBaseCurrency;
         var matchResult = StatementRunMatcher.Match(
@@ -503,7 +530,8 @@ public sealed partial class StatementRunWorkflowService(
             toleranceProfile,
             _fxRateProvider,
             baseCurrency,
-            imported.Import.ImportedAtUtc);
+            imported.Import.ImportedAtUtc,
+            beforeFxEvidence);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {
@@ -524,7 +552,8 @@ public sealed partial class StatementRunWorkflowService(
                 StringComparer.Ordinal),
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
-            imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd);
+            imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
+            beforeFxEvidence);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(

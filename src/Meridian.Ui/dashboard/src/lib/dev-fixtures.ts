@@ -136,6 +136,8 @@ import {
 import { marketDataFixturePatterns, marketDataFixtureRoutes } from "./dev-fixtures/market-data-fixtures";
 import { bootstrapFixtureRoutes } from "./dev-fixtures/bootstrap-fixtures";
 import { analyticalFixturePatterns, analyticalFixtureRoutes } from "./dev-fixtures/analytical-fixtures";
+import { cashLadderFixturePatterns } from "./dev-fixtures/cash-ladder-fixtures";
+import { portfolioToolFixturePatterns, portfolioToolFixtureRoutes } from "./dev-fixtures/portfolio-tool-fixtures";
 import { workstationSurfaceFixturePatterns, workstationSurfaceFixtureRoutes } from "./dev-fixtures/workstation-surface-fixtures";
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
 
@@ -5994,7 +5996,6 @@ const fixtures = {
   [WORKSTATION_API_ENDPOINTS.reporting]: fixtureAccountingWorkspace.reporting,
   [WORKSTATION_API_ENDPOINTS.accountingConfiguration]: fixtureAccountingConfiguration,
   [WORKSTATION_API_ENDPOINTS.accountingConfigurationPostingRuleDryRun]: fixtureAccountingRuleDryRun,
-  [WORKSTATION_API_ENDPOINTS.closeManagementPeriodPlan]: fixtureLedgerClosePeriodPlan,
   [WORKSTATION_API_ENDPOINTS.closeManagementPeriodPlanConfiguration]: fixtureLedgerClosePeriodPlan,
   [WORKSTATION_API_ENDPOINTS.closeManagementLateAdjustments]: fixtureLedgerClosePeriodPlan,
   [WORKSTATION_API_ENDPOINTS.accountingReportPackage]: fixtureAccountingReportPackage,
@@ -6109,6 +6110,7 @@ const fixtures = {
   ...marketDataFixtureRoutes,
   ...bootstrapFixtureRoutes,
   ...workstationSurfaceFixtureRoutes,
+  ...portfolioToolFixtureRoutes,
   ...analyticalFixtureRoutes
 } satisfies Record<string, unknown>;
 
@@ -6116,6 +6118,15 @@ const financialRecordExplorerFixtureBase = WORKSTATION_API_ENDPOINTS.financialRe
 
 const dynamicFixturePatterns: DynamicFixturePattern[] = [
   ...workstationSurfaceFixturePatterns,
+  ...cashLadderFixturePatterns,
+  ...portfolioToolFixturePatterns,
+  {
+    // Only the sample workflow has a close plan; any other id stays unsupported.
+    pattern: apiRoutePattern(WORKSTATION_API_ENDPOINTS.closeManagementPeriodPlan.replace("/{workflowId:guid}", ""), "/[0-9a-fA-F-]{36}"),
+    resolve: (cleanPath) => readDecodedPathSegment(cleanPath) === fixtureOperationsWorkflowId
+      ? { ...fixtureLedgerClosePeriodPlan, workflowId: fixtureOperationsWorkflowId }
+      : undefined
+  },
   {
     pattern: apiRoutePattern(RECONCILIATION_API_ENDPOINTS.breakQueue, "/[^/]+"),
     resolve: (cleanPath) => fixtureAccountingWorkspace.breakQueue.find((item) => item.breakId === readDecodedPathSegment(cleanPath))

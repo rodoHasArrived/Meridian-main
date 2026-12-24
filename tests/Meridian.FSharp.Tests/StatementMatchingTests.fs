@@ -15,7 +15,8 @@ let private position id quantity value : StatementPositionRow =
       AsOf = day
       Quantity = quantity
       MarketValue = value
-      Price = Nullable() }
+      Price = Nullable()
+      ValueNotComparable = false }
 
 let private cash id amount : StatementCashRow =
     { Id = id
@@ -75,6 +76,21 @@ let ``an implied price keeps positions apart only when rules are configured`` ()
     stage null |> should equal StatementMatchStage.Exact
     stage [| { Quantity = 0m; MarketValue = 0m; Price = 0.5m } |] |> should equal StatementMatchStage.Candidate
     stage [| { Quantity = 0m; MarketValue = 0m; Price = 1m } |] |> should equal StatementMatchStage.Tolerance
+
+[<Fact>]
+let ``a position whose value cannot be compared is only a candidate`` () =
+    let statement quantity = [| { position "a" quantity (Nullable()) with ValueNotComparable = true } |]
+    let internals = [| position "b" 10m (Nullable 100m) |]
+    let rules = [| { Quantity = 1m; MarketValue = 1000m; Price = 1000m } |]
+
+    let candidate quantity rules =
+        let pair = StatementMatching.Positions(statement quantity, internals, 1m, 0m, rules).Pairs |> Array.exactlyOne
+        pair.Stage |> should equal StatementMatchStage.Candidate
+        pair.OnlyValueUnavailable
+
+    candidate 10m null |> should equal true
+    candidate 11m rules |> should equal true
+    candidate 12m rules |> should equal false
 
 [<Fact>]
 let ``earlier rules claim positions first and leftovers become candidates`` () =

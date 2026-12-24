@@ -34,7 +34,8 @@ const supportLabel: Record<ProviderCapabilitySupport, string> = {
   AssumedFromConnectionType: "Assumed from the connection type",
   NotSupported: "Not offered",
   NotRequestedByTemplate: "Not requested by the template",
-  RefusedByConnectionMode: "Refused by the connection mode"
+  RefusedByConnectionMode: "Refused by the connection mode",
+  DeclaredByManifest: "Declared by the integration manifest"
 };
 
 export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = {
@@ -46,7 +47,8 @@ export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = 
   ConnectionDisabled: "Connection disabled",
   BoundButNotSupported: "Binding skipped",
   ReportedOnly: "Reported only",
-  NotOffered: "Not offered"
+  NotOffered: "Not offered",
+  NotRouted: "Imported, not routed"
 };
 
 export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
@@ -190,7 +192,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
     loadEntitlements({ signal: controller.signal })
       .then(reports => {
         if (controller.signal.aborted) return;
-        setEntitlements(reports.find(candidate => candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null);
+        setEntitlements(reports.find(candidate => !candidate.source && candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null);
         setEntitlementLoad("loaded");
       })
       .catch(() => {
@@ -200,8 +202,9 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
     load({ signal: controller.signal })
       .then(reports => {
         if (controller.signal.aborted) return;
-        // Connection identities are compared as the server compares them, without regard to case.
-        const match = reports.find(candidate => candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null;
+        // Connection identities are compared as the server compares them, without regard to case. A
+        // manifest connection can carry the same identifier; it is not this connection.
+        const match = reports.find(candidate => !candidate.source && candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null;
         setReport(match);
         setState(match ? "loaded" : "missing");
       })

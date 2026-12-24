@@ -948,14 +948,12 @@ the ConfigStore-bound resolver to propagate the explicitly selected retained sco
 mutation route is restricted to unowned provider families. An owned family without a valid host
 binding blocks; supplying the scoped constructor alone does not create ownership or authorize a caller.
 
-`OAuthTokenRefreshService` also accepts trusted `ownershipScope`. Scoped instances load and persist
-only that owner's OAuth tokens, including refresh responses and cache recovery after audit failure.
-Both ownership modes leave legacy plaintext token and interrupted `.migrated` contents alone (they
-are no longer imported) while restricting their Unix permissions to the owner. Initialization refuses
-a failed or unverified permission change rather than continuing with exposed credentials. Initialization is asynchronous in both ownership modes;
-completed remote rotations commit independently of lifecycle cancellation while preserving scope.
-Default host registration still needs connection ownership propagation before scoped services replace
-the provider-wide OAuth runtime.
+No host service refreshes vault-held OAuth tokens in the background. The WPF credential service, the
+QuickBooks accounting provider and the brokerage connection handoff each refresh their own tokens.
+The unused provider-wide `OAuthTokenRefreshService` was removed on 2026-12-23: no host resolved or
+started it, and no provider was ever registered with it. ADR-023 requires a refresh-propagation
+contract before a bound connection can use a refreshable token, so a replacement starts from that.
+
 ## Provider setup attribution
 
 `ConfigureForConnectionAsync` configures credentials for an already-owned connection. It validates
@@ -2094,7 +2092,6 @@ direct-lending and amortization gates are ungated when no verifier is registered
 
 - **Backfill cancellation.** `HistoricalBackfillService` and `CrossSourceBackfillReconciliationService` rethrow `OperationCanceledException` only for caller cancellation. A provider timeout is recorded as a per-symbol or per-provider failure.
 - **Help text.** `HelpCommand` cites only repository paths that exist, which `HelpCommandTests.HelpText_CitedRepositoryPaths_AllExist` enforces.
-- **OAuth refresh start-up.** If `OAuthTokenRefreshService`'s first initialization fails (vault unavailable, transient I/O), the background loop retries with capped exponential backoff (30 s, doubling to 15 min) instead of exiting. Before, tokens stopped refreshing until the process restarted.
 - **Daily accruals (in-memory service).** Interest and commitment fee are rounded to cents, half away from zero, and the fee runs on the undrawn commitment, exactly as the F# servicing aggregate (Postgres path) posts them. Previously the in-memory lane kept unrounded amounts. `DirectLendingAccrualParityTests` pins both lanes together across day counts and a leap-year boundary.
   A retry with the same command identity and accrual date returns the retained accrual entry; a
   different request using that identity is rejected without another accrual.

@@ -10447,6 +10447,86 @@
         "Read-only: archived files were opened and hashed; nothing was moved, deleted or changed.",
         "A verified hash shows the archived bytes match what was archived; it does not show the original observations were correct."
       ]
-    }
+    },
+    "/api/security-master/workbench/revisions": [
+      {
+        "revisionId": "11111111-1111-4111-8111-111111111111",
+        "securityId": "sec-dev-001",
+        "state": "Submitted",
+        "actor": "synthetic-analyst",
+        "draftedBy": "synthetic-analyst",
+        "createdAt": "2026-11-20T04:00:00Z",
+        "updatedAt": "2026-11-20T04:00:00Z",
+        "fieldPath": "assetSpecificTerms.votingRightsCat",
+        "fieldValue": "Voting",
+        "justification": "Synthetic fixture change.",
+        "fundProfileId": null,
+        "baseVersion": 3,
+        "ageHours": 30
+      }
+    ],
+    "/api/security-master/exception-cases": [
+      {
+        "row": {
+          "caseId": "case-1",
+          "caseKey": "synthetic-1",
+          "category": "Conflict",
+          "ruleCode": "source-conflict",
+          "securityId": "sec-dev-001",
+          "severity": "High",
+          "title": "Maturity differs between trustee-file and bloomberg",
+          "detail": "Two sources supply different maturity dates.",
+          "status": "Open",
+          "assignee": null,
+          "openedAt": "2026-11-20T10:00:00Z",
+          "lastSeenAt": "2026-11-21T10:00:00Z",
+          "slaDueAt": "2026-11-21T08:00:00Z",
+          "closedAt": null,
+          "closedReason": null
+        },
+        "slaBreached": true,
+        "ageHours": 24
+      },
+      {
+        "row": {
+          "caseId": "case-2",
+          "caseKey": "synthetic-2",
+          "category": "DataQuality",
+          "ruleCode": "country-code",
+          "securityId": "sec-dev-001",
+          "severity": "Medium",
+          "title": "Country of risk 'USA' is not a recognised country code",
+          "detail": "Use a two-letter country code.",
+          "status": "Open",
+          "assignee": "synthetic-analyst",
+          "openedAt": "2026-11-20T10:00:00Z",
+          "lastSeenAt": "2026-11-21T10:00:00Z",
+          "slaDueAt": "2026-11-24T10:00:00Z",
+          "closedAt": null,
+          "closedReason": null
+        },
+        "slaBreached": false,
+        "ageHours": 20
+      }
+    ],
+    "/api/security-master/held-amendments": [
+      {
+        "heldAmendmentId": "22222222-2222-4222-8222-222222222222",
+        "securityId": "sec-dev-001",
+        "sourceSystem": "loan-feed",
+        "requestJson": "{}",
+        "dominatedFieldPaths": [
+          "commonTerms.countryOfRisk"
+        ],
+        "conflictIds": [
+          "33333333-3333-4333-8333-333333333333"
+        ],
+        "heldAtVersion": 3,
+        "heldAt": "2026-11-20T09:00:00Z",
+        "status": "Held",
+        "closedBy": null,
+        "closedAt": null
+      }
+    ]
   }
 }

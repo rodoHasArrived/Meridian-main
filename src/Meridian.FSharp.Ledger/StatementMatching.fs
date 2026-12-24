@@ -26,7 +26,10 @@ type StatementPositionRow =
       AsOf: DateOnly
       Quantity: decimal
       MarketValue: Nullable<decimal>
-      Price: Nullable<decimal> }
+      Price: Nullable<decimal>
+      /// The statement gives a market value that cannot be compared, for example without an FX rate.
+      /// Such a position can only be a candidate.
+      ValueNotComparable: bool }
 
 /// A cash balance on the statement or in the internal book. Only a period-end balance can match.
 type StatementCashRow =
@@ -71,7 +74,9 @@ type StatementPair =
       QuantityVariance: Nullable<decimal>
       AmountVariance: Nullable<decimal>
       AllowedQuantity: decimal
-      AllowedAmount: decimal }
+      AllowedAmount: decimal
+      /// A position candidate that would match if its market value could be compared.
+      OnlyValueUnavailable: bool }
 
 /// Pairs in decision order. Unmatched internal rows are in id order.
 type StatementPairs =
@@ -349,7 +354,8 @@ type StatementMatching private () =
               QuantityVariance = Nullable(statements[statement].Quantity - internals[other].Quantity)
               AmountVariance = variance statements[statement].MarketValue internals[other].MarketValue
               AllowedQuantity = allowedQuantity
-              AllowedAmount = allowedValue }
+              AllowedAmount = allowedValue
+              OnlyValueUnavailable = false }
 
         let comparableValueLimit statement other =
             if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
@@ -360,9 +366,11 @@ type StatementMatching private () =
         let stage statementKey internalKey score decide =
             bestPairs left right statementKey internalKey score decide results
 
-        stage
-            (dated statements)
-            (dated internals)
+        let accepting score =
+            stage (dated statements) (dated internals) (fun statement other ->
+                if statements[statement].ValueNotComparable then ValueNone else score statement other)
+
+        accepting
             (fun statement other ->
                 if
                     statements[statement].Quantity = internals[other].Quantity
@@ -375,9 +383,7 @@ type StatementMatching private () =
             (pair StatementMatchStage.Exact -1 0m 0m 1.00m)
 
         if isNull rules then
-            stage
-                (dated statements)
-                (dated internals)
+            accepting
                 (fun statement other ->
                     let row, internalRow = statements[statement], internals[other]
 
@@ -404,9 +410,7 @@ type StatementMatching private () =
         else
             rules
             |> Array.iteri (fun index rule ->
-                stage
-                    (dated statements)
-                    (dated internals)
+                accepting
                     (fun statement other ->
                         let quantityGap = abs (statements[statement].Quantity - internals[other].Quantity)
                         let valueGap = gap statements[statement].MarketValue internals[other].MarketValue
@@ -443,14 +447,20 @@ type StatementMatching private () =
                 let daysApart = abs (statements[statement].AsOf.DayNumber - internals[other].AsOf.DayNumber)
                 ValueSome(largestVariance statement other + decimal daysApart))
             (fun statement other ->
-                pair
-                    StatementMatchStage.Candidate
-                    -1
-                    quantityLimit
-                    (comparableValueLimit statement other)
-                    0.55m
-                    statement
-                    other)
+                let row, internalRow = statements[statement], internals[other]
+
+                { pair
+                      StatementMatchStage.Candidate
+                      -1
+                      quantityLimit
+                      (comparableValueLimit statement other)
+                      0.55m
+                      statement
+                      other with
+                    OnlyValueUnavailable =
+                        row.ValueNotComparable
+                        && row.AsOf = internalRow.AsOf
+                        && abs (row.Quantity - internalRow.Quantity) <= quantityLimit })
 
         unmatched results left right
 
@@ -478,7 +488,8 @@ type StatementMatching private () =
               QuantityVariance = Nullable()
               AmountVariance = Nullable(statements[statement].Amount - internals[other].Amount)
               AllowedQuantity = 0m
-              AllowedAmount = allowed }
+              AllowedAmount = allowed
+              OnlyValueUnavailable = false }
 
         let stage statementKey internalKey admits score decide =
             bestPairs

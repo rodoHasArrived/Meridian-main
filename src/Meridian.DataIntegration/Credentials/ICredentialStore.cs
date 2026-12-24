@@ -114,7 +114,6 @@ public enum CredentialSource : byte
 /// Replaces scattered patterns:
 /// - Direct Environment.GetEnvironmentVariable calls
 /// - CredentialProvider inconsistent implementations
-/// - OAuthTokenRefreshService OAuth-only handling
 /// </remarks>
 [ImplementsAdr("ADR-001", "Centralized credential management")]
 public interface ICredentialStore

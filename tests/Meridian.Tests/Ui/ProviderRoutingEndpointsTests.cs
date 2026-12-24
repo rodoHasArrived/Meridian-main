@@ -58,9 +58,9 @@ public sealed class ProviderRoutingEndpointsTests
             (await vault.ReadScopedAsync("alpaca", otherScope!)).Should().BeNull();
             (await vault.ReadScopedAsync("alpaca", scope!))!.Get("KeyId").Should().Be("owned-key");
             var config = new ApplicationConfigStore(path).Load();
-            var dto = JsonSerializer.Deserialize<ProviderConnectionsConfigDto>(JsonSerializer.Serialize(config.ProviderConnections), JsonOptions)!;
-            dto.Connections!.Single(c => c.ConnectionId == "connection-a").TenantId.Should().Be("tenant-a");
-            dto.Connections!.Single(c => c.ConnectionId == "connection-b").CredentialEnvironment.Should().Be("live");
+            var retained = config.ProviderConnections!.Connections!;
+            retained.Single(c => c.ConnectionId == "connection-a").TenantId.Should().Be("tenant-a");
+            retained.Single(c => c.ConnectionId == "connection-b").CredentialEnvironment.Should().Be("live");
             var response = Deserialize<ProviderConnectionDto>(JsonSerializer.Serialize(created));
             response.TenantId.Should().Be("tenant-a");
             response.CredentialEnvironment.Should().Be("paper");
