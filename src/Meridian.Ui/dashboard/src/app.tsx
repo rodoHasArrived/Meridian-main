@@ -54,6 +54,7 @@ import { SectionDescriptionPreferences } from "@/components/ui/section-descripti
 import { EntityInspectorProvider } from "@/components/meridian/entity-inspector";
 import { MetricPassportSessionProvider } from "@/components/meridian/metric-passport";
 import { AmountPassportProvider } from "@/components/meridian/amount-passport";
+import { WorkspaceReadFailure } from "@/components/meridian/workspace-read-failure";
 import { WorkspaceHeader } from "@/components/meridian/workspace-header";
 import { RecordWorkspaceHandoff } from "@/components/meridian/record-identity-spine";
 import { readRecordWorkspaceContext, withoutRecordWorkspaceContext } from "@/lib/record-workspace-context";
@@ -557,9 +558,9 @@ function AppShell({
     ? JSON.stringify([signedInUsername, operator.companyId, session?.role, session?.environment, firstRunStatus?.workspace.id]) : null, operator.generation === 0);
   const compactRail = personal.arrangement.compact;
   useEffect(() => {
-    if (!preferenceOperatorKey || usingDevelopmentFixtures) return undefined;
+    if (!preferenceOperatorKey || usingDevelopmentFixtures || operator.isLocalOperator) return undefined;
     return startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey });
-  }, [preferenceOperatorKey, usingDevelopmentFixtures]);
+  }, [preferenceOperatorKey, usingDevelopmentFixtures, operator.isLocalOperator]);
   const dataProvenance = resolveWorkstationDataProvenance({
     usingDevelopmentFixtures,
     demoMode,
@@ -1309,7 +1310,9 @@ function AppShell({
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
-                  <Route path="/reporting/*" element={<ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
+                  <Route path="/reporting/*" element={!reporting && (reportingReadStatus === "failed" || reportingReadStatus === "denied")
+                    ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
+                    : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
                   <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />

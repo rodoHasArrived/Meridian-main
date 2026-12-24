@@ -30,7 +30,7 @@ public static partial class WorkstationEndpoints
 
             return Results.Json(await store.ListAsync(operatorKey, context.RequestAborted).ConfigureAwait(false), jsonOptions);
         })
-        .WithName("GetWorkstationInvestigations").RequireAuthenticatedSession()
+        .WithName("GetWorkstationInvestigations").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
         .Produces<IReadOnlyList<InvestigationDto>>(200)
         .Produces(401)
         .Produces(501);
@@ -64,7 +64,7 @@ public static partial class WorkstationEndpoints
             var investigation = await store.GetAsync(operatorKey, investigationId, context.RequestAborted).ConfigureAwait(false);
             return investigation is null ? InvestigationNotFound(jsonOptions) : Results.Json(investigation, jsonOptions);
         })
-        .WithName("GetWorkstationInvestigation").RequireAuthenticatedSession()
+        .WithName("GetWorkstationInvestigation").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
         .Produces<InvestigationDto>(200)
         .Produces(401)
         .Produces<InvestigationProblemDto>(404)

@@ -811,6 +811,23 @@ describe("App", () => {
     expect(main).toHaveAttribute("aria-busy", "false");
   });
 
+  it("says that Reporting failed instead of loading forever", async () => {
+    const refreshWorkspace = vi.fn();
+    mockWorkstationData({
+      reportingReadStatus: "failed",
+      session: { displayName: "Ops Desk", role: "Operator", environment: "paper", activeWorkspace: "reporting", commandCount: 7 },
+      workspaceErrors: { reporting: "No ledger store is configured." }, refreshWorkspace
+    });
+
+    renderWithRouter(<App />, { initialEntries: ["/reporting"] });
+
+    expect(await screen.findByText("Reporting could not be loaded")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reporting unavailable" })).toHaveTextContent("No ledger store is configured.");
+    expect(screen.queryByText("Loading Reporting")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry Reporting" }));
+    expect(refreshWorkspace).toHaveBeenCalledWith("reporting");
+  });
+
   it("marks the named workbench landmark busy during bootstrap", async () => {
     mockWorkstationData({ loading: true });
 

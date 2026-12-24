@@ -34,7 +34,7 @@ public static partial class WorkstationEndpoints
             {
                 return Results.Problem("Personal table views are unavailable for this host.", statusCode: 501);
             }
-        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSession()
+        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
             .Produces<IReadOnlyList<WorkstationTableViewDto>>(200).Produces(403).Produces(501);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationTableViews), async (

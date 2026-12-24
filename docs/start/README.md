@@ -203,7 +203,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
 
 This provisions a durable, clearly-labelled **Seeded** demo workspace and then starts the browser
 workstation on it, so the first screen you see is a populated one — reconciliation casework in the
-control tower and a completed paper strategy run on the Strategy desk — not an empty shell or a
+control tower, a completed paper strategy run on the Strategy desk, and the sample holdings in
+Portfolio and Trading — not an empty shell or a
 fabricated default watchlist. Every seeded record carries `Seeded` provenance (source system
 `Meridian Seeded Demo`) so it is always distinguishable from real operator data.
 
@@ -224,6 +225,11 @@ Key properties:
   stacking sessions onto the previous seed. Seeded market history is written in the same
   `{SYMBOL}/{eventType}/{date}.jsonl` layout a live capture produces, so the Data desk reads
   it through its ordinary discovery rules; every seeded print carries the `SAMPLE` source.
+- **Dated sample holdings.** The demo opens its in-memory paper book with the four seeded holdings
+  and cash that setup shows. Their prices are fixed at 2 January 2026, so Portfolio marks them as
+  stale. Paper trades change the book until the host restarts, which restores the seeded holdings.
+- **Read-only personal state.** Without a sign-in you can open the inbox, investigations and saved
+  preferences, but saving them or triaging an item needs a signed-in operator.
 - **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
   `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
   no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set
