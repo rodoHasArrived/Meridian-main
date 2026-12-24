@@ -108,7 +108,10 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             var fingerprint = Fingerprint(fill);
             if (_resolved.TryGetValue(fill.FillId, out var retained))
             {
-                if (retained.Fingerprint != fingerprint || retained.SecurityId != securityId)
+                if (retained.SecurityId != securityId)
+                    throw new InvalidDataException($"Fill '{fill.FillId:D}' was already given lots of security '{retained.SecurityId:D}', but its ticker now names '{securityId:D}'. " +
+                        "If the ledger does not show it, book it manually. If those were the wrong security's lots, also declare the account again as of a time after it.");
+                if (retained.Fingerprint != fingerprint)
                     throw new InvalidDataException($"Fill '{fill.FillId:D}' was already given lots with different economic content.");
                 return WithEvidence(fill, retained.Evidence);
             }
@@ -223,13 +226,15 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         var heldAt = _held.IndexOf(fill.FillId);
         // A declaration that already covers the held fill no longer needs it resolved first. Fills at
         // the same instant go in the order they were held, so they never wait for each other.
-        var blocker = _held.Values.Where((held, index) => held.FillId != fill.FillId
+        var earlier = _held.Values.Where((held, index) => held.FillId != fill.FillId
             && (held.OccurredAt < fill.OccurredAt || (held.OccurredAt == fill.OccurredAt && (heldAt < 0 || index < heldAt)))
             && held.OccurredAt > opening.AsOf
-            && string.Equals(held.Account, account, StringComparison.OrdinalIgnoreCase)
-            && (held.SecurityId is { } heldId ? identities.ContainsKey(heldId) : knownTickers.Contains(Ticker(held.Symbol)))).FirstOrDefault();
-        if (blocker is not null)
-            throw Refuse(fill, $"earlier fill '{blocker.FillId:D}' in {blocker.Symbol} is still unresolved");
+            && string.Equals(held.Account, account, StringComparison.OrdinalIgnoreCase));
+        foreach (var held in earlier)
+        {
+            if (await MayBelongAsync(held, identities, knownTickers, ct).ConfigureAwait(false))
+                throw Refuse(fill, $"earlier fill '{held.FillId:D}' in {held.Symbol} is still unresolved");
+        }
 
         var declared = await DeclaredLotsAsync(fill, identities, knownTickers, opening, ct).ConfigureAwait(false);
         var position = CurrentPosition(account, symbol, securityId, opening, declared);
@@ -267,6 +272,21 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             LastFillAt = position.LastFillAt is { } last && last > fill.OccurredAt ? last : fill.OccurredAt,
             LastSoldAt = closingLeg is null ? position.LastSoldAt : fill.OccurredAt
         });
+    }
+
+    /// <summary>
+    /// Whether a held fill may be one of this security's. Its recorded holder can be wrong when a
+    /// ticker change was recorded late, so the current record of its own trade date counts as well.
+    /// </summary>
+    private async Task<bool> MayBelongAsync(
+        HeldBrokerFill held, IReadOnlyDictionary<Guid, DateTimeOffset?> identities, HashSet<string> knownTickers, CancellationToken ct)
+    {
+        var ticker = Ticker(held.Symbol);
+        if (held.SecurityId is { } recorded ? identities.ContainsKey(recorded) : knownTickers.Contains(ticker))
+            return true;
+        var holder = await TickerOwnerAsync(
+            ticker, held.OccurredAt, ExchangeTradeDate.For(held.OccurredAt, _calendar), identities, ct).ConfigureAwait(false);
+        return holder is { } known ? identities.ContainsKey(known) : knownTickers.Contains(ticker);
     }
 
     /// <summary>

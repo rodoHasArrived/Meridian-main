@@ -418,6 +418,52 @@ public sealed class BrokerFillLotBookTests
             .Should().ThrowAsync<InvalidDataException>().WithMessage($"*belonged to security '{other:D}'*");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FillHeldUnderTheWrongHolder_BlocksTheRightOneOnceTheRenameIsRecorded(bool holderStaysUncertain)
+    {
+        var (older, newer) = (Lot(10m, 1_000m, "Y"), Lot(10m, 2_000m, "Y"));
+        newer.AcquiredAt = older.AcquiredAt.AddDays(30);
+        await using var host = new BrokerFillLedgerHarness(Declare(older, newer));
+        var formerHolder = Guid.NewGuid();
+        host.Tickers.Clear();
+        host.Tickers.Add(new("Y", host.SecurityId, Start.AddYears(-10)));
+        host.Tickers.Add(new("X", formerHolder, Start.AddYears(-10)));
+        var first = Fill(OrderSide.Sell, 10m, 210m, 48, symbol: "X");
+        await using (var book = host.OpenBook())
+            await book.Invoking(value => value.ResolveAsync(first, formerHolder)).Should().ThrowAsync<InvalidDataException>();
+
+        // Recorded late: this security has been X since before that sale. The former holder's window
+        // may still overlap it, which leaves the holder at the time of the sale unclear.
+        host.Rename("Y", "X", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        host.Tickers.Add(new("X", formerHolder, Start.AddYears(-10), Start.AddDays(holderStaysUncertain ? 3 : 1)));
+
+        await using (var book = host.OpenBook())
+        {
+            await book.Invoking(value => value.ResolveAsync(first, host.SecurityId)).Should().ThrowAsync<InvalidDataException>();
+            // The first sale should take the older lot, so this one must not.
+            await book.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 10m, 210m, 96, symbol: "X"), host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{first.FillId:D}'*");
+        }
+
+        host.Options = Declare(Start.AddHours(97), Lot(10m, 2_000m, "X"));
+        await using (var book = host.OpenBook())
+            (await book.ResolveAsync(Fill(OrderSide.Sell, 10m, 210m, 98, symbol: "X"), host.SecurityId)).RealizedPnl.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task LotsGivenBeforeTheTickerMoved_AreNotPostedToTheNewHolderAndSayWhatToDo()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var sale = Fill(OrderSide.Sell, 10m, 160m, 1);
+        await using var book = host.OpenBook();
+        await book.ResolveAsync(sale, host.SecurityId);
+
+        await book.Invoking(value => value.ResolveAsync(sale, Guid.NewGuid())).Should().ThrowAsync<InvalidDataException>()
+            .WithMessage($"*given lots of security '{host.SecurityId:D}'*book it manually*declare the account again*");
+    }
+
     [Fact]
     public async Task WaitingFillWithAnUncertainHolder_BlocksEverySecurityThatHadItsTicker()
     {
