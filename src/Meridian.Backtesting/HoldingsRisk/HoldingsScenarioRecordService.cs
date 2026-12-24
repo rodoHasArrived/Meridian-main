@@ -7,10 +7,21 @@ using Meridian.Storage.Store;
 
 namespace Meridian.Backtesting.HoldingsRisk;
 
-/// <summary>A kept scenario as stored: what the operator reads, and what is needed to work it out again.</summary>
+/// <summary>A kept scenario as stored.</summary>
+/// <param name="ContentDigest">
+/// SHA-256 of <paramref name="Content"/> exactly as kept. It is never worked out from typed
+/// objects: a type that gains a field later would then disown every file kept before it.
+/// </param>
+/// <param name="Content">
+/// A <see cref="HoldingsScenarioRecordContent"/> as JSON text. It is a string, not nested JSON, because
+/// a writer may escape nested JSON differently and so change what the digest covers.
+/// </param>
+public sealed record HoldingsScenarioRecordFile(string Format, string ContentDigest, string Content);
+
+/// <summary>What the operator reads, and what is needed to work it out again. New fields must be optional.</summary>
 /// <param name="FundAccountId">Account whose holdings it describes; null for the whole book.</param>
-public sealed record HoldingsScenarioRecordFile(
-    string Format,
+/// <param name="Record">Its content digest is empty here and filled in from the file when read.</param>
+public sealed record HoldingsScenarioRecordContent(
     Guid? FundAccountId,
     HoldingsScenarioRecordDto Record,
     HoldingsScenarioBaseline Baseline);
@@ -69,10 +80,10 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         var record = new HoldingsScenarioRecordDto(Guid.NewGuid().ToString("N"), request.Name.Trim(), note, _clock.GetUtcNow(), keptBy, scope.Source, result, string.Empty);
-        var file = new HoldingsScenarioRecordFile(RecordFormat, scope.FundAccountId, record, baseline);
-        file = file with { Record = record with { ContentDigest = DigestOf(file) } };
+        var content = JsonSerializer.Serialize(new HoldingsScenarioRecordContent(scope.FundAccountId, record, baseline), HoldingsScenarioRecordJsonContext.Default.HoldingsScenarioRecordContent);
+        var file = new HoldingsScenarioRecordFile(RecordFormat, Sha256Digest.ComputeUtf8(content), content);
         await Store(scope.FundAccountId).SaveAsync(record.RecordId, file, ct).ConfigureAwait(false);
-        return file.Record;
+        return record with { ContentDigest = file.ContentDigest };
     }
 
     /// <summary>Kept scenarios of one account, newest first.</summary>
@@ -80,7 +91,7 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
     {
         var (files, unreadable, total) = await Store(fundAccountId).ListAsync(MaximumListed, ct).ConfigureAwait(false);
         return new HoldingsScenarioRecordListDto(
-            [.. files.Select(static file => file.Record).OrderByDescending(static record => record.KeptAt).Select(static record => new HoldingsScenarioRecordSummaryDto(
+            [.. files.Select(static file => Open(file)!.Record).OrderByDescending(static record => record.KeptAt).Select(static record => new HoldingsScenarioRecordSummaryDto(
                 record.RecordId, record.Name, record.Note, record.KeptAt, record.KeptBy, record.Source, record.Result.Assumptions, record.Result.Currency,
                 record.Result.Current?.Change, record.Result.Current?.OfPortfolio,
                 record.Result.Holdings.Count(static holding => holding.Quantity != 0m && holding.Excluded is not null)))],
@@ -115,35 +126,38 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
             : null;
     }
 
-    private async Task<HoldingsScenarioRecordFile?> ReadAsync(Guid? fundAccountId, string? recordId, CancellationToken ct)
+    private async Task<HoldingsScenarioRecordContent?> ReadAsync(Guid? fundAccountId, string? recordId, CancellationToken ct)
     {
         if (await Store(fundAccountId).GetAsync(recordId, ct).ConfigureAwait(false) is not { } file)
             return null;
-        if (!IsComplete(file))
-            throw new InvalidDataException($"Kept scenario {recordId} is incomplete, so it is not shown.");
-        if (file.Format != RecordFormat)
+        if (file.Format is not null and not RecordFormat)
             throw new InvalidDataException($"Kept scenario {recordId} has the format {file.Format}, which this version cannot read.");
-        if (file.Record.RecordId != recordId || !IsIntact(file, fundAccountId))
+        if (!IsIntact(file))
             throw new InvalidDataException($"Kept scenario {recordId} no longer matches what was kept, so it is not shown.");
-        return file;
+        if (Open(file) is not { } content || content.Record.RecordId != recordId || content.FundAccountId != fundAccountId)
+            throw new InvalidDataException($"Kept scenario {recordId} is incomplete or belongs elsewhere, so it is not shown.");
+        return content;
     }
 
+    // A list leaves out what opening would refuse.
     private WriteOnceJsonStore<HoldingsScenarioRecordFile> Store(Guid? fundAccountId) => new(
         Path.Combine(dataRoot, "risk", "holdings-scenarios", fundAccountId?.ToString("N", CultureInfo.InvariantCulture) ?? "whole-book"),
         HoldingsScenarioRecordJsonContext.Default.HoldingsScenarioRecordFile, "kept scenario",
-        file => IsComplete(file) && file.Format == RecordFormat && IsIntact(file, fundAccountId));
+        file => IsIntact(file) && Open(file) is { } content && content.FundAccountId == fundAccountId);
 
-    private static bool IsComplete(HoldingsScenarioRecordFile file) =>
-        file is { Format: not null, Record: { Result: { Assumptions: not null, Holdings: not null }, RecordId: not null, Name: not null }, Baseline: { Positions: not null, Marks: not null, References: not null } };
+    private static bool IsIntact(HoldingsScenarioRecordFile file) =>
+        file is { Format: RecordFormat, Content: not null } && file.ContentDigest == Sha256Digest.ComputeUtf8(file.Content);
 
-    /// <summary>Whether it is what was kept, for this account. A list leaves out what opening would refuse.</summary>
-    private static bool IsIntact(HoldingsScenarioRecordFile file, Guid? fundAccountId) =>
-        file.FundAccountId == fundAccountId && file.Record.ContentDigest == DigestOf(file);
-
-    private static string DigestOf(HoldingsScenarioRecordFile file) => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
-        file with { Record = file.Record with { ContentDigest = string.Empty } }, HoldingsScenarioRecordJsonContext.Default.HoldingsScenarioRecordFile));
+    /// <summary>The content of an intact file, or null when something a reader needs is missing.</summary>
+    /// <exception cref="JsonException">The content is not a kept scenario.</exception>
+    private static HoldingsScenarioRecordContent? Open(HoldingsScenarioRecordFile file) =>
+        JsonSerializer.Deserialize(file.Content, HoldingsScenarioRecordJsonContext.Default.HoldingsScenarioRecordContent) is
+        { Record: { Result: { Assumptions: not null, Holdings: not null }, RecordId: not null, Name: not null }, Baseline: { Positions: not null, Marks: not null, References: not null } } content
+            ? content with { Record = content.Record with { ContentDigest = file.ContentDigest } }
+            : null;
 }
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(HoldingsScenarioRecordFile))]
+[JsonSerializable(typeof(HoldingsScenarioRecordContent))]
 internal sealed partial class HoldingsScenarioRecordJsonContext : JsonSerializerContext;

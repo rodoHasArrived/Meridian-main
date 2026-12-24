@@ -222,14 +222,68 @@ public sealed class HoldingsScenarioRecordServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Records_KeptByAnEarlierVersion_StillOpen()
+    {
+        // A fixed file, as this version writes it but with a field no type here has. Its digest was made with
+        // Python's hashlib over the content text. Never regenerate it: it stands for files people already have.
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "risk", "holdings-scenarios", "whole-book")).FullName;
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "holdings-scenario", "kept-scenario-v1.json"), Path.Combine(folder, "0123456789abcdef0123456789abcdef.json"));
+
+        var record = (await Records().GetAsync(null, "0123456789abcdef0123456789abcdef"))!;
+
+        record.Name.Should().Be("Été – review");
+        record.Result.Current!.Change.Should().Be(-2_000m);
+        (await Records().ListAsync(null)).Records.Should().ContainSingle();
+        var since = await SinceAsync(record, Book(100_000m, Held("AAA", 100m, 10_000m)));
+        since.Reproduced.Should().BeTrue(since.ReproductionNote);
+        since.Difference!.Total.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Since_AShareSplit_IsPointedOut_AndNotCalledATrade()
+    {
+        var record = await KeepAsync(Book(100_000m, Held("AAA", 100m, 10_000m)), new(-20m));
+
+        // Two for one, and then the price rose from 50 to 52.
+        var split = await SinceAsync(record, Book(100_000m, Held("AAA", 200m, 10_400m)));
+        split.Difference!.Total.Should().Be(-80m);
+        split.Summary.Should().Contain("share split may be mixed").And.NotContain("largest part");
+        split.Checks.Should().ContainSingle(text => text.StartsWith("AAA: the quantity and the price changed"));
+
+        // Twice as many at the same price is a purchase.
+        var bought = await SinceAsync(record, Book(100_000m, Held("AAA", 200m, 20_000m)));
+        bought.Checks.Should().BeEmpty();
+        bought.Summary.Should().Contain("largest part is changes in what you hold");
+    }
+
+    [Fact]
+    public async Task Since_ABookThatNeverStatesItsCurrency_UsesItsHoldings_OrWarns()
+    {
+        var master = new FakeSecurityMaster();
+        master.Add("AAA");
+        master.Add("EURO", currency: "EUR");
+        async Task<HoldingsScenarioSinceDto> CompareAsync(HoldingsScenarioPosition was, HoldingsScenarioPosition isNow)
+        {
+            var (result, baseline) = await Scenarios(master).EvaluateAndCaptureAsync(Book(null, was) with { Currency = null }, new(-20m));
+            return await Scenarios(master).CompareSinceAsync(new(new string('a', 32), "Kept", null, Kept, "tester", RecordTokens.SourcePaper, result, ""), baseline, Book(null, isNow) with { Currency = null });
+        }
+
+        var changed = await CompareAsync(Held("AAA", 1m, 100m), Held("EURO", 1m, 100m));
+        changed.Difference.Should().BeNull();
+        (changed.CurrencyThen, changed.Currency).Should().Be(("USD", "EUR"));
+        (await CompareAsync(Held("AAA", 1m, 100m), Held("AAA", 2m, 200m))).Checks.Should().NotContain(text => text.Contains("currency"));
+        (await CompareAsync(Held("ODD", 1m, 100m), Held("ODD", 2m, 200m))).Checks.Should().ContainSingle(text => text.StartsWith("The currency is not known"));
+    }
+
+    [Fact]
     public async Task Records_ThatWereEditedOrDamaged_AreRefusedInsteadOfShown()
     {
         var edited = await KeepAsync(Book(100_000m, Held("AAA", 100m, 10_000m)), new(-20m));
         var damaged = await KeepAsync(Book(100_000m, Held("AAA", 100m, 10_000m)), new(-20m));
         string PathOf(string id) => Path.Combine(_root, "risk", "holdings-scenarios", "whole-book", $"{id}.json");
         var text = await File.ReadAllTextAsync(PathOf(edited.RecordId));
-        text.Should().Contain("\"change\":-2000");
-        await File.WriteAllTextAsync(PathOf(edited.RecordId), text.Replace("\"change\":-2000", "\"change\":-200", StringComparison.Ordinal));
+        text.Should().Contain(":-2000");
+        await File.WriteAllTextAsync(PathOf(edited.RecordId), text.Replace(":-2000", ":-200", StringComparison.Ordinal));
         await File.WriteAllTextAsync(PathOf(damaged.RecordId), "{\"format\":");
 
         var read = () => Records().GetAsync(null, edited.RecordId);
@@ -333,6 +387,7 @@ public sealed class HoldingsScenarioRecordServiceTests : IDisposable
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest([], [])).Should().Contain("between one and 8");
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest([new("Too far", -100m)], [])).Should().StartWith("Too far: The price change");
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest([new("Fall"), new(" fall ")], [])).Should().Contain("Two conditions are called");
+        HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest(fall, [new(" do nothing", [new("A", 1m)])])).Should().Contain("always shown");
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest(fall, [new("Empty", [])])).Should().StartWith("Empty: give at least one trade");
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest(fall, [new("Zero", [new("A", 0m)])])).Should().StartWith("Zero: Each trade needs");
         HoldingsScenarioService.ValidateChoices(new HoldingsChoicesRequest(fall, [.. Enumerable.Range(0, 6).Select(i => new HoldingsChoiceDto($"c{i}", [new("A", 1m)]))])).Should().Contain("at most 5");

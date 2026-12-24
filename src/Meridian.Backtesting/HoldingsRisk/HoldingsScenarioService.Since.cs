@@ -35,14 +35,15 @@ public sealed partial class HoldingsScenarioService
 
         var checks = new List<string>();
         var comparable = then.Measure is not null && now.Measure is not null;
-        if (baseline.Currency is { } was && book.Currency is { } isNow && was != isNow)
+        var (was, isNow) = (CurrencyOf(baseline.Currency, then.Prepared), CurrencyOf(book.Currency, now.Prepared));
+        if (was is not null && isNow is not null && was != isNow)
         {
             comparable = false;
             checks.Add($"The kept holdings were in {was} and today's are in {isNow}. No exchange rate is assumed, so the difference is not worked out.");
         }
-        else if (baseline.Currency != book.Currency)
+        else if (comparable && (was is null || isNow is null))
         {
-            checks.Add("The book did not state its currency at one of the two times. The difference assumes it was the same.");
+            checks.Add("The currency is not known at one or both times. The difference assumes it was the same.");
         }
 
         if (note is not null)
@@ -60,6 +61,9 @@ public sealed partial class HoldingsScenarioService
 
         var rows = Rows(then.Prepared, now.Prepared);
         HoldingsScenarioDifferenceDto? difference = null;
+        var splits = comparable ? PossibleSplits(then.Prepared, now.Prepared) : [];
+        if (splits.Length > 0)
+            checks.Add($"{string.Join(", ", splits)}: the quantity and the price changed the way a share split changes them. If it was a split, its holdings, market and overlap parts are not trades or market moves, and mostly cancel.");
         if (comparable)
         {
             decimal Part(Func<HoldingsScenarioDifferenceDto, decimal> part) => Round(rows.Sum(row => row.Difference is null ? 0m : part(row.Difference)));
@@ -74,16 +78,43 @@ public sealed partial class HoldingsScenarioService
         }
 
         return new HoldingsScenarioSinceDto(
-            record.RecordId, record.Name, record.KeptAt, today.Now, SummarizeSince(record, then.Measure, now.Measure, difference, book.Currency),
-            ModelVersion, record.Result.ModelVersion, note is null, note, baseline.Currency, book.Currency, request, then.Measure, now.Measure, difference,
+            record.RecordId, record.Name, record.KeptAt, today.Now, SummarizeSince(record, then.Measure, now.Measure, difference, isNow, splits.Length > 0),
+            ModelVersion, record.Result.ModelVersion, note is null, note, was, isNow, request, then.Measure, now.Measure, difference,
             request.LossLimitPercent, then.Fall, now.Fall,
             [.. rows.OrderByDescending(static row => Math.Abs(row.Difference?.Total ?? 0m)).ThenBy(static row => row.Symbol, StringComparer.Ordinal)],
             checks,
             [
                 "The same assumptions are applied to both sets of holdings, each from its own prices, so a 20% fall today starts from today's price.",
                 "Changes in holdings use the sensitivity each holding had then; an opened holding counts in full. Changes in the market use the quantities held then: prices, option volatility and the time options have left. What needs both is shown apart.",
-                "A share split changes both the quantity and the price, so it appears in those two parts and in the part that needs both. They cancel."
+                "A share split changes both the quantity and the price, so it appears in those two parts and in the part that needs both. They cancel.",
+                "Holdings are matched by symbol. A security that was renamed shows as one closed and another opened."
             ]);
+    }
+
+    /// <summary>The book's stated currency, or the one its holdings trade in when it states none.</summary>
+    private static string? CurrencyOf(string? stated, Prepared side) =>
+        stated ?? (side.Included.Select(static line => line.Currency).OfType<string>().Distinct(StringComparer.Ordinal).ToArray() is [var only] ? only : null);
+
+    // New shares per old share in common splits and reverse splits. Three for two is left out: it looks like selling a third.
+    private static readonly decimal[] SplitRatios = [2m, 3m, 4m, 5m, 6m, 7m, 8m, 10m, 15m, 20m, 25m, 30m, 40m, 50m, 100m];
+
+    /// <summary>Shares whose quantity changed by a split ratio while the price moved about as far the other way.</summary>
+    private static string[] PossibleSplits(Prepared then, Prepared now)
+    {
+        static Dictionary<string, PricedHolding> Shares(Prepared side) => side.Included.Where(static line => !line.IsOption)
+            .GroupBy(static line => line.Symbol, StringComparer.Ordinal).Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.Ordinal);
+        var after = Shares(now);
+        return [.. Shares(then).Values.Where(was =>
+        {
+            if (!after.TryGetValue(was.Symbol, out var line) || was.Quantity == 0m || line.Quantity == 0m || Math.Sign(was.Quantity) != Math.Sign(line.Quantity))
+                return false;
+            var ratio = line.Quantity / was.Quantity;
+            var size = ratio < 1m ? 1m / ratio : ratio;
+            // Fractions left over from a split are often paid in cash, and the price moves a little between the dates.
+            var split = SplitRatios.Any(known => Math.Abs(size / known - 1m) <= 0.01m);
+            return split && line.UnitQuote!.Value * ratio / was.UnitQuote!.Value is > 0.85m and < 1.18m;
+        }).Select(static line => line.Symbol).Order(StringComparer.Ordinal)];
     }
 
     private sealed record Side(Prepared Prepared, HoldingsScenarioMeasureDto? Measure, HoldingsScenarioBreachDto? Fall);
@@ -188,7 +219,7 @@ public sealed partial class HoldingsScenarioService
         return parts.Count == 0 ? null : $"Today's model gives the kept total but differs for {string.Join(", ", parts)}.{model}";
     }
 
-    private static string SummarizeSince(HoldingsScenarioRecordDto record, HoldingsScenarioMeasureDto? then, HoldingsScenarioMeasureDto? now, HoldingsScenarioDifferenceDto? difference, string? currency)
+    private static string SummarizeSince(HoldingsScenarioRecordDto record, HoldingsScenarioMeasureDto? then, HoldingsScenarioMeasureDto? now, HoldingsScenarioDifferenceDto? difference, string? currency, bool maybeSplit)
     {
         if (difference is null || then is null || now is null)
             return $"The holdings kept on {record.KeptAt.UtcDateTime:yyyy-MM-dd} and today's cannot be compared. The reason is listed.";
@@ -198,6 +229,10 @@ public sealed partial class HoldingsScenarioService
         var sentence = $"Under the same assumptions, the holdings kept on {record.KeptAt.UtcDateTime:yyyy-MM-dd} {Outcome(then.Change)}{unit} and today's {Outcome(now.Change)}{unit}.";
         if (difference.Total == 0m)
             return sentence + " The total is the same.";
+        var amount = string.Create(CultureInfo.InvariantCulture, $"{sentence} That is {Math.Abs(difference.Total):#,##0.00}{unit} {(difference.Total < 0m ? "worse" : "better")}");
+        // A split moves value between the parts, so none of them can be named as the cause.
+        if (maybeSplit)
+            return amount + ". A share split may be mixed into the causes; see the checks.";
         var (_, cause) = new[]
         {
             (Math.Abs(difference.FromHoldings), "changes in what you hold"),
@@ -205,7 +240,6 @@ public sealed partial class HoldingsScenarioService
             (Math.Abs(difference.FromBoth), "holdings and prices changing together"),
             (Math.Abs(difference.FromCoverage), "holdings that could be repriced at only one of the two times")
         }.MaxBy(static part => part.Item1);
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{sentence} That is {Math.Abs(difference.Total):#,##0.00}{unit} {(difference.Total < 0m ? "worse" : "better")}, and the largest part is {cause}.");
+        return $"{amount}, and the largest part is {cause}.";
     }
 }

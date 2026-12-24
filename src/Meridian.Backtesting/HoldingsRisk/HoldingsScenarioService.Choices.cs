@@ -14,6 +14,7 @@ public sealed partial class HoldingsScenarioService
     public const int MaximumConditions = 8;
     public const int MaximumChoices = 5;
     public const int MaximumNameLength = 80;
+    private const string DoNothing = "Do nothing";
 
     /// <summary>Why a comparison cannot be made, or null when it can.</summary>
     public static string? ValidateChoices(HoldingsChoicesRequest request)
@@ -29,6 +30,8 @@ public sealed partial class HoldingsScenarioService
             return condition;
         if (NameProblem(choices.Select(static item => item?.Name), "choice") is { } choice)
             return choice;
+        if (choices.Any(static item => item.Name.Trim().Equals(DoNothing, StringComparison.OrdinalIgnoreCase)))
+            return $"{DoNothing} is always shown. Give your choice another name.";
         if (choices.FirstOrDefault(static item => item.Trades is not { Count: > 0 }) is { } empty)
             return $"{empty.Name.Trim()}: give at least one trade. Doing nothing is always shown.";
 
@@ -124,7 +127,7 @@ public sealed partial class HoldingsScenarioService
                 changes[worst] < 0m ? worst : null, null);
         }
 
-        var nothing = Column("Do nothing", []);
+        var nothing = Column(DoNothing, []);
         HoldingsChoiceResultDto[] choices = [.. request.Choices.Select(choice => Column(choice.Name, choice.Trades))];
         foreach (var choice in choices.Where(static choice => choice is { CashAfter: < 0m, CashChange: < 0m }))
         {

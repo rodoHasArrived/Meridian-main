@@ -123,6 +123,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 - The digest shows damage or an edit. Someone who can write the file could also rewrite the digest.
 - A record is found under the scope it was kept in. Whole-book records are not shown once the host is linked to
   a broker account, and return if it is unlinked.
-- A share split appears as offsetting holdings and market parts.
+- A share split appears as offsetting parts. It is recognized from the change in quantity and price, not from
+  recorded corporate actions, so a real trade can look like one. A renamed security shows as closed and opened.
 - Worst case is limited by the conditions entered. A worse one is not searched for (18).
 - The page lists the newest 100. Older ones are counted but not listed.

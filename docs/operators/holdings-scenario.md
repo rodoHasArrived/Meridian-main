@@ -65,6 +65,10 @@ For example, 1,500 AAA at 100 would have lost 30,000 in a 20% fall. You now hold
 lose 24,000. Selling 500 took 10,000 off the loss, the higher price added 6,000, and the overlap of the two
 took off another 2,000: 6,000 less in all.
 
+Holdings are matched by symbol, so a security that was renamed shows as one closed and another opened. A share
+split changes quantity and price without a trade. When both changed the way a split changes them, the page
+says so and does not name a largest cause.
+
 ## What is left out, and why
 
 A holding that cannot be repriced is listed with its reason. Its change is never taken as zero, so a
