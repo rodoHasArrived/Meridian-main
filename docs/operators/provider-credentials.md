@@ -478,8 +478,8 @@ and in the `runtime` field of both reports.
 
 #### Turning a connection off
 
-Disabling or retiring a brokerage connection stops new orders for its account at once, without a
-restart. Meridian finds the connection by provider, external account and environment, using the
+Disabling or retiring a brokerage connection stops new orders at once, without a restart, for its own
+account and every other account it lists. Meridian finds the connection by provider, external account and environment, using the
 account the running order gateway is connected to.
 
 - **Refused:** every new order, including one that would close a position, and any change to a working

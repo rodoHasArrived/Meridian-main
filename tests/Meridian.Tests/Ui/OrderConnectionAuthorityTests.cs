@@ -79,7 +79,7 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
         static ProviderConnectionConfig Listing(ProviderConnectionConfig connection, bool sync) => connection with
         {
             ExternalAccountId = "PA-2",
-            Accounts = [new("PA-2"), new(AccountId, Enabled: sync)]
+            Accounts = [new("PA-2"), new("PA-1", Enabled: sync)]
         };
 
         var refusal = Authority(store).EvaluateNewOrder(new Broker());
