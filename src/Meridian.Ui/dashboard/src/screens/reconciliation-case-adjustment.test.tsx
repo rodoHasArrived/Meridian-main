@@ -129,6 +129,29 @@ describe("case adjusting journal", () => {
       debitAccountPath: "Liabilities:Accrued", creditAccountPath: "Assets:Cash", settlementId: "payable:1" }));
   });
 
+  it("moves loan cash only for the activity the reviewer selects", async () => {
+    const user = userEvent.setup();
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockResolvedValue({ break: { ...item, version: 8 }, draftAlreadyExisted: false,
+      draft: { reconciliationBreakId: "cash:1", fundProfileId: "fund-1", ledgerBookId: "book-1" } as ManualJournalEntryDraft });
+    const loan = { kind: "Loan", id: "loan:1", reference: "Loan principal receipt", party: "LOAN-A", dueDate: "2026-05-14", openAmount: "100", offsetAccountPath: "Assets:Cash" };
+    const call = { kind: "Capital call", id: "a", reference: "call-1", party: "investor-a", dueDate: "2026-05-31", openAmount: "100", offsetAccountPath: "Assets:Calls A" };
+    const deposit = { ...proposal, category: "Deposit", cashSide: "Debit" as const, offsetAccountPaths: ["Assets:Calls A", "Assets:Cash"], settlements: [call, loan] };
+    const view = render(<CaseAdjustment item={{ ...item, bankProposal: deposit }} onUpdated={vi.fn()} disabled={false} />);
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Borrower notice");
+    const choice = screen.getByLabelText("What this cash was for");
+    await user.selectOptions(choice, screen.getByRole("option", { name: /call-1 · investor-a · due/ }));
+    expect(screen.getByText(/evidence of receipt/)).toBeVisible();
+    await user.selectOptions(choice, screen.getByRole("option", { name: /Loan principal receipt · LOAN-A · recorded .* open/ }));
+    expect(screen.getByText(/Loan balances do not change/)).toBeVisible();
+    expect(screen.getByText("Assets:Cash · loan cash")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save linked draft" }));
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      debitAccountPath: "Assets:Cash", creditAccountPath: "Assets:Cash", settlementId: "loan:1" }));
+    view.unmount();
+    render(<CaseAdjustment item={{ ...item, bankProposal: { ...deposit, offsetAccountPaths: ["Assets:Cash"], settlements: [loan] } }} onUpdated={vi.fn()} disabled={false} />);
+    expect(screen.getByLabelText("Loan activity")).toHaveValue("");
+  });
+
   it("links a transfer journal's other case", () => {
     render(<MemoryRouter><CaseAdjustment onUpdated={vi.fn()} disabled={false} item={{ ...item, adjustmentReview: { journalEntryId: "journal",
       status: "Draft", lines: [], currency: "USD", projectedCashResidual: "0", transferBreakId: "cash:2" } }} /></MemoryRouter>);

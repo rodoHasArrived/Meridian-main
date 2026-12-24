@@ -16,6 +16,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private const string CapitalAuthorityRequired = "manual-je.capital-authority-required";
     private const string PayableChanged = "manual-je.bank-payable-changed";
     private const string PayableEntity = "manual-je.bank-payable-entity";
+    private const string LoanCashChanged = "manual-je.bank-loan-changed";
+    private const string LoanCashEntity = "manual-je.bank-loan-entity";
     private const string StatementLineTag = "bankMovement.statementLineId";
     private readonly Lazy<IAccountQueryService?> _accountQueries;
 
@@ -42,6 +44,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
         }
         if (movement.Payable is { } payable && !IsPosted(draft))
             await ValidatePayableAsync(draft, movement, payable, accountName(payable.AccountPath), issues, ct).ConfigureAwait(false);
+        if (movement.LoanCash is { } loan && !IsPosted(draft))
+            await ValidateLoanCashAsync(draft, movement, loan, issues, ct).ConfigureAwait(false);
         if (movement.FindDifference(draft) is { } difference)
             issues.Add(Issue("manual-je.bank-movement-changed", AccountingConfigurationValidationSeverityDto.Critical,
                 difference, "bankMovement", "Restore the retained bank terms, or reject this draft and review the case."));
@@ -75,6 +79,26 @@ public sealed partial class ManualJournalEntryWorkbenchService
             issues.Add(Issue(PayableEntity, AccountingConfigurationValidationSeverityDto.Critical,
                 $"Accrual {payable.AccrualJournalEntryId:D} and the bank account that paid it could not be confirmed as the same legal entity.",
                 "bankMovement", "Check the legal entity of the bank account and the accrual, or reject this draft and record the payment by hand."));
+    }
+
+    private async Task ValidateLoanCashAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, BankLoanCashSource loan,
+        List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
+    {
+        if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
+            return;
+        var open = await BankJournalReviewAdapter.ReadOpenLoanCashAsync(_journalStore, bookId, loan.LoanJournalEntryId, ct, draft.JournalEntryId).ConfigureAwait(false);
+        var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        if (open is null || Math.Sign(open.OpenAmount) != Math.Sign(signed) || Math.Abs(open.OpenAmount) < Math.Abs(signed))
+            issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical,
+                $"Loan journal {loan.LoanJournalEntryId:D} has {Math.Abs(open?.OpenAmount ?? 0m):0.##########} of its cash left to place, which does not cover this bank movement.",
+                "bankMovement", "Review the loan activity and its other bank movements, or reject this draft and review the case."));
+        else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.OwnsBook(
+                     BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
+                     (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
+            issues.Add(Issue(LoanCashEntity, AccountingConfigurationValidationSeverityDto.Critical,
+                "The loan book and this bank account could not be confirmed as the same legal entity.",
+                "bankMovement", "Check the legal entity of the bank account, or reject this draft and review the case."));
     }
 
     // The cash can also reach the ledger outside this workbench, or as an ordinary journal, after the
@@ -193,7 +217,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         draft.Status is ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix
             or ManualJournalEntryStatusDto.Approved &&
         draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired
-            or PayableChanged or PayableEntity)
+            or PayableChanged or PayableEntity or LoanCashChanged or LoanCashEntity)
             ? draft
             : RequireStatus(draft, ManualJournalEntryStatusDto.Submitted, JournalEntryLifecycleActionDto.Reject);
 
@@ -217,6 +241,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         AddMetadataTag(tags, "settlementDate", movement.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         AddMetadataTag(tags, BankMovementJournalSource.TransactionTypeTag, movement.TransactionType);
         AddMetadataTag(tags, PayableSettlements.AccrualTag, movement.Payable?.AccrualJournalEntryId.ToString("D"));
+        AddMetadataTag(tags, LoanCashSettlements.LoanJournalTag, movement.LoanCash?.LoanJournalEntryId.ToString("D"));
         if (movement.Counterpart is not { } other)
             return;
         void AddOther(string name, string? value) =>

@@ -53,9 +53,9 @@ internal sealed partial class BankJournalReviewAdapter(
             var chart = await configuration.GetWorkspaceAsync(item.FundProfileId!, item.LedgerBookId!.Value, ct,
                 item.TenantId, item.CompanyId).ConfigureAwait(false);
             if (BankJournalProposalPolicy.IsDeposit(item))
-                return await ReviewDepositAsync(item, run, chart, ct).ConfigureAwait(false);
+                return await WithLoanCashAsync(await ReviewDepositAsync(item, run, chart, ct).ConfigureAwait(false), item, run, chart, ct).ConfigureAwait(false);
             if (BankJournalProposalPolicy.IsPayment(item))
-                return await ReviewPaymentAsync(item, run, chart, ct).ConfigureAwait(false);
+                return await WithLoanCashAsync(await ReviewPaymentAsync(item, run, chart, ct).ConfigureAwait(false), item, run, chart, ct).ConfigureAwait(false);
             return BankJournalProposalPolicy.IsTransfer(item)
                 ? await ReviewTransferAsync(item, run, chart, ct).ConfigureAwait(false)
                 : BankJournalProposalPolicy.Evaluate(item, run, chart);

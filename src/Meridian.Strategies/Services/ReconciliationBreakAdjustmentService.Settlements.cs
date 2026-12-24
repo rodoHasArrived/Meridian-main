@@ -20,6 +20,7 @@ public sealed record BankSettlementTerms(
 {
     public string? PrivateCapitalAuthorityJson { get; init; }
     public BankPayableSource? Payable { get; init; }
+    public BankLoanCashSource? LoanCash { get; init; }
 }
 
 /// <summary>Resolves the chosen item again from its own records and retains the bank evidence for it.</summary>
@@ -86,7 +87,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
             EntityId = terms.EntityId ?? draft.EntityId,
             Memo = memo,
             TreasuryContext = terms.TreasuryContext ?? draft.TreasuryContext,
-            BankMovement = movement with { SettlementId = option.Id, Payable = terms.Payable },
+            BankMovement = movement with { SettlementId = option.Id, Payable = terms.Payable, LoanCash = terms.LoanCash },
             PrivateCapitalAuthorityJson = terms.PrivateCapitalAuthorityJson,
             Lines = draft.Lines.Select(line => line with
             {

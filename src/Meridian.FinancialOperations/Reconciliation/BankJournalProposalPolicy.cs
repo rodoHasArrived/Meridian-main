@@ -13,6 +13,9 @@ public sealed record BankJournalReview(BankJournalProposal? Proposal, string? Bl
     /// <summary>The verified statement's own key for the bank account the proposal books.</summary>
     public string? ExternalAccountId { get; init; }
 
+    /// <summary>The cash may already be recorded, so no other explanation may be offered either.</summary>
+    public bool PossibleDuplicate { get; init; }
+
     public static BankJournalReview Block(string reason) => new(null, reason);
 }
 

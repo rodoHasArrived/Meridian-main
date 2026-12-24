@@ -18,7 +18,7 @@ internal sealed partial class BankJournalReviewAdapter
         AccountingConfigurationWorkspaceDto chart, CancellationToken ct)
     {
         var (scope, calls, blocked) = await ReadCallsAsync(item, run, chart, ct).ConfigureAwait(false);
-        return scope is null ? BankJournalReview.Block(blocked!) : BankJournalProposalPolicy.EvaluateDeposit(item, run, chart, scope, calls);
+        return scope is null ? BankJournalReview.Block(blocked!) with { PossibleDuplicate = blocked == PrivateCapitalPostingAuthority.DuplicateReceiptMessage } : BankJournalProposalPolicy.EvaluateDeposit(item, run, chart, scope, calls);
     }
 
     private async Task<(PrivateCapitalScopeDto? Scope, IReadOnlyList<PrivateCapitalCallDto> Calls, string? BlockedReason)> ReadCallsAsync(
@@ -47,7 +47,8 @@ internal sealed partial class BankJournalReviewAdapter
     /// <summary>Turns the reviewer's chosen open item into posting terms. It creates no payment and posts no cash.</summary>
     internal Task<BankSettlementTerms> PrepareSettlementAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
         BankMovementJournalSource movement, string actor, CancellationToken ct) => BankSettlementOption.IsPayable(option.Id)
-        ? PreparePaymentAsync(item, option, movement, ct) : PrepareFundingAsync(item, option, movement, actor, ct);
+        ? PreparePaymentAsync(item, option, movement, ct)
+        : BankSettlementOption.IsLoan(option.Id) ? PrepareLoanCashAsync(item, option, movement, ct) : PrepareFundingAsync(item, option, movement, actor, ct);
 
     /// <summary>The confirmed statement line becomes the retained bank evidence, which posting reads again.</summary>
     private async Task<BankSettlementTerms> PrepareFundingAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
