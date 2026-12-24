@@ -21,7 +21,9 @@ public static class OrderTimelineProjection
     /// uncertainty it names (for example <c>SubmissionOutcome</c>); null when it is not awaiting evidence.
     /// </param>
     /// <param name="asOf">When the projection was read.</param>
-    public static OrderTimelineDto Project(JournalOrder order, (string Uncertainty, string Detail)? recoveryDetail, DateTimeOffset asOf)
+    /// <param name="booking">What the ledger and the posting handoff retain for the order; null when neither was read.</param>
+    public static OrderTimelineDto Project(JournalOrder order, (string Uncertainty, string Detail)? recoveryDetail, DateTimeOffset asOf,
+        OrderBookingEvidence? booking = null)
     {
         ArgumentNullException.ThrowIfNull(order);
         var events = order.Events.OrderBy(static entry => entry.RecordedAt).ToArray();
@@ -49,6 +51,7 @@ public static class OrderTimelineProjection
         var fills = reports.Where(static entry => entry.Report!.ReportType is ExecutionReportType.Fill or ExecutionReportType.PartialFill).ToArray();
         var lastState = events.LastOrDefault(static entry => entry.State is not null)?.State;
 
+        var (bookingStep, fillBookings) = OrderBookingProjection.Project(order, booking);
         var steps = new List<OrderTimelineStepDto>
         {
             IntentStep(order, intent ?? dispatch ?? refusal),
@@ -57,8 +60,7 @@ public static class OrderTimelineProjection
             SubmissionStep(sent, refusal, notSent, brokerEvidence),
             AcknowledgementStep(sent, notSent, acknowledgement, brokerRejection, activityFills, recoveryDetail),
             FillsStep(order, events, notSent, fills, activityFills),
-            new("Booking", "NotChecked", null,
-                "This view does not read the ledger. Open the order's execution journal entries in Accounting to see how its fills were booked.", [])
+            bookingStep
         };
 
         var unresolved = Unresolved(events, recoveryDetail);
@@ -73,7 +75,8 @@ public static class OrderTimelineProjection
                     : (order.Status, $"Last processed status: {order.Status}. This is the status retained here, not a fresh read from the broker.");
 
         return new OrderTimelineDto(order.OrderId, order.AccountId, order.Symbol, order.Side,
-            Exact(order.Quantity), Exact(order.FilledQuantity), order.Status, outcome, outcomeDetail, steps, unresolved, asOf);
+            Exact(order.Quantity), Exact(order.FilledQuantity), order.Status, outcome, outcomeDetail, steps, unresolved, asOf)
+        { Booking = fillBookings };
     }
 
     private static OrderTimelineStepDto IntentStep(JournalOrder order, ExecutionJournalEntry? entry)

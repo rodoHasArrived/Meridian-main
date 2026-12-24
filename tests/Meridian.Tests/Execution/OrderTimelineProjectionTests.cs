@@ -29,7 +29,8 @@ public sealed class OrderTimelineProjectionTests
         ack.Detail.Should().StartWith("Outcome unknown at broker. Last confirmed: submitted at 2026-12-24 14:02:12 UTC.");
         timeline.Steps.Select(step => step.Stage).Should().Equal(
             "Intent", "Controls", "Approval", "Submission", "BrokerAcknowledgement", "Fills", "Booking");
-        timeline.Steps.Single(step => step.Stage == "Booking").Status.Should().Be("NotChecked");
+        timeline.Steps.Single(step => step.Stage == "Booking").Should().Match<Meridian.Contracts.Workstation.OrderTimelineStepDto>(step =>
+            step.Status == "NotApplicable" && step.Detail == "No fill is kept here, so there is nothing to book yet.");
     }
 
     [Fact]
