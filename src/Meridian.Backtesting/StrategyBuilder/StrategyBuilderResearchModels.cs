@@ -275,7 +275,12 @@ public sealed record StrategyBuilderSweepResponse(
     string? Error = null,
     StrategyBuilderSelectionEvidence? Selection = null,
     StrategyBuilderParameterStability? Stability = null,
-    StrategyBuilderOverfittingEvidence? Overfitting = null);
+    StrategyBuilderOverfittingEvidence? Overfitting = null)
+{
+    /// <summary>How far other saved definitions already used these instruments and days; null for an uncounted sweep or when none is on record.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWindowUse? WindowUse { get; init; }
+}
 
 /// <summary>
 /// Chooses parameters on one period and judges them on the next, repeatedly, so a setting is

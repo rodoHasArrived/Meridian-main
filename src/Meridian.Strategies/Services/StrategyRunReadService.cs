@@ -908,10 +908,10 @@ public sealed partial class StrategyRunReadService
                 AnnualizedReturn: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.AnnualizedReturn,
                 FinalEquity: performance.FinalEquity,
                 SharpeRatio: performance.SharpeRatio,
-                SortinoRatio: metrics?.SortinoRatio,
-                CalmarRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
+                SortinoRatio: run.IsStrategyBuilderEvidence ? null : metrics?.SortinoRatio,
+                CalmarRatio: run.IsStrategyBuilderEvidence || run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
                 MaxDrawdown: performance.MaxDrawdown,
-                MaxDrawdownPercent: performance.MaxDrawdown.HasValue ? metrics?.MaxDrawdownPercent : null,
+                MaxDrawdownPercent: performance.MaxDrawdown.HasValue || run.IsStrategyBuilderEvidence ? metrics?.MaxDrawdownPercent : null,
                 MaxDrawdownRecoveryDays: metrics?.MaxDrawdownRecoveryDays ?? 0,
                 ProfitFactor: metrics is not null && !double.IsNaN(metrics.ProfitFactor) ? metrics.ProfitFactor : null,
                 WinRate: metrics is not null && !double.IsNaN(metrics.WinRate) ? metrics.WinRate : null,
@@ -1348,6 +1348,11 @@ public sealed partial class StrategyRunReadService
         {
             summary = run.RunType switch
             {
+                _ when run.IsResearchOnly => new StrategyRunPromotionSummary(
+                    State: StrategyRunPromotionState.None,
+                    SuggestedNextMode: null,
+                    RequiresReview: false,
+                    Reason: StrategyRunEntry.ResearchOnlyReason),
                 RunType.Backtest => new StrategyRunPromotionSummary(
                     State: StrategyRunPromotionState.CandidateForPaper,
                     SuggestedNextMode: StrategyRunMode.Paper,
@@ -1696,7 +1701,7 @@ public sealed partial class StrategyRunReadService
         CancellationToken ct)
     {
         var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
-        if (run is null || run.HasSummaryOnlyResult || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
+        if (run is null || (run.HasSummaryOnlyResult && !run.IsStrategyBuilderEvidence) || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
         {
             return null;
         }

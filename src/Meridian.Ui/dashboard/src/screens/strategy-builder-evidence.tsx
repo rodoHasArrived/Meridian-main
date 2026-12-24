@@ -31,6 +31,7 @@ import {
   shortRevision,
   type ThesisForm
 } from "@/screens/strategy-builder-evidence.view-model";
+import { StrategyBuilderHistoryPanel } from "@/screens/strategy-builder-history";
 import { DatasetScope, SourceImpact, SourceScope } from "@/screens/strategy-builder-source-impact";
 import { WalkForwardAnalysis } from "@/screens/strategy-builder-study-results";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
@@ -247,12 +248,19 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
     {
       id: "actions", label: "", srLabel: "Actions", align: "right",
       render: (row) => row.record.kind === "Backtest" ? (
+        <span className="inline-flex flex-wrap justify-end gap-1.5">
+        <Button type="button" size="sm" variant="outline" aria-expanded={selected === row.record.evidenceId} aria-controls={detailId}
+          aria-label={`${selected === row.record.evidenceId ? "Hide" : "Show"} strategy history for the backtest recorded ${formatTimestamp(row.record.recordedAt)}`}
+          onClick={() => setSelected(selected === row.record.evidenceId ? null : row.record.evidenceId)}>
+          Strategy history
+        </Button>
         <Button type="button" size="sm" variant="outline" aria-label={`Run again the backtest recorded ${formatTimestamp(row.record.recordedAt)}`}
           busy={active === `reproduce:${row.record.evidenceId}`} busyLabel="Running the backtest again"
           disabled={waitingReason !== null} disabledReason={waitingReason} onClick={() => reproduce(row.record.evidenceId)}>
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="ml-1.5">Run again</span>
         </Button>
+        </span>
       ) : row.record.sourceAgreement || row.record.walkForward ? (
         <Button type="button" size="sm" variant="outline" aria-expanded={selected === row.record.evidenceId}
           aria-controls={detailId} aria-label={`${selected === row.record.evidenceId ? "Hide" : "Inspect"} ${row.record.walkForward ? "windows" : "sources"} recorded ${formatTimestamp(row.record.recordedAt)}`}
@@ -269,6 +277,10 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
       <DenseDataTable ariaLabel="Retained evidence" columns={columns} rows={entries} getRowId={(row) => row.record.evidenceId}
         emptyText="No research is retained for this definition yet." />
       <div id={detailId}>
+        {entry?.record.kind === "Backtest" ? (
+          <StrategyBuilderHistoryPanel key={entry.record.evidenceId} definitionId={entry.record.definitionId} evidenceId={entry.record.evidenceId}
+            recordedAt={entry.record.recordedAt} waitingReason={waitingReason} onChecked={evidence.refresh} />
+        ) : null}
         {entry && (study || walk) ? (
           <section aria-label={walk ? "Recorded walk-forward study" : "Recorded source paths"} className="min-w-0 space-y-3">
             <h5 className="text-sm font-semibold">Recorded {formatTimestamp(entry.record.recordedAt)} · Revision {shortRevision(entry.record.definitionRevision)} · {describeApplicability(entry.applicability).label}</h5>

@@ -47,6 +47,24 @@ in the caller's tenant and company:
 | `POST …/research/evidence` | Run and keep a `Backtest`, `WalkForward`, `CostSensitivity`, `Sweep` or `SourceAgreement`. 409 with `currentRevision` when `expectedRevision` is not the saved revision; 400 when the body carries a definition or the study produces no result. A `SourceAgreement` request may carry `priceToleranceBasisPoints` (default 10) and `sources` (default: every stored source); 400 when a named source is not stored or the tolerance is outside 0 to 10000. |
 | `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
 | `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
+| `GET …/research/evidence/{evidenceId}/strategy-run` | Whether a recorded backtest is in strategy history or can be added, with its dataset, window, costs, variants tried, source agreement and re-run state. |
+| `POST …/research/evidence/{evidenceId}/strategy-run` | Run it again and, when the result matches, add it to strategy history. 409 with the reason when it cannot be added. |
+
+## Adding a backtest to strategy history
+
+A recorded backtest can be added to strategy history from its row in **Retained evidence**
+(**Strategy history**, then **Add to strategy history**). It is then read and compared beside every
+other run.
+
+- The backtest is run again first. Adding is refused when the result differs, when it cannot be
+  checked, or when the saved definition now trades differently or is gone.
+- The run has the figures the record kept: net result, return, final equity, Sharpe ratio, drawdown
+  percentage, commissions, trades and the number of fills. The record holds no fills, equity curve,
+  drawdown amount, positions or ledger. The run says so and shows none of them.
+- Adding the same record twice gives the same run.
+- The run is research only. Promotion always refuses it, a deployment cannot be drafted from it, and
+  no engine can load its definition for paper or live trading.
+- Its data stays protected from retention as a retained backtest, and as Builder research as before.
 
 ## Counted variants
 
@@ -84,7 +102,7 @@ unreadable file is left as it is.
 Counting and running are separate steps, so two sweeps running at the same moment do not allow
 for each other, and two hosts writing one data root keep the last writer's file.
 
-The count is a tally of what was tried. It holds hashes and times, no results, and grants no
+The count is a tally of what was tried. It holds hashes, times, instruments and dates, no results, and grants no
 authority to trade. The uncounted study routes (`…/builder/sweep`, `…/builder/run-backtest`) are
 unchanged and still write nothing.
 
@@ -106,6 +124,16 @@ Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
 `strategies/builder-trials/{scope}/{definitionId}.json`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
 `tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
+**Earlier use of a window.** The record also notes the instruments and dates each variant used. After
+a counted backtest or sweep the browser says how many other saved definitions, and how many of their
+variants, share an instrument and at least one day with it. Variants counted before dates were noted,
+and counts that cannot be read, are reported as not known. This is a notice: it blocks nothing and the
+deflated Sharpe calculation does not change.
+
+**In a promotion review.** A run that names a Builder definition shows that definition's count in the
+variants disclosure. The Sharpe adjustment itself still uses recorded runs only. Every other run keeps
+the wording that variants tried in Strategy Builder are not counted.
 
 ## Reading walk-forward evidence
 
