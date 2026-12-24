@@ -51,7 +51,7 @@ includes it cannot be retained. Correct the dealing or the journal first.
 redemptions, distributions and other capital, and into realized and unrealized gains, FX, income,
 management fees, performance fees and other expenses, each by account. The categories add up to the
 change exactly. Anything left over is shown as unexplained and means a journal is unbalanced or out
-of scope.
+of scope. **Portfolio → NAV** offers the same explanation when the fund has one legal-entity ledger book.
 
 **Compare with posted journals** sets each order and each investor's distribution beside the journals
 that carry its fund event. For an order, the fund event is the order ID. For a distribution, it is

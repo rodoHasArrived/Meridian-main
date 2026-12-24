@@ -76,6 +76,7 @@ export * from "./types/workstation-6";
 export * from "./types/security-master-schedule";
 export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";
+export * from "./types/brokerage-value-bridge.types";
 export * from "./types/workstation-7";
 export * from "./types/workstation-8";
 export * from "./types/workstation-corporate-actions";
