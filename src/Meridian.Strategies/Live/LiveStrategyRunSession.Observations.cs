@@ -143,7 +143,7 @@ internal sealed partial class LiveStrategyRunSession
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex,
-                        "Run {RunId} could not retain its observation for {SessionDate}; the run continues without it.",
+                        "Run {RunId} could not retain its observation for {SessionDate}; the run continues, and a pause at its loss tolerance waits for it.",
                         _run.RunId, observation.SessionDate);
                 }
 

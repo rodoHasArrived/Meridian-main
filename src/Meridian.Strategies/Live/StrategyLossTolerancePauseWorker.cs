@@ -127,20 +127,24 @@ public sealed class StrategyLossTolerancePauseWorker(
     internal async Task<bool> PauseIfAskedAsync(string runId, CancellationToken ct)
     {
         var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        if (run is null || run.EndedAt is not null || run.TerminalStatus == StrategyRunStatus.Paused)
+        // An earlier attempt paused the strategy and could not fully record it. The run cannot be resumed until that is put right.
+        var unrecorded = run is
+        {
+            ActorId: StrategyLifecycleManager.LossTolerancePauseActorId,
+            LastLifecycleEvent: StrategyRunLifecycleEventType.PauseRequested or StrategyRunLifecycleEventType.EvidencePersistenceFailed
+        };
+        if (run is null || run.EndedAt is not null || (run.TerminalStatus == StrategyRunStatus.Paused && !unrecorded))
             return false;
 
         var reading = await monitoring!.ReadAsync(run, scope: null, asOf: null, ct).ConfigureAwait(false);
-        if (reading.Findings.Any(static finding => finding.Code == StrategyRunMonitoringTokens.FindingApprovalUnreadable))
-            throw new InvalidOperationException("What the run was approved under cannot be read, so whether it asks for a pause is unknown.");
-        if (reading.Activity.Status == StrategyRunMonitoringTokens.ActivityPaused &&
-            run is { LastLifecycleEvent: StrategyRunLifecycleEventType.PauseRequested, ActorId: StrategyLifecycleManager.LossTolerancePauseActorId })
+        if (unrecorded && reading.Activity.Status == StrategyRunMonitoringTokens.ActivityPaused)
         {
-            // An earlier attempt paused the strategy and could not record it. Without the record it cannot be resumed.
             await lifecycle!.ReconcileExternalStateAsync(run.StrategyId, ct).ConfigureAwait(false);
             return true;
         }
 
+        if (reading.Findings.Any(static finding => finding.Code == StrategyRunMonitoringTokens.FindingApprovalUnreadable))
+            throw new InvalidOperationException("What the run was approved under cannot be read, so whether it asks for a pause is unknown.");
         if (reading.Activity.Status != StrategyRunMonitoringTokens.ActivityActive ||
             !StrategyRunMonitoringService.AsksForPause(reading.Tolerance, run))
         {
@@ -165,6 +169,8 @@ public sealed class StrategyLossTolerancePauseWorker(
 
         logger.LogWarning("Run {RunId} was paused at a fall of {Fall}, past its loss tolerance of {LossTolerance}. The pause ended as {State}.",
             runId, fall, tolerance.LossTolerance, outcome.State);
+        if (outcome.State == OperationTerminalState.CompletedWithWarnings)
+            throw new InvalidOperationException("The run is paused and its pause was not fully recorded, so it cannot be resumed yet. The record is written again.");
         return true;
     }
 }

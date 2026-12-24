@@ -158,7 +158,31 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PauseThatTookEffectButWasNotRecorded_IsRecordedOnTheNextAttempt_WithTheAcceptedFall()
+    public async Task ControlsHeldByAnotherCommand_AreNotWaitedForWithoutEnd_AndTheRunIsNotRecordedAsCancelled()
+    {
+        var runId = await DeployAsync("pause");
+        await _host.StartAsync(runId);
+        await PublishAsync(day: 0, 100m);
+        var strategyId = (await _runs.GetRunByIdAsync(runId))!.StrategyId;
+        _host.Strategy.HoldStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stop = _host.Lifecycle.StopAsync(strategyId);
+        await _host.Strategy.StopReached.Task.WaitAsync(Budget);
+
+        using var patience = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        var pause = () => _host.Lifecycle.PauseForLossToleranceAsync(strategyId, runId, 10_000m, "Synthetic.", patience.Token);
+        await pause.Should().ThrowAsync<OperationCanceledException>();
+
+        _host.Strategy.HoldStop.SetResult();
+        await stop.WaitAsync(Budget);
+        var stopped = (await _runs.GetRunByIdAsync(runId))!;
+        stopped.TerminalStatus.Should().Be(StrategyRunStatus.Stopped);
+        stopped.LossTolerancePausedAtFall.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseThatTookEffectButWasNotRecorded_IsRecordedOnTheNextAttempt_WithTheAcceptedFall(bool warned)
     {
         var runId = await DeployAsync("pause");
         await _host.StartAsync(runId);
@@ -171,6 +195,13 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         };
         await _runs.RecordLifecycleEventAsync(requested, StrategyRunLifecycleEventType.PauseRequested);
         await _host.Strategy.PauseAsync();
+        if (warned)
+        {
+            await _runs.RecordLifecycleEventAsync(
+                (requested with { TerminalStatus = StrategyRunStatus.Paused })
+                    .EvidencePersistenceFailed(new IOException("Synthetic."), "Synthetic.", "loss-tolerance-pause"),
+                StrategyRunLifecycleEventType.EvidencePersistenceFailed);
+        }
 
         (await _host.Worker.PauseIfAskedAsync(runId, CancellationToken.None)).Should().BeTrue();
 
@@ -416,6 +447,16 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
     private sealed class BuyOnce(bool hasBought) : LiveStrategyBase
     {
         private bool _bought = hasBought;
+
+        public TaskCompletionSource? HoldStop { get; set; }
+
+        public TaskCompletionSource StopReached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task OnStoppedAsync(CancellationToken ct)
+        {
+            StopReached.TrySetResult();
+            return HoldStop?.Task ?? Task.CompletedTask;
+        }
 
         public override string StrategyId => Fixture.Research().StrategyId;
 

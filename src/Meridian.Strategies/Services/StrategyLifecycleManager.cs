@@ -841,11 +841,16 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 StrategyRunLifecycleEventType.EvidencePersistenceFailed:
                 var automatic = currentRun is
                 {
-                    LastLifecycleEvent: StrategyRunLifecycleEventType.PauseRequested, ActorId: LossTolerancePauseActorId
+                    LastLifecycleEvent: StrategyRunLifecycleEventType.PauseRequested or StrategyRunLifecycleEventType.EvidencePersistenceFailed,
+                    ActorId: LossTolerancePauseActorId
                 };
                 reconciled = currentRun.Paused(
                     automatic ? LossTolerancePauseActorId : LifecycleActorId,
-                    automatic ? currentRun.Reason : "Reconciled externally paused strategy state.") with
+                    automatic && currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
+                        ? currentRun.Reason
+                        : automatic
+                            ? "Paused automatically at the run's loss tolerance; recorded again after a failed write."
+                            : "Reconciled externally paused strategy state.") with
                 {
                     TerminalStatus = StrategyRunStatus.Paused
                 };
