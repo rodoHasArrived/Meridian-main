@@ -954,6 +954,52 @@ public sealed class FundAccountEndpointAuthorizationTests
         await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
     }
 
+    [Fact]
+    public async Task TreasuryEvidence_ListsEveryAccountButTotalsOnlyTheOnesTheWorkspaceCounts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-treasury-evidence-{Guid.NewGuid():N}");
+        try
+        {
+            var bank = BuildAccount(Guid.NewGuid(), TreasuryFund, "BANK") with { AccountType = AccountTypeDto.Bank };
+            var paper = BuildAccount(Guid.NewGuid(), TreasuryFund, "PAPER") with { AccountType = AccountTypeDto.Brokerage };
+            await using var app = await CreateAppAsync([bank, paper],
+                [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, bank.AccountId), (AccessScopeKindDto.Account, paper.AccountId)],
+                includeTenantScope: true, configureServices: services =>
+                {
+                    services.AddSingleton(TreasuryRegistry());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [], portfolioAdapters: [], activityAdapters: [], services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var link = (await app.Services.GetRequiredService<BrokeragePortfolioSyncService>().LinkAccountAsync(
+                paper.AccountId, new BrokerageAccountLinkRequestDto("alpaca", "private-account-number") { Environment = "paper" }))!;
+            var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+            var date = new DateOnly(2026, 12, 23);
+            await accounts.RecordBalanceSnapshotAsync(new(bank.AccountId, date, "USD", 40_000m, "bank"));
+            await accounts.RecordBalanceSnapshotAsync(new(paper.AccountId, date.AddDays(-1), "USD", 100_000m,
+                $"brokerage-sync:alpaca:{link.LinkId:N}:disjoint-components-v2", ExternalReference: link.ExternalAccountId));
+
+            using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("private-account-number");
+            var evidence = (await response.Content.ReadFromJsonAsync<TreasuryEvidenceDto>())!;
+            evidence.Notes.Should().Equal("1 paper or test account(s) are left out of the totals: PAPER.");
+            var usd = evidence.Currencies.Should().ContainSingle().Which;
+            usd.Cash.Should().Be("40000");
+            usd.CashCount.Should().Be(1);
+            usd.OldestObservationDate.Should().Be(date);
+            usd.Accounts.Select(static account => (account.AccountCode, account.Cash, account.LeftOutReason)).Should().Equal(
+                ("BANK", "40000", null), ("PAPER", "100000", "Paper or test balance, kept apart from real money."));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false, true, true, "company-test")]
     [InlineData(true, false, true, "company-test")]
