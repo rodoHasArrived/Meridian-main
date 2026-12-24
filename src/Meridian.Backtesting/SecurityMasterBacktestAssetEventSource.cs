@@ -11,14 +11,21 @@ namespace Meridian.Backtesting;
 public sealed class SecurityMasterBacktestAssetEventSource(
     ISecurityIdentityQueryService identityQuery,
     ISecurityCorporateActionsQueryService actionQuery,
-    ISecurityMasterQueryService? securityQuery = null) : IBacktestAssetEventSource
+    ISecurityMasterQueryService? securityQuery = null) : IDisclosingAssetEventSource
 {
     public Task<IReadOnlyList<AssetEvent>> GetAssetEventsAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly to, CancellationToken ct = default)
         => LoadAsync(symbols, from, to, ct);
 
-    public Task<IReadOnlyList<AssetEvent>> LoadAsync(
+    public async Task<IReadOnlyList<AssetEvent>> LoadAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through, CancellationToken ct = default)
+        => (await LoadStoredAsync(symbols, from, through, ct).ConfigureAwait(false)).Events;
+
+    Task<StoredAssetEvents> IDisclosingAssetEventSource.LoadStoredAsync(
+        IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through, CancellationToken ct)
+        => LoadStoredAsync(symbols, from, through, ct);
+
+    private Task<StoredAssetEvents> LoadStoredAsync(IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through, CancellationToken ct)
         => LoadResolvedAsync(symbols, from, through, (symbol, at, token) => ResolveAsync(symbol, at, through, token), actionQuery,
             securityQuery ?? identityQuery as ISecurityMasterQueryService, ct);
 
@@ -44,7 +51,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
 
     // Bind the initial holding once. A later owner of the ticker must never supply
     // this holding's economics, even when the owner changes before the cutoff.
-    internal static async Task<IReadOnlyList<AssetEvent>> LoadResolvedAsync(
+    internal static async Task<StoredAssetEvents> LoadResolvedAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through,
         Func<string, DateTimeOffset, CancellationToken, Task<Guid?>> resolve,
         ISecurityCorporateActionsQueryService actionsQuery, ISecurityMasterQueryService? master,
@@ -59,6 +66,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         var cutoff = new DateTimeOffset(through.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var retainedAt = DateTimeOffset.UtcNow;
         var result = new List<AssetEvent>();
+        var notReplayed = new List<string>();
         var processed = new HashSet<Guid>();
         var pending = new Queue<(Guid SecurityId, string Symbol, DateOnly ActiveFrom)>();
         foreach (var symbol in symbols.Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
@@ -100,7 +108,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                     throw new InvalidOperationException($"Corporate action {action.CorpActId} belongs to another security.");
                 if (activeFrom > from && action.ExDate == activeFrom)
                     throw InvalidTerms(action, "same-day successor actions require an explicit reviewed event ordering");
-                var mapped = await MapAsync(action, currentSymbol, master, ct).ConfigureAwait(false);
+                var mapped = await MapAsync(action, currentSymbol, master, notReplayed, ct).ConfigureAwait(false);
                 if (mapped is null)
                     continue;
                 result.Add(mapped with { EvidenceReferences = [ActionEvidence(action, retainedAt)] });
@@ -116,7 +124,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             }
         }
 
-        return Merge(result, []);
+        return new(Merge(result, []), notReplayed);
     }
 
     /// <summary>Deduplicates identical economics and refuses ambiguous stored/manual instructions.</summary>
@@ -142,7 +150,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
     }
 
     private static async Task<AssetEvent?> MapAsync(
-        CorporateActionDto action, string symbol, ISecurityMasterQueryService? master, CancellationToken ct)
+        CorporateActionDto action, string symbol, ISecurityMasterQueryService? master, List<string> notReplayed, CancellationToken ct)
     {
         var type = CorporateActionEventTypes.Normalize(action.EventType);
         var at = new DateTimeOffset(action.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
@@ -183,7 +191,15 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                         .LastOrDefault()?.Security;
                 if (target?.SecurityId != targetId.Value)
                     throw InvalidTerms(action, "successor details are unavailable or belong to another security");
-                var targetSymbol = SuccessorTicker(action, target, at, recordedLater: inTime is null);
+                var targetSymbol = SuccessorTicker(action, target, at, recordedLater: inTime is null, out var recordedFrom);
+                if (type == CorporateActionEventTypes.SymbolChange && targetSymbol == symbol && targetId == action.SecurityId && recordedFrom is { } loaded)
+                {
+                    // An import knows only the present ticker, which is also the one replayed. Nothing is left to rename.
+                    notReplayed.Add(FormattableString.Invariant(
+                        $"{symbol} took this ticker on {action.ExDate:yyyy-MM-dd}. The Security Master records no other ticker for it, and this one only from {loaded.UtcDateTime:yyyy-MM-dd}, so the bars stored as {symbol} before the change were taken to be the same security's."));
+                    return null;
+                }
+
                 if (type == CorporateActionEventTypes.SymbolChange && targetSymbol == symbol)
                     throw InvalidTerms(action, "the successor ticker is unchanged at the effective date");
                 var ratio = type == CorporateActionEventTypes.SymbolChange ? 1m : action.ExchangeRatio;
@@ -207,8 +223,11 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         action.AcquirerSecurityId ?? action.NewSecurityId ??
         (CorporateActionEventTypes.Normalize(action.EventType) == CorporateActionEventTypes.SymbolChange ? action.SecurityId : null);
 
-    private static string SuccessorTicker(CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at, bool recordedLater)
+    /// <param name="recordedFrom">Set when no ticker is recorded for the day, to the start of the first one, which is then used.</param>
+    private static string SuccessorTicker(
+        CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at, bool recordedLater, out DateTimeOffset? recordedFrom)
     {
+        recordedFrom = null;
         var tickers = target.Identifiers.Where(static id => id.Kind == SecurityIdentifierKind.Ticker).ToArray();
         var active = tickers.Where(id => id.ValidFrom <= at && (id.ValidTo is null || id.ValidTo > at)).ToArray();
         // A successor loaded after the action has its ticker dated from the load, so its first one is used.
@@ -216,6 +235,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         {
             var first = tickers.Min(static id => id.ValidFrom);
             active = [.. tickers.Where(id => id.ValidFrom == first)];
+            recordedFrom = first;
         }
 
         var hasPrimary = active.Any(id => id.IsPrimary);

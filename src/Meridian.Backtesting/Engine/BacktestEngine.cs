@@ -212,9 +212,11 @@ public sealed partial class BacktestEngine(
             : null;
         if (storedActionSource is not null && request.CorporateActions.RecordedThroughUtc.HasValue)
             throw new InvalidOperationException("Set ApplyStoredCorporateActions to false to use a fixed cutoff for adjusted prices.");
+        var symbolChangesNotReplayed = new List<string>();
         if (storedActionSource is not null)
         {
-            var storedEvents = await storedActionSource.GetAssetEventsAsync(universe.ToArray(), request.From, request.To, ct).ConfigureAwait(false);
+            var (storedEvents, notReplayed) = await StoredAssetEvents.LoadAsync(storedActionSource, universe.ToArray(), request.From, request.To, ct).ConfigureAwait(false);
+            symbolChangesNotReplayed.AddRange(notReplayed);
             request = request with
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
@@ -223,7 +225,7 @@ public sealed partial class BacktestEngine(
 
         // Resolve explicit population before freezing the replay universe. Keep the original
         // request intact so generated events are never fingerprinted as manual overrides.
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, symbolChangesNotReplayed, ct).ConfigureAwait(false);
         if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
         {
             var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
@@ -588,7 +590,8 @@ public sealed partial class BacktestEngine(
             snapshots: allSnapshots,
             participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
             warmup: warmup,
-            tickersWithoutOwner: tickersWithoutOwner);
+            tickersWithoutOwner: tickersWithoutOwner,
+            symbolChangesNotReplayed: symbolChangesNotReplayed);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -1441,7 +1444,8 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<PortfolioSnapshot>? snapshots = null,
         BarParticipationSummary? participation = null,
         WarmupReplay? warmup = null,
-        IReadOnlyList<string>? tickersWithoutOwner = null)
+        IReadOnlyList<string>? tickersWithoutOwner = null,
+        IReadOnlyList<string>? symbolChangesNotReplayed = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1520,6 +1524,13 @@ public sealed partial class BacktestEngine(
             items.Add(new BiasDisclosureItem(
                 "security-owner-unknown", BiasSeverity.Caution, $"{tickersWithoutOwner.Count} ticker(s) without a certain owner",
                 string.Join(" ", tickersWithoutOwner.Take(10)) + (tickersWithoutOwner.Count > 10 ? " …" : string.Empty)));
+        }
+
+        if (symbolChangesNotReplayed is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "symbol-change-not-replayed", BiasSeverity.Caution, $"{symbolChangesNotReplayed.Count} stored symbol change(s) needed no event",
+                string.Join(" ", symbolChangesNotReplayed.Take(10)) + (symbolChangesNotReplayed.Count > 10 ? " …" : string.Empty)));
         }
 
         if (inactiveSecurityMasterSymbols.Count > 0)

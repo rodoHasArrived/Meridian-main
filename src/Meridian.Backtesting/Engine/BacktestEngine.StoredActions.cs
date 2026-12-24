@@ -16,6 +16,7 @@ public sealed partial class BacktestEngine
     private async Task<IReadOnlyList<AssetEvent>?> ResolveAssetEventsAsync(
         BacktestRequest request,
         IReadOnlyCollection<string> universe,
+        List<string> symbolChangesNotReplayed,
         CancellationToken ct)
     {
         if (request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents ||
@@ -38,9 +39,8 @@ public sealed partial class BacktestEngine
                 "PopulateAssetEventsFromSecurityMaster was requested but no Security Master asset-event source is configured on this host.");
         }
 
-        var assetEvents = await source
-            .GetAssetEventsAsync(universe, request.From, request.To, ct)
-            .ConfigureAwait(false);
+        var (assetEvents, notReplayed) = await StoredAssetEvents.LoadAsync(source, universe, request.From, request.To, ct).ConfigureAwait(false);
+        symbolChangesNotReplayed.AddRange(notReplayed);
         logger.LogInformation(
             "Populated {Count} asset events from the Security Master for {SymbolCount} symbols",
             assetEvents.Count,

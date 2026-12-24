@@ -117,6 +117,9 @@ owner, even if the later record starts only at its load. Duplicates that were me
 survivor, and the actions stored under every merged id apply. The run is refused when those ids state different
 terms for one action.
 
+An import knows only a security's present ticker. A stored symbol change to that ticker inside the run then needs
+no event, and the run discloses `symbol-change-not-replayed`.
+
 If the host cannot read dated terms, today's definition is used only when it was already effective on that
 day. The run evidence then says `CurrentDefinition`. Set `RequireTermsRecordedByEnd` to refuse every security
 that was recorded only later.

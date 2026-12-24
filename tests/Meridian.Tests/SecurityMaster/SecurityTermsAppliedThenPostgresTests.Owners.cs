@@ -1,8 +1,12 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Backtesting;
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.SecurityMaster;
@@ -63,6 +67,30 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests
 
         Input(result).SecurityId.Should().Be(owner);
         result.Snapshots[^1].Positions[symbol].Quantity.Should().Be(10);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task ImportedActions_AreAppliedThroughTheRegisteredEngine_InBothPopulationModes()
+    {
+        var symbol = "OP" + _tag;
+        var id = await ImportAsync("Equity", symbol, new { shareClass = "Common" });
+        await StoreAsync(id, CorporateActionEventTypes.Dividend, dividend: 5m);
+        await StoreAsync(id, CorporateActionEventTypes.SymbolChange, day: 1);
+        WriteBars(symbol, BeforeLoad, 100m, null);
+        var services = new ServiceCollection().AddLogging()
+            .AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(_query)
+            .AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityResolver>(new SecurityResolver(_store));
+        services.AddSecurityMasterContractAdapters().AddMeridianBacktesting();
+        await using var host = services.BuildServiceProvider();
+
+        foreach (var explicitPopulation in new[] { false, true })
+        {
+            var request = Request(symbol, BeforeLoad) with { PopulateAssetEventsFromSecurityMaster = explicitPopulation, AdjustForCorporateActions = false };
+            var result = await host.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()(request).RunAsync(request, new BuyOnce(symbol, 1_000));
+
+            result.Snapshots[^1].Cash.Should().Be(1_905_000m, "explicit population: {0}", explicitPopulation);
+            result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "symbol-change-not-replayed", "the import knows only the present ticker");
+        }
     }
 
     private Task StoreAsync(Guid id, string type, decimal? dividend = null, decimal? split = null, int day = 2, DateOnly? from = null) =>

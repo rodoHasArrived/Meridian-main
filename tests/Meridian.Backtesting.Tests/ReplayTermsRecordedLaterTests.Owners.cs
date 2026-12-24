@@ -186,6 +186,39 @@ public sealed partial class ReplayTermsRecordedLaterTests
         result.Snapshots[^1].Cash.Should().Be(2_000_000m - 1_000m * result.Fills.Single().FillPrice + 5_000m);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenameBeforeTheLoad_IsAlreadyInTheTicker_AndIsDisclosed(bool explicitPopulation)
+    {
+        // Imported with its present ticker only, so the bars carry that ticker on both sides of the rename.
+        WriteBars("META", 100m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("META");
+        master.WithAction(id, CorporateActionEventTypes.SymbolChange, new DateOnly(2020, 8, 29))
+            .WithAction(id, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m)
+            .TickerDated(id, Loaded).RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null));
+
+        var result = await RunHostAsync(master, "META", 1_000, explicitPopulation: explicitPopulation);
+
+        result.Snapshots[^1].Positions["META"].Quantity.Should().Be(1_000);
+        result.Snapshots[^1].Cash.Should().Be(2_000_000m - 1_000m * result.Fills.Single().FillPrice + 5_000m, "later actions still apply");
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "symbol-change-not-replayed")
+            .Which.Detail.Should().Contain("META").And.Contain("2020-08-29");
+    }
+
+    [Fact]
+    public async Task RenameToTheSameTicker_IsStillRefused_WhenTheTickerIsRecordedForThatDay()
+    {
+        WriteBars("SAME", 100m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("SAME");
+        master.WithAction(id, CorporateActionEventTypes.SymbolChange, new DateOnly(2020, 8, 29))
+            .RecordedOn(id, Loaded, (Issued, "Equity", new { }, null));
+
+        await FluentActions.Awaiting(() => RunAsync(master, "SAME", 1)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*unchanged at the effective date*");
+    }
+
     private async Task<List<decimal>> AdjustedClosesAsync(FakeSecurityMaster master, string symbol)
     {
         var adjustment = new CorporateActionAdjustmentService(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);
