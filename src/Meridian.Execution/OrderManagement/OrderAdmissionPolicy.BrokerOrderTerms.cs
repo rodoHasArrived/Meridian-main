@@ -6,6 +6,7 @@ internal sealed partial class OrderAdmissionPolicy
 {
     internal const string BrokerOrderTermsSource = "broker order terms";
     internal const string OvernightCode = "BROKER_OVERNIGHT_NOT_ACCEPTED";
+    internal const string EarlyCloseLateSessionCode = "BROKER_EARLY_CLOSE_LATE_SESSION_NOT_ACCEPTED";
 
     // The ticker alone does not identify the instrument when the order names its own class.
     private static readonly string[] InstrumentClassMetadataKeys =
@@ -66,6 +67,16 @@ internal sealed partial class OrderAdmissionPolicy
         _gateway is IBrokerageGateway { BrokerageCapabilities: { SupportsOvernightTrading: false } } brokerage
             ? new(OvernightCode, "blocked",
                 $"{BrokerName(brokerage)} does not accept overnight orders through this connection. Extended hours resume at 4:00 AM ET.")
+            : check;
+
+    /// <summary>
+    /// Refuses an order in the late session after an early close unless the brokerage gateway declares
+    /// that it trades then. The order could otherwise be shown as tradable while the broker holds it.
+    /// </summary>
+    private OrderCheck EarlyCloseLateSessionAtBroker(OrderCheck check) =>
+        _gateway is IBrokerageGateway { BrokerageCapabilities: { SupportsEarlyCloseLateSession: false } } brokerage
+            ? new(EarlyCloseLateSessionCode, "blocked",
+                $"The market closed early today, and it is not confirmed that {BrokerName(brokerage)} trades from 1:00 PM to 5:00 PM ET on early-close days. Queue the order for the next session, or resubmit it then.")
             : check;
 
     private static string BrokerName(IBrokerageGateway brokerage) =>

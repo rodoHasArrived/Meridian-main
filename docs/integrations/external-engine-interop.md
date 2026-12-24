@@ -854,14 +854,14 @@ offers both. An operator uses them with the existing extended-hours order intent
 |---|---|
 | Calendar | `GetStatusAt` reports `Overnight`, and `AfterHours` until 17:00 on an early-close day. There is no overnight session on the evening before a closure; Sunday evening belongs to Monday. |
 | Order admission | Extended-hours limit orders, Day or good-til-cancelled, pass in both sessions. Regular-only orders stay blocked. |
-| Broker eligibility | `BrokerageCapabilities.SupportsOvernightTrading` is declared separately and checked at preview, admission and dispatch. A broker that does not declare it is refused before anything is sent. The early-close late session needs only the ordinary extended-hours declaration. |
-| Alpaca | Declared. Alpaca documents that the same `extended_hours` limit order reaches the overnight session. It also restricts some assets (`overnight_tradable`), which Meridian does not check: Alpaca rejects those orders. |
-| Interactive Brokers | Not declared. IBKR needs `includeOvernight` or the `OVERNIGHT` exchange, which Meridian does not send. |
+| Broker eligibility | `BrokerageCapabilities.SupportsOvernightTrading` is declared separately and checked at preview, admission and dispatch. A broker that does not declare it is refused before anything is sent. `SupportsEarlyCloseLateSession` works the same way for 13:00 to 17:00 on an early-close day. Without it the order is refused with the reason, and the browser order terms and the WPF Trading Hours page show the same declaration. |
+| Alpaca | Declared. Alpaca documents that the same `extended_hours` limit order reaches the overnight session. It also restricts some assets (`overnight_tradable`), which Meridian does not check: Alpaca rejects those orders. The early-close late session is **not** declared, by owner decision: Alpaca's calendar API lists a 17:00 session close on those days, but its 24/5 help page says after-hours trading does not run then. It stays blocked until Alpaca confirms it. |
+| Interactive Brokers | Not declared. IBKR needs `includeOvernight` or the `OVERNIGHT` exchange, which Meridian does not send. The early-close late session is declared, because `OutsideRth` lets a limit order fill in any session IBKR runs outside regular hours. IBKR's hours for a particular early-close day were not checked with a live order. |
 | Maintenance and feed health | Unchanged at night. Overnight is not one of the day sessions that defer maintenance or expect data, because most feeds carry none then. |
 
 This work also found that the Interactive Brokers adapter ignored the extended-hours intent. It set
 `OutsideRth` only from order metadata, so an order the operator marked for extended hours waited for
-the regular session. The adapter now sets it from the intent.
+the regular session. The adapter now sets it from the intent, and an amendment keeps the order's choice.
 
 ### Findings
 

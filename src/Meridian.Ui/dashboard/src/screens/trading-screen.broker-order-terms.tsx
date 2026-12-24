@@ -88,6 +88,7 @@ export function BrokerOrderTermsPanel({ orderType, sessionIntent, api = {}, decl
           <dt>Time in force</dt><dd>{list(terms.timeInForce, TIME_IN_FORCE_LABELS)}</dd>
           <dt>Extended hours</dt><dd>{declared(terms.supportsExtendedHours, "Accepted", "Not accepted")}</dd>
           <dt>Overnight (9 PM–4 AM ET)</dt><dd>{declared(terms.supportsOvernightTrading ?? null, "Accepted", "Not accepted")}</dd>
+          <dt>Late session on early-close days (1–5 PM ET)</dt><dd>{declared(terms.supportsEarlyCloseLateSession ?? null, "Accepted", "Not accepted")}</dd>
           <dt>Fractional shares</dt><dd>{declared(terms.supportsFractionalShares, "Accepted", "Not accepted")}</dd>
           <dt>Short sales</dt><dd>{declared(terms.supportsShortSelling, "Accepted", "Not accepted")}</dd>
           <dt>Amending a working order</dt><dd>{terms.supportsOrderModification ? "Accepted" : "Cancel and resubmit"}</dd>

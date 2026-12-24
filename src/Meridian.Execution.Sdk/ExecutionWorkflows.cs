@@ -10,6 +10,12 @@ public sealed record OrderCheck(string Code, string Status, string Message)
     /// <see cref="BrokerageCapabilities.SupportsOvernightTrading"/>.
     /// </summary>
     public const string OvernightSession = "OVERNIGHT_SESSION_CHECKED";
+
+    /// <summary>
+    /// The late session after an early close is open and the order is eligible for it. Whether the
+    /// broker trades in it is answered by <see cref="BrokerageCapabilities.SupportsEarlyCloseLateSession"/>.
+    /// </summary>
+    public const string EarlyCloseLateSession = "EARLY_CLOSE_LATE_SESSION_CHECKED";
 }
 public sealed record OrderMarketReference(decimal Price, DateTimeOffset ObservedAt, string Source);
 public sealed record OrderPreviewResult(

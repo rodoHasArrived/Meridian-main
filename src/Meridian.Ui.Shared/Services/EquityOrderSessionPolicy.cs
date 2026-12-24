@@ -50,6 +50,8 @@ public sealed class EquityOrderSessionPolicy(
                 return new("EXTENDED_HOURS_INELIGIBLE", "blocked", "Extended-hours execution requires a Day or GTC limit order.");
             if (status.State == MarketState.Overnight)
                 return new(OrderCheck.OvernightSession, "passed", "The overnight session is open. Unfilled quantity may keep working in later sessions.");
+            if (status is { State: MarketState.AfterHours, IsHalfDay: true })
+                return new(OrderCheck.EarlyCloseLateSession, "passed", "The late session after today's early close is open until 5:00 PM ET.");
             if (!status.IsAnySessionActive)
                 return new("MARKET_CLOSED", "blocked", "No eligible extended-hours session is currently open.");
         }

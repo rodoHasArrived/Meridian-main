@@ -42,6 +42,15 @@ describe("broker order terms on the ticket", () => {
     expect(screen.getByText("Overnight (9 PM–4 AM ET)").nextSibling).toHaveTextContent("Not accepted");
   });
 
+  it("shows the early-close late session apart from extended hours", async () => {
+    render(<BrokerOrderTermsPanel orderType="Limit" sessionIntent="RegularOnly"
+      api={{ load: vi.fn().mockResolvedValue(robinhood({ supportsExtendedHours: true, supportsOvernightTrading: true, supportsEarlyCloseLateSession: false })) }} />);
+
+    await screen.findByText("Order types");
+    expect(screen.getByText("Extended hours").nextSibling).toHaveTextContent(/^Accepted$/);
+    expect(screen.getByText("Late session on early-close days (1–5 PM ET)").nextSibling).toHaveTextContent("Not accepted");
+  });
+
   it("says not declared for a gateway that declared nothing, never accepted or not accepted", async () => {
     const paper = robinhood({ brokerName: "Paper simulator", mode: "Paper", basis: "GatewayDeclaration", termsEnforcedAtAdmission: [],
       supportsExtendedHours: null, supportsFractionalShares: null, supportsShortSelling: null, supportsOrderModification: true });

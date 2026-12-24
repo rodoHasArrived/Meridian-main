@@ -191,6 +191,8 @@ public sealed partial class IBBrokerageGateway :
         SupportsExtendedHours = true,
         // Overnight orders need includeOvernight or the OVERNIGHT exchange, which Meridian does not send.
         SupportsOvernightTrading = false,
+        // OutsideRth lets a limit order fill in any session IBKR runs outside regular hours.
+        SupportsEarlyCloseLateSession = true,
         SupportedAssetClasses = ["equity", "option", "futures", "forex", "bond"],
         SupportedMarkets = ["US", "EU", "APAC"],
         Extensions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -1769,6 +1771,7 @@ public sealed partial class IBBrokerageGateway :
     {
         public int? SubmissionEpoch { get; init; }
         public string? BrokerAccountId { get; init; }
+        public OrderSessionIntent? SessionIntent { get; init; }
 
         public static SubmittedOrderContext FromRequest(int gatewayOrderId, string meridianOrderId, OrderRequest request)
             => new(
@@ -1786,7 +1789,10 @@ public sealed partial class IBBrokerageGateway :
                 request.OptionContract,
                 request.Legs,
                 request.Metadata,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow)
+            {
+                SessionIntent = request.SessionIntent
+            };
 
         public OrderRequest ToModifiedRequest(OrderModification modification)
             => new()
@@ -1802,6 +1808,8 @@ public sealed partial class IBBrokerageGateway :
                 StrategyId = StrategyId,
                 OptionContract = OptionContract,
                 Legs = Legs,
+                // IB replaces the whole order, so an omitted choice would turn extended hours off.
+                SessionIntent = SessionIntent,
                 Metadata = Metadata
             };
     }

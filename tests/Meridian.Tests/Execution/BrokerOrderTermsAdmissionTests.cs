@@ -195,6 +195,31 @@ public sealed class BrokerOrderTermsAdmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(OrderCheck.EarlyCloseLateSession, false, false)]
+    [InlineData(OrderCheck.EarlyCloseLateSession, true, true)]
+    [InlineData("SESSION_CHECKED", false, true)] // a full day's after-hours needs only extended hours
+    public async Task Submit_EarlyCloseLateSession_ReachesOnlyABrokerThatDeclaresIt(
+        string session, bool declaresLateSession, bool sent)
+    {
+        var capabilities = BrokerageCapabilities.UsEquity(extendedHours: true) with
+        {
+            SupportsOvernightTrading = true, // overnight support does not imply this session
+            SupportsEarlyCloseLateSession = declaresLateSession
+        };
+        await using var fixture = new Fixture(capabilities, Session(session));
+
+        var result = await fixture.SubmitAsync(Request("early-close") with { SessionIntent = OrderSessionIntent.ExtendedHours });
+
+        result.Success.Should().Be(sent, result.ErrorMessage);
+        fixture.Broker.Submissions.Should().HaveCount(sent ? 1 : 0);
+        if (!sent)
+        {
+            result.ErrorMessage.Should().Contain("not confirmed that Terms Test Broker trades from 1:00 PM to 5:00 PM ET");
+            result.RequiresOrderReconciliation.Should().BeFalse("nothing was sent, so there is no outcome to recover");
+        }
+    }
+
     [Fact]
     public async Task Submit_OvernightOpensBetweenAdmissionAndDispatch_IsStillRefused()
     {

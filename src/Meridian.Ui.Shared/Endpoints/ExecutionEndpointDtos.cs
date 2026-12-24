@@ -95,7 +95,8 @@ public sealed record ExecutionOrderTermsDto(
     bool? SupportsShortSelling,
     IReadOnlyList<string> AssetClasses,
     IReadOnlyList<string> Markets,
-    bool? SupportsOvernightTrading = null)
+    bool? SupportsOvernightTrading = null,
+    bool? SupportsEarlyCloseLateSession = null)
 {
     public const string BrokerageAdapterDeclaration = "BrokerageAdapterDeclaration";
     public const string GatewayDeclaration = "GatewayDeclaration";
@@ -133,7 +134,8 @@ public sealed record ExecutionOrderTermsDto(
                 declared.SupportsShortSelling,
                 [.. declared.SupportedAssetClasses],
                 [.. declared.SupportedMarkets],
-                declared.SupportsOvernightTrading);
+                declared.SupportsOvernightTrading,
+                declared.SupportsEarlyCloseLateSession);
         }
 
         var capabilities = view.Capabilities;

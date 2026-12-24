@@ -27,7 +27,11 @@ internal static class ExchangeCalendarCli
         // would report success for a file that was never read.
         foreach (var option in new[] { "--lean-market-hours", "--output" })
         {
-            if (CliArguments.HasFlag(args, option) && string.IsNullOrWhiteSpace(CliArguments.GetValue(args, option)))
+            // The next option is not a path: "--output --from <date>" would otherwise write to "--from".
+            if (CliArguments.HasFlag(args, option)
+                && (CliArguments.GetValue(args, option) is not { } value
+                    || string.IsNullOrWhiteSpace(value)
+                    || value.StartsWith("--", StringComparison.Ordinal)))
             {
                 Console.Error.WriteLine($"{option} requires a path.");
                 return 2;
