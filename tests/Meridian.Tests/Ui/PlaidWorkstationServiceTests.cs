@@ -1233,16 +1233,28 @@ public sealed partial class PlaidWorkstationServiceTests
         /// <summary>The transfer Plaid holds for the authorization, or null when Plaid does not find one.</summary>
         public string? TransferForAuthorization { get; set; }
 
+        /// <summary>Any other failure to read a transfer, which says nothing about whether it exists.</summary>
+        public Exception? TransferReadException { get; set; }
+
+        public Func<Task>? DuringTransferRead { get; set; }
+
         public Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(PlaidClientCredentials credentials, string authorizationId, CancellationToken ct = default)
-            => TransferForAuthorization is { } id && authorizationId == "auth-1"
-                ? GetTransferAsync(credentials, id, ct)
-                : Task.FromException<PlaidTransferObservation>(new HttpRequestException("Synthetic: not found."));
+            => ReadAsync(authorizationId == "auth-1" ? TransferForAuthorization : null);
 
         public Task<PlaidTransferObservation> GetTransferAsync(PlaidClientCredentials credentials, string transferId, CancellationToken ct = default)
+            => ReadAsync(transferId);
+
+        private async Task<PlaidTransferObservation> ReadAsync(string? transferId)
         {
             TransferReads++;
+            if (DuringTransferRead is { } during)
+                await during();
+            if (TransferReadException is { } exception)
+                throw exception;
+            if (transferId is null)
+                throw new PlaidTransferNotFoundException();
             var observed = new PlaidTransferObservation(transferId, TransferStatus, "auth-1", "plaid-account-1", "credit", 42m);
-            return Task.FromResult(TransferObservation?.Invoke(observed) ?? observed);
+            return TransferObservation?.Invoke(observed) ?? observed;
         }
 
         public Task<(string AuthorizationId, bool Approved, string? DecisionRationale)> AuthorizeTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, PlaidTransferAuthorizationContext context, CancellationToken ct = default)

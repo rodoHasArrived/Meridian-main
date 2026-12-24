@@ -108,10 +108,40 @@ public sealed class PlaidHttpClientTransferTests
         await other.Should().ThrowAsync<InvalidDataException>();
     }
 
+    [Fact]
+    public async Task GetTransfer_PlaidsDocumentedNotFoundAnswer_IsReportedAsNotFound()
+    {
+        var client = new PlaidHttpClient(new HttpClient(new RecordingHandler(
+            """{"error_type":"INVALID_REQUEST","error_code":"NOT_FOUND","error_message":"not found"}""", HttpStatusCode.NotFound)));
+
+        var byAuthorization = () => client.GetTransferByAuthorizationAsync(SandboxCredentials, "auth-1");
+        var byId = () => client.GetTransferAsync(SandboxCredentials, "transfer-1");
+
+        await byAuthorization.Should().ThrowAsync<PlaidTransferNotFoundException>();
+        await byId.Should().ThrowAsync<PlaidTransferNotFoundException>();
+    }
+
+    [Theory]
+    [InlineData(404, "<html>not found</html>")]
+    [InlineData(404, "")]
+    [InlineData(404, """{"error_code":"NO_LONGER_AVAILABLE"}""")]
+    [InlineData(400, """{"error_code":"NOT_FOUND"}""")]
+    [InlineData(401, """{"error_code":"UNAUTHORIZED"}""")]
+    [InlineData(429, """{"error_code":"RATE_LIMIT"}""")]
+    [InlineData(500, """{"error_code":"NOT_FOUND"}""")]
+    public async Task GetTransferByAuthorization_AnyOtherFailure_IsNotReportedAsNotFound(int status, string response)
+    {
+        var client = new PlaidHttpClient(new HttpClient(new RecordingHandler(response, (HttpStatusCode)status)));
+
+        var act = () => client.GetTransferByAuthorizationAsync(SandboxCredentials, "auth-1");
+
+        await act.Should().ThrowExactlyAsync<HttpRequestException>();
+    }
+
     private static PlaidTransferRequest Request(Guid paymentId, string requestedBy = "operator")
         => new("item-1", "plaid-account-1", paymentId, Guid.NewGuid(), 42m, "USD", "credit", "ccd", requestedBy);
 
-    private sealed class RecordingHandler(string responseJson) : HttpMessageHandler
+    private sealed class RecordingHandler(string responseJson, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         public Uri? LastUri { get; private set; }
         public string? LastBody { get; private set; }
@@ -120,7 +150,7 @@ public sealed class PlaidHttpClientTransferTests
         {
             LastUri = request.RequestUri;
             LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(status)
             {
                 Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
             };

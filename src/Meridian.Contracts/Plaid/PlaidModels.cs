@@ -456,7 +456,10 @@ public interface IPlaidClient
         CancellationToken ct = default)
         => throw new NotSupportedException("This Plaid client cannot read transfers.");
 
-    /// <summary>Reads the transfer created from one authorization, when its own id was never received.</summary>
+    /// <summary>
+    /// Reads the transfer created from one authorization, when its own id was never received. Throws
+    /// <see cref="PlaidTransferNotFoundException"/> only when Plaid says that it holds no such transfer.
+    /// </summary>
     Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(
         PlaidClientCredentials credentials,
         string authorizationId,
@@ -586,7 +589,10 @@ public interface IPlaidTransferService
         PlaidTransferCaller? caller = null,
         CancellationToken ct = default);
 
-    /// <summary>Retains an operator's finding about a transfer whose outcome Meridian could not confirm.</summary>
+    /// <summary>
+    /// Retains an operator's finding about a transfer whose outcome Meridian could not confirm. Plaid is
+    /// asked first: a finding it contradicts is refused, and a payment is released only on its clear answer.
+    /// </summary>
     Task<PlaidTransferLifecycleDto?> ResolveTransferAsync(
         Guid pendingPaymentId,
         Guid entityId,

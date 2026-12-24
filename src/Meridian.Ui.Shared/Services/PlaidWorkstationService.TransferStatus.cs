@@ -14,7 +14,10 @@ public sealed partial class PlaidWorkstationService
 {
     private const int MaximumResolutionReasonLength = 1_000;
 
-    /// <summary>How long a submission may be in flight before an operator may resolve it.</summary>
+    /// <summary>
+    /// How long a submission may be in flight before an operator may resolve it. A lost answer is no
+    /// different: Plaid may still be creating the transfer when Meridian stops waiting.
+    /// </summary>
     private static readonly TimeSpan SubmissionGracePeriod = TimeSpan.FromMinutes(15);
 
     public async Task<PlaidTransferLifecycleDto?> GetTransferAsync(
@@ -51,23 +54,9 @@ public sealed partial class PlaidWorkstationService
         if (transferIdUnknown && submission.Status == PlaidTransferStatusDto.Authorized && DateTimeOffset.UtcNow - submission.CreatedAt < SubmissionGracePeriod)
             throw new InvalidOperationException("This transfer may still be in flight. Wait 15 minutes after it was submitted before checking it.");
 
-        // Reading needs the credential the transfer was sent with. The transfer switches are not
-        // consulted: turning transfers off must not hide what an earlier transfer did.
-        var resolved = await ResolveTransferCredentialsAsync(ct).ConfigureAwait(false);
-        if (resolved.Refusal is not null)
-            throw new InvalidOperationException(resolved.Refusal);
-        var credentials = resolved.Credentials!;
-        if (submission.Environment is { } environment && environment != credentials.Environment)
-        {
-            throw new InvalidOperationException(
-                $"This transfer was sent to Plaid {environment}, but the stored credential targets {credentials.Environment}.");
-        }
-
         // Taken before the call, so a change announced while it runs still asks for another read.
         var observedAt = DateTimeOffset.UtcNow;
-        var observed = transferIdUnknown
-            ? await _client.GetTransferByAuthorizationAsync(credentials, submission.AuthorizationId!, ct).ConfigureAwait(false)
-            : await _client.GetTransferAsync(credentials, submission.TransferId!, ct).ConfigureAwait(false);
+        var observed = await ReadTransferAsync(submission, transferIdUnknown ? null : submission.TransferId, ct).ConfigureAwait(false);
         if (TransferMismatch(submission, observed) is { } mismatch)
         {
             throw new InvalidOperationException(
@@ -94,7 +83,7 @@ public sealed partial class PlaidWorkstationService
                 : null,
             ct).ConfigureAwait(false);
         if (appended is null)
-            throw new InvalidOperationException("The transfer record changed while Plaid was being read. Reload it and try again.");
+            throw new InvalidOperationException(RecordChangedMessage);
 
         return await GetTransferAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
     }
@@ -126,43 +115,118 @@ public sealed partial class PlaidWorkstationService
             throw new ArgumentException("A transfer that was not created has no Plaid transfer id.");
 
         await EnsurePaymentIsAccessibleAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
-        var found = false;
+        var records = await _repository.GetTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
+        if (records.Count == 0)
+            return null;
+        var latest = FilePlaidConnectionRepository.LatestSubmission(records)
+            ?? throw new InvalidOperationException("This payment has no submitted transfer to resolve.");
+        if (ResolutionRefusal(latest, request.Outcome, DateTimeOffset.UtcNow) is { } refusal)
+            throw new InvalidOperationException(refusal);
+
+        // Plaid is asked before the journal is locked, so a slow answer holds up no other payment.
+        var plaidConfirmed = await PlaidConfirmsResolutionAsync(latest, transferId, ct).ConfigureAwait(false);
+        var basis = plaidConfirmed ? "Plaid gave the same answer."
+            : created ? "Plaid could not be asked or did not answer clearly."
+            : "Plaid was not asked, because Meridian has no authorization id for it.";
         await _repository.AppendTransferAsync(
             pendingPaymentId,
-            records =>
+            current =>
             {
-                if (records.Count == 0)
-                    return null;
-                found = true;
-                var now = DateTimeOffset.UtcNow;
-                var latest = FilePlaidConnectionRepository.LatestSubmission(records);
-                var refusal = latest is null
-                    ? "This payment has no submitted transfer to resolve."
-                    : ResolutionRefusal(latest, request.Outcome, now);
-                if (refusal is not null)
-                    throw new InvalidOperationException(refusal);
+                // The finding and Plaid's answer are about this record only.
+                if (FilePlaidConnectionRepository.LatestSubmission(current) != latest)
+                    throw new InvalidOperationException(RecordChangedMessage);
 
-                return latest! with
+                var now = DateTimeOffset.UtcNow;
+                return latest with
                 {
                     Status = created ? PlaidTransferStatusDto.Created : PlaidTransferStatusDto.ConfirmedNotCreated,
-                    Message = created
-                        ? "An operator confirmed that Plaid created this transfer."
-                        : "An operator confirmed that Plaid did not create this transfer.",
+                    Message = (created
+                        ? "An operator confirmed that Plaid created this transfer. "
+                        : "An operator confirmed that Plaid did not create this transfer. ") + basis,
                     TransferId = transferId,
                     CreatedAt = now,
-                    Resolution = new PlaidTransferResolutionDto(request.Outcome, reason, actor, now)
+                    Resolution = new PlaidTransferResolutionDto(request.Outcome, reason, actor, now, plaidConfirmed)
                 };
             },
             ct).ConfigureAwait(false);
-        if (!found)
-            return null;
 
         _logger.LogWarning(
-            "Plaid transfer for payment {PendingPaymentId} was resolved as {Outcome} by {Actor}",
+            "Plaid transfer for payment {PendingPaymentId} was resolved as {Outcome} by {Actor}; confirmed by Plaid: {PlaidConfirmed}",
             pendingPaymentId,
             request.Outcome,
-            actor);
+            actor,
+            plaidConfirmed);
         return await GetTransferAsync(pendingPaymentId, entityId, caller, ct).ConfigureAwait(false);
+    }
+
+    private const string RecordChangedMessage =
+        "The transfer record changed while Plaid was being read. Reload it and try again.";
+
+    /// <summary>Reads a submission's transfer by the given id, or by its authorization when no transfer id is known.</summary>
+    private async Task<PlaidTransferObservation> ReadTransferAsync(PlaidTransferResult submission, string? transferId, CancellationToken ct)
+    {
+        // Reading needs the credential the transfer was sent with. The transfer switches are not
+        // consulted: turning transfers off must not hide what an earlier transfer did.
+        var resolved = await ResolveTransferCredentialsAsync(ct).ConfigureAwait(false);
+        if (resolved.Refusal is not null)
+            throw new InvalidOperationException(resolved.Refusal);
+        var credentials = resolved.Credentials!;
+        if (submission.Environment is { } environment && environment != credentials.Environment)
+        {
+            throw new InvalidOperationException(
+                $"This transfer was sent to Plaid {environment}, but the stored credential targets {credentials.Environment}.");
+        }
+
+        return transferId is null
+            ? await _client.GetTransferByAuthorizationAsync(credentials, submission.AuthorizationId!, ct).ConfigureAwait(false)
+            : await _client.GetTransferAsync(credentials, transferId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks Plaid about an operator's finding: that <paramref name="transferId"/> is this payment's
+    /// transfer or, without an id, that no transfer was created. Returns whether Plaid confirmed it and
+    /// refuses a finding Plaid contradicts. When Plaid gives no clear answer, a finding that keeps the
+    /// payment blocked is accepted unconfirmed, and one that would release it is refused.
+    /// </summary>
+    private async Task<bool> PlaidConfirmsResolutionAsync(PlaidTransferResult latest, string? transferId, CancellationToken ct)
+    {
+        if (transferId is null && string.IsNullOrWhiteSpace(latest.AuthorizationId))
+            return false;
+
+        PlaidTransferObservation? observed = null;
+        try
+        {
+            observed = await ReadTransferAsync(latest, transferId, ct).ConfigureAwait(false);
+        }
+        catch (PlaidTransferNotFoundException)
+        {
+            // The one answer that says there is no such transfer.
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Plaid gave no clear answer about the transfer for payment {PendingPaymentId}", latest.PendingPaymentId);
+            if (transferId is not null)
+                return false;
+            throw new InvalidOperationException(
+                "Plaid did not clearly answer whether it has this transfer, so the finding was not recorded and the payment stays blocked. " +
+                (ex is InvalidOperationException ? ex.Message : "Try again when Plaid can be reached."),
+                ex);
+        }
+
+        if (transferId is null)
+        {
+            return observed is null
+                ? true
+                : throw new InvalidOperationException(
+                    $"Plaid has transfer '{observed.TransferId}' for this payment, so it was created. Read its status instead.");
+        }
+
+        if (observed is null)
+            throw new InvalidOperationException($"Plaid has no transfer '{transferId}'. Check the transfer id and try again.");
+        return TransferMismatch(latest, observed) is { } mismatch
+            ? throw new InvalidOperationException(
+                $"Plaid transfer '{transferId}' has a different {mismatch} from the transfer this payment authorized, so the finding was not recorded.")
+            : true;
     }
 
     /// <summary>
@@ -175,11 +239,11 @@ public sealed partial class PlaidWorkstationService
         DateTimeOffset now)
         => latest.Status switch
         {
-            PlaidTransferStatusDto.Uncertain => null,
-            PlaidTransferStatusDto.Authorized when now - latest.CreatedAt < SubmissionGracePeriod
+            PlaidTransferStatusDto.Authorized or PlaidTransferStatusDto.Uncertain when now - latest.CreatedAt < SubmissionGracePeriod
                 => "This transfer may still be in flight. Wait 15 minutes after it was submitted before resolving it.",
-            PlaidTransferStatusDto.Authorized => null,
-            PlaidTransferStatusDto.Created when latest.Resolution is not null && latest.ProviderStatusObservedAt is null => null,
+            PlaidTransferStatusDto.Authorized or PlaidTransferStatusDto.Uncertain => null,
+            PlaidTransferStatusDto.Created when latest.Resolution is { } finding && latest.ProviderStatusObservedAt is null
+                && (finding.PlaidConfirmed != true || outcome == PlaidTransferResolutionOutcomeDto.ConfirmedCreated) => null,
             PlaidTransferStatusDto.ConfirmedNotCreated when outcome == PlaidTransferResolutionOutcomeDto.ConfirmedCreated => null,
             PlaidTransferStatusDto.ConfirmedNotCreated => "This transfer is already confirmed as not created.",
             _ => "Plaid has confirmed this transfer, so there is nothing to resolve."

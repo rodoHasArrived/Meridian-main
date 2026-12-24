@@ -72,6 +72,13 @@ public sealed record PlaidTransferObservation(
     string? FailureCode = null,
     string? FailureReason = null);
 
+/// <summary>
+/// Plaid answered that it holds no transfer for the id it was asked for. Any other failure to read a
+/// transfer proves nothing about whether the transfer exists and is never reported as this.
+/// </summary>
+public sealed class PlaidTransferNotFoundException()
+    : HttpRequestException("Plaid has no such transfer.", null, System.Net.HttpStatusCode.NotFound);
+
 /// <summary>The signed-in caller's tenant and company, as the server resolved them; never read from a request body.</summary>
 public sealed record PlaidTransferCaller(string? TenantId, string? CompanyId);
 
@@ -80,7 +87,12 @@ public sealed record PlaidTransferResolutionDto(
     PlaidTransferResolutionOutcomeDto Outcome,
     string Reason,
     string ResolvedBy,
-    DateTimeOffset ResolvedAt);
+    DateTimeOffset ResolvedAt,
+    /// <summary>
+    /// True when Plaid itself confirmed the finding. False when it rests on the operator alone, because
+    /// Plaid could not be asked or did not answer clearly. Null on findings retained before this was recorded.
+    /// </summary>
+    bool? PlaidConfirmed = null);
 
 /// <summary>Request to resolve an uncertain transfer. The server supplies the operator.</summary>
 public sealed record PlaidTransferResolutionRequest(

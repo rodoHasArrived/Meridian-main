@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Plaid;
 
@@ -6,6 +7,17 @@ namespace Meridian.Infrastructure.Adapters.Plaid;
 
 public sealed partial class PlaidHttpClient
 {
+    private const string TransferGetPath = "/transfer/get";
+
+    /// <summary>
+    /// Plaid documents HTTP 404 with <c>NOT_FOUND</c> as its answer when no transfer was created from an
+    /// authorization (https://plaid.com/docs/transfer/troubleshooting/, "Handling 500 errors in transfer
+    /// creation"). Both are required: a 404 without Plaid's code may come from anything in between.
+    /// </summary>
+    private static async Task<bool> IsTransferNotFoundAsync(HttpResponseMessage response, CancellationToken ct)
+        => response.StatusCode == HttpStatusCode.NotFound
+            && await ReadErrorCodeAsync(response, ct).ConfigureAwait(false) == "NOT_FOUND";
+
     /// <summary>Reads one transfer by its id. This call never creates, changes, or cancels a transfer.</summary>
     public async Task<PlaidTransferObservation> GetTransferAsync(
         PlaidClientCredentials credentials,
@@ -15,7 +27,7 @@ public sealed partial class PlaidHttpClient
         ArgumentException.ThrowIfNullOrWhiteSpace(transferId);
         var transfer = (await PostAsync<TransferGetResponse>(
                 credentials,
-                "/transfer/get",
+                TransferGetPath,
                 new
                 {
                     client_id = credentials.ClientId,
@@ -31,7 +43,8 @@ public sealed partial class PlaidHttpClient
 
     /// <summary>
     /// Reads the transfer created from one authorization, for a submission whose answer was lost. Plaid
-    /// takes either identifier, never both. A refusal is not proof that no transfer exists.
+    /// takes either identifier, never both. Only <see cref="PlaidTransferNotFoundException"/> says that no
+    /// transfer exists; any other failure proves nothing.
     /// </summary>
     public async Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(
         PlaidClientCredentials credentials,
@@ -41,7 +54,7 @@ public sealed partial class PlaidHttpClient
         ArgumentException.ThrowIfNullOrWhiteSpace(authorizationId);
         var transfer = (await PostAsync<TransferGetResponse>(
                 credentials,
-                "/transfer/get",
+                TransferGetPath,
                 new
                 {
                     client_id = credentials.ClientId,

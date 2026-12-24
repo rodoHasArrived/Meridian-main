@@ -115,7 +115,7 @@ public sealed partial class PlaidWorkstationServiceTests
     [Fact]
     public async Task ResolveTransfer_ConfirmedNotCreated_ReleasesThePaymentAndKeepsTheFinding()
     {
-        var (fixture, paymentId) = await UncertainTransferAsync();
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
 
         var resolved = await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(
             PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, " No transfer for auth-1 in the dashboard ", ResolvedBy: "owner"));
@@ -131,6 +131,107 @@ public sealed partial class PlaidWorkstationServiceTests
         after!.BlocksFurtherTransfers.Should().BeTrue();
         var finding = after.History.Should().ContainSingle(record => record.Resolution != null).Which.Resolution!;
         (finding.Reason, finding.ResolvedBy).Should().Be(("No transfer for auth-1 in the dashboard", "owner"));
+        finding.PlaidConfirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_ConfirmedNotCreated_IsRefusedWhenPlaidHasTheTransfer()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        fixture.Client.TransferForAuthorization = "transfer-7";
+
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>().WithMessage("*transfer-7*Read its status*");
+
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Uncertain);
+        (await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId))).Status.Should().Be(PlaidTransferStatusDto.Blocked);
+    }
+
+    [Theory]
+    [InlineData("unreachable")]
+    [InlineData("malformed")]
+    [InlineData("timeout")]
+    [InlineData("other environment")]
+    public async Task ResolveTransfer_ConfirmedNotCreated_IsRefusedWithoutAClearAnswer(string failure)
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        fixture.Client.TransferReadException = failure switch
+        {
+            "unreachable" => new HttpRequestException("connection refused"),
+            "malformed" => new InvalidDataException("not a transfer"),
+            "timeout" => new TaskCanceledException("timed out"),
+            _ => null
+        };
+        if (failure == "other environment")
+        {
+            var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+            await fixture.Repository.RecordTransferAsync(latest with { Environment = PlaidEnvironmentDto.Production });
+        }
+
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>().WithMessage("*did not clearly answer*stays blocked*");
+
+        var view = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        (view!.State, view.BlocksFurtherTransfers).Should().Be((PlaidTransferStateDto.Uncertain, true));
+        view.Resolution.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_WithoutAnAuthorizationId_RecordsThatPlaidWasNotAsked()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        await fixture.Repository.RecordTransferAsync(latest with { AuthorizationId = null });
+
+        var resolved = await Release(fixture, paymentId)();
+
+        resolved!.BlocksFurtherTransfers.Should().BeFalse();
+        resolved.Resolution!.PlaidConfirmed.Should().BeFalse();
+        resolved.History[^1].Message.Should().Contain("Plaid was not asked");
+        fixture.Client.TransferReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_RecordChangedWhilePlaidWasAsked_IsRefused()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        // Appending here also shows that the journal is not locked while Plaid is asked.
+        fixture.Client.DuringTransferRead = () => fixture.Repository.RecordTransferAsync(
+            latest with { Status = PlaidTransferStatusDto.Created, TransferId = "transfer-7" });
+
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>().WithMessage("*record changed*");
+
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.TransferId.Should().Be("transfer-7");
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_UncertainTransfer_WaitsForTheGracePeriod()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>().WithMessage("*Wait 15 minutes*");
+
+        fixture.Client.TransferReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_ConfirmedCreated_IsCheckedAgainstTheApprovedTerms()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        var created = () => fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(
+            PlaidTransferResolutionOutcomeDto.ConfirmedCreated, "Found in the dashboard", "transfer-9", "owner"));
+
+        fixture.Client.TransferObservation = observed => observed with { Amount = 41m };
+        await created.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different amount*");
+        fixture.Client.TransferReadException = new PlaidTransferNotFoundException();
+        await created.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no transfer 'transfer-9'*");
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Uncertain);
+
+        fixture.Client.TransferObservation = null;
+        fixture.Client.TransferReadException = null;
+        (await created())!.Resolution!.PlaidConfirmed.Should().BeTrue();
+
+        // Plaid has confirmed this transfer, so a later finding cannot release the payment.
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>().WithMessage("*Plaid has confirmed*");
     }
 
     [Fact]
@@ -194,11 +295,15 @@ public sealed partial class PlaidWorkstationServiceTests
     [Fact]
     public async Task ResolveTransfer_ConfirmedCreated_StaysBlockedAndIsCheckedAgainstPlaid()
     {
-        var (fixture, paymentId) = await UncertainTransferAsync();
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
         PlaidTransferResolutionRequest Created(string id) => new(
             PlaidTransferResolutionOutcomeDto.ConfirmedCreated, "Found in the dashboard", id, "owner");
 
+        // Plaid cannot be reached. The finding is still recorded, because it keeps the payment blocked.
+        fixture.Client.TransferReadException = new HttpRequestException("connection refused");
         var resolved = await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, Created("transfer-9"));
+        resolved!.Resolution!.PlaidConfirmed.Should().BeFalse();
+        fixture.Client.TransferReadException = null;
         (resolved!.State, resolved.TransferId, resolved.RefreshNeeded, resolved.BlocksFurtherTransfers)
             .Should().Be((PlaidTransferStateDto.Created, "transfer-9", true, true));
 
@@ -206,9 +311,9 @@ public sealed partial class PlaidWorkstationServiceTests
         fixture.Client.TransferObservation = observed => observed with { AuthorizationId = "auth-other" };
         var wrong = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
         await wrong.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different authorization*");
+        fixture.Client.TransferObservation = null;
         await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, Created("transfer-1"));
 
-        fixture.Client.TransferObservation = null;
         fixture.Client.TransferStatus = "posted";
         (await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Posted);
 
@@ -264,7 +369,7 @@ public sealed partial class PlaidWorkstationServiceTests
     [Fact]
     public async Task TransferEndpoints_AttributeTheOperatorAndRefuseMissingActors()
     {
-        var (fixture, paymentId) = await UncertainTransferAsync();
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
         string Url(string route, Guid entityId) => route.Replace("{pendingPaymentId:guid}", paymentId.ToString("D")) + $"?entityId={entityId:D}";
         using var forged = new StringContent(
             """{"outcome":"ConfirmedCreated","reason":"found it","transferId":"transfer-1","resolvedBy":"forged"}""", Encoding.UTF8, "application/json");
@@ -297,6 +402,19 @@ public sealed partial class PlaidWorkstationServiceTests
         (await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId))).Status.Should().Be(PlaidTransferStatusDto.Created);
         return (fixture, paymentId);
     }
+
+    /// <summary>An uncertain transfer whose submission is older than the wait before it may be resolved.</summary>
+    private static async Task<(PlaidFixture Fixture, Guid PaymentId)> AgedUncertainTransferAsync()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        await fixture.Repository.RecordTransferAsync(latest with { CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-16) });
+        return (fixture, paymentId);
+    }
+
+    private static Func<Task<PlaidTransferLifecycleDto?>> Release(PlaidFixture fixture, Guid paymentId)
+        => () => fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(
+            PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, "checked", ResolvedBy: "owner"));
 
     private static async Task<(PlaidFixture Fixture, Guid PaymentId)> UncertainTransferAsync()
     {

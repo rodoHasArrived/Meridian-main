@@ -280,20 +280,38 @@ environment, or when Plaid's transfer has a different authorization, account, di
 
 An `Uncertain` transfer has no Plaid transfer id. Read its status first: Meridian asks Plaid for the
 transfer made from its authorization, and records it when the authorization, account, direction and
-amount all match. When Plaid does not find it, nothing changes, because a missing answer does not prove
-that no transfer exists; record what you find by hand. The same applies to
-a submission that was interrupted and shows `Submitting`; wait 15 minutes before resolving it.
+amount all match. When Plaid does not find it, nothing changes; record what you find by hand. The same
+applies to a submission that was interrupted and shows `Submitting`.
+
+Wait 15 minutes after the transfer was submitted before you record a finding, for `Uncertain` as well
+as `Submitting`. Until then Plaid may still be creating it, and Meridian refuses the finding.
 
 1. In the Plaid dashboard, find the transfer by the authorization id in the retained record.
 2. If it exists, send `{"outcome":"ConfirmedCreated","reason":"...","transferId":"..."}`. The payment
-   stays blocked. Then read its status, which checks that the id belongs to this payment. If you
-   mistyped the id, resolve it again.
+   stays blocked. Meridian first reads that transfer from Plaid and refuses the finding when Plaid does
+   not have it, or when its authorization, account, direction, or amount differs. If Plaid cannot be
+   reached the finding is still recorded, because it keeps the payment blocked; read the status later
+   to check it. If you mistyped the id, resolve it again.
 3. If it does not exist, send `{"outcome":"ConfirmedNotCreated","reason":"..."}`. This is the only
-   way a submitted payment can be used for another transfer. A new request uses the same idempotency
-   key.
+   way a submitted payment can be used for another transfer, so Meridian first asks Plaid for the
+   transfer made from the authorization:
 
-The reason, the signed-in operator, and the time are retained. API keys and automation cannot resolve
-a transfer. Once Plaid has reported a status, an operator finding cannot overrule it.
+   | Plaid's answer | What happens |
+   | --- | --- |
+   | It has no such transfer | The finding is recorded and the payment can be used again. |
+   | It has the transfer | The finding is refused. Read the transfer's status instead. |
+   | No clear answer: Plaid is unreachable, limits the rate, refuses the credential, or returns something unreadable | The finding is refused and the payment stays blocked. Fix the connection or wait, then try again. |
+
+   A record with no authorization id cannot be looked up. Your finding is then accepted on its own, and
+   the record says that Plaid was not asked, so check the Plaid dashboard with extra care.
+
+   A new request uses the same idempotency key, but Plaid forgets a key after 48 hours. After that, a
+   wrong finding can move the money twice.
+
+The reason, the signed-in operator, and the time are retained. `resolution.plaidConfirmed` is true when
+Plaid confirmed the finding, and false when it rests on the operator alone. API keys and automation
+cannot resolve a transfer. Once Plaid has confirmed a transfer or reported its status, an operator
+finding cannot overrule it.
 
 ## Operator Checks
 
