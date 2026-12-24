@@ -96,6 +96,14 @@ describe("buildFreshnessChipViewModel", () => {
     expect(vm.badgeVariant).toBe("success");
   });
 
+  it("prints the age of the last push beside Live only when asked", () => {
+    const input = baseInput({ live: true, timestamp: "2026-07-02T11:59:57.000Z" });
+    expect(buildFreshnessChipViewModel(input).text).toBe("Live");
+    const vm = buildFreshnessChipViewModel({ ...input, showLiveAge: true });
+    expect(vm.text).toBe("Live · 3s ago");
+    expect(vm.ariaLabel).toContain("is streaming live. Last update 3s ago.");
+  });
+
   it.each([false, true])("reports an invalid timestamp as unavailable when live=%s", (live) => {
     const vm = buildFreshnessChipViewModel(baseInput({ timestamp: "not-an-iso-date", live }));
     expect(vm.state).toBe("unknown");
