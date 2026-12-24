@@ -30,7 +30,9 @@ export function securityMasterContractNoticesEndpoint(filter: { days?: number; a
 
 /** Records that used one revision of a security. */
 export function securityMasterRevisionUsageEndpoint(securityId: string, version: number): string {
-  return `/api/security-master/${encodeURIComponent(securityId)}/revisions/${encodeURIComponent(String(version))}/usage`;
+  return UI_API_ROUTES.SecurityMasterRevisionUsage
+    .replace("{securityId:guid}", encodeURIComponent(securityId))
+    .replace("{version:long}", encodeURIComponent(String(version)));
 }
 
 /** Governed security creation (review Priority 3): stages a new security as a creation draft. */
