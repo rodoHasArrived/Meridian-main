@@ -53,6 +53,10 @@ public sealed class TickerOwnershipEndedOwnerPostgresTests : IClassFixture<Secur
 
         (await OwnersAsync(Reissued, DateTimeOffset.UtcNow)).Should().Equal(new SecurityIdentityClaim(current, true));
         (await OwnersAsync(Listed, Retired.AddDays(-1))).Should().Equal(new SecurityIdentityClaim(retired, false));
+        // Between the two nobody is recorded. The retired one is not the answer once the ticker went to another.
+        (await OwnersAsync(Retired.AddDays(1), Reissued.AddDays(-1))).Should().BeEmpty();
+        (await _resolver.ResolveCanonicalAsync(new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, _ticker, null, Reissued.AddDays(-1)))).Status
+            .Should().Be(SecurityResolutionStatus.NotFound);
         (await OwnersAsync(Retired.AddDays(-1), Reissued)).Select(claim => claim.SecurityId).Should().BeEquivalentTo([retired, current]);
         (await OrderGateAsync()).SecurityId.Should().Be(current);
         (await _query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, _ticker, null, default, DateTimeOffset.UtcNow))!.SecurityId.Should().Be(current);

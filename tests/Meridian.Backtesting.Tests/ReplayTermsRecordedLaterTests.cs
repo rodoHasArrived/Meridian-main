@@ -20,7 +20,7 @@ namespace Meridian.Backtesting.Tests;
 /// A replay of years before a security was loaded. The as-of lookup finds its owner and no recorded
 /// event; the run used to treat a bond as shares, at 100 times its cost, and drop stored splits.
 /// </summary>
-public sealed class ReplayTermsRecordedLaterTests : IDisposable
+public sealed partial class ReplayTermsRecordedLaterTests : IDisposable
 {
     private static readonly DateOnly From = new(2020, 8, 27);
     private static readonly DateOnly To = new(2020, 8, 31);

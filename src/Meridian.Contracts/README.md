@@ -2895,8 +2895,8 @@ Added by the Security Master review backlog (PR #3736):
   `SecurityCanonicalResolution` and `SecurityIdentityClaim`. `ISecurityMasterStore` gains a default
   `FindIdentityClaimsAsync`.
 - `SecurityIdentityClaimWindow` lists the recorded periods of one identifier, and `SecurityIdentityClaims` is
-  the one rule for reading them: a retired security's claim ends when the security did, unless nobody has
-  carried the identifier since, and merged duplicates count once, as the survivor. The store's dated,
+  the one rule for reading them: a retired security's claim ends when the security did, unless no other
+  security is recorded with the identifier past that end, and merged duplicates count once, as the survivor. The store's dated,
   period and date-free lookups all use it. `ISecurityResolver.FindClaimWindowsAsync` and
   `ISecurityIdentityQueryService.FindClaimWindowsAsync` (default interface methods) return the windows.
 - `SecurityEconomicDispositions` (`SecurityMaster/SecurityEconomicDisposition.cs`) declares, for each

@@ -66,7 +66,7 @@ public interface ISecurityMasterStore
     /// other kind it is provenance and is ignored. Unlike <see cref="GetByIdentifierAsync"/> this never
     /// picks one claimant, so a caller can tell a unique match from an ambiguous one. With
     /// <paramref name="ignoreValidityWindow"/> the identifier and alias validity windows are not applied.
-    /// A retired security claims nothing after it ended while another still does, and merged duplicates
+    /// A retired security claims nothing after it ended once another is recorded with the value, and merged duplicates
     /// count once, as the survivor (<see cref="SecurityIdentityClaims"/>).
     /// </summary>
     /// <remarks>

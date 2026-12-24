@@ -31,9 +31,11 @@ public static class SecurityIdentityClaims
 {
     /// <summary>
     /// The distinct securities that claimed the identifier at any instant of the inclusive range, in id order.
-    /// A retired security stops claiming when it ended. If nobody else claims the identifier it is still
-    /// reported, as inactive, because the identifier named it and nothing newer. Duplicates that were merged
-    /// count once, as the survivor; a retired duplicate that is the only claimant keeps its own id.
+    /// A retired security stops claiming when it ended. It is still reported afterwards, as inactive, while no
+    /// other security is recorded with the identifier past that end: the identifier named it and nothing newer.
+    /// Once another is, even from a day after the range, nobody is certain for the time between them.
+    /// Duplicates that were merged count once, as the survivor; a retired duplicate that is the only claimant
+    /// keeps its own id.
     /// </summary>
     public static IReadOnlyList<SecurityIdentityClaim> InWindow(
         IReadOnlyList<SecurityIdentityClaimWindow> windows, DateTimeOffset from, DateTimeOffset through)
@@ -43,7 +45,9 @@ public static class SecurityIdentityClaims
             .Where(window => (window.ValidFrom is null || window.ValidFrom <= through) && (window.ValidTo is null || window.ValidTo > from))
             .ToArray();
         var live = open.Where(window => window.SecurityEndedAt is null || window.SecurityEndedAt > from).ToArray();
-        return Distinct(live.Length > 0 ? live : open);
+        return Distinct(live.Length > 0
+            ? live
+            : open.Where(window => !windows.Any(other => Survivor(other) != Survivor(window) && EndOf(other) > EndOf(window))));
     }
 
     /// <summary>The distinct securities that ever claimed the identifier, whatever the dates say.</summary>
@@ -76,11 +80,20 @@ public static class SecurityIdentityClaims
             : claim.SecurityId;
     }
 
+    private static Guid Survivor(SecurityIdentityClaimWindow window) => window.MergedInto?.SecurityId ?? window.SecurityId;
+
+    // Deactivation leaves the identifier open, so a claim ends with the security or with its window, whichever is first.
+    private static DateTimeOffset EndOf(SecurityIdentityClaimWindow window)
+    {
+        var (value, security) = (window.ValidTo ?? DateTimeOffset.MaxValue, window.SecurityEndedAt ?? DateTimeOffset.MaxValue);
+        return value < security ? value : security;
+    }
+
     private static IReadOnlyList<SecurityIdentityClaim> Distinct(IEnumerable<SecurityIdentityClaimWindow> windows) =>
     [
         .. windows
             .DistinctBy(static window => window.SecurityId)
-            .GroupBy(static window => window.MergedInto?.SecurityId ?? window.SecurityId)
+            .GroupBy(Survivor)
             .Select(static group => group.ToArray() is [var only]
                 ? new SecurityIdentityClaim(only.SecurityId, only.IsActive)
                 : new SecurityIdentityClaim(group.Key, group.Any(window => window.SecurityId == group.Key ? window.IsActive : window.MergedInto!.IsActive)))
