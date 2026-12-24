@@ -2,10 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
 import { readStrategyDrafts } from "@/screens/strategy-builder-drafts.store";
-import { HostUnreachableGate } from "./host-unreachable-gate";
+import { HostUnreachableGate, importStrategyBuilder } from "./host-unreachable-gate";
 
 const fetchSpy = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
 
@@ -23,6 +23,9 @@ function renderGate(username: string | null) {
   );
   return { verify, ...view };
 }
+
+// The gate loads this screen lazily. Loading it here keeps a slow module load out of the time a query waits.
+beforeAll(async () => { await importStrategyBuilder(); }, 30_000);
 
 beforeEach(() => {
   window.localStorage.clear();

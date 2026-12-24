@@ -29,6 +29,13 @@ public sealed record StrategyRunWalkForwardEvidence(
     string? SourceReference = null)
 {
     /// <summary>
+    /// The <see cref="RetainedWalkForwardReport"/> the figures were derived from. Null on evidence
+    /// recorded before reports were retained; the live promotion gate does not accept that evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportId { get; init; }
+
+    /// <summary>
     /// Validates the metric domains, returning an error message or <c>null</c> when valid.
     /// Failing metric values (weak Sharpe, deep drawdown, heavy degradation) are recordable —
     /// the promotion policy judges those — but values outside their mathematical domain

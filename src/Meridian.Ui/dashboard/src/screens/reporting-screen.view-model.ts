@@ -164,15 +164,6 @@ export function presentReportingRunStatusLabel(
     : presentReportingStatusLabel(status);
 }
 
-export function resolveReportingRunSeverityStatus(
-  status: string | null | undefined,
-  asOfDate: string | null | undefined
-): string {
-  return reportingRunRequiresPeriodConfirmation(status, asOfDate)
-    ? "ReviewRequired"
-    : status?.trim() || "StatusUnavailable";
-}
-
 export interface ReportingProfileBadge {
   label: string;
   tone: ReportingProfileBadgeTone;

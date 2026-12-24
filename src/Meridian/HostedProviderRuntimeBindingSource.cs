@@ -34,7 +34,10 @@ internal sealed class HostedProviderRuntimeBindingSource(
                 OrderGatewayId: gatewayId,
                 OrderGatewayRegistered: registered,
                 OrderEnvironment: (gateway as IBrokerageSyncEnvironment)?.SyncEnvironment,
-                OrderAccount: Match(gateway, externalAccountId));
+                OrderAccount: Match(gateway, externalAccountId))
+            {
+                SyncOpensPerConnection = services.GetService<IConnectionBrokerageSyncSource>()?.Supports(family) == true
+            };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

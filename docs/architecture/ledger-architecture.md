@@ -98,6 +98,11 @@ raised before anything is mutated:
 | Line without currency | `PostLines` overloads without currency stamp `LedgerPolicy.FunctionalAmount` (functional currency, FX 1). `Post` rejects a line with no currency. |
 | Line in another functional currency | Rejected. Foreign transaction currencies are fine when converted into the functional currency. |
 
+`StandardChartOfAccounts` also registers the shared fund, investor, valuation, FX and fixed-asset
+accounts. Accounts owned by a fund, investor, broker account or fixed asset are registered only with that owner's id,
+and all currencies of `Cash (<ISO code>)` share code `1010` while keeping separate balances. A ledger
+bound to this chart therefore accepts those accounts too.
+
 `LedgerPolicy.Trading(currency)` binds `StandardChartOfAccounts`. The backtest engine creates its
 run ledger this way. `new Ledger()` (unbound) is **transitional**: fund, partnership,
 consolidation, lending and workbench callers still post accounts outside the posting chart and
@@ -193,6 +198,12 @@ Book-scoped chart nodes can carry a stable account code. Resolution validates th
 book, type, and financial scope and retains the chart revision on the posting line. New postings
 can carry a line memo separately from the journal description. The posted-journal views and
 audit exports expose those fields and transaction and functional currency evidence.
+
+Manual journals, posting-rule candidates and operations close postings attach the reference when the
+account is coded and the book's configuration is active. Operations lines name accounts rather than
+nodes, so a line whose name matches no account, or more than one, carries no reference. The reference
+records the chart as posted: an exact retry keeps the retained one, even if the chart was revised or
+the journal predates references. A retry that names a different node or code is still refused.
 
 #### Durable run journals (`Meridian.Storage.Ledger`)
 
@@ -799,6 +810,17 @@ deterministic before they are projected into journals. The kernel validates requ
 event lineage, currency, period-slice dates, non-negative interest/fee/penalty amounts, and
 aggregate version, then summarizes valid entries by loan, reporting period, and normalized
 currency.
+
+### Accounting-period rules
+
+`PeriodRules` in `PeriodManagement.fs` decides whether an entry may post to a period, which close steps
+are allowed (open to soft-closed to hard-closed), and when a period can be reopened. A soft-closed
+period takes only closing entries and approved adjustments; a hard-closed period takes nothing.
+
+`LedgerPeriodPostingGuard` applies the decision when an entry is stored. The posting candidate service
+and loan accounting use the same rules for their earlier checks, but give closing entries no
+soft-close exception. Period close, governed reopen, and the daily accrual check use them too.
+Approval evidence, error messages, locking, and storage stay in C#.
 
 ### Reconciliation
 

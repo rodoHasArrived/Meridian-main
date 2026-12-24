@@ -64,6 +64,8 @@ export interface FloatingWindow {
   top: number;
   width: number;
   height: number;
+  /** Fills its screen. The position and size are then the ones it returns to. */
+  maximized?: boolean;
   layout: LayoutNode;
 }
 

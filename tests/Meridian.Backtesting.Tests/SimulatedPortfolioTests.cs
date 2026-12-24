@@ -462,6 +462,8 @@ public sealed class SimulatedPortfolioTests
 
         var shortPayable = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("SPY"), BacktestDefaults.DefaultBrokerageAccountId);
         ledger.GetBalance(shortPayable).Should().Be(4_000m);     // CR Short Payable
+        // Proceeds (including a sold option's premium) are owed back until the position closes, not income.
+        ledger.GetBalance(LedgerAccounts.RealizedGainFor(BacktestDefaults.DefaultBrokerageAccountId)).Should().Be(0m);
         ledger.GetBalance(LedgerAccounts.CashAccount(BacktestDefaults.DefaultBrokerageAccountId)).Should().Be(14_000m); // 10k + 4k proceeds
         ledger.Journal.All(j => j.IsBalanced).Should().BeTrue();
     }

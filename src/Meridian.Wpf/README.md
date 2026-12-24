@@ -1096,6 +1096,13 @@ rows. The
 server continues to own tenant scope, maker-checker authorization, certified snapshot and access-policy
 hashes, immutable artifact references, restatement-as-new-revision behavior, and release-gated secure
 distribution receipts.
+Before approval, the desktop now reads the current server comparison and enables approval only when
+that review matches the loaded run version and snapshot; the approval request binds the exact review
+identity. After approval, it reopens that identity through the retained, hash-verified review route
+and displays its basis, baseline, materiality, unavailable reasons, parameter and certified-dataset
+changes, changed report lines, and evidence references. A missing or unreadable approved review is
+never replaced with a newly computed comparison. The desktop presents server-returned decimal strings
+without recalculating report variances; native interaction still requires Windows.
 Fund Ledger Report Pack handoff also renders the shared Operations Continuity accounting-record
 summary, including retained source records, normalized activity, reconciliation history, ledger
 evidence, approvals, report-pack lineage, export evidence, restatement lineage, measured

@@ -77,6 +77,23 @@ public sealed class SecurityMasterPostgresSearchPaginationTests(SecurityMasterDa
 
         var store = new PostgresSecurityMasterStore(fixture.Options);
         var expected = new SecuritySummaryDto(id, "Equity", SecurityStatusDto.Unknown, "Zenith", "Ticker:ZeN", "CAD", 5_000_000_000);
+        // Browsing one asset class, with or without text, leaves the other classes out.
+        await using var bond = connection.CreateCommand();
+        bond.CommandText = $"update {fixture.Options.Schema}.securities set asset_class = 'Bond' where security_id = @id";
+        bond.Parameters.AddWithValue("id", other);
+        await bond.ExecuteNonQueryAsync();
+        foreach (var query in new[] { string.Empty, "z", "Zenith" })
+        {
+            foreach (var prefixOnly in new[] { false, true })
+            {
+                // A one-character prefix search matches exact values only.
+                if (query == "z" && prefixOnly)
+                    continue;
+                (await SearchOnceAsync(store, new SecuritySearchRequest(query) { AssetClass = "Bond", PrefixOnly = prefixOnly }))
+                    .Should().ContainSingle().Which.SecurityId.Should().Be(other);
+            }
+        }
+
         // Exact ticker, exact name and ranked full-text matches all outrank the alphabetically earlier substring.
         foreach (var request in new[]
         {

@@ -57,7 +57,6 @@ import {
   presentReportingIdentifier,
   presentReportingRunStatusLabel,
   presentReportingStatusLabel,
-  resolveReportingRunSeverityStatus,
   resolveReportPackProfileKeyCommand,
   useReportingScreenViewModel,
   type ReportingProfileRow,
@@ -277,8 +276,6 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
     isWatchedRunLive(run) && watchedRunStreamStatus ? watchedRunStreamStatus.status : run.status;
   const resolveRowStatusLabel = (run: ReportingRunStatusRow): string =>
     presentReportingRunStatusLabel(resolveRowStatus(run), run.asOfDateLabel);
-  const resolveRowSeverityStatus = (run: ReportingRunStatusRow): string =>
-    resolveReportingRunSeverityStatus(resolveRowStatus(run), run.asOfDateLabel);
   const [reviewSearch, setReviewSearch] = useState("");
   const [reviewFilter, setReviewFilter] = useState<string | null>(null);
   const term = reviewSearch.trim().toLowerCase();
@@ -1730,7 +1727,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                   </div>
                 </div>
                 <ReviewFacts
-                  lifecycle={<SeverityBadge status={resolveRowSeverityStatus(run)} label={presentReportingStatusLabel(resolveRowStatus(run))} />}
+                  lifecycle={<SeverityBadge status={resolveRowStatus(run)} label={presentReportingStatusLabel(resolveRowStatus(run))} />}
                   freshness={hasRetainedReportingAsOfDate(run.asOfDateLabel) ? `As of ${presentReportingAsOfDate(run.asOfDateLabel)}`
                     : resolveRowStatusLabel(run) === "Period confirmation required" ? "Period confirmation required" : "As-of date unavailable"}
                   completeness={run.evidenceCoverage} />

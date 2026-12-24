@@ -21,6 +21,12 @@ public sealed class ProviderConnectionCapabilityService
     internal const string DeclaredNote =
         "Capabilities marked as declared name the adapter code in this build that implements them. A declaration is not a successful connection and not the institution's permission.";
 
+    /// <summary>The adapter reads the fact with the account; no binding selects it.</summary>
+    internal const string ReportedOnlyState = "ReportedOnly";
+
+    /// <summary>The provider's declarations are complete and do not include the fact.</summary>
+    internal const string NotOfferedState = "NotOffered";
+
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
@@ -116,9 +122,14 @@ public sealed class ProviderConnectionCapabilityService
             // The router checks Enabled before it asks what a connection offers. Asking as if enabled
             // keeps a disabled connection's rows, each then reported as disabled.
             var support = ProviderConnectionCapabilitySupport.Evaluate(connection with { Enabled = true }, adapter, capability);
-            // A capability the connection neither offers nor is bound to is not a row: listing all
-            // twenty-three kinds for every connection would bury the ones that matter.
-            if (bound.Length == 0 && support.Basis is ProviderCapabilitySupportBasis.NotSupported
+            // A capability the connection neither offers nor is bound to is not a row: listing every
+            // kind for every connection would bury the ones that matter. The exception is a financing,
+            // settlement or borrow fact on an account connection whose adapters are declared: a blank
+            // there could be read as "none owed", so the report says it is not offered.
+            var statesAbsence = ProviderSafetyModes.IsReportedOnly(capability)
+                && connection.ConnectionType is (ProviderConnectionType.Brokerage or ProviderConnectionType.Bank or ProviderConnectionType.Custodian)
+                && ProviderAccountCapabilityCatalog.Describes(connection.ProviderFamilyId);
+            if (!statesAbsence && bound.Length == 0 && support.Basis is ProviderCapabilitySupportBasis.NotSupported
                     or ProviderCapabilitySupportBasis.NotRequestedByTemplate)
             {
                 continue;
@@ -184,11 +195,19 @@ public sealed class ProviderConnectionCapabilityService
         int accountScopedCount,
         ProviderSafetyPolicy policy)
     {
+        // What the provider's adapters never read stays not offered when the connection is enabled.
+        var reportedOnly = boundCount == 0 && ProviderSafetyModes.IsReportedOnly(capability);
+        if (reportedOnly && !support.IsSupported)
+            return (NotOfferedState, support.Reason!);
+
         if (!connection.Enabled)
             return ("ConnectionDisabled", "The connection is disabled, so nothing is routed to it.");
 
         if (support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode)
             return ("BlockedByConnectionMode", support.Reason!);
+
+        if (reportedOnly)
+            return (ReportedOnlyState, "Read together with the account's balances. Nothing is routed by it, so it needs no binding.");
 
         if (!support.IsSupported)
         {

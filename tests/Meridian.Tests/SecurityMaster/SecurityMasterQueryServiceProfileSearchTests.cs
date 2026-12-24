@@ -98,6 +98,34 @@ public sealed class SecurityMasterQueryServiceProfileSearchTests
         _ = store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task SearchAsync_BlankQuery_PassesCanonicalAssetClassToStore()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        var alias = SecurityAssetClassCatalog.All.First(item => item.Aliases is { Count: > 0 });
+
+        await CreateQueryService(store).SearchAsync(
+            new SecuritySearchRequest(null!) { AssetClass = $" {alias.Aliases![0].ToLowerInvariant()} " });
+
+        _ = store.Received(1).SearchAsync(
+            new SecuritySearchRequest(string.Empty) { AssetClass = alias.AssetClass },
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SearchAsync_ProfileFilter_AlsoAppliesAssetClass()
+    {
+        var record = CreateProfileBackedProjection(
+            Guid.NewGuid(), "Private Fund Alpha", "private-fund-interest", 1, new { strategy = "Private Credit" });
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns([record]);
+        var service = CreateQueryService(store);
+        var request = new SecuritySearchRequest(string.Empty, CustomProfileId: "private-fund-interest");
+
+        (await service.SearchAsync(request with { AssetClass = "customasset" })).Should().ContainSingle();
+        (await service.SearchAsync(request with { AssetClass = "Bond" })).Should().BeEmpty();
+    }
+
     private static SecurityMasterQueryService CreateQueryService(ISecurityMasterStore store)
     {
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
