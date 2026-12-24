@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Storage.SecurityMaster;
 
@@ -52,7 +53,20 @@ public sealed record BondProjectionRow(
     DateOnly? PreRefundDate = null,
     DateOnly? MandatoryPutDate = null,
     JsonElement? CanonicalTerms = null,
-    DateOnly? EffectiveTo = null);
+    DateOnly? EffectiveTo = null)
+{
+    /// <summary>
+    /// This bond's row as <paramref name="terms"/> would project it, through the same reading of the
+    /// terms the writer uses. Null when they are not a dated bond's terms.
+    /// </summary>
+    public BondProjectionRow? WithTerms(SecurityDetailDto terms, long version)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        return terms.SecurityId == SecurityId && string.Equals(terms.AssetClass, "Bond", StringComparison.OrdinalIgnoreCase)
+            ? AssetPacks.BondStorageModule.ProjectRow(this, terms, version)
+            : null;
+    }
+}
 
 public sealed record BondLifecycleProjectionRow(
     Guid SecurityId,
