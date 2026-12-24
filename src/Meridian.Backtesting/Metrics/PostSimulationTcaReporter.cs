@@ -185,6 +185,9 @@ internal static class PostSimulationTcaReporter
             request.StrategyAssemblyPath,
             costSummary,
             symbolSummaries.AsReadOnly(),
-            outliers.AsReadOnly());
+            outliers.AsReadOnly())
+        {
+            DecisionShortfall = TcaDecisionShortfall.Measure(fills)
+        };
     }
 }

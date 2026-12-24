@@ -27,6 +27,10 @@ public static class ExchangeTradeDate
             : NextTradingDay(date, calendar);
     }
 
+    /// <summary>The Eastern calendar date of an instant, without moving to the next session.</summary>
+    internal static DateOnly CalendarDate(DateTimeOffset instant)
+        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, ExchangeZone).DateTime);
+
     private static bool IsTradingDay(DateOnly date, IOperationalTradingCalendar? calendar) =>
         calendar?.IsTradingDay(date, Market)
         ?? date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);

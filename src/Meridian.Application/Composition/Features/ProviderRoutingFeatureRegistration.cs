@@ -33,6 +33,7 @@ internal sealed class ProviderRoutingFeatureRegistration : IServiceFeatureRegist
         services.TryAddSingleton<ProviderConnectionRuntimeService>();
         services.TryAddSingleton<ProviderConnectionCapabilityService>();
         services.TryAddSingleton<ProviderInstitutionRelationshipService>();
+        services.TryAddSingleton<ManifestConnectionLinkService>();
         services.AddDefaultProviderSetupHandlers();
         services.TryAddSingleton<IProviderSetupRegistry, ProviderSetupRegistry>();
         services.TryAddSingleton<ProviderSetupService>();

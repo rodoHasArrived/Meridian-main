@@ -1,0 +1,95 @@
+using System.Reflection;
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Execution.Events;
+using Meridian.Execution.Sdk;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace Meridian.Tests.Ui;
+
+[Collection("Sequential")]
+public sealed class BrokerFillLedgerPostingHostTests
+{
+    private const string Account = "44444444-4444-4444-4444-444444444444";
+
+    [Theory]
+    [InlineData("alpaca", true, true)]
+    [InlineData("alpaca", false, false)]
+    [InlineData("paper", true, false)]
+    public async Task UiServer_ComposesTheLotBookOnlyForABrokerWithDeclaredLots(string gateway, bool declared, bool composed)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "broker-fill-host", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var configPath = Path.Combine(root, "appsettings.json");
+        await File.WriteAllTextAsync(configPath, JsonSerializer.Serialize(new
+        {
+            DataRoot = Path.Combine(root, "data"),
+            DataSource = "Synthetic",
+            Backfill = new { Enabled = false },
+            Execution = new
+            {
+                Brokerage = new { Gateway = gateway, LiveExecutionEnabled = gateway != "paper" },
+                TradeFillLedgerPosting = new
+                {
+                    Enabled = true,
+                    Store = "File",
+                    AggregateId = "11111111-1111-1111-1111-111111111111",
+                    PeriodId = "22222222-2222-2222-2222-222222222222",
+                    LedgerBookId = "33333333-3333-3333-3333-333333333333",
+                    ExpectedPeriodVersion = 0,
+                    BrokerLots = declared
+                        ? new
+                        {
+                            Accounts = new[]
+                            {
+                                new
+                                {
+                                    FinancialAccountId = Account,
+                                    AsOf = "2026-12-01T00:00:00-05:00",
+                                    Lots = new[] { new { Symbol = "AAPL", AcquiredAt = "2026-03-02T15:00:00Z", Quantity = 100, CostBasis = 21050.00m } }
+                                }
+                            }
+                        }
+                        : null
+                }
+            }
+        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
+        var names = new[] { "MERIDIAN_USE_INMEMORY_GOVERNANCE", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT" };
+        var previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(names[0], "true");
+            Environment.SetEnvironmentVariable(names[1], Environments.Development);
+            Environment.SetEnvironmentVariable(names[2], Environments.Development);
+            await using var server = new UiServer(configPath, port: 0);
+            var app = (WebApplication)typeof(UiServer).GetField("_app", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(server)!;
+
+            var source = app.Services.GetService<ITradeFillLotEvidenceSource>();
+            typeof(LedgerPostingConsumer).GetField("_lotEvidence", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(app.Services.GetRequiredService<LedgerPostingConsumer>()).Should().BeSameAs(source);
+            if (!composed)
+            {
+                source.Should().BeNull();
+                return;
+            }
+
+            // Reaching the declaration's cutoff proves the account and instant bound from configuration.
+            var covered = new TradeExecutedEvent(Guid.NewGuid(), "order", "AAPL", OrderSide.Sell, 1m, 200m, 0m, 0m, 0m,
+                DateTimeOffset.Parse("2026-12-01T04:59:59Z", System.Globalization.CultureInfo.InvariantCulture), Account);
+            await source.Should().BeOfType<BrokerFillLotBook>().Subject
+                .Invoking(book => book.ResolveAsync(covered, Guid.NewGuid()))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage("*at or before the account's lot declaration*");
+        }
+        finally
+        {
+            foreach (var name in names)
+                Environment.SetEnvironmentVariable(name, previous[name]);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+}
