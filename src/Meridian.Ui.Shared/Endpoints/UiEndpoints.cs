@@ -242,6 +242,7 @@ public static class UiEndpoints
         app.MapIntercompanyOperationsEndpoints(jsonOptions);
         app.MapIntercompanyRateFixingEndpoints(jsonOptions);
         app.MapIntercompanyBalanceConfirmationEndpoints(jsonOptions);
+        app.MapIntercompanySettlementEndpoints(jsonOptions);
         app.MapIntercompanyAccrualScheduleEndpoints(jsonOptions);
         app.MapIntercompanyConfirmationClosePolicyEndpoints(jsonOptions);
         app.MapIntercompanyAmendmentEndpoints(jsonOptions);

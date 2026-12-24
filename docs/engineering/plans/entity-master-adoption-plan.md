@@ -2,11 +2,12 @@
 
 **Status:** draft
 **Owner:** core-team
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-24
 
 This plan covers the remaining consumers of the entity master that
 [ADR-033](../../adr/033-entity-master-bounded-context.md) names: counterparties and fund-structure legal
-entities. ADR-033 is still **Proposed**, so nothing here starts until the owner accepts it. The plan is a
+entities. The owner accepted ADR-033 and answered this plan's open questions on 2026-12-24
+(`DEC-ENTITY-MASTER-001`). The plan is a
 working input, not a status source. Live status stays in the [roadmap registry](../../roadmap/README.md).
 
 ## Where adoption stands
@@ -15,8 +16,8 @@ working input, not a status source. Live status stays in the [roadmap registry](
 |---|---|---|
 | Security Master issuers | EDGAR ingest finds or registers the issuer by CIK and records a valid-dated issuer link. CIK no longer chooses between share classes. | `EdgarIngestOrchestrator.LinkIssuerAsync`, `EdgarIngestOrchestratorTests` |
 | Issuer concentration | The portfolio exposure report groups gross exposure by linked issuer and reports unlinked exposure separately. | `IssuerConcentrationService`, `GET /api/portfolio/exposure` (`issuerConcentration`) |
-| Counterparties | Not started. OTC master agreements carry free-text `Counterparty` and `CounterpartyLei`. | `src/Meridian.Contracts/SecurityMaster/OtcContracts.cs` |
-| Fund-structure legal entities | Not started. Fund structure owns its own `LegalEntitySummaryDto` and a tenant-scoped lifecycle timeline. | `src/Meridian.Storage/FundStructure/IEntityLifecycleStore.cs`, `src/Meridian.Contracts/FundStructure/EntityLifecycleDtos.cs` |
+| Counterparties (stage 1) | Implemented 2026-12-24, synthetic evidence only. Each OTC master agreement write records `CounterpartyEntityId`, found or registered by LEI; no LEI means no link, and a name never selects an entity. Existing agreements link on their next write. Counterparty concentration groups OTC credit exposure by ultimate parent as of the date, with an unlinked bucket and lists of netting sets that are not valued or not fully marked. Netting sets without collateral are counted. | `OtcCounterpartyEntityLinker`, `CounterpartyConcentrationService`, security-master migration 080, `GET /api/security-master/otc/counterparty-concentration`, `OtcCounterpartyEntityLinkTests`, `OtcContractsPostgresTests.CounterpartyEntityLink_RoundTrips_AndFollowsTheLei` |
+| Fund-structure legal entities (stage 2) | Implemented 2026-12-24, synthetic evidence only. A legal entity's `MasterEntityId` is the latest version of an append-only, audited link, also recorded as a lifecycle event. A retained merger proposes a parent link that a second operator confirms. An administrator-only divergence report compares fund ownership groups with legal groups. | `EntityMasterLinkService`, `IEntityMasterLinkStore` (in-memory, file and PostgreSQL), fund-structure migration 010, `/api/fund-structure/entities/{entityId}/entity-master-link`, `/api/fund-structure/entity-master-link-proposals`, `/api/fund-structure/entity-master-divergence`, `EntityMasterLinkServiceTests`, `EntityMasterLinkStoreTests` |
 
 ## Principle: identity is shared, lifecycle is not
 
@@ -73,6 +74,25 @@ counterparty exposure groups by ultimate parent with an unlinked bucket, and bot
 **Done when:** the link and its audit event exist, the merger proposal and divergence report have
 tests, and no accounting path reads the entity master inside a posting transaction.
 
+**As implemented (2026-12-24):**
+
+- `MasterEntityId` lives in its own append-only table, `legal_entity_master_link` (one version per change,
+  keyed by tenant and entity), not as a column on `legal_entity`. That keeps every change with its actor,
+  reason and evidence. The latest version is the current value, and a null version records an explicit unlink.
+  Each version is also appended to the entity's lifecycle events under a deterministic event id, so a retry
+  repairs the event rather than duplicating it.
+- One master entity is linked to at most one legal entity per tenant.
+- A merger proposal pins the lifecycle revision and content hash it came from. Confirmation is refused if
+  that history, or either entity's link, has since moved. The proposer can never confirm. When the
+  Security Master independent-reviewer requirement is in force (its setting, or the Institutional profile),
+  whoever recorded the merger or either link cannot confirm either.
+- The fund-structure tree has no entity-to-entity ownership: policy allows `Fund Owns Entity`, and an
+  `Entity Owns Vehicle` link only names the vehicle's legal entity. The divergence report therefore compares
+  groups, not direct parents. It reports each linked entity whose owning fund's linked entities resolve to
+  more than one entity-master ultimate parent, and each linked entity owned by more than one fund.
+- `EntityMasterPostingIsolationTests` fails if ledger, posting, consolidation or intercompany sources
+  reference the entity master or its links.
+
 ## Stage 3: Workstation surfaces
 
 Both workstations need an entity view: identity, LEI and CIK, the parent hierarchy as of a date, linked
@@ -80,13 +100,15 @@ securities, and linked fund-structure entities. It goes under **Data** (referenc
 a top-level navigation item. Build it from a shared read model, so the browser and WPF lanes use the same
 seam (see the [WPF alignment plan](wpf-web-ui-alignment-plan.md)).
 
-## Open decisions for the owner
+## Owner decisions (2026-12-24, `DEC-ENTITY-MASTER-001`)
 
-1. Accept or amend ADR-033, which gates all three stages.
-2. Stage 1: should an agreement with no LEI be blocked from counterparty-exposure reporting, or reported
-   as unlinked? Unlinked is proposed, matching issuer concentration.
-3. Stage 2: should the merger proposal require an independent reviewer under the Institutional profile,
-   as governed Security Master revisions do?
+1. ADR-033 is accepted, which opens all three stages.
+2. Stage 1: an agreement with no LEI is reported in an explicit **unlinked** bucket, matching issuer
+   concentration. It is not blocked from counterparty-exposure reporting.
+3. Stage 2: a merger proposal is always confirmed by someone other than its proposer, and under the
+   Institutional governance profile it needs an independent reviewer, as governed Security Master
+   revisions do. *Implemented: the independent reviewer is required whenever the Security Master
+   independent-reviewer requirement is in force.*
 
 ## Validation
 
