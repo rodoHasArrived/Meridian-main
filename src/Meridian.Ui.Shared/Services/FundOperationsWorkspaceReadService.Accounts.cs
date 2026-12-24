@@ -146,7 +146,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 WorkflowLabel: BuildWorkflowLabel(account),
                 ReportedPendingSettlement: TreasuryCashBasis.ReportedSettlement(latestSnapshot),
                 BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency),
-                IsTestBalance: string.Equals(latestSnapshot?.Source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase));
+                IsTestBalance: IsTestBalance(latestSnapshot));
 
             projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
                 reconciliationRuns, reconciliationResults));
@@ -157,6 +157,9 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ThenBy(projection => projection.Summary.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    private static bool IsTestBalance(AccountBalanceSnapshotDto? snapshot)
+        => string.Equals(snapshot?.Source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase);
 
     private Task<IReadOnlyList<BankAccountSnapshot>> GetBankSnapshotsAsync(Guid fundId, CancellationToken ct)
         => ReadFundBankSnapshotsAsync(_fundAccountService, fundId, ct);
