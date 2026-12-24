@@ -224,6 +224,7 @@ The Strategy Builder combination study re-runs builder definitions over one wind
 | Shared window | Latest first date to earliest last date of the runs' retained daily values. A run with no value on a date in the window carries its previous one; carried dates are counted per run | Fewer than two shared dates: status `no-common-window` |
 | Combined value, return and largest fall | Sum of the runs' values per date, measured from the first shared date | A run retained totals only: status `result-unavailable`, naming the run |
 | Sum of each run's largest fall | Each run's own largest fall inside the window, added. The combined fall cannot exceed it | — |
+| Without each run | The other runs added over the same dates: gain or loss, largest fall, most cash drawn together and dates over the shared cash. Amounts only, because a percentage would depend on whether the capital of the run left out is kept as cash | Nothing was combined; cash as for "Cash drawn together" |
 | Correlation per pair | Pearson correlation of returns between successive dates on which both runs have their own value. Below 20 such returns it is shown as `small-sample` | Fewer than two shared returns, or a run that did not vary |
 | Share of risk | Each run's share of the variance of the combined daily return; the shares add up to one | Fewer than three dates, or a combined value that is not positive or does not vary |
 | Cash drawn together | Per date, each run's starting capital less its retained cash balance, added. With a shared cash amount: the dates on which the total exceeded it, the first such date and the largest shortfall | A run whose value comes from a separately modelled option layer (Covered Call): its cash covers the underlying account only |
@@ -234,6 +235,7 @@ A run can be given a capital amount in place of the capital it ran with. Its val
 Limits a reader should keep in mind:
 
 - The runs are added as they were retained. In one account their orders in the same symbol would have interacted, and risk limits and available cash would have applied to the total.
+- The result without a run is what the other runs retained. They are not given its capital, and orders or limits it affected in a shared account are not replayed. The broker-account [decision study](../reference/decision-studies.md) asks the forward question instead: what closing one run's current positions would change under a stated price move.
 - Cash drawn rises with purchases, realised losses and borrowing, and falls with sales and realised gains. It is not buying power, margin requirement or a reservation. A date over the shared amount means the runs could not all have traded as retained on that date.
 - Runs that report different currencies are not added and nothing is converted: status `mixed-currency`. When a run retained no currency the amounts are added as retained and the response says so.
 - Mixing a backtest with a paper or live run is allowed and disclosed. A backtest's values are simulated fills.
