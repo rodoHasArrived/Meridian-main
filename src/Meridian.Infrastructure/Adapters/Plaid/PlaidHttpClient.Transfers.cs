@@ -13,7 +13,7 @@ public sealed partial class PlaidHttpClient
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(transferId);
-        var response = await PostAsync<TransferGetResponse>(
+        var transfer = (await PostAsync<TransferGetResponse>(
                 credentials,
                 "/transfer/get",
                 new
@@ -23,10 +23,40 @@ public sealed partial class PlaidHttpClient
                     transfer_id = transferId
                 },
                 ct)
-            .ConfigureAwait(false);
-        var transfer = response.Transfer;
+            .ConfigureAwait(false)).Transfer;
         if (transfer is null || !string.Equals(transfer.Id, transferId, StringComparison.Ordinal))
             throw new InvalidDataException("Plaid returned a transfer other than the one requested.");
+        return Observe(transfer);
+    }
+
+    /// <summary>
+    /// Reads the transfer created from one authorization, for a submission whose answer was lost. Plaid
+    /// takes either identifier, never both. A refusal is not proof that no transfer exists.
+    /// </summary>
+    public async Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(
+        PlaidClientCredentials credentials,
+        string authorizationId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorizationId);
+        var transfer = (await PostAsync<TransferGetResponse>(
+                credentials,
+                "/transfer/get",
+                new
+                {
+                    client_id = credentials.ClientId,
+                    secret = credentials.Secret,
+                    authorization_id = authorizationId
+                },
+                ct)
+            .ConfigureAwait(false)).Transfer;
+        if (string.IsNullOrWhiteSpace(transfer?.Id) || !string.Equals(transfer.AuthorizationId, authorizationId, StringComparison.Ordinal))
+            throw new InvalidDataException("Plaid returned a transfer for another authorization.");
+        return Observe(transfer);
+    }
+
+    private static PlaidTransferObservation Observe(TransferDetail transfer)
+    {
         if (string.IsNullOrWhiteSpace(transfer.Status))
             throw new InvalidDataException("Plaid returned a transfer without a status.");
 
@@ -39,7 +69,7 @@ public sealed partial class PlaidHttpClient
         }
 
         return new PlaidTransferObservation(
-            transfer.Id,
+            transfer.Id!,
             transfer.Status,
             transfer.AuthorizationId,
             transfer.AccountId,

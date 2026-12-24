@@ -270,7 +270,10 @@ environment, or when Plaid's transfer has a different authorization, account, di
 
 ### Resolving an uncertain transfer
 
-An `Uncertain` transfer has no Plaid transfer id, so Meridian cannot look it up. The same applies to
+An `Uncertain` transfer has no Plaid transfer id. Read its status first: Meridian asks Plaid for the
+transfer made from its authorization, and records it when the authorization, account, direction and
+amount all match. When Plaid does not find it, nothing changes, because a missing answer does not prove
+that no transfer exists; record what you find by hand. The same applies to
 a submission that was interrupted and shows `Submitting`; wait 15 minutes before resolving it.
 
 1. In the Plaid dashboard, find the transfer by the authorization id in the retained record.

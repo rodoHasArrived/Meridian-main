@@ -33,12 +33,14 @@ public sealed partial class PlaidWorkstationService
             return null;
 
         var submission = FilePlaidConnectionRepository.LatestSubmission(records);
-        if (string.IsNullOrWhiteSpace(submission?.TransferId))
-        {
-            throw new InvalidOperationException(submission is null or { Status: PlaidTransferStatusDto.ConfirmedNotCreated }
-                ? "There is no Plaid transfer to read for this payment."
-                : "Meridian has no Plaid transfer id for this payment. Look the transfer up in the Plaid dashboard and record what you find.");
-        }
+        if (submission is null or { Status: PlaidTransferStatusDto.ConfirmedNotCreated })
+            throw new InvalidOperationException("There is no Plaid transfer to read for this payment.");
+        // The answer to the submission was lost. Plaid can still name the transfer by its authorization.
+        var transferIdUnknown = string.IsNullOrWhiteSpace(submission.TransferId);
+        if (transferIdUnknown && string.IsNullOrWhiteSpace(submission.AuthorizationId))
+            throw new InvalidOperationException("Meridian has no Plaid transfer or authorization id for this payment. Look the transfer up in the Plaid dashboard and record what you find.");
+        if (transferIdUnknown && submission.Status == PlaidTransferStatusDto.Authorized && DateTimeOffset.UtcNow - submission.CreatedAt < SubmissionGracePeriod)
+            throw new InvalidOperationException("This transfer may still be in flight. Wait 15 minutes after it was submitted before checking it.");
 
         // Reading needs the credential the transfer was sent with. The transfer switches are not
         // consulted: turning transfers off must not hide what an earlier transfer did.
@@ -54,7 +56,9 @@ public sealed partial class PlaidWorkstationService
 
         // Taken before the call, so a change announced while it runs still asks for another read.
         var observedAt = DateTimeOffset.UtcNow;
-        var observed = await _client.GetTransferAsync(credentials, submission.TransferId, ct).ConfigureAwait(false);
+        var observed = transferIdUnknown
+            ? await _client.GetTransferByAuthorizationAsync(credentials, submission.AuthorizationId!, ct).ConfigureAwait(false)
+            : await _client.GetTransferAsync(credentials, submission.TransferId!, ct).ConfigureAwait(false);
         if (TransferMismatch(submission, observed) is { } mismatch)
         {
             throw new InvalidOperationException(
@@ -63,9 +67,13 @@ public sealed partial class PlaidWorkstationService
 
         var appended = await _repository.AppendTransferAsync(
             pendingPaymentId,
-            current => FilePlaidConnectionRepository.LatestSubmission(current) is { } latest && latest.TransferId == observed.TransferId
+            current => FilePlaidConnectionRepository.LatestSubmission(current) is { } latest
+                && latest.TransferId == submission.TransferId && latest.Status == submission.Status
+                && (transferIdUnknown || latest.TransferId == observed.TransferId)
                 ? latest with
                 {
+                    Status = PlaidTransferStatusDto.Created,
+                    TransferId = observed.TransferId,
                     Message = $"Plaid reported transfer status '{observed.Status}'.",
                     CreatedAt = observedAt,
                     ProviderStatus = ParseProviderStatus(observed.Status),
@@ -256,7 +264,7 @@ public sealed partial class PlaidWorkstationService
         {
             PlaidTransferStateDto.Rejected => "Plaid did not authorize the transfer. Nothing was sent.",
             PlaidTransferStateDto.Submitting => "The transfer was being submitted and no outcome was recorded. Check Plaid and record what you find.",
-            PlaidTransferStateDto.Uncertain => "Plaid may or may not have created this transfer. Check Plaid and record what you find.",
+            PlaidTransferStateDto.Uncertain => "Plaid may or may not have created this transfer. Read its status; if Plaid does not find it, check Plaid and record what you find.",
             PlaidTransferStateDto.Created => "The transfer exists. Plaid's status for it has not been read.",
             PlaidTransferStateDto.Pending => "Plaid has the transfer and has not sent it to the bank network.",
             PlaidTransferStateDto.Posted => "Plaid sent the transfer to the bank network. It has not settled.",

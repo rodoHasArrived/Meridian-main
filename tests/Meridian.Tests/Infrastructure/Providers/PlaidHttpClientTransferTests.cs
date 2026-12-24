@@ -95,6 +95,19 @@ public sealed class PlaidHttpClientTransferTests
         await act.Should().ThrowAsync<InvalidDataException>();
     }
 
+    [Fact]
+    public async Task GetTransferByAuthorization_SendsOnlyThatId_AndRefusesAnotherAuthorizationsTransfer()
+    {
+        var handler = new RecordingHandler("""{"transfer":{"id":"transfer-7","authorization_id":"auth-1","status":"pending"}}""");
+        var client = new PlaidHttpClient(new HttpClient(handler));
+
+        (await client.GetTransferByAuthorizationAsync(SandboxCredentials, "auth-1")).TransferId.Should().Be("transfer-7");
+        using var body = JsonDocument.Parse(handler.LastBody!);
+        body.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("client_id", "secret", "authorization_id");
+        var other = () => client.GetTransferByAuthorizationAsync(SandboxCredentials, "auth-2");
+        await other.Should().ThrowAsync<InvalidDataException>();
+    }
+
     private static PlaidTransferRequest Request(Guid paymentId, string requestedBy = "operator")
         => new("item-1", "plaid-account-1", paymentId, Guid.NewGuid(), 42m, "USD", "credit", "ccd", requestedBy);
 

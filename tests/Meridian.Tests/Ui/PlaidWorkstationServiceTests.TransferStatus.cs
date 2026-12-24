@@ -72,7 +72,7 @@ public sealed partial class PlaidWorkstationServiceTests
     }
 
     [Fact]
-    public async Task UncertainTransfer_IsNotReadOrReleasedUntilAnOperatorResolvesIt()
+    public async Task UncertainTransfer_PlaidDoesNotFind_StaysBlockedUntilAnOperatorResolvesIt()
     {
         var (fixture, paymentId) = await UncertainTransferAsync();
 
@@ -80,8 +80,36 @@ public sealed partial class PlaidWorkstationServiceTests
         var refresh = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
 
         (view!.State, view.RequiresResolution, view.BlocksFurtherTransfers).Should().Be((PlaidTransferStateDto.Uncertain, true, true));
-        await refresh.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no Plaid transfer id*");
-        fixture.Client.TransferReads.Should().Be(0);
+        await refresh.Should().ThrowAsync<HttpRequestException>();
+        var after = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        (after!.State, after.BlocksFurtherTransfers, after.History.Count).Should().Be((PlaidTransferStateDto.Uncertain, true, view.History.Count));
+    }
+
+    [Fact]
+    public async Task UncertainTransfer_PlaidFindsByItsAuthorization_IsConfirmedWithoutAnOperator()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        fixture.Client.TransferForAuthorization = "transfer-7";
+        fixture.Client.TransferStatus = "posted";
+
+        var read = await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+
+        (read!.State, read.TransferId, read.RequiresResolution, read.BlocksFurtherTransfers, read.Resolution)
+            .Should().Be((PlaidTransferStateDto.Posted, "transfer-7", false, true, null));
+        fixture.Client.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UncertainTransfer_FoundWithDifferentTerms_IsNotAccepted()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        fixture.Client.TransferForAuthorization = "transfer-7";
+        fixture.Client.TransferObservation = observed => observed with { Amount = 41m };
+
+        var refresh = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+
+        await refresh.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different amount*");
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Uncertain);
     }
 
     [Fact]
@@ -192,7 +220,7 @@ public sealed partial class PlaidWorkstationServiceTests
         await using var app = await CreateEndpointAppAsync(fixture, includeActor: true);
         var client = app.GetTestClient();
         (await client.GetAsync(Url(UiApiRoutes.PlaidTransfer, Guid.NewGuid()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.BadGateway, "Plaid was asked and did not find the transfer");
         var view = JsonDocument.Parse(await client.GetStringAsync(Url(UiApiRoutes.PlaidTransfer, fixture.EntityId))).RootElement;
         view.GetProperty("state").GetString().Should().Be("Uncertain");
 

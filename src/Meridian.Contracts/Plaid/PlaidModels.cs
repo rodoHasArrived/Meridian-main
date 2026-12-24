@@ -455,6 +455,13 @@ public interface IPlaidClient
         string transferId,
         CancellationToken ct = default)
         => throw new NotSupportedException("This Plaid client cannot read transfers.");
+
+    /// <summary>Reads the transfer created from one authorization, when its own id was never received.</summary>
+    Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(
+        PlaidClientCredentials credentials,
+        string authorizationId,
+        CancellationToken ct = default)
+        => throw new NotSupportedException("This Plaid client cannot read transfers.");
 }
 
 /// <summary>
