@@ -74,12 +74,13 @@ public sealed partial class FundOperationsWorkspaceReadService
         string? Currency,
         bool LacksBalanceObservation = false,
         bool LacksSecuritiesValue = false,
-        bool AssumesReportingCurrency = false);
+        bool AssumesReportingCurrency = false,
+        FundAccountSummary? Account = null);
 
     private FundReportingSummaryDto BuildReportingSummary(
         string fundProfileId,
         IReadOnlyList<FundAccountSummary> accounts,
-        IReadOnlyList<FundAccountSummary> countedAccounts,
+        TreasuryAccountScopeResult accountScope,
         FundLedgerSummary ledger,
         FundLedgerReconciliationSnapshot ledgerReconciliationSnapshot,
         CashFinancingSummary cashFinancing,
@@ -132,9 +133,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         var runScope = ReportingCurrencyScope.Split(
             runSources, cashFinancing.Currency, static source => source.Portfolio.LedgerCurrency);
         runSources = runScope.IncludedOrUndeclared;
-        var portfolioCuts = BuildPortfolioReportingCuts(countedAccounts, cashFinancing, nav, runSources, asOf,
+        var portfolioCuts = BuildPortfolioReportingCuts(accountScope, cashFinancing, nav, runSources, asOf,
             runScope.DescribeExcluded("Run equity", static source => source.Portfolio.TotalEquity));
-        var livePortfolioViews = BuildPortfolioReportingLiveViews(accounts.Count, portfolioCuts, runSources, asOf);
+        var livePortfolioViews = BuildPortfolioReportingLiveViews(accountScope.Counted.Count, portfolioCuts, runSources, asOf);
         var pnlSlices = BuildPortfolioReportingPnlSlices(runSources, cashFinancing.Currency, asOf);
         var analyticsRows = BuildPortfolioReportingAnalyticsRows(runSources, cashFinancing.Currency, asOf);
         var reportWriterDatasetSources = BuildReportWriterDatasetSources(
@@ -207,12 +208,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                     .First(),
                 EqualityComparer<Guid>.Default);
 
-        // The rows below add account balances, so a broker account linked twice counts once and test
-        // money stays out of real money, as in the treasury totals.
-        var accountScope = await TreasuryAccountScope.ResolveAsync(
-            allAccountProjections.Select(static projection => projection.Summary).ToArray(), _brokerageSync, ct).ConfigureAwait(false);
-        var countedAccounts = accountScope.Counted.Select(static account => account.AccountId).ToHashSet();
-        foreach (var projection in allAccountProjections.Where(projection => countedAccounts.Contains(projection.Summary.AccountId)))
+        foreach (var projection in allAccountProjections)
         {
             ct.ThrowIfCancellationRequested();
             var account = projection.Summary;
@@ -240,7 +236,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 Currency: TreasuryCashBasis.ObservationCurrency(account),
                 LacksBalanceObservation: projection.LatestSnapshot is null,
                 LacksSecuritiesValue: projection.LatestSnapshot is { SecuritiesMarketValue: null }
-                    && account.AccountType != AccountTypeDto.Bank));
+                    && account.AccountType != AccountTypeDto.Bank,
+                Account: account));
         }
 
         foreach (var runSource in await BuildPortfolioReportingRunSourcesAsync(allRuns, ct).ConfigureAwait(false))
@@ -289,46 +286,59 @@ public sealed partial class FundOperationsWorkspaceReadService
             ];
         }
 
+        // Each row adds account balances, so a broker account linked twice counts once in it and test
+        // money stays out of real money, as in the treasury totals. That is decided within the row: a
+        // fund keeps its own link's money although the company row counts that account only once.
+        var allAccounts = allAccountProjections.Select(static projection => projection.Summary).ToArray();
+        var accountEvidence = await TreasuryAccountScope.ReadEvidenceAsync(allAccounts, _brokerageSync, ct).ConfigureAwait(false);
+        var accountNames = sources.Where(static source => source.Account is not null)
+            .ToDictionary(static source => source.Account!.AccountId, static source => $"{source.Account!.AccountCode} in {source.FundLabel}");
+        string NameAccount(FundAccountSummary account) => accountNames[account.AccountId];
+        CrossFundReportingConsolidationDto BuildRow(string id, string label, CrossFundReportingConsolidationScopeDto scope,
+            string tag, IReadOnlyList<CrossFundReportingSource> row)
+        {
+            var rowAccounts = row.Select(static source => source.Account).OfType<FundAccountSummary>().ToArray();
+            var accountScope = TreasuryAccountScope.Resolve(rowAccounts, accountEvidence, NameAccount);
+            var shared = TreasuryAccountScope.DescribeShared(rowAccounts, accountScope.Counted, allAccounts, accountEvidence, NameAccount);
+            return BuildCrossFundConsolidationRow(
+                id,
+                label,
+                scope,
+                currency,
+                row.Where(source => source.Account is null || !accountScope.LeftOut.ContainsKey(source.Account.AccountId)).ToArray(),
+                asOf,
+                [tag, "cross-fund", "consolidated"],
+                shared is null ? accountScope.Notes : [.. accountScope.Notes, shared]);
+        }
+
         var rows = new List<CrossFundReportingConsolidationDto>
         {
-            BuildCrossFundConsolidationRow(
-                "cross-fund:company",
-                "Company-wide consolidation",
-                CrossFundReportingConsolidationScopeDto.Company,
-                currency,
-                sources,
-                asOf,
-                ["company", "cross-fund", "consolidated"],
-                accountScope.Notes)
+            BuildRow("cross-fund:company", "Company-wide consolidation", CrossFundReportingConsolidationScopeDto.Company, "company", sources)
         };
 
         rows.AddRange(sources
             .GroupBy(static source => source.FundKey, StringComparer.OrdinalIgnoreCase)
             .OrderBy(static group => group.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(group => BuildCrossFundConsolidationRow(
+            .Select(group => BuildRow(
                 $"cross-fund:fund:{NormalizeCutId(group.Key)}",
                 group.OrderByDescending(static source => source.RunCount)
                     .Select(static source => source.FundLabel)
                     .FirstOrDefault(static label => !string.IsNullOrWhiteSpace(label))
                     ?? group.Key,
                 CrossFundReportingConsolidationScopeDto.Fund,
-                currency,
-                group.ToArray(),
-                asOf,
-                ["fund", "cross-fund", "consolidated"])));
+                "fund",
+                group.ToArray())));
 
         rows.AddRange(sources
             .Where(static source => !string.IsNullOrWhiteSpace(source.EntityKey))
             .GroupBy(static source => source.EntityKey!, StringComparer.OrdinalIgnoreCase)
             .OrderBy(static group => group.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(group => BuildCrossFundConsolidationRow(
+            .Select(group => BuildRow(
                 $"cross-fund:entity:{NormalizeCutId(group.Key)}",
                 group.Select(static source => source.EntityLabel).FirstOrDefault(static label => !string.IsNullOrWhiteSpace(label)) ?? $"Entity {group.Key}",
                 CrossFundReportingConsolidationScopeDto.Entity,
-                currency,
-                group.ToArray(),
-                asOf,
-                ["entity", "cross-fund", "consolidated"])));
+                "entity",
+                group.ToArray())));
 
         return rows;
     }
@@ -369,26 +379,31 @@ public sealed partial class FundOperationsWorkspaceReadService
         IReadOnlyList<string> tags,
         IReadOnlyList<string>? accountNotes = null)
     {
-        var currencyScope = ReportingCurrencyScope.Split(allSources, currency, static source => source.Currency);
-        var sources = currencyScope.Included;
+        // A run's cash and equity are the strategy's own figures, often for money an account already
+        // reports, so the two are given side by side and never added, in any currency.
+        var accountCurrencies = ReportingCurrencyScope.Split(
+            allSources.Where(static source => source.AccountCount > 0), currency, static source => source.Currency);
+        var runCurrencies = ReportingCurrencyScope.Split(
+            allSources.Where(static source => source.RunCount > 0), currency, static source => source.Currency);
+        var accounts = accountCurrencies.Included;
+        var runs = runCurrencies.Included;
+        CrossFundReportingSource[] sources = [.. accounts, .. runs];
+        var undeclared = accountCurrencies.Undeclared.Count + runCurrencies.Undeclared.Count;
         var unobserved = allSources.Count(static source => source.LacksBalanceObservation);
         var unvalued = allSources.Count(static source => source.LacksSecuritiesValue);
         var assumed = sources.Count(static source => source.AssumesReportingCurrency);
-        // A run's cash and equity are the strategy's own figures, often for money an account already
-        // reports, so the two are given side by side and never added.
-        var accounts = sources.Where(static source => source.AccountCount > 0).ToArray();
-        var runs = sources.Where(static source => source.RunCount > 0).ToArray();
         var coverageNote = ReportingCurrencyScope.JoinNotes(
             [.. accountNotes ?? [],
-            runs.Length == 0
+            runs.Count == 0
                 ? null
-                : accounts.Length == 0
+                : accounts.Count == 0
                     ? "No fund account contributes; the account figures are unavailable, not zero."
                     : "Balances and exposure cover fund accounts; strategy runs are reported separately and not added.",
-            currencyScope.DescribeExcluded("Shadow NAV", static source => source.ShadowNav),
-            currencyScope.Undeclared.Count == 0
+            accountCurrencies.DescribeExcluded("Account shadow NAV", static source => source.ShadowNav),
+            runCurrencies.DescribeExcluded("Run equity", static source => source.ShadowNav),
+            undeclared == 0
                 ? null
-                : $"{currencyScope.Undeclared.Count} source(s) declare no currency and are left out.",
+                : $"{undeclared} source(s) declare no currency and are left out.",
             assumed == 0
                 ? null
                 : $"{assumed} run(s) declare no ledger currency and are assumed to be in {currency}.",
@@ -440,11 +455,13 @@ public sealed partial class FundOperationsWorkspaceReadService
                     ? $"{sourceCount} source record(s) across {fundCount} fund(s), {entityCount} entity row(s), {accountCount} account(s), and {runCount} run(s)."
                     : allSources.Count > 0
                         ? $"No source record is reported in {currency}."
-                        : "No active fund accounts or fund-scoped runs are available for cross-fund consolidation.",
+                        : accountNotes is { Count: > 0 }
+                            ? "No account balance can be counted in this row."
+                            : "No active fund accounts or fund-scoped runs are available for cross-fund consolidation.",
                 coverageNote)!,
             Tags: tags,
             VersionStamp: BuildCrossFundConsolidationVersionStamp(asOf, fundCount, entityCount, sourceCount),
-            StrategyRuns: runs.Length == 0
+            StrategyRuns: runs.Count == 0
                 ? null
                 : new CrossFundStrategyRunTotalsDto(
                     runCount,
@@ -496,13 +513,14 @@ public sealed partial class FundOperationsWorkspaceReadService
         => $"cross-fund:{asOf.UtcDateTime:yyyyMMddHHmmss}:funds-{fundCount}:entities-{entityCount}:sources-{sourceCount}";
 
     private static IReadOnlyList<PortfolioReportingCutDto> BuildPortfolioReportingCuts(
-        IReadOnlyList<FundAccountSummary> accounts,
+        TreasuryAccountScopeResult accountScope,
         CashFinancingSummary cashFinancing,
         FundNavAttributionSummaryDto nav,
         IReadOnlyList<PortfolioReportingRunSource> runSources,
         DateTimeOffset asOf,
         string? excludedRunNote)
     {
+        var accounts = accountScope.Counted;
         var cuts = new List<PortfolioReportingCutDto>
         {
             new(
@@ -530,7 +548,9 @@ public sealed partial class FundOperationsWorkspaceReadService
                     excludedRunNote),
                 BuildPortfolioCutVersionStamp(asOf, runSources.Count, accounts.Count),
                 CashPositions: cashFinancing.CashPositions,
-                CashBasisNote: TreasuryCashBasis.Build(accounts, cashFinancing.Currency).Note)
+                // A tag whose only account is left out has no cut of its own, so this note names it.
+                CashBasisNote: ReportingCurrencyScope.JoinNotes(
+                    [.. accountScope.Notes, TreasuryCashBasis.Build(accounts, cashFinancing.Currency).Note]))
         };
 
         cuts.AddRange(runSources

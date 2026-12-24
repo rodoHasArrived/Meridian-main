@@ -61,8 +61,44 @@ public sealed class TreasuryAccountScopeTests
         scope.Notes.Should().BeEmpty();
     }
 
+    // The latest report normally stands for a broker account. A row without a balance never does while
+    // another link has one, because the money would drop out of every total.
+    [Theory]
+    [InlineData(false, false)] // Neither link has a report time, so only the account id would decide.
+    [InlineData(false, true)]  // The link without a balance has the newer report.
+    [InlineData(true, false)]
+    public void TheLinkWithABalance_StandsForTheBrokerAccount(bool observedReported, bool emptyReported)
+    {
+        var observed = Account(500_000m) with { AccountId = Guid.Parse("ffffffff-0000-0000-0000-000000000001"), AccountCode = "HAS-CASH" };
+        var empty = Account(0m) with { AccountId = Guid.Parse("00000000-0000-0000-0000-000000000001"), AccountCode = "EMPTY", LastSnapshotDate = null };
+
+        var scope = Resolve([empty, observed],
+            State(empty, "U-1", "live", Reported) with { ReportedAt = emptyReported ? Reported : null },
+            State(observed, "U-1", "live", Reported) with { ReportedAt = observedReported ? Reported.AddHours(-1) : null });
+
+        scope.Counted.Should().Equal(observed);
+        scope.Notes.Should().Equal("1 account(s) repeat a broker account that is already counted and are left out of the totals: EMPTY (counted as HAS-CASH).");
+        scope.LeftOut.Values.Should().Equal("Same broker account as HAS-CASH, which is counted.");
+    }
+
+    [Fact]
+    public void APaperAccountLinkedTwice_IsLeftOutAsPaperBothTimes()
+    {
+        var first = Account(10m) with { AccountCode = "P-1" };
+        var second = Account(10m) with { AccountCode = "P-2" };
+        var bank = Account(40m, AccountTypeDto.Bank);
+
+        var scope = Resolve([first, second, bank], State(first, "PA-1", "paper", Reported), State(second, "PA-1", "paper", Reported.AddHours(-1)));
+
+        scope.Counted.Should().Equal(bank);
+        scope.Notes.Should().Equal("2 paper or test account(s) are left out of the totals: P-1, P-2.");
+    }
+
     private static TreasuryAccountScopeResult Resolve(FundAccountSummary[] accounts, params BrokerReportedAccountStateDto[] states)
-        => TreasuryAccountScope.Resolve(accounts, states.ToDictionary(static state => state.FundAccountId));
+    {
+        var byAccount = states.ToDictionary(static state => state.FundAccountId);
+        return TreasuryAccountScope.Resolve(accounts, new TreasuryAccountEvidence(byAccount, byAccount, new HashSet<Guid>()));
+    }
 
     private static FundAccountSummary Account(decimal cash, AccountTypeDto type = AccountTypeDto.Brokerage)
         => new(Guid.NewGuid(), type, "A", "Synthetic", "USD", null, true, cash, 0m, cash, new DateOnly(2026, 12, 23), 0, 0, null, null, null, null);

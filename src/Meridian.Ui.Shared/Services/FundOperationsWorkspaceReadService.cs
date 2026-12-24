@@ -182,12 +182,12 @@ public sealed partial class FundOperationsWorkspaceReadService
             allRuns,
             asOf,
             ct).ConfigureAwait(false);
-        var countedAccounts = (await TreasuryAccountScope.ResolveAsync(accountSummaries, _brokerageSync, ct).ConfigureAwait(false)).Counted;
-        var countedAccountIds = countedAccounts.Select(static account => account.AccountId).ToHashSet();
+        var accountScope = await TreasuryAccountScope.ResolveAsync(accountSummaries, _brokerageSync, ct).ConfigureAwait(false);
+        var countedAccountIds = accountScope.Counted.Select(static account => account.AccountId).ToHashSet();
         var reporting = BuildReportingSummary(
             normalizedFundProfileId,
             accountSummaries,
-            countedAccounts,
+            accountScope,
             ledger,
             ledgerReconciliationSnapshot,
             cashFinancing,

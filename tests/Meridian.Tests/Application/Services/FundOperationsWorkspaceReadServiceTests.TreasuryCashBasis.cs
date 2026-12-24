@@ -103,7 +103,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         company.NetExposure.Should().Be(400m);
         company.StrategyRuns.Should().Be(new CrossFundStrategyRunTotalsDto(1, 750m, 400m, 400m, 400m, 0m, 10m, 1_150m));
         company.TotalPnl.Should().Be(10m);
-        company.ReadinessSummary.Should().Contain("1,270.00 EUR from 2 source(s)")
+        // The EUR account's 50 + 70 = 120 and the EUR run's 1,150 are kept apart in their own currency too.
+        company.ReadinessSummary.Should().Contain("Account shadow NAV in other currencies (120.00 EUR from 1 source(s))")
+            .And.Contain("Run equity in other currencies (1,150.00 EUR from 1 source(s))")
             .And.Contain("1 account(s) have no balance observation");
 
         var tag = workspace.Reporting.PortfolioCuts!.Single(cut => cut.Kind == PortfolioReportingCutKindDto.UserTag);

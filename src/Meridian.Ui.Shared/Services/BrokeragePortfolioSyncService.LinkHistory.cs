@@ -273,6 +273,62 @@ public sealed partial class BrokeragePortfolioSyncService
         return $"{BrokerageBalanceSourcePrefix}{link.ProviderId}{key}{DisjointBalanceSourceSuffix}";
     }
 
+    /// <summary>
+    /// The link the account's latest balance was read through, or null when a broker sync did not
+    /// record that balance or the account has never been linked. After a relink the balance is still the
+    /// earlier link's until the new one syncs.
+    /// </summary>
+    internal async Task<BrokerBalanceOrigin?> GetBalanceOriginAsync(Guid fundAccountId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var snapshot = await GetLatestBalanceSnapshotAsync(fundAccountId, ct).ConfigureAwait(false);
+        if (snapshot is not { Source: { } source } || !source.StartsWith(BrokerageBalanceSourcePrefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        try
+        {
+            var current = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false)
+                ?? (await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false))?.Link;
+            var history = await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false);
+            if (current is null && history.Count == 0)
+                return null;
+            if (current is not null && WasReadThrough(snapshot, current, beforeAnyRelink: history.Count <= 1))
+                return new(current);
+
+            // A link made before links had their own identity recorded balances without one.
+            var earlier = history.Select(LinkOf).LastOrDefault(link => WasReadThrough(snapshot, link, beforeAnyRelink: false)
+                || WasReadThrough(snapshot, link with { LinkId = null }, beforeAnyRelink: false));
+            var sameAccount = earlier is not null && current is not null && SameProvider(earlier.ProviderId, current.ProviderId)
+                && earlier.ExternalAccountId == current.ExternalAccountId && earlier.ConnectionId == current.ConnectionId
+                && earlier.Environment == current.Environment;
+            // An earlier link that states no environment cannot say whether its balance was real money.
+            return new(sameAccount || earlier?.Environment is not null ? earlier : null);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("The link behind a retained broker balance could not be read. Failure type {FailureType}", ex.GetType().Name);
+            return new(null);
+        }
+    }
+
+    private static WorkstationBrokerageAccountLinkDto LinkOf(BrokerageAccountLinkRecordDto record)
+        => new(record.FundAccountId, record.ProviderId, record.ExternalAccountId, record.DisplayName,
+            record.EffectiveFrom, record.LinkedBy, record.AccountKind, record.ConnectionId)
+        { LinkId = record.LinkId, Environment = record.Environment };
+
+    private static bool WasReadThrough(AccountBalanceSnapshotDto snapshot, WorkstationBrokerageAccountLinkDto link, bool beforeAnyRelink)
+    {
+        // Early snapshots named only the provider. They belong to an unbound link that was never replaced.
+        var unbound = BrokerageBalanceSourcePrefix + link.ProviderId;
+        var isUnbound = beforeAnyRelink && link.ConnectionId is null && link.Environment is null
+            && (SameText(snapshot.Source, unbound) || SameText(snapshot.Source, unbound + DisjointBalanceSourceSuffix));
+        return snapshot.ExternalReference is null
+            ? isUnbound
+            : snapshot.ExternalReference == link.ExternalAccountId && (isUnbound || SameText(snapshot.Source, BalanceSource(link)));
+
+        static bool SameText(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<bool> HasUnscopedBrokerBalancesAsync(Guid fundAccountId,
         IReadOnlyList<AccountBalanceSnapshotDto> timeline, CancellationToken ct)
     {
@@ -456,3 +512,6 @@ public sealed partial class BrokeragePortfolioSyncService
     private string BuildLinkHistoryDirectory(Guid fundAccountId)
         => Path.Combine(_options.RootDirectory, "links", $"{fundAccountId:N}", "history");
 }
+
+/// <param name="Link">Null when the balance is an earlier link's and retained history cannot say which, or in what environment.</param>
+internal sealed record BrokerBalanceOrigin(WorkstationBrokerageAccountLinkDto? Link);

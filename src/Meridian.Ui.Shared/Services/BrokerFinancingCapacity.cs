@@ -76,9 +76,22 @@ public static class BrokerFinancingCapacity
     {
         // One broker account linked to two fund accounts is one debt. The most recent report that
         // can enter a total stands for it; the others stay visible and are left out of the totals.
+        var represented = new Dictionary<Guid, bool>();
+        foreach (var set in GroupSameAccount(states))
+        {
+            var representative = Representative(set);
+            foreach (var state in set)
+                represented[state.FundAccountId] = ReferenceEquals(state, representative);
+        }
+
+        return represented;
+    }
+
+    /// <summary>The links that name the same broker account, one array per account.</summary>
+    internal static IEnumerable<BrokerReportedAccountStateDto[]> GroupSameAccount(IEnumerable<BrokerReportedAccountStateDto> states)
+    {
         // A link that states no environment cannot prove it is a different account from another
         // link to the same number, so it is taken as the same one.
-        var represented = new Dictionary<Guid, bool>();
         foreach (var sameNumber in states.GroupBy(static state => (Provider: NormalizeProvider(state.ProviderId), state.ExternalAccountId)))
         {
             var rows = sameNumber.ToArray();
@@ -87,19 +100,17 @@ public static class BrokerFinancingCapacity
                 : rows.GroupBy(static state => NormalizeEnvironment(state.Environment), StringComparer.Ordinal)
                     .Select(static group => group.ToArray());
             foreach (var set in sets)
-            {
-                var representative = set
-                    .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
-                    .ThenByDescending(static state => state.ReportedAt)
-                    .ThenBy(static state => state.FundAccountId)
-                    .First();
-                foreach (var state in set)
-                    represented[state.FundAccountId] = ReferenceEquals(state, representative);
-            }
+                yield return set;
         }
-
-        return represented;
     }
+
+    /// <summary>The most recent of several reports on one account that can enter a total.</summary>
+    internal static BrokerReportedAccountStateDto Representative(IEnumerable<BrokerReportedAccountStateDto> sameAccount)
+        => sameAccount
+            .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
+            .ThenByDescending(static state => state.ReportedAt)
+            .ThenBy(static state => state.FundAccountId)
+            .First();
 
     /// <summary>
     /// Equity above the maintenance requirement on one report's own figures, and where the figure
