@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 
-namespace Meridian.Application.Subscriptions.HoldingsMigration;
+namespace Meridian.FinancialOperations.FileExchange;
 
 /// <summary>
 /// Reads the first visible worksheet of an untrusted Office Open XML workbook (<c>.xlsx</c>) as
@@ -126,10 +126,10 @@ public static partial class ExchangeWorkbookReader
 
         var sharedStrings = parts.TryGetValue("xl/sharedStrings.xml", out var sstEntry)
             ? ReadSharedStrings(Load(sstEntry, budget)) : [];
-        var dateStyles = parts.TryGetValue("xl/styles.xml", out var stylesEntry)
-            ? ReadDateStyles(Load(stylesEntry, budget)) : [];
+        var (dateStyles, reformattedStyles) = parts.TryGetValue("xl/styles.xml", out var stylesEntry)
+            ? ReadStyles(Load(stylesEntry, budget)) : ([], []);
 
-        var context = new CellContext(sharedStrings, dateStyles, date1904, conventions);
+        var context = new CellContext(sharedStrings, dateStyles, reformattedStyles, date1904, conventions);
         using var sheetStream = new BoundedReadStream(sheetEntry.Open(), MaxWorksheetBytes);
         return ReadSheet(sheetStream, context, maxRows, notes);
     }
@@ -147,6 +147,7 @@ public static partial class ExchangeWorkbookReader
         long materialized = 0;
         long retained = 0;
         var wholeNumberColumns = new HashSet<int>();
+        var identifierColumns = new HashSet<int>();
         var textBuffer = new char[1024];
         using var reader = XmlReader.Create(xml, XmlSettings);
         while (reader.Read())
@@ -157,7 +158,7 @@ public static partial class ExchangeWorkbookReader
             if (rowNumber <= lastRow)
                 throw new WorkbookRejectedException("UnreadableWorkbook", $"Worksheet row {rowNumber} is out of order.");
             lastRow = rowNumber;
-            var cells = ReadRowCells(reader, rowNumber, context, wholeNumberColumns, textBuffer);
+            var cells = ReadRowCells(reader, rowNumber, context, wholeNumberColumns, identifierColumns, textBuffer);
             if (cells.Count == 0 || cells.Values.All(c => c.Text.Length == 0 && c.Issue is null))
                 continue;
 
@@ -172,8 +173,12 @@ public static partial class ExchangeWorkbookReader
                 header = new ExchangeTableRow(rowNumber, Enumerable.Range(0, headerCount)
                     .Select(i => cells.TryGetValue(i, out var c) ? c.Text.Trim() : string.Empty).ToArray());
                 for (var i = 0; i < header.Values.Count; i++)
+                {
                     if (context.Conventions.WholeNumberColumns.Contains(header.Values[i]))
                         wholeNumberColumns.Add(i);
+                    if (context.Conventions.IdentifierColumns.Contains(header.Values[i]))
+                        identifierColumns.Add(i);
+                }
                 continue;
             }
             if (rows.Count >= maxRows)
@@ -211,7 +216,8 @@ public static partial class ExchangeWorkbookReader
     }
 
     private static Dictionary<int, CellValue> ReadRowCells(
-        XmlReader reader, int rowNumber, CellContext context, IReadOnlySet<int> wholeNumberColumns, char[] textBuffer)
+        XmlReader reader, int rowNumber, CellContext context, IReadOnlySet<int> wholeNumberColumns,
+        IReadOnlySet<int> identifierColumns, char[] textBuffer)
     {
         var cells = new Dictionary<int, CellValue>();
         if (reader.IsEmptyElement)
@@ -277,6 +283,13 @@ public static partial class ExchangeWorkbookReader
                 }
             }
             var converted = Convert(cellRef, type, style, value, formula, inline, context, wholeNumberColumns.Contains(column));
+            if (converted.Issue is null && converted.Text.Length > 0 && type is (null or "n") && identifierColumns.Contains(column)
+                && context.ReformattedStyles.Contains(style))
+                converted = converted with
+                {
+                    Issue = Issue(cellRef, "ReformattedIdentifier",
+                        $"Cell {cellRef} stores {converted.Text} but its number format shows it differently, for example with leading zeros. Store the identifier as text, so it cannot be mistaken for another one.")
+                };
             // A decoded _x0000_ yields NUL. CSV import refuses NUL, and so does the workbook path:
             // it cannot appear in an identity that must round-trip through canonical CSV.
             if (converted.Issue is null && converted.Text.Contains('\0', StringComparison.Ordinal))
@@ -348,7 +361,7 @@ public static partial class ExchangeWorkbookReader
         // existing decimal spelling, including numeric cells used as source identities.
         var wholeNumber = decimal.Truncate(number);
         var text = (wholeNumberColumn && number == wholeNumber ? wholeNumber : number).ToString(CultureInfo.InvariantCulture);
-        return new(context.Conventions.DecimalConvention == HoldingsDecimalConvention.Comma ? text.Replace('.', ',') : text, null);
+        return new(context.Conventions.CommaDecimal ? text.Replace('.', ',') : text, null);
     }
 
     private static CellValue SerialDate(string cellRef, string raw, decimal serial, CellContext context)
@@ -508,8 +521,11 @@ public static partial class ExchangeWorkbookReader
         return map;
     }
 
-    /// <summary>Cell style indexes whose number format displays a date or time.</summary>
-    private static HashSet<int> ReadDateStyles(byte[] xml)
+    /// <summary>
+    /// Cell style indexes whose number format displays a date or time, and those that show other digits
+    /// or text than the stored number.
+    /// </summary>
+    private static (HashSet<int> Dates, HashSet<int> Reformatted) ReadStyles(byte[] xml)
     {
         var customFormats = new Dictionary<int, string>();
         var cellFormatIds = new List<int>();
@@ -537,13 +553,16 @@ public static partial class ExchangeWorkbookReader
             }
         }
         var dateStyles = new HashSet<int>();
+        var reformatted = new HashSet<int>();
         for (var i = 0; i < cellFormatIds.Count; i++)
         {
             var id = cellFormatIds[i];
             if (customFormats.TryGetValue(id, out var code) ? IsDateFormatCode(code) : IsBuiltInDateFormat(id))
                 dateStyles.Add(i);
+            else if (customFormats.TryGetValue(id, out code) ? code is not ("General" or "0" or "#" or "@" or "#,##0") : id is not (0 or 1 or 3 or 49))
+                reformatted.Add(i);
         }
-        return dateStyles;
+        return (dateStyles, reformatted);
     }
 
     private static bool IsBuiltInDateFormat(int id) => id is (>= 14 and <= 22) or (>= 27 and <= 36) or (>= 45 and <= 47) or (>= 50 and <= 58);
@@ -709,7 +728,7 @@ public static partial class ExchangeWorkbookReader
 
     private sealed record CellValue(string Text, ExchangeTableIssue? Issue);
 
-    private sealed record CellContext(IReadOnlyList<string> SharedStrings, IReadOnlySet<int> DateStyles, bool Date1904, ExchangeCellConventions Conventions)
+    private sealed record CellContext(IReadOnlyList<string> SharedStrings, IReadOnlySet<int> DateStyles, IReadOnlySet<int> ReformattedStyles, bool Date1904, ExchangeCellConventions Conventions)
     {
         /// <summary>For each column, the last row covered by an array formula that started at or above the current row.</summary>
         public int[] FormulaCoveredUntilRow { get; } = new int[MaxColumns];
