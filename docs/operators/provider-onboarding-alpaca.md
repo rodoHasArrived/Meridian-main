@@ -228,6 +228,11 @@ Read this block with the following in mind:
   settled cash. A cash account is never entitled to short or borrow. When the broker did not
   report a permission, or the snapshot is stale, the order is refused on a live account and only
   warned on a paper account. Every refusal cites the snapshot time; run brokerage sync to refresh it.
+- **Disabling the connection stops new orders.** Working orders can still be cancelled. See
+  [Turning a connection off](provider-credentials.md#turning-a-connection-off).
+- **An order refused before it is sent is a plain rejection.** If the gateway is disconnected, its
+  order-update stream is unhealthy or it cannot express the order, the order is rejected and needs no
+  recovery. Only an order whose request may have reached Alpaca waits for broker evidence.
 - **Orders outside the gateway's declared terms are refused before dispatch.** An order whose
   type, time in force, extended-hours session or fractional quantity the gateway does not declare
   is not sent; a term that cannot be assessed from what is known is reported as not assessed, never

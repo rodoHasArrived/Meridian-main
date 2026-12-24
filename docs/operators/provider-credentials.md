@@ -463,7 +463,7 @@ and in the `runtime` field of both reports.
 | --- | --- |
 | Market data | The connection whose credentials the running adapter was built with. |
 | Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
-| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
+| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again. It does check whether the connection is enabled: see [Turning a connection off](#turning-a-connection-off). |
 | Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
 | Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
 | Bank linking and sync | Plaid. The host's [`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) must name the connection. The selection is not consulted. An authorized connection shows **Not confirmed**, because its credentials and mapped accounts are checked on each link or sync. |
@@ -475,6 +475,28 @@ and in the `runtime` field of both reports.
 | Not in use | Something else is used, or the path refuses this connection. The reason says which. |
 | Not confirmed | Nothing rules the connection out, but nothing proves the adapter acts for it. A brokerage adapter stays here until it connects and says which account it reached. |
 | Not run by this host | This host has no such path. |
+
+#### Turning a connection off
+
+Disabling or retiring a brokerage connection stops new orders for its account at once, without a
+restart. Meridian finds the connection by provider, external account and environment, using the
+account the running order gateway is connected to.
+
+- **Refused:** every new order, including one that would close a position, and any change to a working
+  order's price, trail or size upwards. The order preview shows the reason.
+- **Still allowed:** cancelling an order, cancel-all, the kill switch, recovery, and reducing the
+  quantity of a working order. Orders already at the broker stay there until you cancel them.
+- If another enabled connection names the same account and environment, orders continue.
+- If the gateway does not say which account it reached, orders stop when a connection it could be using
+  is disabled and none is enabled.
+- A connection with no external account cannot be matched, so disabling it does not stop orders. A
+  gateway that no connection names keeps running on provider-wide credentials.
+- If the connection settings cannot be read, new live orders are refused until they can. An order
+  session the broker has verified as paper continues.
+
+Meridian's paper simulator uses no broker connection and is not affected. In production and packaged
+builds, a connection that is selected for this host cannot be disabled while its adapter is running;
+the change is refused with a maintenance conflict. Use the kill switch to stop trading there.
 
 #### Syncing several logins at one broker
 
