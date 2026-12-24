@@ -75,7 +75,8 @@ public static partial class WorkstationEndpoints
             BiasDisclosure: detail?.BiasDisclosure,
             SearchText: StrategyRunTableSearchText(run))
         {
-            SharpeMethodology = run.SharpeMethodology
+            SharpeMethodology = run.SharpeMethodology,
+            Reproducibility = run.Reproducibility
         };
     }
 

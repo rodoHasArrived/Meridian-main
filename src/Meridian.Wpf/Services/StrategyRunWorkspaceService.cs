@@ -361,7 +361,10 @@ public sealed class StrategyRunWorkspaceService
             AuditReference: publication.AuditReference ?? $"audit-{strategyId}-{completedAt:yyyyMMddHHmmss}",
             Engine: publication.Engine ?? "MeridianNative",
             ParameterSet: BuildParameterSet(request, result, publication.AdditionalParameters),
-            ParentRunId: publication.ParentRunId);
+            ParentRunId: publication.ParentRunId)
+        {
+            DatasetIdentity = result.ResearchWorkingSet?.DatasetIdentity
+        };
 
         await _store.RecordRunAsync(entry, ct).ConfigureAwait(false);
 

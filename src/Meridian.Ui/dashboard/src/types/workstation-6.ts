@@ -1479,6 +1479,8 @@ export interface StrategyRunSummary {
   lastUpdatedAt: string;
   auditReference: string | null;
   parameters?: Record<string, string> | null;
+  reproducibility?: import("./workstation-1").StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
 
 export interface StrategySweepResultGroup {

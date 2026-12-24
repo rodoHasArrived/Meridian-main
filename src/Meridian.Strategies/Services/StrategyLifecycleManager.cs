@@ -1069,9 +1069,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         };
         return run with
         {
-            InputHashSha256 = run.FundAccountId.HasValue
-                ? StrategyRunEntry.ComputeAccountBoundInputHash(run)
-                : StrategyRunEntry.ComputeRealismBoundInputHash(run)
+            InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(run)
         };
     }
 
