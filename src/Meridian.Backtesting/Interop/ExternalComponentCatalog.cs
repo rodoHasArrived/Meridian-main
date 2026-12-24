@@ -1,3 +1,5 @@
+using Meridian.Platform.Scheduling;
+
 namespace Meridian.Backtesting.Interop;
 
 /// <summary>How an external component reaches Meridian.</summary>
@@ -16,7 +18,10 @@ public enum ExternalIntegrationMechanism
     IsolatedProcess,
 
     /// <summary>Meridian's own implementation, listed so every run names its engine the same way.</summary>
-    MeridianNative
+    MeridianNative,
+
+    /// <summary>Upstream reference data is embedded with its values unchanged and only compared against.</summary>
+    EmbeddedReferenceData
 }
 
 /// <summary>
@@ -183,5 +188,21 @@ public static class ExternalComponentCatalog
         ModifiedByMeridian: true,
         RequiresOperatorInstall: false);
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanUsEquityFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader, LeanIndicators];
+    /// <summary>
+    /// LEAN's US equity closures, early closes and session hours, embedded in <c>Meridian.Platform</c> so
+    /// <see cref="ExchangeHoursCheck"/> can compare Meridian's own calendar with them.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanUsEquityMarketHours { get; } = new(
+        Id: "quantconnect.lean.us-equity-market-hours",
+        DisplayName: "QuantConnect LEAN US equity exchange hours",
+        UpstreamRepository: LeanUsEquityHours.UpstreamRepository,
+        UpstreamPath: LeanUsEquityHours.UpstreamPath,
+        PinnedVersion: null,
+        UpstreamCommit: LeanUsEquityHours.UpstreamCommit,
+        License: LeanUsEquityHours.License,
+        Mechanism: ExternalIntegrationMechanism.EmbeddedReferenceData,
+        ModifiedByMeridian: false,
+        RequiresOperatorInstall: false);
+
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanUsEquityFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader, LeanIndicators, LeanUsEquityMarketHours];
 }
