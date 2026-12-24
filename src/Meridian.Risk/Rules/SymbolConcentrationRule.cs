@@ -38,6 +38,9 @@ public sealed class SymbolConcentrationRule : IRiskRule
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
+    /// <summary>Code for an order that would take one name above its share of the portfolio.</summary>
+    public const string ExceededCode = "SYMBOL_CONCENTRATION_EXCEEDED";
+
     private const string ConcentrationMeasure = "projected share of portfolio value, percent";
 
     // A reducing order is admitted while the name is still over its cap, so a pass can carry a
@@ -69,7 +72,14 @@ public sealed class SymbolConcentrationRule : IRiskRule
         {
             var reason = decision.Reasons.FirstOrDefault() ?? "Symbol concentration limit exceeded.";
             _logger.LogWarning("Concentration rule rejected the order; the projected single-name share exceeds the configured cap");
-            return Task.FromResult(RiskValidationResult.Rejected(reason));
+            return Task.FromResult(RiskValidationResult.Rejected(reason) with
+            {
+                Code = ExceededCode,
+                // Null when portfolio value is not positive: there is no share to report.
+                ObservedValue = Interop.RiskInterop.ConcentrationWarning(context, 0m),
+                LimitValue = maxPercent.Value,
+                Measure = ConcentrationMeasure,
+            });
         }
 
         if (Interop.RiskInterop.ConcentrationWarning(context, ObserveBandFraction) is { } projectedPercent)
