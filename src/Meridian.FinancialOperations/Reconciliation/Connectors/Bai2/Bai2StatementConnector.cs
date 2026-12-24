@@ -677,17 +677,11 @@ public sealed class Bai2StatementConnector : IStatementConnector
         => long.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out minorUnits);
 
     // BAI2 expresses amounts in the currency's minor units, so the scale to major units follows the
-    // declared ISO 4217 currency, not an assumed two decimals: JPY has no minor unit (10000 is 10000
-    // yen, not 100), the Gulf dinars use three decimals, and CLF/UYW use four. Codes with no defined
-    // ISO minor-unit scale are rejected before conversion rather than assuming cents.
-    private static decimal ToMajorUnits(long minorUnits, string currency) => currency.Trim().ToUpperInvariant() switch
-    {
-        "JPY" or "KRW" or "CLP" or "ISK" or "VND" or "XAF" or "XOF" or "XPF"
-            or "BIF" or "DJF" or "GNF" or "KMF" or "PYG" or "RWF" or "UGX" or "UYI" or "VUV" => minorUnits,
-        "BHD" or "IQD" or "JOD" or "KWD" or "LYD" or "OMR" or "TND" => minorUnits / 1_000m,
-        "CLF" or "UYW" => minorUnits / 10_000m,
-        _ => minorUnits / 100m
-    };
+    // declared ISO 4217 currency, not an assumed two decimals: JPY and the retired BYR have no minor
+    // unit (10000 is 10000 yen, not 100), the Gulf dinars use three decimals, and CLF/UYW use four.
+    // Codes with no defined ISO minor-unit scale are rejected before conversion rather than assuming cents.
+    private static decimal ToMajorUnits(long minorUnits, string currency)
+        => minorUnits / (1m / Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(currency));
 
     private static DateOnly? ParseBaiDate(string? value)
     {
