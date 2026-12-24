@@ -55,7 +55,7 @@ function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
   const verdict = reading.exceeded === null ? "Cannot be read" : reading.exceeded ? "Passed" : "Not passed";
   return (
     <dl aria-label="Loss tolerance" className="grid gap-2 sm:grid-cols-3">
-      <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd className="tabular-nums"><FinancialValue value={reading.lossTolerance} currency={reading.currency ?? undefined} condition="confirmed" basis="As stated in the cited deployment draft" /></dd></div>
+      <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd><FinancialValue value={reading.lossTolerance} currency={reading.currency ?? undefined} condition="confirmed" basis="As stated in the deployment draft" /></dd></div>
       <div><dt className="text-muted-foreground">Largest fall between day closes</dt><dd className="tabular-nums">{reading.maxDrawdown === null ? VALUE_STATE_LABELS.unavailable : amount(reading.maxDrawdown)}</dd></div>
       <div><dt className="text-muted-foreground">Tolerance</dt><dd>{verdict}</dd></div>
     </dl>

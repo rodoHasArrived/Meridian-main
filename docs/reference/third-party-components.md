@@ -3,7 +3,7 @@
 **Status:** active
 **Placement:** supporting
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-24
 
 This page keeps the durable provenance record for open-source components that Meridian
 incorporates beyond ordinary framework packages: what was taken, at which exact version, under
@@ -101,6 +101,19 @@ commits, port rule changes, update the header commit, the catalog entry (and
 `tests/Meridian.Backtesting.Tests/Interop/`: `LeanBrokerFeeScheduleTests`,
 `LimitFillConventionTests`, `StopFillConventionTests` and `TimeInForceInteropTests`. The design and
 batch history are in [External Financial Engine Interoperability](../integrations/external-engine-interop.md).
+
+## LEAN US equity exchange hours
+
+| Field | Record |
+| --- | --- |
+| Catalog id | `quantconnect.lean.us-equity-market-hours` (`EmbeddedReferenceData`) |
+| Upstream file | `Data/market-hours/market-hours.json` in https://github.com/QuantConnect/Lean at commit `3b9b8e2c5f1e832f69b6e2c4f804ab95ad291268`, SHA-256 `736c1a73c7c442fd37ff64ed5469cd63fd917e884c2ea8870711313cec9192f9` |
+| Licence | Apache-2.0 (repository `LICENSE`). Whether it was meant to cover redistribution of this data file is an open review item. |
+| What is carried | The `equity` / `usa` / `*` entry with its calendar and schedule, in [`lean-us-equity-market-hours.json`](../../src/Meridian.Platform/Scheduling/ReferenceData/lean-us-equity-market-hours.json). Values are unchanged; other markets are left out. |
+| Runtime dependencies | None. Meridian's own reader, `LeanUsEquityHours`, uses `System.Text.Json`. |
+| Use | Comparison only, through `ExchangeHoursCheck`. `TradingCalendar` stays authoritative and is never changed by it. |
+| Tests | `ExchangeHoursCheckTests`, `ExchangeCalendarCliTests`, `tests/scripts/test_extract_lean_market_hours.py` |
+| Upgrade | See the [upgrade procedure](../integrations/external-engine-interop.md#upgrade-procedure). |
 
 ## NautilusTrader (isolated worker)
 

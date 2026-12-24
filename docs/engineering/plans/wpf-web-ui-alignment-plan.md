@@ -463,7 +463,8 @@ Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (M
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
 order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`) and the
 scenario (`POST /api/portfolio/scenario`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
-page yet.
+page yet. Exercise notices (`/api/security-master/{id}/exercise-notices`) are recorded and decided in the
+browser only; the desktop inbox shows an undecided notice and opens Security Master.
 
 ## Definition of Done for W8-WPF-PARITY-001
 

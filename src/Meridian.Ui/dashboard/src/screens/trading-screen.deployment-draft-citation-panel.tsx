@@ -65,9 +65,7 @@ export function DeploymentDraftCitationPanel({ runId, evidenceReferences, onEvid
                 const { name, revision, plannedCapital, lossTolerance, currency } = draft.current;
                 const reference = draft.evidenceReference;
                 const isCited = reference !== null && cited?.toLowerCase() === reference.toLowerCase();
-                const money = (value: number) => (
-                  <FinancialValue value={value} currency={currency ?? undefined} condition="confirmed" basis="As stated in the draft" />
-                );
+                const money = (value: number) => <FinancialValue value={value} currency={currency ?? undefined} condition="confirmed" basis="As stated in the deployment draft" />;
                 return (
                   <li key={draft.draftId} aria-label={`Draft ${name}`} className="flex flex-wrap items-start justify-between gap-2 border-t border-border/40 pt-2">
                     <div className="min-w-0 flex-1">
