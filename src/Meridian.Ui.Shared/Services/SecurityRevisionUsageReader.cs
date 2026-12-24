@@ -48,7 +48,11 @@ internal sealed class SecurityRevisionUsageReader(
         var gaps = new List<SecurityRevisionUsageGapDto>();
         var truncated = false;
 
+        // Reports carry no security version of their own: they are found through the journals traced
+        // here, which stay null when the accounting records could not be read.
+        (HashSet<Guid> Journals, IReadOnlyList<string> Funds)? traced = null;
         await ReadSourceAsync(Kinds.AccountingEventProjection, ReadAccountingAsync).ConfigureAwait(false);
+        await ReadSourceAsync(Kinds.CertifiedReport, ReadReportsAsync).ConfigureAwait(false);
         await ReadSourceAsync(Kinds.CashFlowReceipt, ReadReceiptsAsync).ConfigureAwait(false);
         await ReadSourceAsync(Kinds.BacktestRun, ReadBacktestsAsync).ConfigureAwait(false);
         await ReadSourceAsync(Kinds.StrategyEvidence, ReadResearchAsync).ConfigureAwait(false);
@@ -109,17 +113,27 @@ internal sealed class SecurityRevisionUsageReader(
                 $"Journal for {pair.Value.EventKind} event", AtStartOfDay(pair.Value.EffectiveDate), "Posted", pair.Key, null)));
             // Always stated, so its presence says nothing about whether such records exist.
             gaps.Add(new(Kinds.AccountingEventProjection, "Only ledger books in your tenant and company are included."));
-            ReadReports(journals.Keys.ToHashSet(), funds.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            traced = (journals.Keys.ToHashSet(), funds.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
 
-        void ReadReports(HashSet<Guid> journals, IReadOnlyList<string> funds)
+        Task ReadReportsAsync()
         {
-            if (reports is not null && access.ReportAccess is { } reportAccess)
+            if (reports is null || access.ReportAccess is not { } reportAccess)
+            {
+                gaps.Add(new(Kinds.CertifiedReport, reports is null
+                    ? "This host keeps no report packs." : "Your role cannot read reports, so report use is not shown."));
+            }
+            else if (traced is not var (journals, funds))
+            {
+                gaps.Add(new(Kinds.CertifiedReport,
+                    "Certified reports are traced through the accounting records, which were not read, so report use is not shown."));
+            }
+            else
             {
                 var found = funds.SelectMany(fund => ReportPackRunReadService.FilterWorkflowRecords(
                         reports.ListRecordsForSecurityInFund(securityId, fund), reportAccess))
                     .Where(record => record.State is ReportPackWorkflowStateDto.Published or ReportPackWorkflowStateDto.Restated)
-                    .Select(record => (Record: record, Journal: CitedJournal(record)))
+                    .Select(record => (Record: record, Journal: CitedJournal(record, journals)))
                     .Where(match => match.Journal.HasValue)
                     .DistinctBy(match => (match.Record.ReportId, match.Record.Version))
                     .OrderByDescending(match => match.Record.UpdatedAt).Take(MaxItemsPerSource + 1).ToArray();
@@ -131,13 +145,10 @@ internal sealed class SecurityRevisionUsageReader(
                 gaps.Add(new(Kinds.CertifiedReport,
                     "Certified reports keep the security version only inside a digest. A report is listed only when it is released and cites a journal listed here."));
             }
-            else
-            {
-                gaps.Add(new(Kinds.CertifiedReport, reports is null
-                    ? "This host keeps no report packs." : "Your role cannot read reports, so report use is not shown."));
-            }
 
-            Guid? CitedJournal(ReportPackWorkflowRecordDto record)
+            return Task.CompletedTask;
+
+            Guid? CitedJournal(ReportPackWorkflowRecordDto record, HashSet<Guid> journals)
                 => (record.LineProvenance ?? []).Where(line => ReportPackSecurityLineMatcher.LineReferencesSecurity(line, securityId))
                     .Select(line => Guid.TryParse(line.LedgerEntryId, out var id) && journals.Contains(id) ? id : (Guid?)null)
                     .FirstOrDefault(id => id.HasValue);
@@ -217,6 +228,8 @@ internal sealed class SecurityRevisionUsageReader(
                 match.EvidenceId, $"Research on strategy {match.DefinitionId}", match.RecordedAt, null, null, null)));
             if (!search.Complete)
                 gaps.Add(new(Kinds.StrategyEvidence, $"Some strategy research was not searched: at most {MaxScannedPerSource} readable records are read."));
+            if (search.Unrecorded > 0)
+                gaps.Add(new(Kinds.StrategyEvidence, $"{search.Unrecorded} research records did not record which security versions they read."));
         }
     }
 

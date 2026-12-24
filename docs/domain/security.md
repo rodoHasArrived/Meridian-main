@@ -440,7 +440,9 @@ nothing.
 
 `untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
 receipts cannot be searched by one, and certified reports keep it only inside a digest. Backtests over too many
-securities keep only a digest of their inputs. An empty `items` list therefore never proves that nothing used
+securities keep only a digest of their inputs, and walk-forward studies, sweeps and older research record no
+versions, so their number is given. When the accounting records cannot be read, reports cannot be traced either,
+and both are named. An empty `items` list therefore never proves that nothing used
 the version.
 
 The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and

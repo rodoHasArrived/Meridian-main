@@ -92,6 +92,46 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task ResearchThatRecordedNoSecurityVersions_IsNamedAsAGap()
+    {
+        var backtest = Research(3);
+        await _research.AppendEvidenceAsync("tenant", "company", backtest with { Kind = StrategyBuilderEvidenceKind.CostSensitivity, Backtest = null, CostSensitivity = new([], null) });
+        await _research.AppendEvidenceAsync("tenant", "company", Research(3) with { Backtest = backtest.Backtest! with { SecurityTermInputs = null } });
+
+        var usage = await ReadAsync(Everything);
+
+        usage.Items.Should().NotContain(item => item.Kind == "strategy-evidence");
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "strategy-evidence")
+            .Which.Reason.Should().Be("2 research records did not record which security versions they read.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReportsThatCannotBeTracedWithoutTheAccountingRecords_AreNamedAsAGap(bool canReadLedger)
+    {
+        _reports = new ReportPackWorkflowService(new SeededReports([]), new InMemoryReportPackSecurityLineIndex());
+        _events.ListBooksUsingSecurityVersionAsync(Bond, 3, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("Synthetic outage."));
+
+        var usage = await ReadAsync(canReadLedger ? Everything : Everything & ~UserPermission.ViewLedgerReports);
+
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "certified-report").Which.Reason.Should().Contain("accounting records");
+    }
+
+    [Fact]
+    public async Task UnreadableReports_DoNotRemoveTheAccountingRecordsAlreadyFound()
+    {
+        var index = Substitute.For<IReportPackSecurityLineIndex>();
+        index.WhenForAnyArgs(item => item.LookupByFund(default, default!)).Do(_ => throw new TimeoutException("Synthetic outage."));
+        _reports = new ReportPackWorkflowService(new SeededReports([]), index);
+
+        var usage = await ReadAsync(Everything);
+
+        usage.Items.Should().Contain(item => item.Kind == "accounting-event-projection").And.Contain(item => item.Kind == "journal-entry");
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "certified-report").Which.Reason.Should().Be("The retained records could not be read.");
+    }
+
+    [Fact]
     public async Task ReleasedReport_IsListedOnlyWhenItCitesATracedJournalForThisSecurity()
     {
         var policy = new ReportAccessPolicyDto(CompanyId: "company");

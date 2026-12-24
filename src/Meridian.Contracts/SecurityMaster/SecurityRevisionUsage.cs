@@ -32,7 +32,7 @@ public sealed record SecurityRevisionUsageDto(
 /// <param name="Id">The record's own identifier.</param>
 /// <param name="AsOf">The record's own effective or recording time.</param>
 /// <param name="JournalEntryId">The posted journal, when the record led to one.</param>
-/// <param name="Route">A read-only API route for the record, when one exists.</param>
+/// <param name="Route">A read-only API route for the record, when one exists. It is not a workstation screen.</param>
 public sealed record SecurityRevisionUsageItemDto(
     string Kind,
     string Id,
