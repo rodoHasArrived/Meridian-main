@@ -147,6 +147,14 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
     /// <summary>True when a Security Master is configured and answering.</summary>
     public bool IsAvailable => securityMaster is not null and not ISecurityMasterRuntimeStatus { IsAvailable: false };
 
+    /// <summary>
+    /// How many securities carried <paramref name="symbol"/> between two dates, both included. Null when
+    /// the Security Master cannot say.
+    /// </summary>
+    public async Task<int?> CountOwnersAsync(string symbol, DateOnly from, DateOnly through, CancellationToken ct = default)
+        => !IsAvailable ? null : (await securityMaster!.FindTickerOwnersAsync(symbol, AppliedOn.StartOf(from).Instant,
+            new DateTimeOffset(through, TimeOnly.MaxValue, TimeSpan.Zero), ct).ConfigureAwait(false))?.Count;
+
     /// <summary>Resolves every instrument of <paramref name="definition"/> as of <paramref name="asOf"/>.</summary>
     public async Task<StrategyBuilderReferenceResult> ResolveAsync(
         StrategyDefinition definition, DateOnly asOf, CancellationToken ct = default)
@@ -184,6 +192,28 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             var detail = await securityMaster!
                 .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc)
                 .ConfigureAwait(false);
+            SecurityAppliedTerms? recordedLater = null;
+            if (detail is null)
+            {
+                // The engine's fallback: the owner is known, and only its recording came later.
+                var on = new AppliedOn(asOfUtc);
+                if (await SecurityReplayTerms.FindSoleOwnerAsync(securityMaster!, symbol, on, on, ct).ConfigureAwait(false) is { } owner)
+                {
+                    recordedLater = (await SecurityReplayTerms.ReadAsync(securityMaster!, owner.SecurityId, on, KnownOn.Now(), ct).ConfigureAwait(false)).LastOrDefault();
+                    if (recordedLater is null)
+                    {
+                        diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
+                            SecurityReplayTerms.NoTermsReason(symbol, owner.SecurityId, on)));
+                        cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
+                        continue;
+                    }
+
+                    detail = recordedLater.Security;
+                    diagnostics.Add(Warning(path,
+                        $"'{symbol}' was recorded in the Security Master after {asOf:yyyy-MM-dd}. The terms that applied then are used, as known now."));
+                }
+            }
+
             if (detail is null)
             {
                 diagnostics.Add(Warning(path,
@@ -192,7 +222,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
                 continue;
             }
 
-            var card = await BuildCardAsync(instrument, symbol, detail, asOfUtc, ct).ConfigureAwait(false);
+            var card = await BuildCardAsync(instrument, symbol, detail, asOfUtc, recordedLater?.TradingParameters, ct).ConfigureAwait(false);
             cards.Add(card);
             usesCurrentOnlyTerms |= card.ReferenceConstants.Count > 0 || card.ReferenceDates.Count > 0;
             if (!string.IsNullOrWhiteSpace(instrument.Alias))
@@ -237,7 +267,8 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
     }
 
     private async Task<StrategyBuilderInstrumentCard> BuildCardAsync(
-        InstrumentDefinition instrument, string symbol, SecurityDetailDto detail, DateTimeOffset asOfUtc, CancellationToken ct)
+        InstrumentDefinition instrument, string symbol, SecurityDetailDto detail, DateTimeOffset asOfUtc,
+        TradingParametersDto? recordedLater, CancellationToken ct)
     {
         var constants = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var dates = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
@@ -286,7 +317,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             Date("conversion_end", convertible.ConversionEndDate);
         }
 
-        if (await securityMaster.GetTradingParametersAsync(detail.SecurityId, asOfUtc, ct).ConfigureAwait(false) is { } trading)
+        if ((recordedLater ?? await securityMaster.GetTradingParametersAsync(detail.SecurityId, asOfUtc, ct).ConfigureAwait(false)) is { } trading)
         {
             Constant("tick_size", trading.TickSize ?? trading.PriceIncrement);
             Constant("lot_size", trading.LotSize);

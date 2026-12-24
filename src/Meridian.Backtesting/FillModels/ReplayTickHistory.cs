@@ -24,6 +24,14 @@ internal sealed class ReplayTickHistory
         _lookups[symbol] = pointAt.HasValue ? ReplayTickLookup.PointOnly : ReplayTickLookup.History;
     }
 
+    /// <summary>Grids that applied from each period's start, though recorded only later.</summary>
+    public void AddApplied(string symbol, IReadOnlyList<SecurityAppliedTerms> periods)
+    {
+        _changes[symbol] = [.. periods.Select(static period => new ReplayTickChange(
+            period.AppliesFrom, period.TradingParameters?.TickSize, period.RecordedAt ?? period.AppliesFrom))];
+        _lookups[symbol] = ReplayTickLookup.History;
+    }
+
     public void Failed(string symbol) => _lookups[symbol] = ReplayTickLookup.Failed;
 
     public ReplayTickLookup Lookup(string symbol) => _lookups.GetValueOrDefault(symbol);

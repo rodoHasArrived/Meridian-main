@@ -434,6 +434,7 @@ public static class UiApiRoutes
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
     public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
+    public const string SecurityMasterUniverse = "/api/security-master/universe";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";

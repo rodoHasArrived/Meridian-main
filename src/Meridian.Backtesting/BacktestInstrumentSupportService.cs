@@ -41,16 +41,19 @@ public sealed class BacktestInstrumentSupportService(
     /// <summary>
     /// Assesses each distinct symbol as of <paramref name="asOf"/>, in the order given. A lookup that
     /// fails makes that symbol unknown rather than supported, and does not stop the others.
+    /// With <paramref name="window"/>, it also applies the ownership and recording rules of a replay of
+    /// that window.
     /// </summary>
     public async Task<IReadOnlyList<BacktestSymbolSupportDto>> AssessAsync(
-        IEnumerable<string> symbols, DateTimeOffset asOf, CancellationToken ct = default)
+        IEnumerable<string> symbols, DateTimeOffset asOf, CancellationToken ct = default,
+        ReplaySupportWindow? window = null)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         var results = new List<BacktestSymbolSupportDto>();
         foreach (var symbol in Normalize(symbols))
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await AssessAsync(symbol, asOf, ct).ConfigureAwait(false));
+            results.Add(await AssessAsync(symbol, asOf, window, ct).ConfigureAwait(false));
         }
 
         return results;
@@ -65,17 +68,39 @@ public sealed class BacktestInstrumentSupportService(
             .Distinct(StringComparer.Ordinal)
     ];
 
-    private async Task<BacktestSymbolSupportDto> AssessAsync(string symbol, DateTimeOffset asOf, CancellationToken ct)
+    private async Task<BacktestSymbolSupportDto> AssessAsync(
+        string symbol, DateTimeOffset asOf, ReplaySupportWindow? window, CancellationToken ct)
     {
         if (!IsSecurityMasterAvailable)
             return Unreadable(symbol);
 
         SecurityDetailDto? detail;
+        ReplayTermsRecordedLater? recordedLater = null;
         try
         {
             detail = await _identities!
                 .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOf)
                 .ConfigureAwait(false);
+            // The engine's order: who carried the ticker, then what the only owner was on the date.
+            var owners = window is not null || detail is null
+                ? await _identities.FindTickerOwnersAsync(symbol, window?.From ?? asOf, window?.Through ?? asOf, ct).ConfigureAwait(false)
+                : null;
+            if (window is not null && owners is { Count: > 1 })
+                return Refused(symbol, null, "The ticker belonged to more than one security in this period. Split the replay by security.");
+            if (window is not null && owners is not null && detail is not null && !owners.Any(owner => owner.SecurityId == detail.SecurityId))
+                return Refused(symbol, detail.SecurityId, "The security it names now did not carry the ticker in this period. Check the identifier dates.");
+            if (detail is null && owners is [var sole])
+            {
+                var appliedOn = new AppliedOn(asOf);
+                if (window is { RequireTermsRecordedByEnd: true })
+                    return Refused(symbol, sole.SecurityId, SecurityReplayTerms.NotRecordedReason(symbol, sole.SecurityId, appliedOn));
+                var applied = await SecurityReplayTerms.ReadAsync(_identities, sole.SecurityId, appliedOn, KnownOn.Now(timeProvider), ct, securityMaster)
+                    .ConfigureAwait(false);
+                if (applied is not [.., var terms])
+                    return Refused(symbol, sole.SecurityId, SecurityReplayTerms.NoTermsReason(symbol, sole.SecurityId, appliedOn));
+                detail = terms.Security;
+                recordedLater = new(terms.Basis, terms.AppliesFrom, terms.RecordedAt);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -95,9 +120,18 @@ public sealed class BacktestInstrumentSupportService(
             detail.DisplayName,
             detail.AssetClass,
             detail.Currency,
-            IsInactive: !active);
+            IsInactive: !active)
+        {
+            TermsRecordedLater = recordedLater
+        };
     }
+
+    private static BacktestSymbolSupportDto Refused(string symbol, Guid? securityId, string reason) =>
+        new(symbol, BacktestSymbolResolution.Resolved, BacktestInstrumentSupport.ForRefusedSymbol(reason), securityId);
 
     private static BacktestSymbolSupportDto Unreadable(string symbol) =>
         new(symbol, BacktestSymbolResolution.Unavailable, BacktestInstrumentSupport.ForUnreadableSymbol());
 }
+
+/// <summary>The replay a support check is for.</summary>
+public sealed record ReplaySupportWindow(DateTimeOffset From, DateTimeOffset Through, bool RequireTermsRecordedByEnd = false);

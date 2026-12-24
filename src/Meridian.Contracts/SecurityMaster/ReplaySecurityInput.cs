@@ -44,7 +44,19 @@ public sealed record ReplaySecurityInput(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? CanonicalStreamVersion { get; init; }
+
+    /// <summary>
+    /// Set only when nothing about the security had been recorded by <see cref="IdentityAsOf"/>, so the
+    /// run used the terms that applied then as known when it ran. Omitted otherwise, which keeps the
+    /// serialized form and digest of every other run unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReplayTermsRecordedLater? TermsRecordedLater { get; init; }
 }
+
+/// <summary>Evidence for terms recorded after the replay date. A null recording time means the source could not supply one.</summary>
+public sealed record ReplayTermsRecordedLater(
+    SecurityAppliedTermsBasis Basis, DateTimeOffset AppliesFrom, DateTimeOffset? RecordedAt);
 
 /// <summary>Retains the digest of the complete input when per-symbol detail exceeds the durable snapshot limit.</summary>
 public sealed record OmittedReplaySecurityInputs(string ContentHash, int Instruments, long TickChanges);
