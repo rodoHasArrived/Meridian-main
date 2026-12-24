@@ -2,7 +2,7 @@
 title: Journal file import
 status: active
 owner: core-team
-reviewed: 2026-12-07
+reviewed: 2026-12-24
 ---
 
 # Journal file import
@@ -10,22 +10,49 @@ reviewed: 2026-12-07
 Use this to bring general-ledger journals into a Meridian ledger book from a file, without an API
 connection. It works for:
 
-- a general ledger that can only export delimited journal lines, and
+- a general ledger that can export journal lines as CSV or as an Excel workbook (`.xlsx`), and
 - Meridian's own `general-ledger.v1.csv` export, so you can move journals from one Meridian book or
   installation to another.
 
 Importing a file only creates journal drafts. Each draft goes through the same maker-checker
 approval in the journal workbench as a draft you typed in. The import never approves or posts.
 
-Open it from **Accounting → Journal entries → Import journals from a file**. The API is:
+Open it from **Accounting → Journal entries → Import journals from a file**.
+
+## First import, and every one after it
+
+1. Choose the journal file. Meridian reads its columns and first rows.
+2. Select **New profile**. Name the profile and the ledger, state how the file writes debits and credits,
+   and pick a column for each field.
+3. Save, enter the legal entity and preview. The preview lists every account that has no Meridian account.
+4. Select **Match accounts**, choose a Meridian account for each, and save the next revision.
+5. Preview again, then create the drafts.
+
+Next period, choose the file, check that the right profile is selected, and preview. Only new accounts need
+attention.
+
+To move a profile to another Meridian installation, select **Download profile** there and
+**Load a profile file** here. Check the accounts, because the two charts can differ.
+
+Before profiles were saved on the server, the page kept one per fund in the browser. If yours is still
+there, the page offers to save it.
+
+The desktop application does not have this page.
+
+## API
 
 | Route | Permission | Effect |
 | --- | --- | --- |
 | `GET /api/ledger/journal-file-import/profiles/general-ledger-v1?sourceNamespace=` | ledger read | Returns the built-in profile for `general-ledger.v1.csv`, with an empty account map |
+| `GET /api/ledger/journal-file-import/profiles?fundProfileId=` | ledger read | Lists the current revision of each saved profile |
+| `GET /api/ledger/journal-file-import/profiles/{profileId}?fundProfileId=&revision=` | ledger read | Returns the current or the named revision |
+| `PUT /api/ledger/journal-file-import/profiles/{profileId}` | ledger mutation | Saves the next revision. Requires the revision the change was based on |
+| `POST /api/ledger/journal-file-import/inspect` | ledger mutation | Returns a file's columns and first five rows. Keeps nothing |
+| `GET /api/ledger/journal-file-import/receipts?fundProfileId=&ledgerBookId=&limit=` | ledger read | Lists past imports, newest first |
 | `POST /api/ledger/journal-file-import/preview` | ledger management (as for draft validation; read-only report access never satisfies a POST) | Read-only preview. Changes nothing |
 | `POST /api/ledger/journal-file-import/accept` | ledger mutation | Creates drafts for the journals marked **New**. Requires the preview fingerprint |
 
-Both POST routes are rate-limited. They resolve the tenant, company and actor from the server
+The PUT and POST routes are rate-limited. All routes except `inspect` and the built-in profile resolve the tenant, company and actor from the server
 session, and check that the caller can act on the fund.
 
 You name the fund, the ledger book, the legal entity and the accounting basis in the request.
@@ -38,8 +65,8 @@ state explicitly, and an account map. It never contains formulas, scripts or exp
 
 | Field | Meaning |
 | --- | --- |
-| `profileId`, `revision` | Name and version of the profile. Change the revision whenever you edit the profile. |
-| `sourceNamespace` | Identifies the source system, for example `acme-gl`. The same journal number from two different namespaces counts as two different journals. |
+| `profileId`, `revision` | Name and version of the profile. The server numbers the revisions of a saved profile. |
+| `sourceNamespace` | **Ledger name** on the page. Identifies the source system, for example `acme-gl`. The same journal number from two different namespaces counts as two different journals. |
 | `journalIdColumn` | The source system's journal number. Meridian uses it as the journal's identity whenever the file is imported again. |
 | `accountingDateColumn`, `dateFormats` | Accounting date, read only in the formats you list (for example `yyyy-MM-dd`). |
 | `accountColumn`, `accountMappings` | Maps each external account to a Meridian chart path. Matches are exact only; Meridian never matches by a similar name. |
@@ -53,11 +80,37 @@ state explicitly, and an account map. It never contains formulas, scripts or exp
 Meridian rejects a profile that leaves any of the following unstated or ambiguous: the sign
 convention, the currency, the date format, or an account mapped to two different chart paths.
 
+### Saved profiles
+
+Saved profiles belong to one tenant, company and fund.
+
+- Every change is a new revision, and earlier revisions stay readable. A draft's evidence names the profile
+  revision it was read with.
+- If someone else saved a revision after you opened the profile, your change is refused. Open the current
+  revision and make it there.
+- The ledger name cannot change. Journals are recognised by ledger name and journal number, so a new name
+  would make every imported journal look new.
+- Ids that start with `meridian.` are reserved.
+- A request can still carry a profile that is not saved. The preview then says `profileRetained: false`. A
+  request whose profile claims a saved revision but differs from it is refused with `409`.
+- A profile whose stored history fails its integrity check is not offered, and the page says so.
+
 Edit a profile and its fingerprint changes, which makes any earlier preview stale. If the file no
 longer has a column the profile names, the preview marks the schema as incompatible and stages
 nothing. Columns the profile doesn't use are listed as **not imported**.
 
 ## How a file is read
+
+A file is recognised as an Excel workbook from its content, not its name. The first visible worksheet is
+read, under the limits and untrusted-content rules in
+[Exchange workbooks](../reference/exchange-workbooks.md). Dates and numbers stored as typed cells are read
+exactly. The same journal has the same identity and content in either format, so it is recognised when a
+ledger switches from CSV to Excel. A journal number or account stored as a number but shown differently,
+such as 123 shown as `000123`, is refused (`workbook-reformatted-identifier`); store it as text.
+
+In a workbook, a formula, an error or a number that is not an exact decimal rejects its journal when the
+profile reads that column (`workbook-formula-cell`, `workbook-cell-error`, `workbook-inexact-number`). The
+stored result of a formula is never used. In other columns, such as a running balance, it is ignored.
 
 Some cells are rejected rather than guessed at:
 
@@ -117,6 +170,11 @@ content. The hash covers:
 The hash ignores row order, trailing zeros, the file's sign convention and the Meridian account map.
 Meridian never treats journals as duplicates just because their amounts or dates match.
 
+If a **New** journal is identical to one already imported under another ledger name, the preview warns you
+and names that ledger (`possibleDuplicates`). Identical means the same journal number, date, currency,
+accounts, amounts and memos. It stays **New**, because two ledgers can use the same numbers; decide
+before you accept.
+
 The preview shows totals separately for each currency, split by result. Journals without a single
 currency are left out of those totals and counted separately. Two imports can contain the
 same number of journals and still differ in money; the totals show that difference.
@@ -127,6 +185,10 @@ spreadsheet formula is neutralised with a leading apostrophe. Remove that apostr
 numbers and accounts when you correct a row; otherwise the corrected row becomes a different source
 identity. Fix those rows and import them again. Journals that were already
 accepted come back as **Already imported**, so you don't re-run them.
+
+If a row has no readable journal number, any journal could be missing that row. The download then holds the
+whole file. Correct it and import the whole file again; importing only the corrected rows would create part
+of a journal.
 
 ## Accept
 
@@ -155,12 +217,32 @@ Drafts are created one at a time. If acceptance is interrupted:
 
 No journal is created twice.
 
-The receipt lists the drafts created, the journals already imported, the revisions that were not
-applied, the rejected journals and the journals you did not select.
+## Receipts
+
+Every acceptance leaves a receipt, listed under **Past imports**. It records the file name and hash, who
+accepted it, the full profile that was used, the totals by currency, the drafts created, the journals
+already imported, the revisions that were not applied, the rejected journals and the journals you did not
+select.
+
+The receipt is written before the first draft. If it cannot be written, nothing is imported.
+
+| State | Meaning |
+| --- | --- |
+| **Completed** | Every planned draft was created. |
+| **Stopped early** (`Interrupted`) | Creation stopped at an error. The receipt lists the drafts that exist. Import the file again to create the rest. |
+| **No outcome recorded** (`Started`) | The import is still running, or the process stopped. Import the file again; drafts that exist are recognised. |
+
+A receipt shows what was imported as drafts, not what was approved or posted. Drafts created from
+[account activity](../reference/account-activity-exchange.md) leave a receipt here too. Imports made before
+receipts were kept have none.
+
+Profiles and receipts are files under `accounting/journal-file-import` in the workstation data directory.
+Include that directory in backups.
 
 ## Re-importing a Meridian `general-ledger.v1` export
 
-Use the built-in profile `meridian.general-ledger.v1` and fill in its account map. The export names
+Select **New from Meridian's ledger export**, which starts from the built-in profile
+`meridian.general-ledger.v1`, and fill in its accounts. Give each source installation its own ledger name. The export names
 accounts rather than chart paths, so the map is required.
 
 The import carries only these columns:

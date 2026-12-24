@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 708. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 717. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto["IntercompanyAccrualScheduleKindDto"] {
+    }
     class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleOutcomeDto["IntercompanyAccrualScheduleOutcomeDto"] {
     }
     class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleRunDto["IntercompanyAccrualScheduleRunDto"] {
@@ -540,8 +542,6 @@ classDiagram
         +decimal TransactionCredit
         +decimal TransactionDebit
     }
-    class Meridian_Contracts_Ledger_IntercompanyProposalStatusDto["IntercompanyProposalStatusDto"] {
-    }
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleRunDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleWindowDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleWindowDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleOutcomeDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewBookDto --> Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto
@@ -602,6 +602,5 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyProfileRepinResultDto --> Meridian_Contracts_Ledger_IntercompanyProfileRepinOutcomeDto
     Meridian_Contracts_Ledger_IntercompanyProposalDto --> Meridian_Contracts_Ledger_IntercompanyCounterpartLinkDto
     Meridian_Contracts_Ledger_IntercompanyProposalDto --> Meridian_Contracts_Ledger_IntercompanyProposalSourceDto
-    Meridian_Contracts_Ledger_IntercompanyProposalDto --> Meridian_Contracts_Ledger_IntercompanyProposalStatusDto
     Meridian_Contracts_Ledger_IntercompanyProposalSourceDto --> Meridian_Contracts_Ledger_IntercompanyProposalSourceLineDto
 ```

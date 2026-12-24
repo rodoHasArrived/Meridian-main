@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-23
+**Reviewed:** 2026-12-24
 
 The [holdings snapshot](holdings-snapshot-exchange.md), [account activity](account-activity-exchange.md)
 and [open lot](open-lot-exchange.md) exchanges read and write Excel workbooks (`.xlsx`) as well as CSV. Use a workbook when the data lives
@@ -12,8 +12,13 @@ account numbers are not damaged by a CSV round trip through a spreadsheet tool.
 A workbook goes through the same mapping profile, the same financial checks, the same identity and
 correction rules and the same stage lifecycle as a CSV file. Only the way cells are read differs.
 
-Source: `src/Meridian.Application/Subscriptions/HoldingsMigration/ExchangeTable.cs`,
-`ExchangeWorkbookReader.cs` and `ExchangeWorkbookWriter.cs`.
+[Journal files](../operators/journal-file-import.md) and
+[trial-balance files](../operators/external-gl-providers.md#reconcile-a-trial-balance-file-from-any-general-ledger)
+use the same reader, import only. They differ in one way: a refused cell matters only in a column the
+import reads, so a running-balance formula beside the amounts does not reject a row.
+
+Source: `src/Meridian.FinancialOperations/FileExchange/` (`ExchangeWorkbookReader.cs`, `ExchangeTable.cs`) and
+`src/Meridian.Application/Subscriptions/HoldingsMigration/` (`ExchangeTableReader.cs`, `ExchangeWorkbookWriter.cs`).
 
 ## Import
 
@@ -86,5 +91,5 @@ path posts to a ledger.
 
 ## Not covered
 
-Workbooks for the Security Master, journal and trial-balance exchanges; choosing a sheet other than the
+Workbooks for the Security Master exchange; workbook export of journals and trial balances; choosing a sheet other than the
 first visible one; legacy binary `.xls` and `.xlsb`; ODS; reading formula results.

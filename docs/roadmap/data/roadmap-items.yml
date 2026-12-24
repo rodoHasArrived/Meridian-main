@@ -4688,6 +4688,8 @@ items:
       - type: reference
         path: docs/reference/security-master-exchange.md
       - type: reference
+        path: docs/operators/journal-file-import.md
+      - type: reference
         path: docs/operators/external-gl-providers.md
       - type: test
         path: tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs
@@ -4695,7 +4697,9 @@ items:
         path: tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs
       - type: test
         path: tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Tests/Ui/JournalFileImportEndpointsTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W12-RULES-001
     title: Governed accounting rules with retained revisions and explainable policy selection

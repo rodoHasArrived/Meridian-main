@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 708. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 717. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -375,6 +375,10 @@ classDiagram
         +string DocumentId
         +string EvidenceLink
     }
+    class Meridian_Contracts_Ledger_InspectLedgerFileRequestDto["InspectLedgerFileRequestDto"] {
+        +string ContentBase64
+        +string? Delimiter
+    }
     class Meridian_Contracts_Ledger_IntercompanyAccountBindingDto["IntercompanyAccountBindingDto"] {
         +string AccountName
         +string AccountPath
@@ -471,8 +475,6 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleJsonContext["IntercompanyAccrualScheduleJsonContext"] {
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto["IntercompanyAccrualScheduleKindDto"] {
-    }
     Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto
@@ -500,6 +502,5 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
     Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto --> Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
 ```

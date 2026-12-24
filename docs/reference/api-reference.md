@@ -455,13 +455,19 @@ See [Fixed assets](../operators/fixed-assets.md).
 
 ### Journal file import
 
-`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
+`POST /api/ledger/journal-file-import/preview` stages a journal-line file (delimited text or `.xlsx`) for an explicit fund,
 ledger book, legal entity and accounting basis under a `journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
 Correction / Invalid results, issues, per-currency control totals, unmapped accounts, columns not
-imported and a formula-neutralised rejected-rows CSV. It writes nothing.
+imported, a formula-neutralised rejected-rows CSV, `profileRetained`, `sourceNotes` and
+`possibleDuplicates` (new journals identical to ones imported under another source namespace). It writes nothing.
 `POST /api/ledger/journal-file-import/accept` takes the same request plus the reviewed
 `expectedPreviewFingerprint` (and an optional journal selection). It returns `409` if anything changed,
-and otherwise creates ordinary workbench drafts that still need approval before posting.
+and otherwise retains a receipt and creates ordinary workbench drafts that still need approval before posting.
+`GET /api/ledger/journal-file-import/profiles` lists a fund's saved profiles, and
+`GET` or `PUT /api/ledger/journal-file-import/profiles/{profileId}` reads one revision or saves the next.
+`PUT` needs `expectedRevision` and returns `409` when another revision was saved in between.
+`POST /api/ledger/journal-file-import/inspect` returns a file's columns and first rows and keeps nothing.
+`GET /api/ledger/journal-file-import/receipts` lists past acceptances of one ledger book, newest first.
 `GET /api/ledger/journal-file-import/profiles/general-ledger-v1` returns the built-in profile for
 re-importing `general-ledger.v1.csv`. See [Journal file import](../operators/journal-file-import.md).
 

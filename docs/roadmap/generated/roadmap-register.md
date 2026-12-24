@@ -3789,21 +3789,23 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-23 |
+| Last reviewed | 2026-12-24 |
 
 ### Current Summary
 
-W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Acceptance open.
+W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Journal import profiles and receipts are retained on the server, and journal and trial-balance files can be Excel workbooks. Acceptance open.
 
 ### Status References
 
 - Decisions: none recorded
 - PR references (not inferred acceptance): [#3984](https://github.com/rodoHasArrived/Meridian-main/pull/3984), [#4004](https://github.com/rodoHasArrived/Meridian-main/pull/4004), [#4006](https://github.com/rodoHasArrived/Meridian-main/pull/4006), [#4010](https://github.com/rodoHasArrived/Meridian-main/pull/4010), [#4038](https://github.com/rodoHasArrived/Meridian-main/pull/4038), [#4042](https://github.com/rodoHasArrived/Meridian-main/pull/4042), [#4349](https://github.com/rodoHasArrived/Meridian-main/pull/4349), [#4578](https://github.com/rodoHasArrived/Meridian-main/pull/4578)
 - Evidence: [docs/reference/security-master-exchange.md](../../reference/security-master-exchange.md)
+- Evidence: [docs/operators/journal-file-import.md](../../operators/journal-file-import.md)
 - Evidence: [docs/operators/external-gl-providers.md](../../operators/external-gl-providers.md)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs](../../../tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs)
 - Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs)
 - Evidence: [tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs](../../../tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/JournalFileImportEndpointsTests.cs](../../../tests/Meridian.Tests/Ui/JournalFileImportEndpointsTests.cs)
 
 
 ### Exit Criteria
