@@ -26,6 +26,9 @@ public sealed class DesktopConfigurationRecoveryServiceTests : IDisposable
         File.Exists(configPath).Should().BeTrue();
         File.Exists(service.LastKnownGoodPath).Should().BeTrue();
         ReadConfiguration(configPath).Should().NotBeNull();
+        using var document = JsonDocument.Parse(File.ReadAllText(configPath));
+        document.RootElement.GetProperty("Execution").GetProperty("Brokerage").GetProperty("BrokerFlows").GetProperty("paper")
+            .GetProperty("PaperOrderFlowEnabled").GetBoolean().Should().BeTrue("a new installation accepts paper orders");
     }
 
     [Fact]

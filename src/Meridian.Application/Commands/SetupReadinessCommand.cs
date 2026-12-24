@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Setup;
 using Meridian.Application.UI;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
 using Meridian.Execution.Sdk;
 using Meridian.Platform.Results;
 using Microsoft.Extensions.Configuration;
@@ -153,7 +154,11 @@ internal sealed class SetupReadinessCommand : ICliCommand
     {
         try
         {
-            var configuration = new ConfigurationBuilder()
+            var builder = new ConfigurationBuilder();
+            // Without a file the host starts with new-installation settings, so the answer must too.
+            if (!File.Exists(configPath))
+                builder.AddInMemoryCollection(NewInstallationDefaults.HostSettings);
+            var configuration = builder
                 .AddJsonFile(Path.GetFullPath(configPath), optional: true, reloadOnChange: false)
                 .AddEnvironmentVariables()
                 .Build();

@@ -990,6 +990,11 @@ function New-DefaultConfig {
     "EnableFallback": true,
     "EnableSymbolResolution": true
   },
+  "Execution": {
+    "Brokerage": {
+      "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": true } }
+    }
+  },
   "Logging": {
     "Level": "Information"
   },

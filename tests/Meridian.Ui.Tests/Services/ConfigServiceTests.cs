@@ -33,6 +33,22 @@ public sealed class ConfigServiceTests : IDisposable
         catch { }
     }
 
+    // ── New installation ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task SaveConfigAsync_CreatingTheFile_AcceptsPaperOrders_ButAnExistingFileIsNotSwitchedOn()
+    {
+        var service = new ConfigService(() => _configPath);
+        var draft = new AppConfigDto();
+        await service.SaveConfigAsync(draft);
+        await service.SaveConfigAsync(draft);
+        (await File.ReadAllTextAsync(_configPath)).Should().Contain("\"PaperOrderFlowEnabled\": true");
+
+        await File.WriteAllTextAsync(_configPath, "{ \"DataRoot\": \"data\" }");
+        await service.SaveConfigAsync((await service.LoadConfigAsync())!);
+        (await File.ReadAllTextAsync(_configPath)).Should().NotContain("PaperOrderFlowEnabled");
+    }
+
     // ── Singleton ────────────────────────────────────────────────────
 
     [Fact]

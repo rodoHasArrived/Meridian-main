@@ -65,7 +65,7 @@ public sealed class WizardConfigurationStepTests
         context.SavedConfigPath.Should().Be(configPath);
         File.Exists(configPath).Should().BeTrue();
 
-        var expectedJson = JsonSerializer.Serialize(context.FinalConfig!, AppConfigJsonOptions.Write);
+        var expectedJson = JsonSerializer.Serialize(NewInstallationDefaults.Apply(context.FinalConfig!), AppConfigJsonOptions.Write);
         var savedJson = await File.ReadAllTextAsync(configPath);
         savedJson.Should().Be(expectedJson);
     }

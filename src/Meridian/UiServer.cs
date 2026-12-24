@@ -164,6 +164,10 @@ public sealed class UiServer : IAsyncDisposable
                         string.Join(", ", overriddenKeys));
                 }
             }
+            else
+            {
+                HostConfigurationLayering.AddNewInstallationDefaults(builder.Configuration);
+            }
 
             _apiHostOptions = apiHostOptions ?? ApiHostOptions.FromConfiguration(builder.Configuration, port);
             var resolvedDataRoot = ResolvePersistentDataRoot(configPath);

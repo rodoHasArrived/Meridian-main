@@ -2,6 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.CommandLine;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.Configuration.Memory;
+using Meridian.Core.Config;
 
 namespace Meridian;
 
@@ -34,6 +36,16 @@ internal static class HostConfigurationLayering
         var sources = configuration.Sources;
         sources.Insert(InsertionIndex(sources), source);
         return source;
+    }
+
+    /// <summary>
+    /// Adds the settings a new installation starts with below every other source. For a host
+    /// started before its configuration file exists.
+    /// </summary>
+    public static void AddNewInstallationDefaults(IConfigurationBuilder configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        configuration.Sources.Insert(0, new MemoryConfigurationSource { InitialData = NewInstallationDefaults.HostSettings });
     }
 
     private static int InsertionIndex(IList<IConfigurationSource> sources)
