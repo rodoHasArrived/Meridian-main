@@ -679,17 +679,24 @@ as `https://api.example.com/v2`, is now added to each endpoint path that does no
 ### Signing in to a custom REST source
 
 A manifest connection names its secret in `credentialSecretRef`. The host supplies the value; the
-manifest, its evidence and the logs never hold it. For the reference `acme-key`, set both variables on
-the host process:
+manifest, its evidence and the logs never hold it. For the reference `acme-key`, set all three variables
+on the host process:
 
 | Variable | Value |
 | --- | --- |
 | `MERIDIAN_INTEGRATION_SECRET__ACME_KEY` | The secret |
 | `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_ORIGIN` | The HTTPS origin it may be sent to, for example `https://api.example.com` |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_TENANT` | The ID of the one tenant whose connections may use it. Case and surrounding spaces do not matter |
 
 The name is the reference upper-cased, with every character other than a letter or digit replaced by
-`_`. The secret is sent only to that origin, because a manifest is tenant-written and could otherwise
-name another connection's secret and a different address.
+`_`. A reference cannot end in `-origin` or `-tenant`, or in the same word after `_`, `.`, `:` or `/`. The
+secret is sent only to that origin and only for that tenant, because a manifest is tenant-written: it
+could otherwise name another connection's secret and a different address, or read another tenant's data
+at the same address. To give two tenants a key at one provider, use two references.
+
+If any of the three is missing, or the tenant is not yours, no credential is sent. The reason names the
+variables to set. It is the same in each case, so it does not show whether another tenant uses the
+reference.
 
 | Manifest auth type | Sent as |
 | --- | --- |

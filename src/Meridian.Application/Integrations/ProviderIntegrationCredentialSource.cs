@@ -3,10 +3,11 @@ using Meridian.Contracts.Integrations;
 
 namespace Meridian.Application.Integrations;
 
-/// <summary>A secret the host operator released to one HTTPS origin.</summary>
+/// <summary>A secret the host operator released to one tenant and one HTTPS origin.</summary>
 /// <param name="Value">The secret. Never retained, logged or returned.</param>
 /// <param name="AllowedOrigin">The only origin it may be sent to.</param>
-public sealed record ProviderIntegrationSecret(string Value, Uri AllowedOrigin)
+/// <param name="TenantId">The only tenant that may read data with it. Never shown to another tenant.</param>
+public sealed record ProviderIntegrationSecret(string Value, Uri AllowedOrigin, string TenantId)
 {
     public override string ToString() => $"ProviderIntegrationSecret {{ AllowedOrigin = {AllowedOrigin} }}";
 }
@@ -22,38 +23,43 @@ public interface IProviderIntegrationSecretSource
 }
 
 /// <summary>
-/// Reads <c>MERIDIAN_INTEGRATION_SECRET__&lt;REFERENCE&gt;</c> and its required companion
-/// <c>..._ORIGIN</c>. A connection only names a reference, and any tenant can name any reference and
-/// point a manifest at any address, so the host states where each secret may go.
+/// Reads <c>MERIDIAN_INTEGRATION_SECRET__&lt;REFERENCE&gt;</c> and its required companions
+/// <c>..._ORIGIN</c> and <c>..._TENANT</c>. A connection only names a reference, and any tenant can
+/// name any reference and point a manifest at any address, so the host states where each secret may
+/// go and whose data it may read.
 /// </summary>
 public sealed class EnvironmentProviderIntegrationSecretSource : IProviderIntegrationSecretSource
 {
     public const string Prefix = "MERIDIAN_INTEGRATION_SECRET__";
     private const string OriginSuffix = "_ORIGIN";
+    private const string TenantSuffix = "_TENANT";
 
     public ProviderIntegrationSecret? Read(string secretReference)
     {
         var name = Name(secretReference);
         var value = name is null ? null : Environment.GetEnvironmentVariable(name);
-        return !string.IsNullOrWhiteSpace(value)
+        var tenantId = name is null ? null : Environment.GetEnvironmentVariable(name + TenantSuffix);
+        return !string.IsNullOrWhiteSpace(value) && !string.IsNullOrWhiteSpace(tenantId)
             && Uri.TryCreate(Environment.GetEnvironmentVariable(name + OriginSuffix), UriKind.Absolute, out var origin)
             && origin.Scheme == Uri.UriSchemeHttps && origin.UserInfo.Length == 0
-                ? new ProviderIntegrationSecret(value.Trim(), new Uri(origin.GetLeftPart(UriPartial.Authority)))
+                ? new ProviderIntegrationSecret(value.Trim(), new Uri(origin.GetLeftPart(UriPartial.Authority)), tenantId.Trim())
                 : null;
     }
 
     public string Describe(string secretReference)
-        => Name(secretReference) is { } name ? $"{name} and {name}{OriginSuffix}" : "a reference made of letters, digits, '.', '-', '_', ':' or '/'";
+        => Name(secretReference) is { } name ? $"{name}, {name}{OriginSuffix} and {name}{TenantSuffix} set to your tenant's ID"
+            : "a reference made of letters, digits, '.', '-', '_', ':' or '/' that does not end in 'origin' or 'tenant' as a separate word";
 
     private static string? Name(string? secretReference)
     {
         var reference = secretReference?.Trim();
-        // The suffix is reserved: a reference ending in it would read another entry's origin as a secret.
+        // The suffixes are reserved: a reference ending in one would read another entry's companion as a secret.
         if (string.IsNullOrEmpty(reference)
             || reference.Any(static c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_' or ':' or '/')))
             return null;
         var name = new string(reference.Select(static c => char.IsAsciiLetterOrDigit(c) ? char.ToUpperInvariant(c) : '_').ToArray());
-        return name.EndsWith(OriginSuffix, StringComparison.Ordinal) ? null : Prefix + name;
+        return name.EndsWith(OriginSuffix, StringComparison.Ordinal) || name.EndsWith(TenantSuffix, StringComparison.Ordinal)
+            ? null : Prefix + name;
     }
 }
 
@@ -65,7 +71,8 @@ internal static class ProviderIntegrationRequestCredential
     /// no authentication. A header the manifest already sets is left as it is.
     /// </summary>
     public static (KeyValuePair<string, string>? Header, string? NotSentReason) Resolve(
-        ProviderIntegrationAuthConfigDto auth, string credentialSecretRef, string approvedBaseUri, IProviderIntegrationSecretSource secrets)
+        ProviderIntegrationAuthConfigDto auth, string credentialSecretRef, string approvedBaseUri, string? tenantId,
+        IProviderIntegrationSecretSource secrets)
     {
         if (auth.Type is ProviderIntegrationAuthTypeDto.None)
             return (null, null);
@@ -73,8 +80,10 @@ internal static class ProviderIntegrationRequestCredential
             return (null, $"{auth.Type} sign-in is not performed for REST integrations.");
 
         var secret = secrets.Read(credentialSecretRef);
-        if (secret is null)
-            return (null, $"No secret is configured for this connection. The host needs {secrets.Describe(credentialSecretRef)}.");
+        // One answer for a missing entry and for another tenant's, so a refusal never says a reference is in use.
+        if (secret is null || string.IsNullOrWhiteSpace(tenantId)
+            || !string.Equals(secret.TenantId.Trim(), tenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+            return (null, $"No secret is released to your tenant for this connection. The host needs {secrets.Describe(credentialSecretRef)}.");
         if (!Uri.TryCreate(approvedBaseUri, UriKind.Absolute, out var target)
             || Uri.Compare(target, secret.AllowedOrigin, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
             return (null, "The connection's secret is released for a different address than this manifest calls.");

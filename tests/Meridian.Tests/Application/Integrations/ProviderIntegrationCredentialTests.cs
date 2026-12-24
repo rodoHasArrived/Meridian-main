@@ -9,6 +9,7 @@ namespace Meridian.Tests.Application.Integrations;
 public sealed class ProviderIntegrationCredentialTests : IDisposable
 {
     private const string Secret = "synthetic-secret-value";
+    private const string Owner = "tenant-a";
     private readonly string _root = Directory.CreateTempSubdirectory("mdc_integration_credential_").FullName;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -43,8 +44,31 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
             && issue.SuggestedFix!.StartsWith("No credential was sent.") && issue.SuggestedFix.Contains(reason));
     }
 
+    [Theory]
+    [InlineData("tenant-b")]
+    [InlineData(null)]
+    public async Task AnotherTenantsSecret_IsWithheld_WithTheRefusalAMissingOneGets(string? caller)
+    {
+        var (request, issues) = await RunAsync(ProviderIntegrationAuthTypeDto.BearerToken, "https://api.example.com", 401, caller);
+        var (_, missing) = await RunAsync(ProviderIntegrationAuthTypeDto.BearerToken, null, 401, caller);
+
+        request.Headers.Values.Should().NotContain(value => value.Contains(Secret));
+        var refusal = issues.Single(issue => issue.Code == "http.status.failed").SuggestedFix;
+        refusal.Should().Contain("MERIDIAN_INTEGRATION_SECRET__ACME_KEY_TENANT").And.NotContain(Owner);
+        refusal.Should().Be(missing.Single(issue => issue.Code == "http.status.failed").SuggestedFix,
+            "a refusal must not say that another tenant uses the reference");
+    }
+
     [Fact]
-    public void EnvironmentSource_NeedsAnOrigin_AndNeverReadsAnOriginAsASecret()
+    public async Task OwningTenant_IsMatchedIgnoringCaseAndSurroundingSpaces()
+    {
+        var (request, _) = await RunAsync(ProviderIntegrationAuthTypeDto.BearerToken, "https://api.example.com", 200, " TENANT-A ");
+
+        request.Headers.Should().Contain("Authorization", "Bearer " + Secret);
+    }
+
+    [Fact]
+    public void EnvironmentSource_NeedsAnOriginAndATenant_AndNeverReadsEitherAsASecret()
     {
         var name = EnvironmentProviderIntegrationSecretSource.Prefix + "TEST_" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         var reference = name[EnvironmentProviderIntegrationSecretSource.Prefix.Length..].Replace('_', '-').ToLowerInvariant();
@@ -52,6 +76,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
         try
         {
             Environment.SetEnvironmentVariable(name, Secret);
+            Environment.SetEnvironmentVariable(name + "_TENANT", " tenant-a ");
             source.Read(reference).Should().BeNull("a secret without an address could be sent anywhere");
             Environment.SetEnvironmentVariable(name + "_ORIGIN", "http://api.example.com");
             source.Read(reference).Should().BeNull("it may only be sent over HTTPS");
@@ -59,18 +84,27 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
             var secret = source.Read(reference)!;
             secret.Value.Should().Be(Secret);
             secret.AllowedOrigin.Should().Be(new Uri("https://api.example.com"));
+            secret.TenantId.Should().Be("tenant-a");
             secret.ToString().Should().NotContain(Secret);
             source.Read(reference + "-origin").Should().BeNull();
+            Environment.SetEnvironmentVariable(name + "_TENANT_ORIGIN", "https://api.example.com");
+            Environment.SetEnvironmentVariable(name + "_TENANT_TENANT", "tenant-a");
+            source.Read(reference + "-tenant").Should().BeNull();
+            Environment.SetEnvironmentVariable(name + "_TENANT", null);
+            source.Read(reference).Should().BeNull("a secret without a tenant would let every tenant read the data it opens");
         }
         finally
         {
             Environment.SetEnvironmentVariable(name, null);
             Environment.SetEnvironmentVariable(name + "_ORIGIN", null);
+            Environment.SetEnvironmentVariable(name + "_TENANT", null);
+            Environment.SetEnvironmentVariable(name + "_TENANT_ORIGIN", null);
+            Environment.SetEnvironmentVariable(name + "_TENANT_TENANT", null);
         }
     }
 
     private async Task<(ProviderIntegrationHttpRequest Request, IReadOnlyList<ValidationIssueDto> Issues)> RunAsync(
-        ProviderIntegrationAuthTypeDto type, string? origin, int statusCode)
+        ProviderIntegrationAuthTypeDto type, string? origin, int statusCode, string? caller = Owner)
     {
         var template = new ProviderIntegrationTemplateCatalog().GetManifest("template-custodian-positions-v1")!;
         var endpoint = template.Endpoints.First(candidate => candidate.Capability == ProviderCapabilityKindDto.Positions) with { Path = "/positions" };
@@ -79,15 +113,16 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
             Auth = new(type, null, [], new Dictionary<string, string> { ["baseUrl"] = "https://api.example.com/v2", ["headerName"] = "X-Api-Key" }),
             Endpoints = [endpoint]
         };
-        var store = new FileProviderIntegrationManifestStore(_root);
-        await store.SaveManifestAsync(manifest);
+        var store = new FileProviderIntegrationManifestStore(Path.Combine(_root, Guid.NewGuid().ToString("N")));
+        IProviderIntegrationManifestStore scoped = caller is null ? store : store.ForTenant(caller);
+        await scoped.SaveManifestAsync(manifest);
         var at = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
-        await store.SaveConnectionAsync(new("connection", manifest.ProviderId, manifest.ManifestId, "Synthetic", "test",
+        await scoped.SaveConnectionAsync(new("connection", manifest.ProviderId, manifest.ManifestId, "Synthetic", "test",
             ProviderIntegrationActivationStateDto.Draft, "acme-key", [ProviderCapabilityKindDto.Positions], "tests", at, at, null));
         var transport = new Transport(statusCode);
         var service = new ProviderIntegrationRestDryRunService(store, transport, null, null, new Secrets(origin));
 
-        var result = await service.RunRestDryRunAsync(new ProviderIntegrationRestDryRunRequestDto(
+        var result = await service.RunRestDryRunAsync(caller, new ProviderIntegrationRestDryRunRequestDto(
             "run", manifest.ManifestId, "connection", ProviderCapabilityKindDto.Positions, endpoint.EndpointKey,
             new Dictionary<string, string>(), new Dictionary<string, string>(), "tests", at, 1));
 
@@ -97,7 +132,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
     private sealed class Secrets(string? origin) : IProviderIntegrationSecretSource
     {
         public ProviderIntegrationSecret? Read(string secretReference)
-            => secretReference == "acme-key" && origin is not null ? new(Secret, new Uri(origin)) : null;
+            => secretReference == "acme-key" && origin is not null ? new(Secret, new Uri(origin), Owner) : null;
         public string Describe(string secretReference) => new EnvironmentProviderIntegrationSecretSource().Describe(secretReference);
     }
 

@@ -178,7 +178,7 @@ public sealed class ProviderIntegrationRestDryRunService
         string? cursor = null;
         // Resolved once for the run and added only to the outgoing request; retained evidence never holds it.
         var (credential, credentialNotSent) = ProviderIntegrationRequestCredential.Resolve(
-            manifest.Auth, connection.CredentialSecretRef, ResolveApprovedBaseUri(manifest), secrets);
+            manifest.Auth, connection.CredentialSecretRef, ResolveApprovedBaseUri(manifest), tenantId, secrets);
         var maxPages = Math.Clamp(request.MaxPages <= 0 ? 1 : request.MaxPages, 1, 100);
         var dedupeValidator = new ProviderIntegrationStagingDedupeValidator();
         var mappedRecordPreviews = new List<JsonElement>();

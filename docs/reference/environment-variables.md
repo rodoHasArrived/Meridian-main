@@ -18,7 +18,8 @@ name no longer exists. Four kinds of name are not listed one by one:
 
 - declarative connector secrets, whose names are built from the connector
   (`MERIDIAN_CONNECTOR_SECRET__*`; see [Declarative connectors](../development/declarative-connectors.md));
-- REST integration secrets and the origin each may be sent to (`MERIDIAN_INTEGRATION_SECRET__*`; see
+- REST integration secrets, with the origin each may be sent to (`..._ORIGIN`) and the one tenant that
+  may use it (`..._TENANT`), both required (`MERIDIAN_INTEGRATION_SECRET__*`; see
   [Signing in to a custom REST source](../operators/provider-credentials.md#signing-in-to-a-custom-rest-source));
 - alternative spellings of provider credentials, summarized under
   [Historical Data Provider API Keys](#historical-data-provider-api-keys);
