@@ -15,7 +15,9 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
 {
     private static readonly Dictionary<string, string> EditableProviders = BackfillProviderCatalog.Providers
         .Where(provider => provider.Id != "openfigi")
-        .ToDictionary(provider => ProviderIdentity.NormalizeId(provider.Id), provider => provider.Id, StringComparer.Ordinal);
+        .Select(provider => provider.Id)
+        .Append(SyntheticMarketDataConfig.ProviderId)
+        .ToDictionary(id => ProviderIdentity.NormalizeId(id), id => id, StringComparer.Ordinal);
 
     private readonly object _gate = new();
     private BackfillRoutingSnapshot? _current;
@@ -103,8 +105,8 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
             var previousOptions = _applied.Providers ?? new BackfillProvidersConfig();
             var options = settings.Providers ?? new BackfillProvidersConfig();
             var unavailable = EditableProviders.OrderBy(pair => pair.Key, StringComparer.Ordinal).FirstOrDefault(pair =>
-                !BackfillProviderCatalog.Read(previousOptions, pair.Value).Enabled &&
-                BackfillProviderCatalog.Read(options, pair.Value).Enabled &&
+                !ReadRoute(previousOptions, pair.Value).Enabled &&
+                ReadRoute(options, pair.Value).Enabled &&
                 !_available.Any(provider => ProviderId(provider) == pair.Key)).Key;
             if (unavailable is not null)
             {
@@ -144,11 +146,27 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
                 providers.Add(new BackfillRoutingProvider(provider, provider.Priority));
                 continue;
             }
-            var option = BackfillProviderCatalog.Read(options, catalogId);
+            var option = ReadRoute(options, catalogId);
             if (option.Enabled)
                 providers.Add(new BackfillRoutingProvider(provider, option.Priority));
         }
         return new BackfillRoutingSnapshot(providers, settings, admission, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// Generated prices are opt-in and stay outside <see cref="BackfillProviderCatalog"/>, whose
+    /// entries count as observed vendors. Only their switch and priority are routed here.
+    /// </summary>
+    private static (bool Enabled, int Priority) ReadRoute(BackfillProvidersConfig options, string id)
+    {
+        if (id == SyntheticMarketDataConfig.ProviderId)
+        {
+            var synthetic = options.Synthetic ?? new SyntheticMarketDataConfig();
+            return (synthetic.Enabled, Math.Max(0, synthetic.Priority));
+        }
+
+        var option = BackfillProviderCatalog.Read(options, id);
+        return (option.Enabled, option.Priority);
     }
 
     private static string ProviderId(IHistoricalDataProvider provider) => ProviderIdentity.NormalizeId(provider.Name);

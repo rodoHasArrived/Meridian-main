@@ -18,9 +18,6 @@ public sealed record SetupSchemaEvidence(
     bool MoneyMarketReady = false,
     bool AssetOperationsReady = false);
 
-/// <summary>Brokerage gateway posture bound from the host's <c>Execution:Brokerage</c> section.</summary>
-public sealed record SetupBrokerageEvidence(string Gateway, bool LiveExecutionEnabled);
-
 /// <summary>
 /// Connection evidence for one provider, taken from the host's provider readiness read model
 /// (<c>/api/providers/readiness</c>). It records credentials and connection tests only; it never
@@ -95,6 +92,7 @@ public static class SetupAssistantPlanner
     public const string SecurityMasterActivationDocumentation = "docs/operators/security-master-terms-contract-rollout.md";
     public const string LiveExecutionDocumentation = "docs/engineering/live-trading-engine.md";
     public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
+    public const string PaperTradingDocumentation = "docs/operators/setup-assistant.md";
 
     /// <summary>Evidence gathered by the running Meridian host.</summary>
     public const string HostEvaluator = "host";
@@ -157,6 +155,7 @@ public static class SetupAssistantPlanner
         new("market-data-source", "Market data source", SetupConfigurationAuthority.HostConfiguration),
         new("price-history", "Stored price history", SetupConfigurationAuthority.HostData),
         new("instrument-identity", "Instruments accepted by Security Master", SetupConfigurationAuthority.HostData),
+        new("paper-order-routing", "Simulated order routing", SetupConfigurationAuthority.HostConfiguration),
         new("brokerage-gateway", "Brokerage gateway", SetupConfigurationAuthority.HostConfiguration),
         new("live-execution-authority", "Live trading authority", SetupConfigurationAuthority.Governed)
     ];
@@ -203,7 +202,7 @@ public static class SetupAssistantPlanner
         new("governed-reporting", "Governed reporting", "Run reports whose evidence survives a restart.",
             ["persistence-ledger", "schema-ledger", "reporting-durability"], [], "Run a report", "/reporting/run"),
         new("paper-execution", "Paper trading", "Simulate orders against a paper gateway; no real orders are sent.",
-            ["brokerage-gateway", "market-data-source"], [], "Open Trading", "/trading"),
+            ["paper-order-routing", "market-data-source"], [], "Open Trading", "/trading"),
         new("live-execution", "Live trading", "Route real orders to a broker after promotion and approval.",
             ["brokerage-gateway", "live-execution-authority"], [], null, null)
     ];
@@ -427,6 +426,7 @@ public static class SetupAssistantPlanner
             "market-data-source" => EvaluateMarketDataSource(evidence),
             "price-history" => EvaluatePriceHistory(evidence),
             "instrument-identity" => EvaluateInstrumentIdentity(evidence),
+            "paper-order-routing" => EvaluatePaperOrderRouting(evidence),
             "brokerage-gateway" => EvaluateBrokerageGateway(evidence),
             "live-execution-authority" => EvaluateLiveAuthority(evidence),
             _ => (SetupPrerequisiteStatus.Unverified, "No evaluation is defined for this prerequisite.", null)
@@ -746,7 +746,7 @@ public static class SetupAssistantPlanner
     private static SetupRemediationDto PriceHistoryRemediation(SetupPriceHistoryEvidence? history)
     {
         const string import = "You can also import a CSV on the host with --import-bars-csv.";
-        const string enableSynthetic = "To work offline with generated prices, set Backfill:Providers:Synthetic:Enabled to true in the host configuration and restart.";
+        const string enableSynthetic = "To work offline, turn on generated prices in the Setup Assistant in Settings.";
         var sources = history?.HistoricalSources;
 
         if (sources is null)
@@ -758,7 +758,7 @@ public static class SetupAssistantPlanner
         if (sources.Count == 0)
         {
             return Remediate($"No historical source is active on this host. Connect one in Provider Connections. {enableSynthetic} {import}",
-                "Open Provider Connections", "/settings/providers", ["Backfill:Providers:Synthetic:Enabled"], requiresRestart: true, ProviderDocumentation);
+                "Open Provider Connections", "/settings/providers", [SetupGeneratedPricesService.ConfigurationKey], requiresRestart: false, ProviderDocumentation);
         }
 
         var simulated = sources.FirstOrDefault(source => source.IsSimulated);
@@ -862,6 +862,54 @@ public static class SetupAssistantPlanner
             Remediate("Verify the brokerage connection and its account scope.", "Open Provider Connections", "/settings/providers",
                 ["Execution:Brokerage:Gateway"], requiresRestart: true, ProviderDocumentation),
             "A verified connection does not grant trading authority or widen account scope; live orders stay governed by promotion and approval.");
+    }
+
+    /// <summary>
+    /// Paper trading is judged by the answer of the host's own order gate, not by the gateway's
+    /// name: by default the gate refuses every paper order, and a host routed to a broker does not
+    /// simulate orders at all, however well that connection tests.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePaperOrderRouting(SetupAssistantEvidence evidence)
+    {
+        if (evidence.Brokerage?.PaperOrders is not { } orders)
+            return (SetupPrerequisiteStatus.Unverified, "This host does not report whether it accepts simulated orders.", null);
+
+        var refusal = orders.Refusal is null ? string.Empty : $" The host answers: \"{orders.Refusal}\"";
+        const string unchanged = "Setup does not change order routing.";
+        switch (orders.State)
+        {
+            case SetupPaperOrderState.Admitted:
+                return (SetupPrerequisiteStatus.Satisfied,
+                    "The host's order gate accepts simulated orders, and none are sent to a broker. A paper ticket still needs a fund account, and every order still passes the host's risk checks.",
+                    null);
+
+            case SetupPaperOrderState.PaperOrdersDisabled:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    $"The paper gateway is selected, but the host refuses every paper order.{refusal}",
+                    Remediate($"To accept simulated orders, set {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration and restart. This does not enable live trading. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.PaperOrdersKey], requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.LiveSwitchOn:
+                return (SetupPrerequisiteStatus.Invalid,
+                    $"Orders are simulated here, but live execution is switched on, so the host refuses every order.{refusal}",
+                    Remediate($"For paper trading, set {SetupBrokerageEvidence.LiveExecutionKey} to false in the host configuration and restart. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.LiveExecutionKey], requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.GatewayMismatch:
+                return (SetupPrerequisiteStatus.Invalid,
+                    $"Gateway '{evidence.Brokerage.Gateway}' is configured with live execution off. The host then runs the paper gateway and refuses every order because the two differ.{refusal}",
+                    Remediate($"For paper trading, set {SetupBrokerageEvidence.GatewayKey} to paper and {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration, then restart. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.PaperOrdersKey], requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.RoutedToBroker:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    $"This host routes orders to '{evidence.Brokerage.Gateway}', so Meridian does not simulate them. An accepted order goes to the broker account behind that connection.",
+                    Remediate($"For paper trading, use a host whose gateway is paper. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.LiveExecutionKey], requiresRestart: true, PaperTradingDocumentation));
+
+            default:
+                return (SetupPrerequisiteStatus.Unverified, $"The host's answer about simulated orders was not recognized.{refusal}", null);
+        }
     }
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateLiveAuthority(SetupAssistantEvidence evidence)

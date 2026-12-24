@@ -124,6 +124,25 @@ describe("SetupAssistantPanel", () => {
     expect(within(capabilities).getByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
   });
 
+  it("reads the generated price setting only when opened, and refreshes the plan after a change", async () => {
+    const user = userEvent.setup();
+    const state = { savedEnabled: true, runningEnabled: true, summary: "Generated prices are on.", realSources: [], enableConsequences: [] };
+    const generatedPrices = {
+      load: vi.fn().mockResolvedValue(state),
+      update: vi.fn().mockResolvedValue({ applied: true, message: "Generated prices are off.", state: { ...state, savedEnabled: false, runningEnabled: false } })
+    };
+    const api = { ...fakeApi(plan()), generatedPrices };
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    const summary = await screen.findByText("Generated prices for offline work");
+    expect(generatedPrices.load).not.toHaveBeenCalled();
+    await user.click(summary);
+    await user.click(await screen.findByRole("button", { name: "Turn off generated prices" }));
+
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Generated prices are off.")).toBeInTheDocument();
+  });
+
   it("defers a step through personal progress, keeping existing deferrals", async () => {
     const api = fakeApi(plan());
     const user = userEvent.setup();
