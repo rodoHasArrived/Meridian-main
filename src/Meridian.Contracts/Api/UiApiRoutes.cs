@@ -861,6 +861,7 @@ public static class UiApiRoutes
     public const string ExecutionAccounts = "/api/execution/accounts";
     public const string ExecutionAccountById = "/api/execution/accounts/{accountId}";
     public const string ExecutionAccountPositions = "/api/execution/accounts/{accountId}/positions";
+    public const string ExecutionAccountReconciliationReports = "/api/execution/accounts/{accountId}/reconciliation-reports";
     public const string ExecutionPortfolioAggregate = "/api/execution/portfolio/aggregate";
 
     // Cross-strategy portfolio workstation endpoints
@@ -938,6 +939,7 @@ public static class UiApiRoutes
     public const string PromotionReject = "/api/promotion/reject";
     public const string PromotionHistory = "/api/promotion/history";
     public const string PromotionLiveAuthorizationRevoke = "/api/promotion/live-authorizations/{id}/revoke";
+    public const string PromotionWalkForwardReports = "/api/promotion/runs/{runId}/walk-forward-reports";
     public const string PromotionWalkForwardEvidence = "/api/promotion/runs/{runId}/walk-forward-evidence";
 
     // Workstation root and compatibility workspace endpoints
@@ -1574,6 +1576,8 @@ public static class UiApiRoutes
     public const string ReportingRuns = "/api/fund-structure/reporting/runs";
     public const string ReportingRunReadiness = "/api/fund-structure/reporting/runs/readiness";
     public const string ReportingGovernedRun = "/api/fund-structure/reporting/runs/{runId}";
+    public const string ReportingGovernedRunReview = "/api/fund-structure/reporting/runs/{runId}/review";
+    public const string ReportingGovernedRetainedRunReview = "/api/fund-structure/reporting/runs/{runId}/review/{reviewId}";
     public const string ReportingGovernedRunAmounts = "/api/fund-structure/reporting/runs/{runId}/amounts";
     public const string ReportingGovernedSeries = "/api/fund-structure/reporting/runs/series/{seriesId}";
     public const string ReportingGovernedRunCreate = "/api/fund-structure/reporting/runs/{runId}/govern";

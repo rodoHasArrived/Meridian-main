@@ -134,15 +134,23 @@ public sealed partial class SecurityMasterQueryService :
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // A JSON body can omit the query, and stored classes use canonical names only.
+        request = request with
+        {
+            Query = request.Query?.Trim() ?? string.Empty,
+            AssetClass = string.IsNullOrWhiteSpace(request.AssetClass)
+                ? null
+                : SecurityAssetClassCatalog.Canonicalize(request.AssetClass.Trim())
+        };
+
         if (!HasProfileSearchCriteria(request))
         {
             return await _store.SearchAsync(request, ct).ConfigureAwait(false);
         }
 
-        var query = request.Query?.Trim() ?? string.Empty;
         var rows = await _store.LoadAllAsync(ct).ConfigureAwait(false);
         return rows
-            .Where(record => MatchesSearchRequest(record, request, query))
+            .Where(record => MatchesSearchRequest(record, request, request.Query))
             .OrderBy(static record => record.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static record => record.SecurityId)
             .Skip(Math.Max(0, request.Skip))
@@ -670,6 +678,12 @@ public sealed partial class SecurityMasterQueryService :
     private static bool MatchesSearchRequest(SecurityProjectionRecord record, SecuritySearchRequest request, string query)
     {
         if (request.ActiveOnly && record.Status != SecurityStatusDto.Active)
+        {
+            return false;
+        }
+
+        if (request.AssetClass is not null
+            && !string.Equals(record.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

@@ -1,17 +1,21 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Meridian.Application.Integrations;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Plaid;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk;
 using Meridian.Tests.Ui;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +26,7 @@ using Xunit;
 namespace Meridian.Tests.Application.ProviderRouting;
 
 /// <summary>
-/// The host runs one adapter per provider family. An operator with two logins at one broker, or a
+/// The host shares one adapter per provider family. An operator with two logins at one broker, or a
 /// paper and a live connection, must be able to see which one the running host uses. The host
 /// tests run the hosted gateway registration with a stubbed broker, because what they hold is how
 /// the real sync and order paths choose an adapter.
@@ -50,8 +54,9 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
 
         PathOf(reports, "fund-1", "AccountSync").State.Should().Be("Serving");
         PathOf(reports, "fund-1", "OrderRouting").State.Should().Be("Serving");
-        PathOf(reports, "fund-2", "AccountSync").State.Should().Be("ConfiguredNotServed");
-        PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("'fund-1'");
+        // Sync signs in to the second login with its own keys, but nothing running proves whose they are.
+        PathOf(reports, "fund-2", "AccountSync").State.Should().Be("NotConfirmed");
+        PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("own saved credentials");
         PathOf(reports, "fund-2", "OrderRouting").State.Should().Be("ConfiguredNotServed");
     }
 
@@ -70,8 +75,32 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         PathOf(reports, "fund-2", "AccountSync").State.Should().Be("ConfiguredNotServed");
         PathOf(reports, "fund-2", "AccountSync").Reason.Should().Contain("a different account");
         PathOf(reports, "fund-2", "OrderRouting").State.Should().Be("ConfiguredNotServed");
-        PathOf(reports, "fund-1", "AccountSync").State.Should().Be("ConfiguredNotServed");
+        PathOf(reports, "fund-1", "AccountSync").State.Should().Be("NotConfirmed");
         PathOf(reports, "fund-1", "OrderRouting").State.Should().Be("Serving");
+    }
+
+    // Where a broker's sync cannot be opened per connection, the selection still excludes the rest.
+    [Fact]
+    public async Task Sync_OneLoginPerProvider_NamesTheConnectionThatHasIt()
+    {
+        var store = await SaveAsync(selected: "fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+
+        var sync = PathOf(await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same)), "fund-2", "AccountSync");
+
+        sync.State.Should().Be("ConfiguredNotServed");
+        sync.Reason.Should().Contain("'fund-1'");
+    }
+
+    [Theory]
+    [InlineData(false, ProviderConnectionType.Brokerage, "PA-1")]
+    [InlineData(true, ProviderConnectionType.Brokerage, null)]
+    public async Task Sync_OwnLoginThatSyncWouldRefuse_IsNotServed(bool enabled, ProviderConnectionType type, string? account)
+    {
+        var store = await SaveAsync(selected: null,
+            Alpaca("fund-1", account!) with { Enabled = enabled, ConnectionType = type });
+        await using var host = Host(accountNumber: "PA-1", LiveOrdersTo("alpaca"));
+
+        PathOf(await ReportAsync(store, host), "fund-1", "AccountSync").State.Should().Be("ConfiguredNotServed");
     }
 
     [Fact]
@@ -270,7 +299,7 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
 
     /// <summary>
     /// A credentialed provider with no adapter that can be built from the selection must be one the
-    /// report explains. Plaid is left out: its sync follows the connection each linked item names.
+    /// report explains.
     /// </summary>
     [Fact]
     public void Import_EveryCredentialedProviderWithoutAnAdapter_IsExplained()
@@ -280,7 +309,7 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
             .Where(id => id is not null)
             .Select(id => ProviderCredentialCatalog.NormalizeProviderId(id!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var families = ProviderCredentialCatalog.All.Where(entry => entry.RequiredFields.Count > 0 && entry.ProviderId != "plaid")
+        var families = ProviderCredentialCatalog.All.Where(entry => entry.RequiredFields.Count > 0)
             .Select(entry => entry.ProviderId).ToArray();
 
         var explained = families.Where(family =>
@@ -288,11 +317,93 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
             var connection = Alpaca("owned", "A-1") with { ProviderFamilyId = family };
             return new ProviderConnectionRuntimeService()
                 .Describe(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: [connection])), connection)
-                .Any(row => row.Path is "AccountingImport" or "StatementDownload");
+                .Any(row => row.Path is "AccountingImport" or "StatementDownload" or "BankSync");
         });
 
         explained.Should().BeEquivalentTo(families.Where(family => !adapters.Contains(family)));
     }
+
+    // ---- Plaid ----
+
+    /// <summary>
+    /// The report and the sync must agree, so each case also asks the resolver that sync uses. It
+    /// gets no further than the ownership check: no credentials are saved here.
+    /// </summary>
+    [Theory]
+    [InlineData("authorized", "NotConfirmed", "authorize this connection")]
+    [InlineData("none", "ConfiguredNotServed", "do not name it")]
+    [InlineData("other-tenant", "ConfiguredNotServed", "do not name it")]
+    [InlineData("other-account", "ConfiguredNotServed", "external account and environment match")]
+    [InlineData("other-environment", "ConfiguredNotServed", "external account and environment match")]
+    [InlineData("duplicate-item", "ConfiguredNotServed", "mapped twice")]
+    [InlineData("disabled", "ConfiguredNotServed", "Check that it is enabled")]
+    public async Task Plaid_SyncFollowsTheHostSettings_AndTransfersRefuseTheOwnedConnection(string setup, string state, string expected)
+    {
+        var connection = PlaidConnection() with { Enabled = setup != "disabled" };
+        var store = await SaveAsync(setup == "disabled" ? null : "bank", connection);
+        var binding = new PlaidConnectionBinding(setup == "other-tenant" ? "tenant-b" : Tenant, "company-a", "bank",
+            setup == "other-account" ? "inst-2" : "inst-1", setup == "other-environment" ? "production" : "sandbox",
+            "item-1", new Dictionary<string, Guid> { ["deposit"] = Guid.NewGuid() });
+        PlaidConnectionBinding[] bindings = setup switch
+        {
+            "none" => [],
+            "duplicate-item" => [binding, binding with { ConnectionId = "bank-2" }],
+            _ => [binding]
+        };
+        var vault = new FileProviderCredentialStore(_root);
+        var accounts = Substitute.For<IFundAccountService>();
+        var resolver = new PlaidSyncScopeResolver(store, vault, Substitute.For<IFinancialSyncCaller>(), accounts,
+            PlaidOptions.Default, bindings, new(true));
+
+        var rows = (await new ProviderConnectionCapabilityService(store, Substitute.For<IProviderFamilyCatalogService>(),
+            runtime: new ProviderConnectionRuntimeService(source: Facts(ProviderRuntimeAccountMatch.Same), plaid: resolver))
+            .GetReportsForTenantAsync(Tenant)).Single().Runtime!;
+
+        rows.Select(row => row.Path).Should().Equal("BankSync", "BankTransfer");
+        rows[0].State.Should().Be(state);
+        rows[0].Reason.Should().Contain(expected);
+        rows[1].State.Should().Be("ConfiguredNotServed");
+        rows[1].Reason.Should().Contain("cannot use a connection that has an owner");
+
+        var sync = () => resolver.ResolveAsync("item-1", background: true, CancellationToken.None);
+        await sync.Should().ThrowAsync<UnauthorizedAccessException>();
+        // Sync reads the mapped accounts only once the connection itself is accepted.
+        await accounts.Received(setup == "authorized" ? 1 : 0).GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        var transfer = () => new LegacyProviderRuntimeCredentialStore(store, vault).ReadForProviderAsync("plaid");
+        await transfer.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>("transfers read through this store");
+    }
+
+    [Fact]
+    public async Task Plaid_HostWithoutBankSync_SaysSo()
+    {
+        var store = await SaveAsync(selected: null, PlaidConnection());
+
+        var rows = (await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same))).Single().Runtime!;
+
+        rows.Select(row => (row.Path, row.State)).Should().Equal(("BankSync", "NotApplicable"), ("BankTransfer", "NotApplicable"));
+    }
+
+    [Fact]
+    public async Task Plaid_RegisteredResolver_ReachesTheReport()
+    {
+        var store = await SaveAsync(selected: null, PlaidConnection());
+        var services = new ServiceCollection();
+        services.AddSingleton<ProviderConnectionRuntimeService>();
+        services.AddSingleton(new PlaidSyncScopeResolver(store, new FileProviderCredentialStore(_root),
+            Substitute.For<IFinancialSyncCaller>(), null, PlaidOptions.Default, [], new(true)));
+        await using var host = services.BuildServiceProvider();
+
+        host.GetRequiredService<ProviderConnectionRuntimeService>().Describe(store.LoadRequired(), PlaidConnection())[0].State
+            .Should().Be("ConfiguredNotServed");
+    }
+
+    private static ProviderConnectionConfig PlaidConnection()
+        => Alpaca("bank", "inst-1") with
+        {
+            ProviderFamilyId = "plaid",
+            ConnectionType = ProviderConnectionType.DataVendor,
+            CredentialEnvironment = "sandbox"
+        };
 
     // ---- The institution view ----
 

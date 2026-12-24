@@ -94,6 +94,18 @@ describe("connection capabilities panel", () => {
     expect(row).toHaveTextContent("cannot use a connection that has an owner");
   });
 
+  it("reports bank sync and bank transfers separately", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "BankSync", state: "NotConfirmed", reason: "The host's bank sync settings authorize this connection.", environment: "sandbox" },
+      { path: "BankTransfer", state: "ConfiguredNotServed", reason: "Bank transfers cannot use a connection that has an owner." }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Plaid" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Where this host uses Broker A" });
+    expect(within(table).getByRole("row", { name: /Bank linking and sync/ })).toHaveTextContent("Not confirmed");
+    expect(within(table).getByRole("row", { name: /^Bank transfers/ })).toHaveTextContent("Not in use");
+  });
+
   it("says so when the host does not report the running adapters", async () => {
     const load = vi.fn().mockResolvedValue([report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
@@ -241,6 +253,31 @@ describe("connection capabilities panel", () => {
     const orders = within(await screen.findByRole("table", { name: "Capabilities of Broker A" })).getByRole("row", { name: /Order execution/ });
     await waitFor(() => expect(orders).toHaveTextContent("Reported not blocked"));
     expect(orders).toHaveTextContent("Stale: last said, not current");
+  });
+
+  it("says when the broker reported margin, and that a provider which does not read it does not offer it", async () => {
+    const load = vi.fn().mockResolvedValue([report({
+      capabilities: [
+        row({ capability: "MarginAndFinancing", support: "DeclaredByAdapter", state: "ReportedOnly", enabledBindingCount: 0, accountScopedBindingCount: 0 }),
+        row({ capability: "SettlementStatus", support: "NotSupported", state: "NotOffered", enabledBindingCount: 0, accountScopedBindingCount: 0 })
+      ]
+    })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [
+        entitlement({ capability: "MarginAndFinancing", entitlement: "Reported", lastAnsweredAt: "2026-12-14T04:12:30-05:00", entitlementReason: "The institution reported maintenance margin." }),
+        entitlement({ capability: "SettlementStatus", support: "NotSupported", entitlement: "NotOffered", entitlementReason: "This connection does not read it." })
+      ]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const table = within(await screen.findByRole("table", { name: "Capabilities of Broker A" }));
+    const margin = table.getByRole("row", { name: /Margin and financing/ });
+    await waitFor(() => expect(margin).toHaveTextContent("Reported by broker at 2026-12-14 09:12 UTC"));
+    expect(margin).toHaveTextContent("Reported only");
+    const settlement = table.getByRole("row", { name: /Settlement status/ });
+    expect(within(settlement).getAllByText("Not offered")).toHaveLength(3);
   });
 
   it("shows an unreported permission as not reported, never as allowed", async () => {

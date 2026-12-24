@@ -111,9 +111,10 @@ credential editing still selects an already-owned connection.
    stopped while reconstructing provider instances through the lifecycle supervisor. Verify the
    selected connection's actual provider account and environment before an operator releases activity.
    Binding and vault scope identify the intended owner; neither proves which upstream account a secret
-   reaches. The Alpaca and Robinhood order gateways take their keys from this selection when the host
-   starts, and Alpaca account sync uses the same gateway. Interactive Brokers uses the host's own
-   connection settings instead. See
+   reaches. When the host starts, the Alpaca and Robinhood order gateways take their keys from the
+   selected connection, and account sync of that connection uses the same gateway. Sync of any other
+   Alpaca connection signs in with that connection's own saved credentials. Interactive Brokers uses
+   the host's own connection settings instead. See
    [Whether the running host uses the connection](#whether-the-running-host-uses-the-connection). Editing credentials does not hot-activate an already running collector. The retained
    selection pins the exact tenant, connection, external account and environment, with a unique
    selection identity. Deleting and recreating a connection ID for another account or environment
@@ -185,10 +186,11 @@ QuickBooks journal posting uses the scoped vault connection pinned in its
 [book policy](external-gl-providers.md#set-the-book-policy). Posting rechecks the retained realm
 and environment and rotates credentials in that exact connection.
 
-The default Plaid workstation runtime is also legacy-only: owned families refuse link, item and transfer
-credential access before provider calls or fallback to configured options. A tenant-authorized Plaid
-item/connection runtime is required before that family can resume activity under owned credentials.
-The same restriction applies to default IB Flex remote statement retrieval and provider-module
+Plaid linking and sync work with an owned connection only when the host's
+[`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) name it; every other owned Plaid
+connection is refused before provider calls or fallback to configured options. Plaid transfers are
+legacy-only and refuse every owned connection, including one those bindings name.
+The legacy-only restriction also applies to default IB Flex remote statement retrieval and provider-module
 compatibility testing. IB Flex file import remains available without remote credentials. Module tests
 refuse before configuring or probing a provider, and module credential status cannot borrow environment
 values for an owned family. Legacy sidecar import validates every provider in its batch before any
@@ -373,6 +375,8 @@ Each row is one capability:
 | Not routed: not production ready | The capability's policy requires a production-ready connection and this one is not. |
 | Binding skipped | A binding names a capability the connection does not offer. |
 | Connection disabled | Nothing is routed to a disabled connection. |
+| Reported only | Settlement status, margin and financing, or securities borrow: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
+| Not offered | The provider's adapter does not read that settlement, margin or borrow fact. This is not a statement that there is none. |
 
 **Offered because** says where the capability comes from. *Declared by the provider adapter*
 means the provider's code in this build implements it; for an account capability the row names the
@@ -386,7 +390,9 @@ the adapter does not implement is not offered, whatever the connection's type. A
 Brokers Flex connection reads statements and never offers order execution; Plaid offers balances,
 cash transactions, bank lines and the reconciliation feed, and no positions, execution history or
 orders. The Interactive Brokers gateway offers no cash transactions: it reads executions only, and
-Flex statements are the source for its cash activity. The connection's type is still a ceiling on
+Flex statements are the source for its cash activity. Margin and financing is declared for Alpaca,
+Interactive Brokers, Robinhood and Flex; settlement status for the same providers except Alpaca;
+securities borrow for Robinhood and Flex only. A short position alone is not a borrow term. The connection's type is still a ceiling on
 any declaration: a data-vendor connection offers no account capability, only a brokerage connection
 offers order execution, a bank connection offers no positions or execution history, and a custodian
 connection offers no balances or cash transactions. A provider with no declaration keeps the
@@ -407,12 +413,15 @@ the caller may see):
 | Reported blocked on some accounts | Linked accounts disagree, or one is blocked and another unreported. |
 | Not reported | An account is linked but the institution did not say, or said "not blocked" in a read that was not complete. This is never read as permission. |
 | No linked account observed | No linked account that you may see has a sync naming this connection. An account outside your access, or one linked before connections were recorded, is not included. |
+| Reported by broker at *time* | For settlement status, margin and financing, and securities borrow: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
+| Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
+| Not offered | The connection does not read that settlement, margin or borrow fact, so nothing about it is known. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
 report is older than the account sync's staleness limit (30 minutes by default) or dated more than
 five minutes in the future. The verdict itself does not change: it is still what the institution
-last said. Each account in the response carries `freshness` (`Current`, `Stale` or `NotReported`),
+last said. The three reported-only facts are marked stale by the same rule, for the accounts that reported them. Each account in the response carries `freshness` (`Current`, `Stale` or `NotReported`),
 the capability carries `staleEvidence`, and the report carries `staleAfterMinutes`. Sync the account
 to learn what the institution says now. The same rule marks reports stale on the borrowing and
 margin room read, so a report is never current on one screen and stale on another.
@@ -433,18 +442,21 @@ router skips what the provider does not declare.
 
 ### Whether the running host uses the connection
 
-The host runs one adapter per provider, so a second connection to the same provider can be saved
-and tested while nothing uses it. The table above the capabilities shows this for each path. The
+The host shares one adapter per provider, so a second connection to the same provider can be saved
+and tested while nothing uses it. Account sync for Alpaca is the exception: it can read several
+logins on one host. The table above the capabilities shows this for each path. The
 same answer is in the **In this running host** column of **Institution and related connections**,
 and in the `runtime` field of both reports.
 
 | Used for | How the host chooses |
 | --- | --- |
 | Market data | The connection whose credentials the running adapter was built with. |
-| Account sync | The connection selected for the provider in this host, in the environment the adapter reads. Sync refuses every other connection. |
-| Orders | The gateway configured for execution, or Meridian's paper simulator. The selected connection is not consulted, and neither is whether the connection is enabled. |
+| Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
+| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
 | Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
 | Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
+| Bank linking and sync | Plaid. The host's [`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) must name the connection. The selection is not consulted. An authorized connection shows **Not confirmed**, because its credentials and mapped accounts are checked on each link or sync. |
+| Bank transfers | Plaid. Transfers follow the same rule as accounting import, even for a connection authorized for sync. |
 
 | State | Meaning |
 | --- | --- |
@@ -452,6 +464,42 @@ and in the `runtime` field of both reports.
 | Not in use | Something else is used, or the path refuses this connection. The reason says which. |
 | Not confirmed | Nothing rules the connection out, but nothing proves the adapter acts for it. A brokerage adapter stays here until it connects and says which account it reached. |
 | Not run by this host | This host has no such path. |
+
+#### Syncing several logins at one broker
+
+To read two Alpaca accounts, or a paper and a live account, on one host:
+
+1. Save a brokerage connection for each login, with its external account and environment, and save
+   and test its credentials.
+2. Link each fund account to its connection when you link the brokerage account. The link takes the
+   connection's environment.
+3. Sync each fund account. Each keeps its own snapshot, history and failures, so one login failing
+   does not change the other.
+
+This is read-only. Orders still go to the one gateway configured for execution.
+Sync refuses a connection that is disabled, belongs to another tenant, was not set up for account
+data, or has no saved credentials, and never falls back to the host's keys. It discards the result
+if the keys reach a different account. Such a connection shows **Not confirmed** because nothing
+stays signed in between syncs. Each login has its own rate limit at the broker.
+
+**Check broker access** in Portfolio, and account discovery, read each connection's account list with
+the same credentials and report each connection on its own row, so one failed login does not hide
+the others. An administrator's list also covers the tenant's connections that no fund account is
+linked to yet. Each listed account names its connection; give that connection when you link it.
+
+#### What a connection's health means
+
+The Provider Connection Center shows each connection's health from its own last credential test,
+account discovery and account sync, with how long ago that was. Another connection at the same broker
+never affects it. For example, `impaired: last sync failed (Unauthorized) · 3h ago` means the broker
+refused this login three hours ago.
+
+- A failure stays until the same check, or a deeper one, succeeds: a sync clears a failed sync,
+  discovery or test, but a passing test does not clear a failed sync. Fix the cause, then sync again.
+- **unknown** means nothing has been read with this login yet. It is not a failure.
+- Health does not expire. Read the age before relying on an old success.
+- While a connection is impaired, tenant routing prefers a healthy backup where the policy allows
+  one, and refuses the connection where the policy forbids failover. Syncing it still works.
 
 **In use** does not mean an order would be accepted: approvals, limits and readiness checks still
 apply. Reading the report connects to nothing.
@@ -640,7 +688,7 @@ For ownership migration or rollback, also retain:
 | Reconstruction | Affected activity was stopped, in-flight requests drained and old provider instances discarded; reconstructed instances use the retained host binding. |
 | Recovery drill | On the supported Windows user/host, interrupted publication and restart preserve the selected ownership, current replacement and recovery copy; no unassigned/config/environment fallback occurs. |
 | Refusals | Wrong tenant/account, concurrent ownership change, stale generation and rollback after replacement refuse without changing unrelated records. |
-| Runtime eligibility | Owned accounting imports, Plaid activity, IB Flex remote retrieval and module compatibility tests remain blocked until their tenant-aware runtime paths are implemented and reviewed. |
+| Runtime eligibility | Owned accounting imports, Plaid transfers, Plaid linking and sync without a host binding, IB Flex remote retrieval and module compatibility tests remain blocked until their tenant-aware runtime paths are implemented and reviewed. |
 
 Use this in the support/evidence handoff index for promotion decisions.
 

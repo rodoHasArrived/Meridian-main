@@ -8,6 +8,8 @@ import type { BrokerageCashFlowSummary, BrokerageHouseholdAccount, WorkstationBr
 export interface BrokerageDiscovery {
   providers: {
     providerId: string;
+    /** Whose login was read. A provider has one row per connection. */
+    connectionId?: string | null;
     status: "Success" | "NoVisibleAccounts" | "Unavailable" | "InvalidResponse" | "NotRegistered" | "Partial";
     accountCount: number;
     portfolioSupported: boolean;
