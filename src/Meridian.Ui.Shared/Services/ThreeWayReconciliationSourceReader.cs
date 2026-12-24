@@ -132,7 +132,8 @@ public sealed class ThreeWayReconciliationSourceReader(
             // older, so an account with a known opening reads every one since then.
             var cashTransactions = declaredAt is { } openedAt
                 ? (await brokerage.GetCashTransactionHistoryAsync(scope.FinancialAccountId, ct).ConfigureAwait(false))
-                    .Where(activity => activity.PostedAt > openedAt && activity.PostedAt <= observedAt)
+                    .Where(activity => activity.PostedAt <= observedAt
+                        && (activity.PostedAt > openedAt || IsDatedOnOrAfter(activity.PostedAt, openedAt)))
                 : provider.CashTransactions;
             await evidence.SaveSourceAsync(scope, new ThreeWaySourceSnapshotDto("broker", observedAt.ToUniversalTime(),
                 provider.RawSnapshotPath, provider.Balance.Cash, positions, options.BrokerCostBasisConvention, failures,
@@ -141,6 +142,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 CashActivities = cashTransactions.Select(activity => new ThreeWayCashActivityDto(
                     activity.TransactionId, activity.TransactionType, activity.Amount, activity.Currency,
                     activity.PostedAt.ToUniversalTime(), provider.RawSnapshotPath)).ToArray(),
+                OpeningDeclaredAtUtc = declaredAt?.ToUniversalTime(),
                 Fills = brokerFills,
                 CorporateActions = brokerActions,
                 FillCoverageComplete = period is not null && failures.Count == 0 && !activityFailed
@@ -194,6 +196,11 @@ public sealed class ThreeWayReconciliationSourceReader(
     // Fills up to the declaration are part of the opening lots, so neither side lists them.
     private static DateTimeOffset FillsFromUtc(LedgerAccountingPeriod period, DateTimeOffset? declaredAt)
         => declaredAt is { } declared && declared >= PeriodStartUtc(period) ? declared.ToUniversalTime().AddTicks(1) : PeriodStartUtc(period);
+
+    // A broker date without a time arrives as midnight UTC, so the hour says nothing about the declaration.
+    private static bool IsDatedOnOrAfter(DateTimeOffset postedAt, DateTimeOffset declaredAt)
+        => postedAt.UtcDateTime.TimeOfDay == TimeSpan.Zero && DateOnly.FromDateTime(postedAt.UtcDateTime)
+            >= Meridian.Contracts.Domain.Models.UsEquityTradeDate.CalendarDate(declaredAt);
 
     private async Task<ThreeWaySourceSnapshotDto> ReadLedgerAsync(ThreeWayReconciliationScopeDto scope,
         DateTimeOffset cutoff, DateTimeOffset periodStartUtc, DateTimeOffset fillsFromUtc, CancellationToken ct)
@@ -291,6 +298,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 DateOnly.FromDateTime(periodStartUtc.UtcDateTime).AddDays(-options.CorporateActionDateToleranceDays),
                 scope.Currency, "urn:sha256:" + Sha256Digest.ComputeUtf8(proof)),
             AccountingPeriodVersion = snapshot.Period?.Version,
+            AccountingPeriodStart = DateOnly.FromDateTime(periodStartUtc.UtcDateTime),
             PostedExternalTransactionIds = selected.Select(row => row.Journal.Entry).DistinctBy(entry => entry.JournalEntryId)
                 .Select(ExternalIdentity).Where(identity => identity is not null).Select(identity => identity!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             TransactionIdentityCoverageComplete = selected.Select(row => row.Journal.Entry).DistinctBy(entry => entry.JournalEntryId)

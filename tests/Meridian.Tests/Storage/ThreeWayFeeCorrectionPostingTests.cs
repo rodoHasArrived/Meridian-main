@@ -59,6 +59,32 @@ public sealed partial class ThreeWayFeeCorrectionPostingTests
     }
 
     [Fact]
+    public void LaterPeriodCorrection_PostsOnlyOnTheDateItsEvidenceNames()
+    {
+        var book = Book(Guid.NewGuid(), Guid.NewGuid());
+        var write = FeeWrite(book, Period(book.LedgerBookId), "run-1");
+        LedgerJournalEntryWrite With(DateTimeOffset charged, DateOnly? postsOn) => write with
+        {
+            PostingCommand = write.PostingCommand! with
+            {
+                ThreeWayFeeCorrection = write.PostingCommand.ThreeWayFeeCorrection! with { FeePostedAtUtc = charged, LaterPeriodPostingDate = postsOn }
+            }
+        };
+        var posted = DateOnly.FromDateTime(FeeAt.UtcDateTime);
+
+        AccountingPostingCommandValidator.NormalizeAndValidate(With(FeeAt.AddMonths(-1), posted), true, true).Should().NotBeNull();
+
+        foreach (var refused in new[]
+        {
+            With(FeeAt.AddMonths(-1), null), With(FeeAt.AddMonths(-1), posted.AddDays(1)), With(FeeAt, posted), With(FeeAt.AddMonths(1), posted)
+        })
+        {
+            Action post = () => AccountingPostingCommandValidator.NormalizeAndValidate(refused, true, true);
+            post.Should().Throw<LedgerValidationException>().WithMessage("*approved economic identity*");
+        }
+    }
+
+    [Fact]
     public void LinkedReversal_KeepsSourceEvidenceWithoutClaimingOriginalFeeUniqueness()
     {
         var book = Book(Guid.NewGuid(), Guid.NewGuid());

@@ -22,6 +22,11 @@ public static class ThreeWayAdjustmentProposalBuilder
                 && !string.IsNullOrWhiteSpace(activity.EvidenceReference)
                 && !(ledger?.PostedExternalTransactionIds.Contains(activity.TransactionId, StringComparer.Ordinal) ?? true))
                 .OrderBy(activity => activity.PostedAtUtc).ThenBy(activity => activity.TransactionId, StringComparer.Ordinal).ToArray() ?? [];
+            // A fee dated the day of the declaration may or may not be in the opening cash. Only the exact
+            // difference can tell, so those count together when the later fees alone do not explain it.
+            var laterFees = candidateFees.Where(activity => !(activity.PostedAtUtc <= broker?.OpeningDeclaredAtUtc)).ToArray();
+            if (laterFees.Length > 0 && check.LeftAmount + laterFees.Sum(fee => fee.Amount) == check.RightAmount)
+                candidateFees = laterFees;
             if (check.LeftSource != "ledger" || check.RightSource != "broker" || ledger is null || broker is null ||
                 ledger.CoverageFailures.Count != 0 || broker.CoverageFailures.Count != 0 ||
                 !ledger.TransactionIdentityCoverageComplete || !ledger.AccountingPeriodVersion.HasValue ||
@@ -40,6 +45,10 @@ public static class ThreeWayAdjustmentProposalBuilder
             var description = candidateFees.Length == 1
                 ? "Review the independently evidenced missing broker fee; prepare expense/cash draft only."
                 : FormattableString.Invariant($"Review the oldest of {candidateFees.Length} missing broker fees that together explain the difference; prepare expense/cash draft only. Compare again after it posts for the next one.");
+            if (DateOnly.FromDateTime(fee.PostedAtUtc.UtcDateTime) is var charged && charged < ledger.AccountingPeriodStart)
+                description += FormattableString.Invariant($" It was charged on {charged:yyyy-MM-dd}, in an earlier period, so the draft posts on the first day of this one.");
+            if (fee.PostedAtUtc <= broker.OpeningDeclaredAtUtc)
+                description += " It is dated the day the opening balances were declared; confirm that the opening cash does not already include it.";
             var proof = Sha256Digest.ComputeUtf8(string.Join("\n", ledger.EvidenceReference, broker.EvidenceReference,
                 fee.TransactionId, fee.Amount.ToString(CultureInfo.InvariantCulture), fee.Currency, fee.PostedAtUtc.ToString("O"),
                 check.LeftAmount.Value.ToString(CultureInfo.InvariantCulture), check.RightAmount.Value.ToString(CultureInfo.InvariantCulture),

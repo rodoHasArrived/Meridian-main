@@ -35,15 +35,16 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
     private readonly Guid _account = Guid.NewGuid(), _book = Guid.NewGuid(), _period = Guid.NewGuid(), _entity = Guid.NewGuid(),
         _fund = Guid.NewGuid(), _security = Guid.NewGuid();
     private readonly DateTimeOffset _now = DateTimeOffset.UtcNow.AddSeconds(-2);
-    private readonly DateTimeOffset _declaredAt;
+    private DateTimeOffset _declaredAt;
     private readonly ISecurityMasterQueryService _securities = Substitute.For<ISecurityMasterQueryService>();
     private readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
-    private readonly BrokerFillLotBook _lots;
+    private BrokerFillLotBook _lots;
     private readonly List<LedgerJournalEntryRecord> _journals = [];
     private readonly List<FundAccountBrokerageFillDto> _brokerFills = [];
     private readonly List<FundAccountBrokerageCashTransactionDto> _brokerFees = [];
     private decimal _brokerCash = 5_380m;
     private decimal _brokerShares = 7m;
+    private string _symbol = "AAPL";
     private DateTimeOffset _syncedAt;
 
     public BrokerAccountReconciliationTests()
@@ -60,7 +61,13 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
         _securities.FindTickerOwnersAsync("AAPL", Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns([new SecurityIdentityClaim(_security, true)]);
         _securities.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns([]);
-        _lots = new BrokerFillLotBook(BrokerFillLotBook.DirectoryFor(_root, _book), new BrokerFillLotOptions
+        _lots = Declare();
+        // Filled before the declaration, so its shares and cash are already in the opening balances.
+        _brokerFills.Add(BrokerFill("before-declaration", "buy", 10m, 90m, _declaredAt.AddMinutes(-5)));
+    }
+
+    private BrokerFillLotBook Declare()
+        => new(BrokerFillLotBook.DirectoryFor(_root, _book), new BrokerFillLotOptions
         {
             Accounts =
             [
@@ -73,9 +80,19 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
             ]
         }, _securities)
         { LedgerBookId = _book };
-        // Filled before the declaration, so its shares and cash are already in the opening balances.
-        _brokerFills.Add(BrokerFill("before-declaration", "buy", 10m, 90m, _declaredAt.AddMinutes(-5)));
+
+    private async Task DeclareEarlierAsync(int days)
+    {
+        await _lots.DisposeAsync();
+        _declaredAt = _now.AddDays(-days);
+        _lots = Declare();
+        _brokerFills[0] = _brokerFills[0] with { FilledAt = _declaredAt.AddMinutes(-5) };
     }
+
+    private void CorporateAction(string type, int daysAgo, decimal? ratio = null, JsonElement? payload = null)
+        => _securities.GetCorporateActionsAsync(_security, Arg.Any<CancellationToken>())
+            .Returns([new CorporateActionDto(Guid.NewGuid(), _security, type, DateOnly.FromDateTime(_now.AddDays(-daysAgo).UtcDateTime),
+                null, null, "USD", ratio, null, null, null, null, null, null) { Payload = payload }]);
 
     [Fact]
     public async Task PostedFillsAndOpeningBalances_MatchTheBrokerWithoutATradingBook()
@@ -146,6 +163,79 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
         var result = await RunAsync();
 
         result.AdjustmentProposals.Should().ContainSingle().Which.Status.Should().Be("InsufficientEvidence");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DateOnlyFeeOnTheDeclarationDay_IsSuggestedOnlyWhenTheDifferenceNeedsIt(bool charged)
+    {
+        await TradeAsync();
+        var declaredOn = Meridian.Contracts.Domain.Models.UsEquityTradeDate.CalendarDate(_declaredAt);
+        _brokerFees.Add(Fee("fee-same-day", -0.02m, new(declaredOn.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)));
+        _brokerFees.Add(Fee("fee-day-before", -9m, new(declaredOn.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)));
+        _brokerFees.Add(Fee("fee-later", -0.03m, _now.AddMinutes(-10)));
+        _brokerCash -= charged ? 0.05m : 0.03m;
+
+        var proposal = (await RunAsync()).AdjustmentProposals.Should().ContainSingle().Which;
+
+        proposal.Status.Should().Be("Ready");
+        proposal.EvidenceIds.Should().Equal(charged ? "fee-same-day" : "fee-later");
+        proposal.Description.Contains("confirm that the opening cash", StringComparison.Ordinal).Should().Be(charged);
+    }
+
+    [Fact]
+    public async Task SplitAfterTheDeclaration_StillMatches()
+    {
+        await DeclareEarlierAsync(days: 6);
+        CorporateAction(CorporateActionEventTypes.StockSplit, daysAgo: 3, ratio: 2m);
+        _brokerShares = 17m; // 10 become 20, then 5 bought and 8 sold
+
+        await TradeAsync();
+        var result = await RunAsync();
+
+        result.Status.Should().Be("Matched", Explain(result));
+        result.Sources.Single(source => source.Source == "ledger").Positions.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { Quantity = 17m, CostBasis = (decimal?)1_040m });
+    }
+
+    [Fact]
+    public async Task TickerChangeAfterTheDeclaration_StillMatches()
+    {
+        await DeclareEarlierAsync(days: 6);
+        var payload = JsonSerializer.SerializeToElement(new Dictionary<string, string>
+        {
+            [CorporateActionPayloads.SourceSymbol] = "AAPL",
+            [CorporateActionPayloads.SuccessorSymbol] = "NEWCO"
+        });
+        CorporateAction(CorporateActionEventTypes.SymbolChange, daysAgo: 3, payload: payload);
+        _securities.FindTickerOwnersAsync("NEWCO", Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(_security, true)]);
+        _symbol = "NEWCO";
+
+        await TradeAsync();
+        var result = await RunAsync();
+
+        result.Status.Should().Be("Matched", Explain(result));
+    }
+
+    [Fact]
+    public async Task UnpostedRoundTrip_IsReportedAsMissingFills()
+    {
+        await TradeAsync();
+        foreach (var (side, at) in new[] { (OrderSide.Buy, 30), (OrderSide.Sell, 20) })
+        {
+            // Same price as the oldest lot, so shares, cost and cash all still agree.
+            var fill = Trade(side, 1m, 90m, at);
+            await _lots.ResolveAsync(fill, _security);
+            _brokerFills.Add(BrokerFill(fill.BrokerActivityId!, side == OrderSide.Buy ? "buy" : "sell", 1m, 90m, fill.OccurredAt));
+        }
+
+        var result = await RunAsync();
+
+        result.Status.Should().Be("Breaks", Explain(result));
+        result.Checks.Where(check => check.Status == "Break").Select(check => check.Classification)
+            .Should().BeEquivalentTo("MissingFillInLedger", "MissingFillInLedger");
     }
 
     [Fact]
@@ -264,14 +354,14 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
     }
 
     private TradeExecutedEvent Trade(OrderSide side, decimal quantity, decimal price, int minutesAgo)
-        => new(Guid.NewGuid(), $"order-{minutesAgo}", "AAPL", side, quantity, price, 0m, 0m, 0m, _now.AddMinutes(-minutesAgo), Id)
+        => new(Guid.NewGuid(), $"order-{minutesAgo}", _symbol, side, quantity, price, 0m, 0m, 0m, _now.AddMinutes(-minutesAgo), Id)
         {
             AccountingEvidenceVersion = 1,
             BrokerActivityId = $"activity-{minutesAgo}"
         };
 
-    private static FundAccountBrokerageFillDto BrokerFill(string id, string side, decimal quantity, decimal price, DateTimeOffset at)
-        => new(id, "broker-order-" + id, "AAPL", side, quantity, price, at);
+    private FundAccountBrokerageFillDto BrokerFill(string id, string side, decimal quantity, decimal price, DateTimeOffset at)
+        => new(id, "broker-order-" + id, _symbol, side, quantity, price, at);
 
     private static FundAccountBrokerageCashTransactionDto Fee(string id, decimal amount, DateTimeOffset at)
         => new(id, "FEE", amount, "USD", at);
@@ -319,7 +409,7 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
     {
         var ledger = Substitute.For<ILedgerJournalStore, ILedgerOpenPositionReportingSnapshotSource>();
         var date = DateOnly.FromDateTime(_now.UtcDateTime);
-        var period = new LedgerAccountingPeriod(_period, _book, date.Year, date.Month, "Period", date.AddDays(-1), date.AddDays(1), "Open", _now, null, 1);
+        var period = new LedgerAccountingPeriod(_period, _book, date.Year, date.Month, "Period", date.AddDays(-7), date.AddDays(1), "Open", _now, null, 1);
         ledger.GetLedgerBookAsync(_book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(_book,
             "profile", _fund, FundStructureNodeKindDto.Fund, "USD book", "USD", _now, _now));
         ledger.GetPeriodAsync(_period, Arg.Any<CancellationToken>()).Returns(period);
@@ -352,7 +442,7 @@ public sealed class BrokerAccountReconciliationTests : IAsyncDisposable
             new(_account, "synthetic", "external-1", "Broker account", _now),
             new(_account, "synthetic", "external-1", WorkstationBrokerageSyncHealth.Healthy, true, false, _syncedAt, _syncedAt, null, 1, 0, 0, 0, 0, []),
             new(_brokerCash, _brokerCash + 700m, _brokerCash, "USD", 0m),
-            [new("AAPL", _brokerShares, 99m, 100m, 700m, 0m, "us_equity",
+            [new(_symbol, _brokerShares, 99m, 100m, 700m, 0m, "us_equity",
                 new(_security, "Apple", "Equity", "USD", SecurityStatusDto.Active, "AAPL"), Currency: "USD")],
             [], [], [], _syncedAt, "urn:synthetic:broker-observation", path), JsonOptions));
         await File.WriteAllTextAsync(history, JsonSerializer.Serialize(new

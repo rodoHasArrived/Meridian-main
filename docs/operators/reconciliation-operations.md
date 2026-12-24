@@ -1075,9 +1075,10 @@ To set up an Alpaca account:
    schedule also syncs the broker.
 5. Set `CashAccountPath` and `FeeExpenseAccountPath` so that missing fees can be drafted.
 
-Only long USD equities without a margin debit are supported. A run is also `Blocked` while a fill has its
-lots but has not posted, or when a split, merger or ticker leaves a holding uncertain; the ledger source
-gives the reason.
+Only long USD equities without a margin debit are supported. A run is also `Blocked` while a fill
+that has its lots but has not posted leaves the lots and the ledger at different costs, or when a split, merger or ticker leaves a holding uncertain; the ledger source
+gives the reason. A buy and a sale of the same shares that are both unposted cancel out in that check, so
+they appear as fills missing from the ledger instead.
 
 ### Runs and tolerances
 
@@ -1196,7 +1197,13 @@ The correction supports negative USD `FEE` activities with stable broker transac
 retained fees that are not yet posted must exactly explain the ledger-versus-broker cash difference, and
 all fee-like posted cash activity must have transaction identity coverage. When there are several, the
 oldest is offered first. Post its draft and compare again for the next one. For an account that trades at
-a broker, fees from every retained sync since the declaration are considered, not only the latest.
+a broker, fees from every retained sync since the declaration are considered, not only the latest. A fee the broker
+dated without a time, on the day of the declaration, may already be in the opening cash. It is suggested
+only when the exact difference needs it, and the suggestion asks you to confirm.
+
+A fee charged in an earlier period is drafted into the selected period, dated its first day. The draft
+states the original charge date, and approval works as for any other draft.
+
 Duplicate IDs, unknown coverage, unsupported currency or an unexplained residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
 
 Configure `Reconciliation:ThreeWay:CashAccountPath` and `FeeExpenseAccountPath` with active chart
