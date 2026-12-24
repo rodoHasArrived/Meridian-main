@@ -797,7 +797,8 @@ the connection that listed it.
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
 list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
-the host's selection and order routing use it alone, and the list never selects credentials.
+and the host's selection use it alone, and the list never selects credentials or an order route. Disabling
+the whole connection stops new orders for every listed account; turning one account off stops only its sync.
 `ConnectionBrokerageSyncRules.RequireAccounts` is what sync and discovery read. Each sync resolves its
 scope for the one account its fund-account link names, so an unlisted or turned-off account is refused
 before the broker is asked, and changing one account does not discard a read of another. A list that is

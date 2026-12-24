@@ -522,8 +522,8 @@ one connection per account. Send the list with the connection to
 - Include the connection's own `externalAccountId`. It identifies the login and cannot change later.
 - Link each fund account to `ib-main` and to its own account number. Each one syncs, and succeeds or
   fails, separately.
-- `"enabled": false` stops account sync for that account only. It does **not** stop orders: order routing
-  does not read this list.
+- `"enabled": false` stops account sync for that account only. It does **not** stop orders. Turning off
+  the whole connection does: it stops new orders for every account on this list.
 - An update that leaves `accounts` out keeps the saved list. To go back to one account, send a list that
   holds only that account.
 - An account that is not on the list is refused, even when the login reaches it.

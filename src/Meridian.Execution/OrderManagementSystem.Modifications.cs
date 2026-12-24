@@ -61,6 +61,19 @@ public sealed partial class OrderManagementSystem
             return new OrderResult { Success = false, OrderId = orderId, OrderState = state, ErrorMessage = invalid };
         }
 
+        if (EvaluateAmendmentConnection(state, modification) is { } connectionRefusal)
+        {
+            await _executionAudit.RecordLifecycleAsync(
+                action: "OrderModifyRejected",
+                outcome: "Rejected",
+                orderId: orderId,
+                state: state,
+                report: null,
+                message: connectionRefusal,
+                ct: ct).ConfigureAwait(false);
+            return new OrderResult { Success = false, OrderId = orderId, OrderState = state, ErrorMessage = connectionRefusal };
+        }
+
         // Persisted with the pending amendment before dispatch; see BeginOrderAmendmentAsync.
         if (_gateway is IPreassignedReplacementReferenceGateway && string.IsNullOrWhiteSpace(modification.ReplacementClientOrderId))
             modification = modification with { ReplacementClientOrderId = Guid.NewGuid().ToString("N") };
@@ -137,12 +150,19 @@ public sealed partial class OrderManagementSystem
                         await authorization.DisposeAsync().ConfigureAwait(false);
                         throw new BrokerageRequestNotSentException(reason);
                     }
+                    if (EvaluateAmendmentConnection(state, modification) is { } sendRefusal)
+                    {
+                        await authorization.DisposeAsync().ConfigureAwait(false);
+                        throw new BrokerageRequestNotSentException(sendRefusal);
+                    }
                     amendmentDispatchAttempted = true;
                     return authorization;
                 }, ct).ConfigureAwait(false);
             }
             else
             {
+                if (EvaluateAmendmentConnection(state, modification) is { } dispatchRefusal)
+                    throw new BrokerageRequestNotSentException(dispatchRefusal);
                 amendmentDispatchAttempted = true;
                 report = _gateway is IExplicitOrderModificationGateway explicitModification
                     ? await explicitModification.ModifyOrderAsync(identifier, modification, ct).ConfigureAwait(false)
@@ -315,6 +335,17 @@ public sealed partial class OrderManagementSystem
         };
     }
 
+
+    /// <summary>
+    /// A turned-off broker connection accepts only an amendment that purely reduces the order. Any
+    /// price or trail change can fill the order sooner, so it needs an enabled connection.
+    /// </summary>
+    private string? EvaluateAmendmentConnection(OrderState state, OrderModification modification) =>
+        !RequiresRiskRevalidation(state, modification) && modification.NewTrail is null
+            ? null
+            : _admissionPolicy.EvaluateOrderConnection() is { } refusal
+                ? $"{refusal.Reason} Only a smaller quantity is accepted for a working order while new orders are stopped."
+                : null;
 
     private ExecutionReport NormalizeBrokerOrderIdentity(ExecutionReport report) =>
         _brokerIdentities.Normalize(report, orderId => _orders.TryGetValue(orderId, out var state) ? state : null);
