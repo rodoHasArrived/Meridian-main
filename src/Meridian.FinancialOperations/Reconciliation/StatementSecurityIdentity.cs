@@ -304,11 +304,15 @@ internal static class StatementSecurityIdentity
 
     private sealed class LookupLimitException : Exception;
 
-    private static IReadOnlyList<SecurityIdentifierKind> Kinds(string identifier) =>
+    /// <summary>The kinds that name one security, whoever states them, and whose format the text has. A ticker has none to check.</summary>
+    private static readonly SecurityIdentifierKind[] FormattedKinds =
     [
-        .. new[] { SecurityIdentifierKind.Cusip, SecurityIdentifierKind.Isin }.Where(kind => SecurityIdentifierNormalizer.TryValidateFormat(kind, identifier, out _)),
-        SecurityIdentifierKind.Ticker
+        SecurityIdentifierKind.Cusip, SecurityIdentifierKind.Isin, SecurityIdentifierKind.Sedol, SecurityIdentifierKind.Figi,
+        SecurityIdentifierKind.OccOptionSymbol
     ];
+
+    private static IReadOnlyList<SecurityIdentifierKind> Kinds(string identifier) =>
+        [.. FormattedKinds.Where(kind => SecurityIdentifierNormalizer.TryValidateFormat(kind, identifier, out _)), SecurityIdentifierKind.Ticker];
 
     private static string? Reason(StatementSecurityResolution item)
     {
@@ -317,7 +321,7 @@ internal static class StatementSecurityIdentity
         {
             Statuses.Ambiguous => string.Create(CultureInfo.InvariantCulture,
                 $"Security mapping: {item.IdentifierKind} '{item.Identifier}' names {item.CandidateSecurityIds.Count} securities on {date}, so it was compared as text."),
-            Statuses.NotFound => $"Security mapping: '{item.Identifier}' is not in the Security Master on {date}, so it was compared as text.",
+            Statuses.NotFound => $"Security mapping: '{item.Identifier}' is not in the Security Master as a {string.Join(" or ", Kinds(item.Identifier).Select(Name))} on {date}, so it was compared as text.",
             Statuses.NotRecordedOnDate => string.Create(CultureInfo.InvariantCulture,
                 $"{item.IdentifierKind} '{item.Identifier}' is recorded in the Security Master, but for no security on {date} ({(item.RecordedFrom is { } from ? $"it is recorded from {Day(from)}" : "its dates are open")}, for {item.CandidateSecurityIds.Count} {(item.CandidateSecurityIds.Count == 1 ? "security" : "securities")}), so it was compared as text."),
             Statuses.NotChecked => string.Create(CultureInfo.InvariantCulture,
@@ -327,6 +331,12 @@ internal static class StatementSecurityIdentity
         };
 
         static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        static string Name(SecurityIdentifierKind kind) => kind switch
+        {
+            SecurityIdentifierKind.Ticker => "ticker",
+            SecurityIdentifierKind.OccOptionSymbol => "OCC option symbol",
+            _ => kind.ToString().ToUpperInvariant()
+        };
     }
 
     private static Dictionary<(string Identifier, DateOnly AsOf), StatementSecurityResolution> Index(

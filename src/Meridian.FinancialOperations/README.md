@@ -802,7 +802,7 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   market value, as `RetainedInternalReconciliationPopulationProvider` currently does for every position,
   positions match on quantity whether or not a rate exists.
 - `Reconciliation/StatementSecurityIdentity.cs` resolves statement and book identifiers through the Security
-  Master before matching, so a CUSIP or ISIN matches the ticker the book uses. It
+  Master before matching, so a CUSIP, ISIN, SEDOL, FIGI or OCC symbol matches the ticker the book uses. It
   reads each identifier's recorded windows once per run (`ISecurityResolver.FindClaimWindowsAsync`), at most
   5,000 reads, and retains the answers on the
   match artifact and adds `+security-identity-v1` to the run's comparison policy. Without a Security Master

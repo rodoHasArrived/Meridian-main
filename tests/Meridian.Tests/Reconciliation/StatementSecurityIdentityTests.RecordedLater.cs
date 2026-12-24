@@ -99,6 +99,30 @@ public sealed partial class StatementSecurityIdentityTests
         (await RunAsync(Position("037833100"), Book("AAPL"), master)).Breaks.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("0263494", SecurityIdentifierKind.Sedol)]
+    [InlineData("BBG000B9XRY4", SecurityIdentifierKind.Figi)]
+    [InlineData("AAPL260619C00200000", SecurityIdentifierKind.OccOptionSymbol)]
+    public async Task OtherSecurityLevelIdentifiers_AreLookedUpToo(string stated, SecurityIdentifierKind kind)
+    {
+        var master = Master();
+        master.Claims.Add((kind, stated, Apple, null, null));
+
+        var result = await RunAsync(Position(stated), Book("AAPL"), master);
+
+        result.Breaks.Should().BeEmpty();
+        (await ArtifactAsync(result)).SecurityResolutions!.Single(item => item.Identifier == stated).IdentifierKind.Should().Be(kind.ToString());
+    }
+
+    [Fact]
+    public async Task UnknownIdentifier_NamesTheKindsThatWereTried()
+    {
+        var result = await RunAsync(Position("0263494"), Book("AAPL"), Master());
+
+        result.Breaks.Should().ContainSingle(item => item.Classification == ReconciliationBreakClassifications.SecurityMapping);
+        result.Cases.Should().ContainSingle(item => item.Rationale.Contains("'0263494' is not in the Security Master as a SEDOL or ticker on 2026-05-29"));
+    }
+
     [Fact]
     public async Task OneIdentifierOnManyDates_IsReadOnce()
     {

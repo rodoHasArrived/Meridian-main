@@ -404,7 +404,7 @@ comparisons](./plaid-provider-operations.md).
 A statement can name a holding or trade by CUSIP or ISIN while the book uses a ticker. When the host has a
 Security Master, each identifier on both sides is looked up at its own date (the statement or trade date, and
 the book's own date) and rows that resolve to one security are compared with each other. The lookup tries
-CUSIP, then ISIN, then ticker.
+CUSIP, ISIN, SEDOL, FIGI and OCC option symbol where the text has that format, then ticker.
 
 | Security Master answer | Comparison | If the row stays unmatched |
 |---|---|---|
