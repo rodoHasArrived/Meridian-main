@@ -249,6 +249,17 @@ held, other bonds held from the same issuer, and the issuer's share of the accou
 **Accounting → Bond opportunities** on the desktop uses the same routes for screening, studies, schedules and
 holdings. Inbox items for bond studies open it. The side-by-side bond comparison remains in the browser.
 
+### Screens dated in the past
+
+A screen with a past date shows the terms that applied on that date, using what is known now. Later
+corrections are therefore included.
+
+- A bond that had no terms on that date is left out and listed as a gap.
+- A bond whose maturity on that date was outside the range is left out.
+- Candidates are found by their current maturity. A bond that matched only under earlier terms can be missing.
+- If a bond's terms have changed since, pricing says that the screen matched a different version and gives
+  no figures.
+
 ### Call protection and quote evidence
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
