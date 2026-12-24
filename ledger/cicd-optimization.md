@@ -87,13 +87,15 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   Recomputed for 594 PRs merged Dec 10-24: 44 had unread commits, 578 of 2,230 (28 of the 44 had <=30
   commits). 15 of 24 sampled green main push scans read 0. Fix: scan-commit-secrets.py --base/--head over
   every non-merge commit, with --text. Replay over all 594: 0 findings, 0 errors.
-  Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742), 06b50a6943. Security owner review.
+  Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742), 484a5e5815. Security owner review.
+  Gitleaks ignores git's exit code; the range scan now requires git log exit 0 and an exact commit count.
   Measure 30 PR and 30 push scans: summary commit count above 0 for merge pushes, no git stderr failures.
 - **cicd-optimization-017** Implemented in the same draft (blob:none on range scans only). Expected ~55s
   per scan, ~22 runner-hours per 14 days (1,459 successful runs, estimate). Not on the Meridian CI path.
 - **cicd-optimization-019** Implemented in the same draft. Fresh evidence: 44 of 77 measured PR runs saved,
   79 runner-min in 14 days.
-- **cicd-optimization-021** New, open. The complete (nightly, release) scan lacks --text, so a
+- **cicd-optimization-021** New, open. The complete (nightly, release) scan ignores a truncated git log
+  and lacks --text, so a
   .gitattributes -diff entry or NUL byte hides content from it (reproduced with gitleaks 8.25.1). Measure
   time and false positives over all history first. Security owner review.
 - **cicd-optimization-022** New, open. "Repeat and reproduce offline provider certification" adds 58s
@@ -227,14 +229,15 @@ New findings therefore start at 011. Search both places before numbering.
 
 ### 2026-12-24 · week 4 · secret-scan completeness (manual firing, security override)
 
-Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742) at 06b50a6943: 020, 017, 019. Examined ci.yml, ibapi-smoke, meridian-ci,
+Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742) at 484a5e5815: 020, 017, 019. Examined ci.yml, ibapi-smoke, meridian-ci,
 windows-desktop-build, generated-repair. Compared Dec 23 entries. ci-health, slow-tests, flaky-fix and
-generated-repair read; dev-pace.md absent. Validation: replay over 594 PRs, blobless end-to-end runs with real gitleaks, 24 unit tests and four
+generated-repair read; dev-pace.md absent. Validation: replay over 594 PRs, blobless end-to-end runs with real gitleaks, 27 unit tests and four
 mutants, verify-docs passed. verify-workflows exit 1: 252 modules passed; the two known container failures
 (38 assertions) are identical on unmodified main. Hosted Secret Scan skips drafts, so its first run is when
 #4742 is marked ready. .NET, browser and integration lanes not run locally.
 Independent automated review found the binary-marked-file gap, fixed before publication; 021 is its
 remainder. Gotcha: the post-merge git hook starts its own regen, so a local ff merge takes minutes.
+PR review found the truncated-log fail-open; fixed in 484a5e5815. IB smoke cache save step on #4742: 0s.
 Next run: week 1 focus, then measure 012, 013, 017, 020.
 
 ### 2026-12-23 run 2 · week 4 · advisory and release workflows (manual firing)
