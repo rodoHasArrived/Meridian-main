@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -122,12 +123,6 @@ public sealed record StrategyBuilderReferenceResult(
 /// </remarks>
 public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService? securityMaster)
 {
-    /// <summary>Asset classes whose positions are plain share counts, which is what the engine can hold.</summary>
-    internal static readonly IReadOnlySet<string> ShareLikeAssetClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "Equity", "InvestmentFund", "Fund", "Etf", "DepositaryReceipt"
-    };
-
     private static readonly HashSet<string> CashDistributionTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital
@@ -205,10 +200,18 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
 
             if (card.Status == StrategyBuilderInstrumentStatus.Inactive)
                 diagnostics.Add(Warning(path, $"'{symbol}' ({card.DisplayName}) is recorded as inactive in the Security Master."));
-            if (card.AssetClass is { } assetClass && !ShareLikeAssetClasses.Contains(assetClass))
+            if (card.AssetClass is { } assetClass)
             {
-                diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
-                    $"'{symbol}' is a {assetClass}. The backtest engine holds plain share positions only, so contracts with a multiplier or face value cannot be traded by a definition."));
+                var support = BacktestInstrumentSupport.ForSecurity(
+                    assetClass, detail.AssetSpecificTerms, detail.Currency, detail.Status == SecurityStatusDto.Active);
+                if (support.For(BacktestPaths.StrategyDefinition) is { State: BacktestSupportState.Unsupported } refused)
+                {
+                    var alternative = support.For(BacktestPaths.NativeReplay).State == BacktestSupportState.Unsupported
+                        ? "No other backtest can price it either."
+                        : "A coded strategy on the native engine can replay it.";
+                    diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
+                        $"'{symbol}' is recorded as {assetClass}. {refused.Reason} {alternative}"));
+                }
             }
 
             if (card.Currency is { } currency && !currency.Equals("USD", StringComparison.OrdinalIgnoreCase))

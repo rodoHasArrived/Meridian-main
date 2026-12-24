@@ -4138,6 +4138,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupportReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestPaths"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backtesting.BacktestPreflightCheckResultDto"
     },
     {
@@ -4157,6 +4187,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backtesting.BacktestPreflightRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSupportState"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSymbolResolution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSymbolSupportDto"
     },
     {
       "kind": "contract-set-member",
@@ -18317,12 +18365,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
     },
     {
       "kind": "contract-set-member",
@@ -40414,12 +40456,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionResultDto"
     },
     {
@@ -46071,6 +46107,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
     },
@@ -48501,6 +48543,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLotUnitKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupportReportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupportReportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSymbolSupportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSupportState"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Backtesting.BacktestPreflightCheckResultDto",
       "target": "contract:Meridian.Contracts.Backtesting.BacktestPreflightCheckStatusDto"
     },
@@ -48509,6 +48581,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Backtesting.BacktestPreflightReportV2Dto",
       "target": "contract:Meridian.Contracts.Backtesting.BacktestPreflightCheckResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestSymbolSupportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backtesting.BacktestSymbolSupportDto",
+      "target": "contract:Meridian.Contracts.Backtesting.BacktestSymbolResolution"
     },
     {
       "kind": "contract-reference",
@@ -94717,6 +94801,36 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestAssetClassSupportDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestInstrumentSupport"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestInstrumentSupportReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestInstrumentSupportReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestPathSupportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestPathSupportDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestPaths",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestPaths"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Backtesting.BacktestPreflightCheckResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backtesting.BacktestPreflightCheckResultDto"
@@ -94738,6 +94852,24 @@
       "id": "contract:Meridian.Contracts.Backtesting.BacktestPreflightRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backtesting.BacktestPreflightRequestDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestSupportState",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestSupportState"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestSymbolResolution",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestSymbolResolution"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Backtesting.BacktestSymbolSupportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backtesting.BacktestSymbolSupportDto"
     },
     {
       "classification": "request",
@@ -108898,12 +109030,6 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.SecurityMaster.CorporateActionCaseTransitionPolicy"
     },
     {
       "classification": "dto",

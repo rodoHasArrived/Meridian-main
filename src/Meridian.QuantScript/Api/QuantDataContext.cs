@@ -35,12 +35,17 @@ public sealed class QuantDataContext(
             Source: string.IsNullOrWhiteSpace(provider) ? null : provider);
 
         var bars = new List<PriceBar>();
+        // A scheduled backfill and another load can both have stored one source's bar. An identical
+        // copy is one observation; anything else is returned as stored.
+        var seen = new HashSet<(string Source, HistoricalPriceBasis Basis, PriceBar Bar)>();
         await foreach (var evt in store.QueryAsync(query, ct))
         {
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)
             {
-                bars.Add(new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume));
+                var price = new PriceBar(bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+                if (seen.Add((evt.Source.ToUpperInvariant(), bar.PriceBasis, price)))
+                    bars.Add(price);
             }
         }
 
@@ -48,6 +53,14 @@ public sealed class QuantDataContext(
         {
             logger.LogWarning("No price data found for {Symbol} from {From} to {To}", symbol, from, to);
             await LogSecMasterHintAsync(symbol, ct).ConfigureAwait(false);
+        }
+
+        var repeated = bars.Count - bars.Select(bar => bar.Date).Distinct().Count();
+        if (repeated > 0)
+        {
+            logger.LogWarning(
+                "{Symbol} has {Repeated} sessions stored more than once with different sources or values; pass a provider to read one source",
+                symbol, repeated);
         }
 
         bars.Sort((a, b) => a.Date.CompareTo(b.Date));

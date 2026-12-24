@@ -1618,6 +1618,23 @@ describe("buildSettingsScreenViewModel", () => {
     expect(vm.systemSummary).toContain("provider health unavailable");
   });
 
+  it("does not state unreported host counts as zero", () => {
+    const value = (vm: ReturnType<typeof buildSettingsScreenViewModel>, label: string) =>
+      vm.systemItems.find((item) => item.label === label)?.value;
+
+    const unreported = buildSettingsScreenViewModel(null, { ...overview, activeRuns: null, symbolsMonitored: null, activeBackfills: null });
+    expect(value(unreported, "Active runs")).toBe("Unavailable");
+    expect(value(unreported, "Symbols monitored")).toBe("Not available");
+    expect(value(unreported, "Active backfills")).toBe("Not available");
+    expect(unreported.systemSummary).toContain("active runs not reported");
+
+    const counted = buildSettingsScreenViewModel(null, { ...overview, activeRuns: 0, symbolsMonitored: 0, activeBackfills: 0 });
+    expect(value(counted, "Active runs")).toBe("0");
+    expect(value(counted, "Symbols monitored")).toBe("0");
+    expect(value(counted, "Active backfills")).toBe("0");
+    expect(counted.systemSummary).toContain("0 active runs");
+  });
+
   it("states the same provider health as Data from the shared cross-screen counts", () => {
     const vm = buildSettingsScreenViewModel({
       session: null,

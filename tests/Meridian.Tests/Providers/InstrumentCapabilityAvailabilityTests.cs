@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
@@ -79,6 +80,22 @@ public sealed class InstrumentCapabilityAvailabilityTests
         stream.Providers.Should().BeEmpty();
         stream.RecommendedAction.Should().BeNull("no configuration change can make an unimplemented workflow work");
         bond.Summary.Should().Contain("4 unsupported");
+    }
+
+    [Theory]
+    [InlineData("Equity", BacktestSupportState.Supported, BacktestSupportState.Supported)]
+    [InlineData("Bond", BacktestSupportState.SupportedWithLimits, BacktestSupportState.Unsupported)]
+    [InlineData("Future", BacktestSupportState.Unsupported, BacktestSupportState.Unsupported)]
+    [InlineData("Index", BacktestSupportState.Unsupported, BacktestSupportState.Unsupported)]
+    public void Backtesting_IsReportedApartFromProviderWorkflows(string type, BacktestSupportState native, BacktestSupportState definition)
+    {
+        // No provider is configured: what the engine can price does not depend on one.
+        var instrument = Single(InstrumentCapabilityAvailability.Compose(
+            Matrix(Row("alpaca", Cell(type, backfill: true))), readiness: null, type, AsOf));
+
+        instrument.Backtesting!.For(BacktestPaths.NativeReplay).State.Should().Be(native);
+        instrument.Backtesting!.For(BacktestPaths.StrategyDefinition).State.Should().Be(definition);
+        instrument.Workflows.Select(workflow => workflow.Workflow).Should().Equal(InstrumentWorkflowNames.All);
     }
 
     [Theory]

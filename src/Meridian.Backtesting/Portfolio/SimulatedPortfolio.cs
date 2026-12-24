@@ -111,8 +111,7 @@ internal sealed partial class SimulatedPortfolio
             : new Dictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)>(lotConventions, StringComparer.OrdinalIgnoreCase);
         foreach (var convention in _lotConventions.Values)
         {
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units or SecurityLotUnitKind.FaceValue)
-                || convention.Multiplier != 1m)
+            if (!Meridian.Contracts.Backtesting.BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
                 throw new NotSupportedException("The simulated portfolio requires share, fund-unit, or face-value pricing with multiplier 1.");
         }
         _defaultBrokerageAccountId = defaultBrokerageAccountId.Trim();
