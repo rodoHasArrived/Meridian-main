@@ -7,9 +7,9 @@ namespace Meridian.Backtesting.Tests;
 /// An in-memory Security Master for strategy tests: seed securities by ticker with terms,
 /// trading parameters and corporate actions, then hand it to anything that reads the query
 /// service. Lookups ignore the as-of date, except for tickers reassigned with
-/// <see cref="Reassign"/>; no other history is modelled.
+/// <see cref="Reassign"/> and securities loaded late with <see cref="RecordedOn"/>.
 /// </summary>
-internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus
+internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus, ISecurityAppliedTermsReader
 {
     private readonly Dictionary<string, Guid> _tickers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, SecurityDetailDto> _details = [];
@@ -32,7 +32,9 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         string currency = "USD",
         SecurityStatusDto status = SecurityStatusDto.Active,
         string? issuer = null,
-        string? cusip = null)
+        string? cusip = null,
+        string? listing = null,
+        DateOnly? endedAt = null)
     {
         var id = Guid.NewGuid();
         _tickers[ticker] = id;
@@ -43,11 +45,14 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         if (cusip is not null)
             identifiers.Add(new SecurityIdentifierDto(SecurityIdentifierKind.Cusip, cusip, false, DateTimeOffset.MinValue));
 
+        if (listing is not null)
+            identifiers.Add(new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, listing, false, DateTimeOffset.MinValue));
+
         _details[id] = new SecurityDetailDto(
             id, assetClass, status, $"{ticker} security", currency,
             JsonSerializer.SerializeToElement(new { issuerName = issuer, exchange = "NYSE", countryOfRisk = "US" }),
             JsonSerializer.SerializeToElement(new { classification }),
-            identifiers, [], 1, DateTimeOffset.MinValue, null);
+            identifiers, [], 1, DateTimeOffset.MinValue, endedAt is { } end ? new DateTimeOffset(end, TimeOnly.MinValue, TimeSpan.Zero) : null);
         return id;
     }
 
@@ -65,6 +70,128 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         list.Add((from, id));
         return id;
     }
+
+    private readonly Dictionary<Guid, (DateTimeOffset At, SecurityAppliedTerms[] Periods)> _recorded = [];
+
+    /// <summary>True answers ownership over a window, as the PostgreSQL store does; false supports point lookups only.</summary>
+    public bool ReportsOwners { get; set; }
+
+    /// <summary>
+    /// Says the security was loaded on <paramref name="recorded"/>: earlier as-of lookups find nothing,
+    /// and <paramref name="periods"/> are the terms that applied, oldest first.
+    /// </summary>
+    public FakeSecurityMaster RecordedOn(
+        Guid id, DateOnly recorded, params (DateOnly From, string AssetClass, object Terms, decimal? TickSize)[] periods)
+    {
+        ReportsOwners = true;
+        var at = new DateTimeOffset(recorded, TimeOnly.MinValue, TimeSpan.Zero);
+        _recorded[id] = (at, [.. periods.Select((period, index) =>
+        {
+            var from = new DateTimeOffset(period.From, TimeOnly.MinValue, TimeSpan.Zero);
+            return new SecurityAppliedTerms(
+                _details[id] with
+                {
+                    AssetClass = period.AssetClass,
+                    AssetSpecificTerms = JsonSerializer.SerializeToElement(period.Terms),
+                    Version = index + 1
+                },
+                new TradingParametersDto(id, null, period.TickSize, null, null, null, null, from), from, at);
+        })]);
+        return this;
+    }
+
+    public Task<IReadOnlyList<SecurityAppliedTerms>> GetAppliedTermsAsync(
+        Guid securityId, AppliedOn through, KnownOn knownOn, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SecurityAppliedTerms>>(_recorded.TryGetValue(securityId, out var recorded) && recorded.At <= knownOn.Instant
+            ? [.. recorded.Periods.Where(period => period.AppliesFrom <= through.Instant)] : []);
+
+    private readonly Dictionary<Guid, DateTimeOffset> _tickerFrom = [];
+    private readonly Dictionary<Guid, DateTimeOffset> _tickerTo = [];
+    private readonly Dictionary<string, List<Guid>> _alsoClaimed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Dates the security's ticker window. A bulk import dates it from the load, not from when the security
+    /// first carried the ticker. Call before <see cref="RecordedOn"/> when a test reads the recorded identifiers.
+    /// </summary>
+    public FakeSecurityMaster TickerDated(Guid id, DateOnly from, DateOnly? to = null)
+    {
+        ReportsOwners = true;
+        _tickerFrom[id] = new(from, TimeOnly.MinValue, TimeSpan.Zero);
+        if (to is { } end)
+            _tickerTo[id] = new(end, TimeOnly.MinValue, TimeSpan.Zero);
+        _details[id] = _details[id] with
+        {
+            Identifiers = [.. _details[id].Identifiers.Select(identifier => identifier is { Kind: SecurityIdentifierKind.Ticker, IsPrimary: true }
+                ? identifier with { ValidFrom = _tickerFrom[id], ValidTo = to is null ? identifier.ValidTo : _tickerTo[id] } : identifier)]
+        };
+        return this;
+    }
+
+    /// <summary>Records that the security carried another ticker first. Call before <see cref="RecordedOn"/>.</summary>
+    public void AddEarlierTicker(Guid id, string ticker, DateOnly from) => _details[id] = _details[id] with
+    {
+        Identifiers = [.. _details[id].Identifiers, new(SecurityIdentifierKind.Ticker, ticker, false, new(from, TimeOnly.MinValue, TimeSpan.Zero))]
+    };
+
+    /// <summary>Adds a security that claims <paramref name="ticker"/> without ending anyone else's claim.</summary>
+    public Guid AddClaimant(string ticker, string assetClass = "Equity", SecurityStatusDto status = SecurityStatusDto.Active)
+    {
+        ReportsOwners = true;
+        var first = _tickers[ticker];
+        var id = Add(ticker, assetClass, status: status);
+        _tickers[ticker] = first;
+        if (!_alsoClaimed.TryGetValue(ticker, out var list))
+            _alsoClaimed[ticker] = list = [];
+        list.Add(id);
+        return id;
+    }
+
+    private readonly Dictionary<Guid, Guid> _merged = [];
+
+    /// <summary>Merges a duplicate into its survivor, as the merge service does: the duplicate is retired and keeps its ticker and actions.</summary>
+    public void Merge(Guid duplicate, Guid survivor)
+    {
+        ReportsOwners = true;
+        _merged[duplicate] = survivor;
+        _details[duplicate] = _details[duplicate] with { Status = SecurityStatusDto.Inactive, EffectiveTo = DateTimeOffset.UtcNow };
+    }
+
+    public Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+    {
+        var survivor = _merged.GetValueOrDefault(securityId, securityId);
+        return Task.FromResult<IReadOnlyList<Guid>>([.. _merged.Where(pair => pair.Value == survivor).Select(pair => pair.Key).Append(survivor).Where(id => id != securityId)]);
+    }
+
+    private SecurityIdentityClaimWindow[] Windows(string ticker)
+    {
+        if (!_tickers.TryGetValue(ticker, out var first))
+            return [];
+        var chain = _reassignments.GetValueOrDefault(ticker, []).OrderBy(static entry => entry.From)
+            .Select(static entry => (At: (DateTimeOffset?)new DateTimeOffset(entry.From, TimeOnly.MinValue, TimeSpan.Zero), entry.Id)).Prepend((null, first)).ToArray();
+        return
+        [
+            .. chain.Select((entry, index) => Window(entry.Id, entry.At, index == chain.Length - 1 ? null : chain[index + 1].At)),
+            .. _alsoClaimed.GetValueOrDefault(ticker, []).Select(id => Window(id, null, null))
+        ];
+
+        SecurityIdentityClaimWindow Window(Guid id, DateTimeOffset? from, DateTimeOffset? to) =>
+            new(id, _details[id].Status == SecurityStatusDto.Active,
+                _tickerFrom.TryGetValue(id, out var dated) ? dated : from, _tickerTo.TryGetValue(id, out var ended) ? ended : to)
+            {
+                FollowsAnotherValue = _tickerFrom.TryGetValue(id, out var start) && _details[id].Identifiers.Any(other =>
+                    other.Kind == SecurityIdentifierKind.Ticker && !string.Equals(other.Value, ticker, StringComparison.OrdinalIgnoreCase) && other.ValidFrom < start),
+                SecurityEndedAt = _details[id].Status == SecurityStatusDto.Active ? null : _details[id].EffectiveTo,
+                MergedInto = _merged.TryGetValue(id, out var survivor) ? new(survivor, _details[survivor].Status == SecurityStatusDto.Active) : null
+            };
+    }
+
+    public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default) =>
+        Task.FromResult(ReportsOwners ? SecurityIdentityClaims.InWindow(Windows(ticker), from, through) : null);
+
+    public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(ReportsOwners && kind == SecurityIdentifierKind.Ticker ? Windows(value) : null);
 
     /// <summary>Resolves an additional ticker to an existing security.</summary>
     public void AddTickerAlias(string ticker, string alias) => _tickers.Add(alias, _tickers[ticker]);
@@ -123,12 +250,21 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     public Task<SecurityDetailDto?> GetByIdentifierAsync(
         SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null) =>
-        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && Resolve(value, asOfUtc) is { } id ? _details[id] : null);
+        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && Resolve(value, asOfUtc) is { } id
+            && !(_recorded.TryGetValue(id, out var recorded) && asOfUtc < recorded.At) ? _details[id] : null);
 
     private Guid? Resolve(string ticker, DateTimeOffset? asOfUtc)
     {
         if (!_tickers.TryGetValue(ticker, out var id))
             return null;
+        if (ReportsOwners && asOfUtc is { } at)
+        {
+            // As the store does: who held it then, else the only security that ever did.
+            var windows = Windows(ticker);
+            var claims = SecurityIdentityClaims.InWindow(windows, at, at) is { Count: > 0 } dated ? dated : SecurityIdentityClaims.AtAnyTime(windows);
+            return claims is [var only] ? only.SecurityId : claims.Where(static claim => claim.IsActive).ToArray() is [var active] ? active.SecurityId : null;
+        }
+
         if (asOfUtc is { } asOf && _reassignments.TryGetValue(ticker, out var list))
         {
             var date = DateOnly.FromDateTime(asOf.UtcDateTime);
@@ -146,7 +282,7 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         Task.FromResult(_details.GetValueOrDefault(securityId));
 
     public Task<SecurityDetailDto?> GetByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default) =>
-        Task.FromResult(_details.GetValueOrDefault(securityId));
+        Task.FromResult(_recorded.TryGetValue(securityId, out var recorded) && asOfUtc < recorded.At ? null : _details.GetValueOrDefault(securityId));
 
     public Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<SecuritySummaryDto>>([]);

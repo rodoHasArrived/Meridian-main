@@ -73,6 +73,31 @@ internal static class BondStorageModule
                     Condition: static record => !string.IsNullOrWhiteSpace(BondIssuerName(record)))
             ]));
 
+    /// <summary>
+    /// The projection row <paramref name="terms"/> would have written, for terms other than the stored
+    /// ones. Identity stays with <paramref name="stored"/>. Null when they carry no maturity, as the
+    /// writer projects no row for those either.
+    /// </summary>
+    internal static BondProjectionRow? ProjectRow(BondProjectionRow stored, SecurityDetailDto terms, long version)
+    {
+        var record = new SecurityProjectionRecord(terms.SecurityId, terms.AssetClass, terms.Status, terms.DisplayName, terms.Currency,
+            string.Empty, stored.PrimaryIdentifierValue, terms.CommonTerms, terms.AssetSpecificTerms, default, version,
+            terms.EffectiveFrom, terms.EffectiveTo, terms.Identifiers, terms.Aliases);
+        DateOnly? Date(string key) => PostgresSecurityMasterStore.GetOptionalDateOnly(record.AssetSpecificTerms, key);
+        if (Date("maturity") is not { } maturity)
+            return null;
+        var coupon = BondCoupon(record);
+        return new BondProjectionRow(record.SecurityId, record.DisplayName, record.Currency, stored.PrimaryIdentifierValue,
+            BondIssuerName(record), BondTerm(record, "seniority"), maturity, BondLifecycleState(record), Date("issueDate"), Date("callDate"),
+            BondIsCallable(record), coupon.DayCount,
+            PostgresSecurityMasterStore.GetOptionalInt(record.CommonTerms, "settlementCycleDays"),
+            PostgresSecurityMasterStore.GetOptionalString(record.CommonTerms, "holidayCalendarId"),
+            coupon.Kind, coupon.FixedRate, coupon.FloatingIndex, coupon.SpreadBps, version,
+            BondTerm(record, "subclass"), PostgresSecurityMasterStore.GetOptionalDecimal(record.AssetSpecificTerms, "par"),
+            BondTerm(record, "paymentFrequency"), Date("legalFinalMaturity"), Date("preRefundDate"), Date("mandatoryPutDate"),
+            record.AssetSpecificTerms, record.EffectiveTo is { } end ? DateOnly.FromDateTime(end.UtcDateTime) : null);
+    }
+
     private static string? BondTerm(SecurityProjectionRecord record, string key)
         => PostgresSecurityMasterStore.GetOptionalString(record.AssetSpecificTerms, key);
 

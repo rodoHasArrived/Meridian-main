@@ -6,7 +6,12 @@ public sealed record BacktestPreflightRequestDto(
     string DataRoot,
     IReadOnlyList<string>? Symbols = null,
     string? RequiredExecutionModel = null,
-    IReadOnlyList<string>? RequiredReplayDataTypes = null);
+    IReadOnlyList<string>? RequiredReplayDataTypes = null)
+{
+    /// <summary>Fail a known security with nothing recorded in the Security Master by <see cref="To"/>, as the run would.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireTermsRecordedByEnd { get; init; }
+}
 
 public sealed record BacktestPreflightReportV2Dto(
     bool IsReadyToRun,

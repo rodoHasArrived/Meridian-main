@@ -2893,6 +2893,14 @@ Added by the Security Master review backlog (PR #3736):
 - `ISecurityResolver.ResolveCanonicalAsync` (a default interface method), `SecurityResolutionStatus`,
   `SecurityCanonicalResolution` and `SecurityIdentityClaim`. `ISecurityMasterStore` gains a default
   `FindIdentityClaimsAsync`.
+- `SecurityIdentityClaimWindow` lists the recorded periods of one identifier, and `SecurityIdentityClaims` is
+  the one rule for reading them: a retired security's claim ends when the security did, unless no other
+  security is recorded with the identifier past that end, and merged duplicates count once, as the survivor. The store's dated,
+  period and date-free lookups all use it. `ISecurityResolver.FindClaimWindowsAsync` and
+  `ISecurityIdentityQueryService.FindClaimWindowsAsync` (default interface methods) return the windows.
+- `ISecurityCorporateActionsQueryService.FindMergedSecurityIdsAsync` (a default interface method) lists the other
+  ids of a merged security. `GetCorporateActionsIncludingMergedAsync` reads the actions stored under all of them
+  as one security's and refuses when they disagree. Replays use it, because a merge moves no stored history.
 - `SecurityEconomicDispositions` (`SecurityMaster/SecurityEconomicDisposition.cs`) declares, for each
   consumer and coupon structure, whether the economics are supported, not applicable or blocked, with
   a typed issue code. `SM_COUPON_STRUCTURE_UNSUPPORTED` is the code for unlisted structures.
@@ -3003,6 +3011,9 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
   `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
   (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `SecurityMaster/SecurityClocks.cs`: `AppliedOn` and `KnownOn`, an experiment used only by the reads added
+  with it: `ISecurityAppliedTermsReader` (`SecurityAppliedTerms.cs`, with the replay fallback
+  `SecurityReplayTerms`) and `ISecurityUniverseReader` (`SecurityUniverse.cs`).
 - `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
   periods a period-correct schedule used; null when the terms never changed in valid time.
 - `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and

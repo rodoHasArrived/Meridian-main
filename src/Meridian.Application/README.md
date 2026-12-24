@@ -2363,6 +2363,9 @@ ADR-034 and ADR-033 consumers added by PR #3757.
 - **Valid-time reader:** `SecurityMasterValidTimeQuery` implements `ISecurityTermsValidTimeReader`
   (`GetValidAtAsync`, `GetTimelineAsync`). `StorageFeatureRegistration` registers it on the PostgreSQL
   composition only, so other hosts keep latest-recorded reads.
+- **Applied terms and universe:** `SecurityMasterQueryService` also implements `ISecurityAppliedTermsReader`
+  (terms valid on a date in the detail shape, for replays and past-dated bond pages) and
+  `ISecurityUniverseReader` (securities active on one date as known on another, from recorded states).
 - **Cash flows:** `SecurityMasterCashFlowService.ValidTime.cs` composes a calculated schedule from the
   valid-time periods; each row takes the terms valid at its accrual start. A blocked period, or a leg
   set that differs between periods, blocks the projection with `ValidTimeCompositionUnsupported`.

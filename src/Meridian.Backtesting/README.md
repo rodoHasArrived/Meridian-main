@@ -147,9 +147,10 @@ optional arguments for existing compiled callers.
 `AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
 query and resolver when no adjustment service is registered, retaining adjusted-price support
 across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
-automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
-narrow explicit opt-in compatibility source; request policy selects one population path before
-replay. An unavailable Security Master remains visible in the run's bias disclosure.
+automatic portfolio-event source, which serves explicit population too, so both bind the security the
+engine does. `SecurityMasterAssetEventSource` remains for hosts that register only a resolver; request policy
+selects one population path before replay. An unavailable Security Master remains visible in the run's bias
+disclosure.
 
 ## Key folders and files
 
@@ -226,7 +227,17 @@ pricing model exists; replay cannot silently apply equity calculations to them. 
 `Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
 Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
 engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
-equity assumption. Lot snapshots require explicit units and positive multipliers.
+equity assumption. That applies only when no security is known to have owned the ticker and none that was ever
+recorded with it is anything but a share or fund (`security-owner-unknown`). When exactly one owned it and was
+recorded after the run's last day, the run uses the terms that applied on that day as known now, applies its
+stored corporate actions, and discloses `security-terms-recorded-later`. Imports and feeds date a security and
+its ticker from the load, so the run then uses the earliest recorded definition (`EarliestRecorded`), also when
+the security is only assumed to be the owner because no other was ever recorded with the ticker.
+`Meridian.Contracts.SecurityMaster.SecurityReplayTerms` is the one rule; the engine, action
+source, preflight, session schedule and Strategy Builder all call it. `RequireTermsRecordedByEnd` refuses
+later-recorded terms instead.
+Discovery refuses a figure whose bars span a change of the ticker's owner; a shorter window after the change
+is still calculated. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal
 consumption walk. Composite lots supply their exact retained component basis; full closure never
@@ -725,15 +736,21 @@ and 365-day convention.
 - `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
   of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
   precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
-  configured source. Its `SecurityMasterAssetEventSource` uses the same economic rules as the
-  automatic source. Selecting this path never also calls the broad source.
-- Both paths bind tickers at the start of the window and follow confirmed renames using as-of
-  successor details. Later reuse of a ticker does not transfer the original holding. The engine
+  configured source. It uses the automatic source when the host has an identity query service, else
+  `SecurityMasterAssetEventSource`, which has the same economic rules. Selecting this path never loads the
+  events twice.
+- Both paths bind the ticker's owner in the window, as the engine does, and follow confirmed renames using as-of
+  successor details. A reader that cannot list owners is asked who held the ticker at the start of the window.
+  Later reuse of a ticker does not transfer the original holding. The engine
   still refuses a window with multiple proven owners of one price stream and requires
   historical data for successor symbols. Missing
   successor data or unsupported actions stop replay with an action-specific diagnostic.
   Distributions require explicit USD. Return of capital uses `capitalReturnPerShare` before
   the legacy dividend field. Name changes alone have no portfolio effect.
+- Actions stored under a merged duplicate apply to the survivor, once. The run is refused when the two ids
+  state different terms for one action, or when a record-time cutoff would have to combine them.
+- An imported security records only its present ticker. A stored change to that same ticker is skipped and
+  disclosed as `symbol-change-not-replayed`.
 - Existing evidence and descriptor fingerprints remain readable without migration. A fresh
   rerun of an older explicit request can produce different returns or fail validation because
   it now uses these stricter rules. Preserve the original evidence for comparison.
@@ -895,7 +912,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
   warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
   the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
-  item becomes a caution that says so.
+  item becomes a caution that says so. The same happens when a ticker named another security during the
+  warm-up: it starts, for every symbol, on the first day all tickers name their current one.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
   orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical

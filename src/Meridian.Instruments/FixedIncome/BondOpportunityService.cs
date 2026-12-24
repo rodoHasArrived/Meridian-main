@@ -428,7 +428,7 @@ public sealed class BondOpportunityService(IBondScreeningService screening, IBon
 
     private static IEnumerable<string> Limitations(BondOpportunityRequest request)
     {
-        yield return "Bonds are matched on current retained references, not on a historical investable universe.";
+        yield return "Candidates come from the bonds retained now, not from a historical investable universe.";
         yield return "A retained quote is evidence of a price, not an executable offer. Size, fees, tax and transaction costs are not included.";
         yield return "Order is by one figure within one currency and cash-flow basis. It is not a recommendation, and credit quality is not part of it.";
         if (request.Funding is not null)

@@ -77,6 +77,19 @@ public sealed record BacktestInputCoverage(
                     Add(change.TickSize);
                     Add(change.ObservedAsOf);
                 }
+                // The lower-case marker cannot be mistaken for the next row's symbol.
+                if (row.TermsRecordedLater is { } later)
+                {
+                    Add("terms-recorded-later");
+                    Add(later.Basis);
+                    Add(later.AppliesFrom);
+                    Add(later.RecordedAt);
+                    if (later.TickerRecordedFrom is { } tickerFrom)
+                    {
+                        Add("ticker-recorded-from");
+                        Add(tickerFrom);
+                    }
+                }
             }
             return Sha256Digest.ComputeUtf8(canonical.ToString());
         }
