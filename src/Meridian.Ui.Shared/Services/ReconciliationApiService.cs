@@ -639,7 +639,9 @@ public class ReconciliationApiService : IReconciliationApiService
             StringComparison.OrdinalIgnoreCase);
         return new StatementBreakDto(
             BreakId: item.BreakId,
-            BreakType: MapBreakType(item.BreakCode),
+            BreakType: item.Classification == ReconciliationBreakClassifications.SecurityMapping
+                ? StatementBreakType.SecurityIdentifierMismatch
+                : MapBreakType(item.BreakCode),
             Severity: informational
                 ? StatementValidationSeverity.Info
                 : item.ToleranceBreached ? StatementValidationSeverity.Error : StatementValidationSeverity.Warning,

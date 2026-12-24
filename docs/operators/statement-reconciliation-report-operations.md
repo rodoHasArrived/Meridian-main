@@ -362,6 +362,26 @@ setup. The free-form adjustment form cannot supply a bank journal.
 For closing balances and coverage rules, see [bank activity and statement
 comparisons](./plaid-provider-operations.md).
 
+## Match a statement that names securities differently
+
+A statement can name a holding or trade by CUSIP or ISIN while the book uses a ticker. When the host has a
+Security Master, each identifier on both sides is looked up at its own date (the statement or trade date, and
+the book's own date) and rows that resolve to one security are compared with each other. The lookup tries
+CUSIP, then ISIN, then ticker.
+
+| Security Master answer | Comparison | If the row stays unmatched |
+|---|---|---|
+| One security | By security | An ordinary break. A reused ticker does not match its later owner. |
+| Several securities, or none | By text, as before | Break classified `security-mapping`, shown as a security identifier mismatch. The case names the identifier, date and reason. |
+| Could not be read | By text, as before | An ordinary break whose case says the Security Master could not be read. |
+
+For a `security-mapping` break, add or correct the identifier in the Security Master, then import the
+statement again. The break blocks close like any other.
+
+Each run keeps the answers it used (`securityResolutions` in its match artifact). A resumed run uses those
+answers even if the Security Master has changed since. Earlier runs, bank statement comparisons and hosts
+without a Security Master compare text only, and clearing is not inferred between the two kinds of run.
+
 ## Repair a partial CSV import
 
 In **Accounting → Statement import**, select the authorized fund account, verify the source

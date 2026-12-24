@@ -1,0 +1,225 @@
+using FluentAssertions;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.Domain.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Storage.Archival;
+
+namespace Meridian.Tests.Reconciliation;
+
+/// <summary>Statement rows and book records that name one security by different identifiers.</summary>
+public sealed class StatementSecurityIdentityTests : IDisposable
+{
+    private const string Header =
+        "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency,feesCommission,externalTransactionId";
+    private static readonly DateOnly MonthEnd = new(2026, 5, 29);
+    private static readonly Guid Apple = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+    private static readonly Guid MetaPlatforms = Guid.Parse("a0000000-0000-0000-0000-000000000002");
+    private static readonly Guid MetaverseFund = Guid.Parse("a0000000-0000-0000-0000-000000000003");
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-statement-identity-" + Guid.NewGuid().ToString("N"));
+
+    [Theory]
+    [InlineData("037833100")]
+    [InlineData("US0378331005")]
+    [InlineData("aapl")]
+    public async Task StatementIdentifier_MatchesTheHoldingBookedUnderItsTicker(string stated)
+    {
+        var result = await RunAsync(Position(stated), Book("AAPL"), Master());
+
+        result.Breaks.Should().BeEmpty();
+        result.AutoMatchedStatementCount.Should().Be(1);
+        var artifact = await ArtifactAsync(result);
+        artifact.SecurityResolutions.Should().Contain(item => item.Identifier == stated.ToUpperInvariant()
+            && item.Status == "Resolved" && item.SecurityId == Apple && item.AsOf == MonthEnd);
+    }
+
+    [Fact]
+    public async Task HostWithoutSecurityMaster_ComparesTextAsBefore()
+    {
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), securities: null);
+
+        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.Classification == null);
+        (await ArtifactAsync(result)).SecurityResolutions.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TradeByIsin_MatchesTheLedgerTickerAtItsTradeDate()
+    {
+        var trade = "EXT-1,US0378331005,5,200,-1000,trade,2026-05-20,2026-05-21,USD,,";
+        var book = new InternalReconciliationPopulations([], [], [new InternalLedgerTransaction("i-tx", null, "EXT-1", "AAPL", "USD",
+            new DateOnly(2026, 5, 20), new DateOnly(2026, 5, 21), "trade", 5m, -1000m, "internal:tx")]);
+
+        (await RunAsync(trade, book, Master())).Breaks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReusedTicker_IsNotMatchedToItsLaterOwner()
+    {
+        // META named a fund until February 2022; the statement's CUSIP is the fund's.
+        var result = await RunAsync(Position("53656F417"), Book("META"), Master());
+
+        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.BreakCode == "POSITION_UNMATCHED" && item.Classification == null,
+            "both identifiers resolved, to different securities");
+    }
+
+    [Fact]
+    public async Task AmbiguousIdentifier_IsASecurityMappingBreakThatNamesTheReason()
+    {
+        var master = Master();
+        master.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", MetaPlatforms, null, null));
+
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), master);
+
+        var item = result.Breaks.Single(item => item.SourceReference.EndsWith(":2", StringComparison.Ordinal)
+            || !item.SourceReference.StartsWith("internal", StringComparison.Ordinal));
+        item.Classification.Should().Be(ReconciliationBreakClassifications.SecurityMapping);
+        result.Cases.Single(entry => entry.CaseId == $"case:{item.BreakId}").Rationale
+            .Should().Contain("Cusip '037833100' names 2 securities on 2026-05-29");
+        result.Breaks.Single(other => other != item).Classification.Should().BeNull("AAPL itself is mapped");
+        (await ArtifactAsync(result)).SecurityResolutions!.Single(entry => entry.Status == "Ambiguous")
+            .CandidateSecurityIds.Should().Equal(Apple, MetaPlatforms);
+    }
+
+    [Fact]
+    public async Task UnknownIdentifier_StillMatchesTheSameText_AndOtherwiseAsksForAMapping()
+    {
+        (await RunAsync(Position("PRIVCO"), Book("PRIVCO"), Master())).Breaks.Should().BeEmpty();
+
+        var other = await RunAsync(Position("PRIVNOTE"), Book("AAPL"), Master(), "other.csv");
+        other.Breaks.Count(item => item.Classification == ReconciliationBreakClassifications.SecurityMapping).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UnreadableSecurityMaster_FallsBackToTextAndSaysSo()
+    {
+        var master = Master();
+        master.Fail = true;
+
+        (await RunAsync(Position("AAPL"), Book("AAPL"), master)).Breaks.Should().BeEmpty();
+        var result = await RunAsync(Position("037833100"), Book("AAPL"), master, "other.csv");
+
+        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.Classification == null);
+        result.Cases.Should().OnlyContain(item => item.Rationale.Contains("could not be read"));
+        (await ArtifactAsync(result)).SecurityResolutions.Should().OnlyContain(item => item.Status == "Unavailable");
+    }
+
+    [Fact]
+    public async Task InterruptedRun_ReplaysWithTheAnswersItRetained()
+    {
+        var request = Request(await WriteAsync("replay.csv", Position("037833100")));
+        var interrupted = async () => await Workflow(Book("AAPL"), Master(), new FailOnce()).CreateAsync(request);
+        await interrupted.Should().ThrowAsync<InvalidOperationException>();
+        var changed = Master();
+        changed.Claims.RemoveAll(claim => claim.Kind == SecurityIdentifierKind.Cusip);
+
+        var recovered = await Workflow(Book("AAPL"), changed).CreateAsync(request);
+
+        recovered.Breaks.Should().BeEmpty("the retained comparison used the mapping that existed then");
+        (await Workflow(Book("AAPL"), changed).PreviewMatchingAsync(recovered))!.AgreesWithRetainedRun.Should().BeFalse();
+        (await Workflow(Book("AAPL"), Master()).PreviewMatchingAsync(recovered))!.AgreesWithRetainedRun.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RunRetainedBeforeSecurityMasterWasUsed_StillVerifiesAndAgreesWhenTheOutcomeIsTheSame()
+    {
+        var request = Request(await WriteAsync("earlier.csv", Position("AAPL")));
+        var interrupted = async () => await Workflow(Book("AAPL"), null, new FailOnce()).CreateAsync(request);
+        await interrupted.Should().ThrowAsync<InvalidOperationException>();
+
+        var recovered = await Workflow(Book("AAPL"), Master()).CreateAsync(request);
+
+        (await ArtifactAsync(recovered)).SecurityResolutions.Should().BeNull("retained evidence is never rewritten");
+        (await Workflow(Book("AAPL"), Master()).PreviewMatchingAsync(recovered))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+    }
+
+    private static string Position(string symbol) => $"EXT-1,{symbol},100,195,19500,position,2026-05-29,,USD,,";
+
+    private static InternalReconciliationPopulations Book(string symbol) => new(
+        [new InternalPortfolioPosition("i-pos", "EXT-1", symbol, MonthEnd, 100m, 19_500m, "internal:pos")], [], []);
+
+    private static StubMaster Master() => new()
+    {
+        Claims =
+        {
+            (SecurityIdentifierKind.Ticker, "AAPL", Apple, null, null),
+            (SecurityIdentifierKind.Cusip, "037833100", Apple, null, null),
+            (SecurityIdentifierKind.Isin, "US0378331005", Apple, null, null),
+            (SecurityIdentifierKind.Ticker, "META", MetaPlatforms, new DateOnly(2022, 6, 9), null),
+            (SecurityIdentifierKind.Ticker, "META", MetaverseFund, null, new DateOnly(2022, 2, 1)),
+            (SecurityIdentifierKind.Cusip, "53656F417", MetaverseFund, null, null)
+        }
+    };
+
+    private async Task<StatementRunWorkflowResult> RunAsync(string row, InternalReconciliationPopulations book,
+        ISecurityResolver? securities, string file = "statement.csv")
+        => await Workflow(book, securities).CreateAsync(Request(await WriteAsync(file, row)));
+
+    private async Task<StatementRunMatchArtifact> ArtifactAsync(StatementRunWorkflowResult result)
+        => (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(result.Import.ImportId))!;
+
+    private StatementRunWorkflowService Workflow(InternalReconciliationPopulations book, ISecurityResolver? securities,
+        IStatementRunWorkflowFaultInjector? fault = null)
+    {
+        var writer = new AtomicFileWriterAdapter();
+        var imports = new JsonCanonicalStatementStore(_root, writer);
+        return new StatementRunWorkflowService(imports, new JsonReconciliationCaseStore(_root, writer),
+            new JsonReconciliationBreakStore(_root, writer), new CsvBrokerStatementService(imports),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()), new FixedBook(book),
+            recoveryRepository: new FileStatementRunRecoveryRepository(_root),
+            matchArtifactStore: new FileStatementRunMatchArtifactStore(_root, writer), faultInjector: fault,
+            caseworkCommitStore: new FileStatementCaseworkCommitStore(_root, writer), securityResolver: securities);
+    }
+
+    private async Task<string> WriteAsync(string file, string row)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, file);
+        await File.WriteAllLinesAsync(path, [Header, row]);
+        return path;
+    }
+
+    private static StatementRunRequest Request(string path) => new("custodian", "Sample Custodian", "FUND-1", "EXT-1",
+        new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), path, Path.GetFileName(path), "canonical-csv-v1",
+        StatementToleranceProfile.DefaultProfileId, "ops-user", string.Empty);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+
+    private sealed class FixedBook(InternalReconciliationPopulations book) : IInternalReconciliationPopulationProvider
+    {
+        public Task<InternalReconciliationPopulations> GetPopulationsAsync(InternalReconciliationPopulationContext context,
+            CancellationToken ct = default) => Task.FromResult(book);
+    }
+
+    private sealed class FailOnce : IStatementRunWorkflowFaultInjector
+    {
+        public Task OnPointAsync(StatementRunWorkflowFaultPoint faultPoint, string runId, CancellationToken ct = default)
+            => faultPoint == StatementRunWorkflowFaultPoint.MatchArtifactVerified
+                ? throw new InvalidOperationException("Injected fault.") : Task.CompletedTask;
+    }
+
+    private sealed class StubMaster : ISecurityResolver
+    {
+        public List<(SecurityIdentifierKind Kind, string Value, Guid SecurityId, DateOnly? From, DateOnly? To)> Claims { get; } = [];
+        public bool Fail { get; set; }
+
+        public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<SecurityCanonicalResolution> ResolveCanonicalAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+        {
+            if (Fail)
+                throw new TimeoutException("Synthetic outage.");
+            var date = DateOnly.FromDateTime(request.AsOfUtc!.Value.UtcDateTime);
+            return Task.FromResult(SecurityCanonicalResolution.FromClaims(Claims
+                .Where(claim => claim.Kind == request.IdentifierKind && claim.Value == request.IdentifierValue
+                    && (claim.From is null || claim.From <= date) && (claim.To is null || date < claim.To))
+                .Select(claim => new SecurityIdentityClaim(claim.SecurityId, true)).ToArray(), request.ActiveOnly));
+        }
+    }
+}

@@ -291,6 +291,29 @@ public sealed class ReconciliationApiServiceTests
         projected.EvidenceLink.Should().Be("/api/workstation/reconciliation/statement-runs/statement-run-1");
     }
 
+    [Theory]
+    [InlineData(ReconciliationBreakClassifications.SecurityMapping, StatementBreakType.SecurityIdentifierMismatch)]
+    [InlineData(null, StatementBreakType.PositionMarketValueMismatch)]
+    public async Task SecurityMappingBreak_IsShownAsAnIdentifierMismatch(string? classification, StatementBreakType expected)
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var item = new ReconciliationBreakRecord("break-1", "run-alpha", "run-alpha", "run-alpha:1", "POSITION_UNMATCHED", "position",
+            100m, 0m, true, new DateTimeOffset(2026, 5, 31, 12, 0, 0, TimeSpan.Zero), "Open")
+        { Classification = classification };
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [StatementImport("run-alpha", accountId)], Breaks: [item]),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var projected = (await service.ListOpenStatementBreaksAsync(AlphaScope)).Should().ContainSingle().Subject;
+
+        projected.BreakType.Should().Be(expected);
+        projected.Severity.Should().Be(StatementValidationSeverity.Error, "a mapping break still blocks close outputs");
+        projected.Classification.Should().Be(classification);
+    }
+
     [Fact]
     public async Task ScopedReadsAndMutations_ShouldExcludeForeignAndUnownedStatementRuns()
     {
