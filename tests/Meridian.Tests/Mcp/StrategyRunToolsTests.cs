@@ -35,10 +35,12 @@ public sealed class StrategyRunToolsTests
         await tools.GetStrategyRunReviewsAsync("paper-1", maxAgeDays: 30);
         await tools.GetStrategyRunReviewQueueAsync();
         await tools.GetStrategyRunReviewQueueAsync(maxAgeDays: 90, limit: 10);
+        await tools.GetStrategyRunMonitoringAsync("paper-1");
+        await tools.GetStrategyRunMonitoringAsync("paper-1", new DateTimeOffset(2026, 11, 6, 21, 0, 0, TimeSpan.Zero));
         await tools.GetStrategyRunDeploymentDraftsAsync("paper-1");
         await tools.GetStrategyDeploymentDraftAsync("dd-0123456789abcdef");
 
-        handler.Requests.Should().HaveCount(12);
+        handler.Requests.Should().HaveCount(14);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Select(request => request.Uri.PathAndQuery).Should().Equal(
@@ -52,6 +54,8 @@ public sealed class StrategyRunToolsTests
             "/api/workstation/runs/paper-1/reviews?maxAgeDays=30",
             "/api/workstation/run-reviews/queue?limit=50",
             "/api/workstation/run-reviews/queue?maxAgeDays=90&limit=10",
+            "/api/workstation/runs/paper-1/monitoring",
+            "/api/workstation/runs/paper-1/monitoring?asOf=2026-11-06T21%3A00%3A00.0000000%2B00%3A00",
             "/api/workstation/runs/paper-1/deployment-drafts",
             "/api/workstation/deployment-drafts/dd-0123456789abcdef");
     }
@@ -124,6 +128,7 @@ public sealed class StrategyRunToolsTests
             "api/workstation/runs/{runId}/attribution",
             // GET reads the retained reviews. Recording one is a POST, which this client cannot issue.
             "api/workstation/runs/{runId}/reviews",
+            "api/workstation/runs/{runId}/monitoring",
             "api/workstation/run-reviews/queue",
             // GET reads the drafts that concern a run. Writing one is a POST, which this client cannot issue.
             "api/workstation/runs/{runId}/deployment-drafts");
@@ -143,7 +148,7 @@ public sealed class StrategyRunToolsTests
         names.Should().BeEquivalentTo(
             "list_strategy_runs", "compare_run_with_research", "get_strategy_revision_assessment",
             "get_strategy_version_diff", "get_strategy_run_attribution", "get_strategy_run_review_packet",
-            "get_strategy_run_reviews", "get_strategy_run_review_queue",
+            "get_strategy_run_reviews", "get_strategy_run_review_queue", "get_strategy_run_monitoring",
             "get_strategy_run_deployment_drafts", "get_strategy_deployment_draft");
 
         var root = FindRepoRoot();

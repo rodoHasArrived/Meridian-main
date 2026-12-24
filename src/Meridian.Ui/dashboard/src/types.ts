@@ -115,6 +115,7 @@ export type * from "./types/strategy-builder-placebo.types";
 export type * from "./types/strategy-builder-trials.types";
 export type * from "./types/research-working-sets.types";
 export type * from "./types/strategy-lifecycle";
+export type * from "./types/strategy-run-monitoring";
 export type * from "./types/investment-thesis";
 export type * from "./types/strategy-deployment-draft";
 export * from "./types/intercompany-agreements";
