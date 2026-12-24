@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 695. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 711. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
+    }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
         +DataQualityRuleCategory Category
         +DateTimeOffset DetectedAt
@@ -339,6 +341,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_IRecordedIdentifierBatchReader["IRecordedIdentifierBatchReader"] {
     }
+    class Meridian_Contracts_SecurityMaster_ISecurityAppliedTermsReader["ISecurityAppliedTermsReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityCashFlowReceiptStore["ISecurityCashFlowReceiptStore"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService["ISecurityCorporateActionsQueryService"] {
@@ -379,10 +383,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityResolver["ISecurityResolver"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
-    }
-    class Meridian_Contracts_SecurityMaster_ISecurityTradingParameterHistory["ISecurityTradingParameterHistory"] {
-    }
+    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
