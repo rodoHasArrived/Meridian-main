@@ -43,6 +43,7 @@ describe("Settlement of confirmed balances", () => {
     expect(vi.mocked(getEntityOperation).mock.calls[0][0]).toBe("/api/ledger/intercompany/settlements?accountingArrangementId=loan-profile");
 
     fireEvent.change(screen.getByLabelText("Settlement amount"), { target: { value: "400000.00" } });
+    expect(screen.getByRole("button", { name: "Propose settlement" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Party one offset account node"), { target: { value: "a-cash" } });
     fireEvent.click(screen.getByRole("button", { name: "Propose settlement" }));
 
@@ -68,6 +69,21 @@ describe("Settlement of confirmed balances", () => {
       expect.objectContaining({ action: "Approve", party: "PartyOne", expectedVersion: 2 }), expect.any(Object)));
     expect(await screen.findByText(/Drafts in journal review: party one journal journal-9\./)).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve both sides" })).toBeDisabled();
+  });
+
+  it("cancels an approved settlement only with a reason", async () => {
+    current = [instruction("Approved", 3)];
+    vi.mocked(postEntityOperation).mockImplementation(async () => { current = [instruction("Cancelled", 4)]; return { instruction: current[0], drafts: null }; });
+    renderWithRouter(<EntitySettlements scope={scope} confirmations={[confirmed]} onChanged={() => {}} />);
+    const cancel = await screen.findByRole("button", { name: "Cancel approved settlement" });
+    expect(cancel).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Settlement reason"), { target: { value: "Paid outside the group" } });
+    fireEvent.click(cancel);
+
+    await waitFor(() => expect(postEntityOperation).toHaveBeenCalledWith("/api/ledger/intercompany/settlements/settlement-1/actions",
+      expect.objectContaining({ action: "Cancel", party: null, expectedVersion: 3, reason: "Paid outside the group" }), expect.any(Object)));
+    expect(await screen.findByText(/^Cancelled/)).toBeVisible();
   });
 
   it("shows nothing until a balance is confirmed by both sides", () => {

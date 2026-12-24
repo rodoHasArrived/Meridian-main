@@ -158,12 +158,79 @@ public sealed class IntercompanySettlementServiceTests
         Assert.Empty(await service.ListAsync(Tenant, Company, OtherProfile));
     }
 
+    [Fact]
+    public async Task TheSameBalanceConfirmedAtTwoDates_IsSettledOnce()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var service = Settlements(fixture);
+        var may = await ConfirmedAsync(fixture, Profile, new(2026, 5, 31));
+        var june = await ConfirmedAsync(fixture, Profile);
+        var first = await service.ProposeAsync(Tenant, Company, "treasury", Propose(may, 1_000_000m));
+        await service.ActAsync(Tenant, Company, "group-controller", first.InstructionId, Approve(first, null));
+
+        Assert.Contains("outstanding settlements", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ProposeAsync(Tenant, Company, "treasury", Propose(june, 1_000_000m)))).Message);
+        // The store refuses it too, whatever the service saw.
+        var forged = first with { InstructionId = Guid.NewGuid(), ConfirmationId = june.ConfirmationId };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Settlements!.AppendInstructionAsync(forged, 0));
+    }
+
+    [Fact]
+    public async Task TheRemainderOfAPartlySettledBalance_IsSettledAfterItIsConfirmedAgainAtTheSameDate()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var service = Settlements(fixture);
+        var first = await service.ProposeAsync(Tenant, Company, "treasury", Propose(await ConfirmedAsync(fixture, Profile), 600_000m) with { SettlementDate = MonthEnd });
+        await service.ActAsync(Tenant, Company, "group-controller", first.InstructionId, Approve(first, null));
+        fixture.Balances.Lender = 400_000m;
+        fixture.Balances.Borrower = -400_000m;
+        fixture.Balances.Posted.Add((LenderBook, IntercompanySettlementRules.DraftId(Tenant, first.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyOne)));
+        fixture.Balances.Posted.Add((BorrowerBook, IntercompanySettlementRules.DraftId(Tenant, first.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyTwo)));
+
+        var restated = await ConfirmedAsync(fixture, Profile);
+        Assert.Equal(first.ConfirmationId, restated.ConfirmationId);
+        Assert.Equal(400_000m, (await service.ProposeAsync(Tenant, Company, "treasury", Propose(restated, 400_000m))).Amount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ProposeAsync(Tenant, Company, "treasury", Propose(restated, 0.01m)));
+    }
+
+    [Fact]
+    public async Task AReusedProposalRequestWithOtherTerms_IsRefused()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var service = Settlements(fixture);
+        var request = Propose(await ConfirmedAsync(fixture, Profile), 10m);
+        await service.ProposeAsync(Tenant, Company, "treasury", request);
+        Assert.Contains("different terms", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ProposeAsync(Tenant, Company, "treasury", request with { Amount = 20m }))).Message);
+    }
+
+    [Fact]
+    public async Task ANettingRunWithAForeignFunctionalBook_IsRefusedBeforeAnythingIsRetained()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(approveOtherProfile: true, withSettlements: true);
+        var service = Settlements(fixture);
+        fixture.Balances.OtherFunctionalCurrency = "EUR";
+        foreach (var profile in new[] { Profile, OtherProfile })
+        {
+            await ConfirmedAsync(fixture, profile);
+            var permission = await service.ProposePermissionAsync(Tenant, Company, "treasury", new(Guid.NewGuid(), profile, "Group netting agreement"));
+            await service.DecidePermissionAsync(Tenant, Company, "group-controller", permission.PermissionId,
+                new(Guid.NewGuid(), IntercompanyNettingPermissionActionDto.Approve, permission.Version));
+        }
+        var request = new RunIntercompanyNettingRequest(Guid.NewGuid(), MonthEnd, MonthEnd, [Profile, OtherProfile], Clearing);
+
+        Assert.Contains("not kept in USD", (await Assert.ThrowsAsync<InvalidOperationException>(() => service.PreviewNettingAsync(Tenant, Company, "treasury", request))).Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunNettingAsync(Tenant, Company, "treasury", request));
+        Assert.Empty(await service.ListAsync(Tenant, Company, Profile));
+        Assert.Empty(await service.ListAsync(Tenant, Company, OtherProfile));
+    }
+
     private static IntercompanySettlementService Settlements(IntercompanyBalanceConfirmationFixture fixture)
         => new(fixture.Settlements!, fixture.Service, fixture.ConfirmationStore);
 
-    private static async Task<IntercompanyBalanceConfirmationDto> ConfirmedAsync(IntercompanyBalanceConfirmationFixture fixture, Guid profile)
+    private static async Task<IntercompanyBalanceConfirmationDto> ConfirmedAsync(IntercompanyBalanceConfirmationFixture fixture, Guid profile, DateOnly? asOf = null)
     {
-        var proposed = await fixture.Service.ProposeAsync(Tenant, Company, "accounting-operations", new(Guid.NewGuid(), profile, MonthEnd));
+        var proposed = await fixture.Service.ProposeAsync(Tenant, Company, "accounting-operations", new(Guid.NewGuid(), profile, asOf ?? MonthEnd));
         var lender = await fixture.Service.ActAsync(Tenant, Company, "lender-controller", proposed.ConfirmationId, Confirm(proposed, IntercompanyBalanceConfirmationPartyDto.PartyOne));
         return await fixture.Service.ActAsync(Tenant, Company, "borrower-controller", proposed.ConfirmationId, Confirm(lender, IntercompanyBalanceConfirmationPartyDto.PartyTwo));
     }

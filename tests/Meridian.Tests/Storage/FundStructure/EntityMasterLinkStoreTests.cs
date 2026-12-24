@@ -45,6 +45,9 @@ public sealed class EntityMasterLinkStoreTests
         await FluentActions.Awaiting(() => store.AppendLinkAsync(first with { Version = 2, Reason = " " }, 1))
             .Should().ThrowAsync<InvalidOperationException>();
 
+        await FluentActions.Awaiting(() => store.AppendLinkAsync(first with { FundStructureEntityId = successor, LifecycleEventId = Guid.NewGuid() }, 0))
+            .Should().ThrowAsync<InvalidOperationException>("one master entity is linked to one legal entity per tenant");
+
         var unlink = first with { Version = 2, MasterEntityId = null, Reason = "Linked in error", LifecycleEventId = Guid.NewGuid() };
         await store.AppendLinkAsync(unlink, 1);
         (await store.GetLinkHistoryAsync("tenant-a", entity)).Select(item => item.Version).Should().Equal(1, 2);

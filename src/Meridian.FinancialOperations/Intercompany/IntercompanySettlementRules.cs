@@ -33,10 +33,12 @@ public static class IntercompanySettlementRules
     /// <summary>
     /// Builds a proposed instruction that settles part or all of a confirmed balance. Refused unless the confirmation is
     /// fully confirmed at the version and digest the operator saw, today's posted balances still match it, the settlement
-    /// is in the agreement's own currency, and the active instructions already pinned to it leave room for the amount.
+    /// is in the agreement's own currency, at least one side names an offset account (so its journal can be recognised once
+    /// posted), and the profile's outstanding instructions leave room for the amount. An instruction pinned to any
+    /// confirmation of the profile is outstanding until its journals are part of the confirmed balance.
     /// </summary>
     public static IntercompanySettlementInstructionDto Propose(IntercompanyBalanceConfirmationDto confirmation, string currentDigest,
-        ProposeIntercompanySettlementRequest request, IReadOnlyList<IntercompanySettlementInstructionDto> pinned, Guid instructionId,
+        ProposeIntercompanySettlementRequest request, IReadOnlyList<IntercompanySettlementInstructionDto> profileInstructions, Guid instructionId,
         string tenantId, string? companyId, string actor, DateTimeOffset at, Guid? nettingRunId = null)
     {
         ArgumentNullException.ThrowIfNull(confirmation);
@@ -64,11 +66,12 @@ public static class IntercompanySettlementRules
         var confirmed = Math.Abs(confirmation.PartyOne.TransactionSignedBalance);
         if (confirmed == 0m)
             throw new InvalidOperationException("The confirmed balance is zero; there is nothing to settle.");
-        var committed = pinned.Where(item => item.ConfirmationId == confirmation.ConfirmationId && item.IsActive && item.InstructionId != instructionId)
-            .Sum(item => item.Amount);
+        if (string.IsNullOrWhiteSpace(request.PartyOneOffsetAccountNodeId) && string.IsNullOrWhiteSpace(request.PartyTwoOffsetAccountNodeId))
+            throw new ArgumentException("Name an offset account for at least one side; without one the settlement cannot be recognised in posted balances.");
+        var committed = Outstanding(confirmation, profileInstructions, instructionId).Sum(item => item.Amount);
         if (committed + request.Amount > confirmed)
             throw new InvalidOperationException(FormattableString.Invariant(
-                $"Settlements pinned to this confirmation would exceed the confirmed balance of {confirmed} {currency}; at most {confirmed - committed} remains."));
+                $"This profile's outstanding settlements would exceed the confirmed balance of {confirmed} {currency}; at most {Math.Max(confirmed - committed, 0m)} remains."));
 
         var reason = Optional(request.Reason, "A reason");
         var proposal = new IntercompanySettlementEventDto(Guid.NewGuid(), request.RequestId, IntercompanySettlementActionDto.Propose, null,
@@ -84,14 +87,73 @@ public static class IntercompanySettlementRules
         };
     }
 
+    /// <summary>
+    /// The profile's active instructions whose settlement is not yet part of <paramref name="confirmation"/>'s balance,
+    /// whatever confirmation they were pinned to. They still have to come out of that balance.
+    /// </summary>
+    public static IReadOnlyList<IntercompanySettlementInstructionDto> Outstanding(IntercompanyBalanceConfirmationDto confirmation,
+        IReadOnlyList<IntercompanySettlementInstructionDto> profileInstructions, Guid? except = null)
+    {
+        ArgumentNullException.ThrowIfNull(confirmation);
+        ArgumentNullException.ThrowIfNull(profileInstructions);
+        return profileInstructions.Where(item => item.AccountingArrangementId == confirmation.AccountingArrangementId && item.IsActive
+            && item.InstructionId != except && !IsReflected(item, confirmation)).ToArray();
+    }
+
+    /// <summary>
+    /// True when the settlement's journals are already among the journals behind the confirmed balance. A settlement
+    /// journal posts under its deterministic draft identity, so this is exact for each side that names an offset account.
+    /// A side without one is journalled by hand under an unknown identity; confirmed sides net to zero, so the other
+    /// side's journal decides.
+    /// </summary>
+    public static bool IsReflected(IntercompanySettlementInstructionDto instruction, IntercompanyBalanceConfirmationDto confirmation)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentNullException.ThrowIfNull(confirmation);
+        var drafted = new[] { (Side: instruction.PartyOne, Party: IntercompanyBalanceConfirmationPartyDto.PartyOne),
+                (Side: instruction.PartyTwo, Party: IntercompanyBalanceConfirmationPartyDto.PartyTwo) }
+            .Where(item => item.Side.OffsetAccountNodeId is not null).ToArray();
+        return drafted.Length > 0 && drafted.All(item => new[] { confirmation.PartyOne, confirmation.PartyTwo }
+            .Any(side => side.LedgerBookId == item.Side.LedgerBookId
+                && side.JournalEntryIds.Contains(DraftId(instruction.TenantId, instruction.InstructionId, item.Party))));
+    }
+
+    /// <summary>One settlement draft, and so one posted journal, identity per instruction and side.</summary>
+    public static Guid DraftId(string tenantId, Guid instructionId, IntercompanyBalanceConfirmationPartyDto party)
+        => new(Sha256Digest.ComputeBytesUtf8(string.Join(':', "intercompany-settlement-draft-v1", tenantId,
+            instructionId.ToString("D"), party.ToString())).AsSpan(0, 16));
+
+    /// <summary>The instruction a proposal request creates, stable across retries and concurrent duplicates of that request.</summary>
+    public static Guid ProposedInstructionId(string tenantId, Guid confirmationId, Guid requestId)
+        => new(Sha256Digest.ComputeBytesUtf8(string.Join(':', "intercompany-settlement-instruction-v1", tenantId,
+            confirmationId.ToString("D"), requestId.ToString("D"))).AsSpan(0, 16));
+
+    /// <summary>Refuses a reused proposal request identity whose terms differ from the retained instruction.</summary>
+    public static void RequireSameProposal(IntercompanySettlementInstructionDto retained, ProposeIntercompanySettlementRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(retained);
+        ArgumentNullException.ThrowIfNull(request);
+        static string? Account(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (retained.ConfirmationId != request.ConfirmationId || retained.ConfirmationVersion != request.ExpectedConfirmationVersion
+            || retained.ConfirmationBalanceDigest != request.ExpectedBalanceDigest || retained.Amount != request.Amount
+            || !string.Equals(retained.Currency, request.Currency?.Trim(), StringComparison.OrdinalIgnoreCase)
+            || retained.SettlementDate != request.SettlementDate
+            || retained.PartyOne.OffsetAccountNodeId != Account(request.PartyOneOffsetAccountNodeId)
+            || retained.PartyTwo.OffsetAccountNodeId != Account(request.PartyTwoOffsetAccountNodeId))
+            throw new InvalidOperationException("This request identity already proposed a settlement with different terms.");
+    }
+
     private static IntercompanySettlementSideDto Side(IntercompanyBalanceConfirmationSideDto side, string? offset)
         => new(side.EntityId, side.LedgerBookId,
             side.TransactionSignedBalance >= 0m ? IntercompanyAccountRoleDto.Receivable : IntercompanyAccountRoleDto.Payable,
             side.TransactionSignedBalance, SideDigest(side), string.IsNullOrWhiteSpace(offset) ? null : offset.Trim());
 
-    /// <summary>Approves, rejects or cancels the exact retained version.</summary>
+    /// <summary>
+    /// Approves, rejects or cancels the exact retained version. An approved instruction can only be cancelled, and only
+    /// when <paramref name="draftsReleased"/> states that no side retains a live or posted settlement journal.
+    /// </summary>
     public static IntercompanySettlementInstructionDto Apply(IntercompanySettlementInstructionDto current,
-        IntercompanySettlementActionRequest request, string actor, DateTimeOffset at)
+        IntercompanySettlementActionRequest request, string actor, DateTimeOffset at, bool draftsReleased = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(request);
@@ -104,8 +166,8 @@ public static class IntercompanySettlementRules
         var status = request.Action switch
         {
             IntercompanySettlementActionDto.Approve => Approve(current, request.Party, actor),
-            IntercompanySettlementActionDto.Reject => Close(current, reason, IntercompanySettlementStatusDto.Rejected, "rejected"),
-            IntercompanySettlementActionDto.Cancel => Close(current, reason, IntercompanySettlementStatusDto.Cancelled, "cancelled"),
+            IntercompanySettlementActionDto.Reject => Close(current, reason, IntercompanySettlementStatusDto.Rejected, "rejected", false),
+            IntercompanySettlementActionDto.Cancel => Close(current, reason, IntercompanySettlementStatusDto.Cancelled, "cancelled", draftsReleased),
             _ => throw new InvalidOperationException("A settlement is proposed from a confirmation, not applied to a retained version.")
         };
         var step = new IntercompanySettlementEventDto(Guid.NewGuid(), request.RequestId, request.Action,
@@ -138,12 +200,13 @@ public static class IntercompanySettlementRules
     }
 
     private static IntercompanySettlementStatusDto Close(IntercompanySettlementInstructionDto current, string? reason,
-        IntercompanySettlementStatusDto status, string verb)
+        IntercompanySettlementStatusDto status, string verb, bool draftsReleased)
     {
         if (reason is null)
             throw new ArgumentException($"A settlement is {verb} with a reason.");
         if (current.Status == IntercompanySettlementStatusDto.Approved)
-            throw new InvalidOperationException("An approved settlement stands; reject its drafts in journal review, or reverse its posted journals.");
+            return draftsReleased ? status
+                : throw new InvalidOperationException("An approved settlement stands while it has a live or posted journal. Reject its drafts in journal review and then cancel it, or reverse its posted journals.");
         return current.Status is IntercompanySettlementStatusDto.Proposed or IntercompanySettlementStatusDto.ApprovedByPartyOne
             or IntercompanySettlementStatusDto.ApprovedByPartyTwo
             ? status : throw new InvalidOperationException($"A {current.Status} settlement cannot be {verb}.");

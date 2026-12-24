@@ -199,7 +199,13 @@ public interface IIntercompanySettlementStore
     Task<IntercompanySettlementInstructionDto?> GetInstructionAsync(Guid instructionId, string? companyId, CancellationToken ct = default);
     /// <summary>The latest version of every instruction for the profile visible to the company, oldest first.</summary>
     Task<IReadOnlyList<IntercompanySettlementInstructionDto>> ListInstructionsAsync(Guid accountingArrangementId, string? companyId, CancellationToken ct = default);
-    Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion, CancellationToken ct = default);
+    /// <summary>
+    /// Appends one version. For a new instruction, the profile's active instructions other than
+    /// <paramref name="reflectedInstructionIds"/> (those whose journals are already in the pinned confirmation's balance)
+    /// must leave room for its amount; the check runs under the profile's write lock.
+    /// </summary>
+    Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion,
+        IReadOnlyCollection<Guid>? reflectedInstructionIds = null, CancellationToken ct = default);
 
     Task<IntercompanyNettingPermissionDto?> GetNettingPermissionAsync(Guid permissionId, CancellationToken ct = default);
     /// <summary>The latest version of every netting permission for the profile, oldest first.</summary>

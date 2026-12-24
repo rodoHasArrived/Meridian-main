@@ -10,11 +10,12 @@ public static class IntercompanySettlementStoreRules
 
     /// <summary>
     /// True for an identical replay of a retained version. Otherwise <paramref name="next"/> must append exactly one step to
-    /// the current version, keep the instruction's pinned terms and history, and, for a new instruction, leave the active
-    /// instructions pinned to its confirmation within the confirmed amount.
+    /// the current version, keep the instruction's pinned terms and history, and, for a new instruction, leave the
+    /// profile's active instructions, other than those already reflected in its confirmation, within the confirmed amount.
     /// </summary>
     public static bool CheckInstruction(IReadOnlyList<IntercompanySettlementInstructionDto> versions,
-        IReadOnlyList<IntercompanySettlementInstructionDto> pinnedLatest, IntercompanySettlementInstructionDto next, long expectedVersion)
+        IReadOnlyList<IntercompanySettlementInstructionDto> profileLatest, IntercompanySettlementInstructionDto next, long expectedVersion,
+        IReadOnlyCollection<Guid>? reflectedInstructionIds = null)
     {
         ArgumentNullException.ThrowIfNull(next);
         if (next.Version != expectedVersion + 1)
@@ -35,10 +36,11 @@ public static class IntercompanySettlementStoreRules
         }
         if (next.Amount <= 0m || next.Amount > next.ConfirmedAmount)
             throw new InvalidOperationException("A settlement amount must be positive and within the confirmed balance.");
-        var committed = pinnedLatest.Where(item => item.ConfirmationId == next.ConfirmationId && item.InstructionId != next.InstructionId && item.IsActive)
+        var committed = profileLatest.Where(item => item.AccountingArrangementId == next.AccountingArrangementId
+                && item.InstructionId != next.InstructionId && item.IsActive && reflectedInstructionIds?.Contains(item.InstructionId) != true)
             .Sum(item => item.Amount);
         if (committed + next.Amount > next.ConfirmedAmount)
-            throw new InvalidOperationException("Settlements pinned to this confirmation would exceed the confirmed balance.");
+            throw new InvalidOperationException("This profile's outstanding settlements would exceed the confirmed balance.");
         return false;
     }
 

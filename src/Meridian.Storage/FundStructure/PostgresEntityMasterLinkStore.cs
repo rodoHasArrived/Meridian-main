@@ -61,6 +61,14 @@ public sealed class PostgresEntityMasterLinkStore : IEntityMasterLinkStore
             return current!;
         }
 
+        if (next.MasterEntityId is { } master)
+        {
+            // Always taken after the entity lock, so two operators linking one master entity to two entities serialize here.
+            await LockAsync(connection, transaction, $"entity-master-link-master:{_options.Schema}:{tenant}:{master:D}", ct).ConfigureAwait(false);
+            EntityMasterLinkStoreRules.RequireUnclaimedMaster(
+                await ReadLinksAsync(connection, transaction, tenant, "where tenant_id=@tenant order by entity_id, version", null, ct).ConfigureAwait(false), next);
+        }
+
         await using (var insert = connection.CreateCommand())
         {
             insert.Transaction = transaction;

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Storage.Ledger;
 
@@ -158,12 +157,45 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
 
     /// <summary>One settlement draft identity per instruction and side.</summary>
     public static Guid DraftId(string tenantId, Guid instructionId, IntercompanyBalanceConfirmationPartyDto party)
-        => new(Sha256Digest.ComputeBytesUtf8(string.Join(':', "intercompany-settlement-draft-v1", tenantId,
-            instructionId.ToString("D"), party.ToString())).AsSpan(0, 16));
+        => IntercompanySettlementRules.DraftId(tenantId, instructionId, party);
 
     /// <summary>The intercompany transaction identity a settlement draft's intercompany leg carries.</summary>
     public static string TransactionId(Guid instructionId, IntercompanyBalanceConfirmationPartyDto party)
         => FormattableString.Invariant($"{SourcePrefix}{instructionId:N}:{(party == IntercompanyBalanceConfirmationPartyDto.PartyOne ? 1 : 2)}");
+
+    /// <summary>
+    /// The instruction a settlement leg's transaction identity names, or null when the identity is not a settlement's.
+    /// </summary>
+    public static Guid? InstructionIdOf(string? transactionId)
+        => transactionId?.StartsWith(SourcePrefix, StringComparison.Ordinal) == true
+            && transactionId[SourcePrefix.Length..].Split(':') is [var id, _] && Guid.TryParseExact(id, "N", out var parsed) ? parsed : null;
+
+    /// <summary>
+    /// Cancels an instruction. An approved one is cancelled only when neither side retains a settlement journal other
+    /// than a rejected draft; both sides are checked, whichever company holds them. The posting authority refuses a
+    /// rejected draft that is resubmitted after the cancellation.
+    /// </summary>
+    public async Task<IntercompanySettlementInstructionDto> CancelAsync(string tenantId, string? companyId, string actor, Guid instructionId,
+        IntercompanySettlementActionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var instruction = await settlements.GetAsync(tenantId, companyId, instructionId, ct).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException("The settlement instruction is unavailable in this scope.");
+        var released = true;
+        if (instruction.Status == IntercompanySettlementStatusDto.Approved)
+            foreach (var (side, party, company) in new[]
+            {
+                (instruction.PartyOne, IntercompanyBalanceConfirmationPartyDto.PartyOne, instruction.PartyOneCompanyId ?? instruction.CompanyId),
+                (instruction.PartyTwo, IntercompanyBalanceConfirmationPartyDto.PartyTwo, instruction.PartyTwoCompanyId ?? instruction.CompanyId)
+            })
+            {
+                var book = await journals.GetLedgerBookAsync(side.LedgerBookId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"{Label(party)}'s ledger book is unavailable, so its settlement draft cannot be checked.");
+                var draft = await drafts.GetAsync(book.FundProfileId, DraftId(tenantId, instructionId, party), ct, tenantId, company).ConfigureAwait(false);
+                released &= draft is null or { Status: ManualJournalEntryStatusDto.Rejected };
+            }
+        return await settlements.ActAsync(tenantId, companyId, actor, instructionId, request, ct, released).ConfigureAwait(false);
+    }
 
     private static string Label(IntercompanyBalanceConfirmationPartyDto party)
         => party == IntercompanyBalanceConfirmationPartyDto.PartyOne ? "Party one" : "Party two";

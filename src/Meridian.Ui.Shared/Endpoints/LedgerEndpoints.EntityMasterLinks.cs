@@ -75,13 +75,14 @@ public static partial class LedgerEndpoints
             .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        // The report compares every entity and fund of the tenant, so per-entity grants cannot admit it; administrators only.
         app.MapGet(UiApiRoutes.FundStructureEntityMasterDivergence, async (DateOnly? asOf, HttpContext context) =>
         {
             if (asOf is not { } date)
                 return Results.BadRequest(new { error = "asOf (yyyy-MM-dd) is required." });
             return await RunEntityMasterLinkAsync(context, options, service => service.GetDivergenceReportAsync(date, context.RequestAborted));
         }).RequireAuthenticatedSession().RequireWorkstationTenantCompanyScope()
-            .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure, UserPermission.ManageCompliance);
+            .RequireAnyPermission(UserPermission.AdminMaintenance);
     }
 
     private static async Task<IResult> DecideEntityMasterLinkProposalAsync(HttpContext context, JsonSerializerOptions options, Guid proposalId,

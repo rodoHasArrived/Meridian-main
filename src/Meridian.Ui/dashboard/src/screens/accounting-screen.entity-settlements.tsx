@@ -50,7 +50,8 @@ export function EntitySettlements({ scope, confirmations, onChanged }: {
   const [drafted, setDrafted] = useState("");
   const book = scope.book.ledgerBookId;
   const side = (item: { partyOne: { ledgerBookId: string } }): IntercompanyConfirmationParty => item.partyOne.ledgerBookId === book ? "PartyOne" : "PartyTwo";
-  const ready = Boolean(confirmation && new RegExp(`^${amountPattern}$`).test(amount.trim()) && Number(amount) > 0);
+  const ready = Boolean(confirmation && new RegExp(`^${amountPattern}$`).test(amount.trim()) && Number(amount) > 0
+    && (partyOneOffset.trim() || partyTwoOffset.trim()));
   if (!confirmed.length) return null;
 
   async function propose() {
@@ -90,12 +91,12 @@ export function EntitySettlements({ scope, confirmations, onChanged }: {
       </OperationField>
       <OperationField label="Settlement amount" value={amount} onChange={setAmount} pattern={amountPattern} hint={`Positive, in ${confirmation?.partyOne.transactionCurrency ?? "the agreement currency"}, within the confirmed balance.`} />
       <OperationField label="Settlement date" value={settlementDate || confirmation?.asOf || ""} onChange={setSettlementDate} type="date" hint="On or after the confirmed date, in an open period of each book." />
-      <OperationField label="Party one offset account node" value={partyOneOffset} onChange={setPartyOneOffset} hint="Cash or a clearing account in party one's chart. Optional." />
-      <OperationField label="Party two offset account node" value={partyTwoOffset} onChange={setPartyTwoOffset} hint="Cash or a clearing account in party two's chart. Optional." />
+      <OperationField label="Party one offset account node" value={partyOneOffset} onChange={setPartyOneOffset} hint="Cash or a clearing account in party one's chart. At least one side names one." />
+      <OperationField label="Party two offset account node" value={partyTwoOffset} onChange={setPartyTwoOffset} hint="Cash or a clearing account in party two's chart. At least one side names one." />
       <OperationField label="Settlement reason" value={reason} onChange={setReason} hint="Optional for a proposal; required to reject or cancel." />
     </FormGrid>
     {scope.capabilities.canManageLedger ? <Button type="button" variant="outline" disabled={mutation.busy || !ready}
-      disabledReason="Enter a positive amount within the confirmed balance." onClick={() => void propose()}>Propose settlement</Button> : null}
+      disabledReason="Enter a positive amount within the confirmed balance and at least one side's offset account." onClick={() => void propose()}>Propose settlement</Button> : null}
     <OperationError error={list.error} />
     <EntityOperationTable label="Settlement instructions" rows={list.data ?? []} getRowId={(row) => row.instructionId}
       emptyText="No settlement has been proposed for this accounting profile." columns={[
@@ -110,6 +111,8 @@ export function EntitySettlements({ scope, confirmations, onChanged }: {
             disabledReason="Only a settlement neither side approved can be approved for both at once." onClick={() => void act(row, "Approve", null)}>Approve both sides</Button> : null}
           <Button type="button" size="sm" variant="outline" disabled={mutation.busy || !open(row) || !reason.trim()}
             disabledReason="Enter a reason; only an open settlement can be rejected." onClick={() => void act(row, "Reject", null)}>Reject</Button>
+          {row.status === "Approved" ? <Button type="button" size="sm" variant="outline" disabled={mutation.busy || !reason.trim()}
+            disabledReason="Enter a reason. Reject this settlement's drafts in journal review first." onClick={() => void act(row, "Cancel", null)}>Cancel approved settlement</Button> : null}
           <Button type="button" size="sm" variant="outline" disabled={mutation.busy || row.status !== "Approved"}
             disabledReason="Drafts are prepared once both sides approve." onClick={() => void draft(row)}>Prepare this book's drafts</Button>
         </div> },

@@ -103,6 +103,10 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
         public decimal Lender { get; set; } = 1_000_000m;
         public decimal Borrower { get; set; } = -1_000_000m;
         public bool Available { get; set; } = true;
+        /// <summary>The currency the borrower's book is kept in for the other agreement.</summary>
+        public string OtherFunctionalCurrency { get; set; } = "USD";
+        /// <summary>Journals posted to the shared profile's intercompany account beside its opening one, by book.</summary>
+        public List<(Guid Book, Guid Journal)> Posted { get; } = [];
         public List<(string? Company, Guid? Book)> Reads { get; } = [];
 
         public Task<IntercompanyBalanceScheduleDto> GetAsync(string? tenantId, string? companyId, string? fundProfileId, Guid? ledgerBookId, DateOnly asOf, CancellationToken ct = default)
@@ -112,7 +116,9 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
             var (entity, counterparty, amount) = lender ? (IntercompanyBalanceConfirmationFixture.Lender, IntercompanyBalanceConfirmationFixture.Borrower, Lender)
                 : (IntercompanyBalanceConfirmationFixture.Borrower, IntercompanyBalanceConfirmationFixture.Lender, Borrower);
             IntercompanyBalanceScheduleRowDto Row(Guid profile, decimal value) => new(ledgerBookId!.Value, entity, counterparty, profile, Guid.NewGuid(), "Loan",
-                "node", lender ? IntercompanyAccountRoleDto.Receivable : IntercompanyAccountRoleDto.Payable, "USD", "USD", value, value, true, [Journal(ledgerBookId!.Value, profile, value)], []);
+                "node", lender ? IntercompanyAccountRoleDto.Receivable : IntercompanyAccountRoleDto.Payable, "USD",
+                profile == OtherProfile && !lender ? OtherFunctionalCurrency : "USD", value, value, true,
+                [Journal(ledgerBookId!.Value, profile, value), .. Posted.Where(item => profile == Profile && item.Book == ledgerBookId).Select(item => item.Journal)], []);
             return Task.FromResult(new IntercompanyBalanceScheduleDto(tenantId!, companyId, null, ledgerBookId, asOf, Available,
                 Available ? [Row(Profile, amount), Row(OtherProfile, lender ? 250m : -250m)] : [], [], $"hash-{amount}"));
         }

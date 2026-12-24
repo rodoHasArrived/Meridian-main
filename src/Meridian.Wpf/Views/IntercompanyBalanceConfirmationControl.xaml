@@ -84,13 +84,14 @@
                 <StackPanel><TextBlock Text="Settlement date (yyyy-MM-dd, blank = as of)" /><TextBox Text="{Binding SettlementDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Settlement date" /></StackPanel>
                 <StackPanel><TextBlock Text="Party one offset account node" /><TextBox Text="{Binding SettlementPartyOneOffset, UpdateSourceTrigger=PropertyChanged}" Width="200" AutomationProperties.Name="Settlement party one offset account" /></StackPanel>
                 <StackPanel><TextBlock Text="Party two offset account node" /><TextBox Text="{Binding SettlementPartyTwoOffset, UpdateSourceTrigger=PropertyChanged}" Width="200" AutomationProperties.Name="Settlement party two offset account" /></StackPanel>
-                <StackPanel><TextBlock Text="Settlement reason (required to reject)" /><TextBox Text="{Binding SettlementReason, UpdateSourceTrigger=PropertyChanged}" Width="300" AutomationProperties.Name="Settlement reason" /></StackPanel>
+                <StackPanel><TextBlock Text="Settlement reason (required to reject or cancel)" /><TextBox Text="{Binding SettlementReason, UpdateSourceTrigger=PropertyChanged}" Width="300" AutomationProperties.Name="Settlement reason" /></StackPanel>
             </WrapPanel>
             <WrapPanel>
                 <Button Content="Load settlements" Command="{Binding LoadSettlementsCommand}" />
                 <Button Content="Propose settlement" Command="{Binding ProposeSettlementCommand}" />
                 <Button Content="Approve this book's side" Command="{Binding ApproveSettlementCommand}" />
                 <Button Content="Reject settlement" Command="{Binding RejectSettlementCommand}" />
+                <Button Content="Cancel approved settlement" Command="{Binding CancelSettlementCommand}" />
                 <Button Content="Prepare this book's drafts" Command="{Binding PrepareSettlementDraftsCommand}" />
             </WrapPanel>
             <DataGrid ItemsSource="{Binding Settlements}" SelectedItem="{Binding SelectedSettlement}" MaxHeight="200" AutomationProperties.Name="Settlement instructions">

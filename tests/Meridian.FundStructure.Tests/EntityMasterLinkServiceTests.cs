@@ -148,6 +148,58 @@ public sealed class EntityMasterLinkServiceTests
         Assert.Equal(EntityMasterLinkProposalStatusDto.Rejected, rejected.Status);
     }
 
+    [Fact]
+    public async Task MergerProposal_IsRefusedWhenTheSuccessorSitsUnderTheMergedEntity()
+    {
+        var (world, masterChild, masterSuccessor) = await LinkedAsync();
+        await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
+        var proposal = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        await world.Master.SetParentAsync(masterSuccessor, masterChild, new DateOnly(2026, 2, 1), "ops");
+
+        Assert.Contains("already sits under", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "reviewer"))).Message);
+        Assert.Null(await world.Master.GetParentAsync(masterChild, new DateOnly(2026, 7, 1)));
+        Assert.Equal(masterChild, (await ((Meridian.Contracts.EntityMaster.IEntityMasterStore)world.Master).GetUltimateParentAsync(masterSuccessor, new DateOnly(2026, 7, 1)))!.EntityId);
+    }
+
+    [Fact]
+    public async Task IndependentReview_ExcludesWhoeverRecordedTheMerger_EvenAfterALaterRevision()
+    {
+        var (world, _, _) = await LinkedAsync(requireIndependentReview: true);
+        var merged = await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
+        await world.Lifecycle.TransitionAsync(new(world.Child, merged.Revision, merged.Timeline, "Evidence reference added", "retained://merger-filing-2"), "editor");
+        var proposal = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        Assert.Equal("editor", proposal.LifecycleRecordedBy);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "recorder"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "editor"));
+        Assert.Equal(EntityMasterLinkProposalStatusDto.Confirmed, (await world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "reviewer")).Status);
+    }
+
+    [Fact]
+    public async Task AProposalAppliedByAnInterruptedConfirmation_IsNotRejected()
+    {
+        var (world, masterChild, masterSuccessor) = await LinkedAsync();
+        await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
+        var proposal = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        await world.Master.SetParentAsync(masterChild, masterSuccessor, proposal.ValidFrom, "reviewer");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Service.RejectAsync(proposal.ProposalId, new(1, "Not needed"), "proposer"));
+        Assert.Equal(EntityMasterLinkProposalStatusDto.Confirmed, (await world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "reviewer")).Status);
+    }
+
+    private static readonly DateTimeOffset MergedOn = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static async Task<(World World, Guid Child, Guid Successor)> LinkedAsync(bool requireIndependentReview = false)
+    {
+        var world = await World.CreateAsync(requireIndependentReview);
+        var child = await world.Master.CreateEntityAsync(new MasterEntityRequest("Child Ltd", null, null, "GB"), "ops");
+        var successor = await world.Master.CreateEntityAsync(new MasterEntityRequest("Successor plc", null, null, "GB"), "ops");
+        await world.Service.LinkAsync(world.Child, new(child.EntityId, 0, "Register", "retained://lei-child"), "linker");
+        await world.Service.LinkAsync(world.Successor, new(successor.EntityId, 0, "Register", "retained://lei-successor"), "linker");
+        return (world, child.EntityId, successor.EntityId);
+    }
+
     private sealed class World
     {
         public required TenantAccessor Tenant { get; init; }

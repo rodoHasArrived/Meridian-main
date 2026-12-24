@@ -31,6 +31,8 @@ public sealed class OtcCounterpartyEntityLinker
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        // The store applies the same rules; applying them first keeps a refused agreement from registering an entity.
+        request = OtcContractRules.Normalize(request with { CounterpartyEntityId = null });
 
         string? lei;
         try
@@ -53,10 +55,9 @@ public sealed class OtcCounterpartyEntityLinker
         var entity = await _entityMaster.FindByLeiAsync(lei, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            var name = string.IsNullOrWhiteSpace(request.Counterparty) ? lei : request.Counterparty.Trim();
             try
             {
-                entity = await _entityMaster.CreateEntityAsync(new CreateLegalEntityRequest(name, lei, null, null), actor.Trim(), ct).ConfigureAwait(false);
+                entity = await _entityMaster.CreateEntityAsync(new CreateLegalEntityRequest(request.Counterparty, lei, null, null), actor.Trim(), ct).ConfigureAwait(false);
                 _logger.LogInformation(
                     "Registered entity-master entity {EntityId} for OTC counterparty LEI {Lei}.",
                     entity.EntityId,

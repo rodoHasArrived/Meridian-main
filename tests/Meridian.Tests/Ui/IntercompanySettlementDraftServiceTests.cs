@@ -98,6 +98,31 @@ public sealed class IntercompanySettlementDraftServiceTests
             new(IntercompanyBalanceConfirmationPartyDto.PartyTwo)));
     }
 
+    [Fact]
+    public async Task AnApprovedSettlement_IsCancelledOnlyAfterBothDraftsAreRejected_AndThenFreesItsAmount()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var (drafter, drafts, settlements) = Drafting(fixture);
+        var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
+        var saved = await SaveAsync(drafter, approved);
+        IntercompanySettlementActionRequest Cancel() => new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Paid outside the group");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel()));
+        await drafts.SaveAsync(saved.Drafts[0].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel()));
+        await drafts.SaveAsync(saved.Drafts[1].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
+        var cancelled = await drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel());
+
+        Assert.Equal(IntercompanySettlementStatusDto.Cancelled, cancelled.Status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.PrepareAsync(Tenant, Company, "treasury", approved.InstructionId, new()));
+        var confirmed = (await fixture.ConfirmationStore.FindAsync(Profile, MonthEnd, Company))!;
+        Assert.Equal(1_000_000m, (await settlements.ProposeAsync(Tenant, Company, "treasury", Request(confirmed, 1_000_000m))).Amount);
+        // The posting authority finds the cancelled instruction from the leg's transaction identity.
+        Assert.Equal(approved.InstructionId, IntercompanySettlementDraftService.InstructionIdOf(
+            IntercompanySettlementDraftService.TransactionId(approved.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyTwo)));
+        Assert.Null(IntercompanySettlementDraftService.InstructionIdOf("fee-transaction-one"));
+    }
+
     private static async Task<IntercompanyBalanceConfirmationDto> ConfirmedAsync(IntercompanyBalanceConfirmationFixture fixture)
     {
         var proposed = await fixture.Service.ProposeAsync(Tenant, Company, "accounting-operations", new(Guid.NewGuid(), Profile, MonthEnd));

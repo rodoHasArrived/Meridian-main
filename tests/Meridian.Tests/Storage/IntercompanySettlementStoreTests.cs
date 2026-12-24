@@ -52,6 +52,13 @@ public abstract class IntercompanySettlementStoreContract
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendInstructionAsync(Instruction(400.01m), 0));
         await store.AppendInstructionAsync(Instruction(400m), 0);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendInstructionAsync(Instruction(0.01m), 0));
+        // The cap covers the profile, not one confirmation; only instructions already in the confirmed balance are left out.
+        var otherDate = Instruction(600m) with { ConfirmationId = Guid.NewGuid() };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendInstructionAsync(otherDate, 0));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendInstructionAsync(otherDate with { Amount = 600.01m }, 0, [first.InstructionId]));
+        await store.AppendInstructionAsync(otherDate, 0, [first.InstructionId]);
+        await store.AppendInstructionAsync(IntercompanySettlementRules.Apply(otherDate,
+            new(Guid.NewGuid(), IntercompanySettlementActionDto.Reject, null, 1, "Wrong date"), "checker", At), 1);
 
         // Rejecting the first frees its amount.
         await store.AppendInstructionAsync(IntercompanySettlementRules.Apply(first,

@@ -19,7 +19,8 @@ balances still need confirming. Netting several pairs inside a group is also don
 
 1. **A settlement instruction settles a confirmed balance.**
    - It names a reciprocal balance confirmation, an amount, the settlement currency, a settlement date and, for each
-     side, an optional offset account (cash, or a netting clearing account).
+     side, an offset account (cash, or a netting clearing account). At least one side names one, because a settlement
+     is recognised in posted balances by the journal its draft becomes.
    - It pins the confirmation's exact version and balance digest, and each side's own confirmed posted balance
      (`ConfirmedSideDigest`).
    - It is refused unless:
@@ -30,14 +31,21 @@ balances still need confirming. Netting several pairs inside a group is also don
    - It is same-currency only. The settlement currency must be the agreement's transaction currency, and both books
      must be kept in it. Anything else is refused with that currency named, because cross-currency settlement realises
      FX, which needs its own decision.
-   - The active (not rejected or cancelled) instructions pinned to one confirmation never exceed its confirmed amount.
-     Both stores enforce this inside their write lock, as well as the service.
+   - A profile's outstanding instructions never exceed the confirmed balance being settled. An active (not rejected or
+     cancelled) instruction is outstanding, whichever date's confirmation it was pinned to, until its settlement journals
+     are among the journals behind that confirmed balance. The same balance confirmed at two dates is therefore settled
+     once, and the remainder of a partial settlement can be settled once it is confirmed again. A settlement journal
+     posts under its deterministic draft identity, so the test is exact. Both stores enforce the cap under the profile's
+     write lock, as well as the service.
 2. **Maker-checker per side.**
    - Each side approves through its own book. A caller who holds both books may approve both at once. The proposer
      never approves.
-   - Rejection and cancellation need a reason. An approved instruction is not cancelled: its drafts are rejected in
-     journal review, or its posted journals are reversed.
-   - Versions are append-only, and an identical retry of a request returns the retained step.
+   - Rejection and cancellation need a reason. An approved instruction stands while either side has a live or
+     posted settlement journal. Once every draft is rejected it can be cancelled with a reason, which frees its amount and
+     clears its close finding; the posting authority then refuses a rejected draft that is resubmitted. Posted journals
+     are reversed instead.
+   - Versions are append-only, and an identical retry of a request returns the retained step. A
+     reused request identity with different terms is refused.
    - The final approval re-reads the confirmed balances and is refused if they moved.
 3. **Approval prepares drafts and never posts.**
    - Once both sides approve, each side's draft is prepared through its own book and saved as an ordinary journal
@@ -61,8 +69,8 @@ balances still need confirming. Netting several pairs inside a group is also don
      - lacks an active netting permission;
      - has no confirmed balance at the date;
      - has balances that moved since confirmation;
-     - already has an active settlement of that confirmed balance;
-     - is in a different currency from the others;
+     - already has an outstanding settlement, on any date's confirmation;
+     - is in a different currency from the others, or has a book not kept in that currency;
      - has a book with no clearing account.
    - It computes each entity's net position (the positions sum to zero) and deterministic net transfers from net payers
      to net receivers. Largest positions are matched first, and ties break on entity identity.

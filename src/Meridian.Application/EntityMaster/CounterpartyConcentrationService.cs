@@ -8,7 +8,7 @@ namespace Meridian.Application.EntityMaster;
 /// groups the fund's OTC credit exposure by the ultimate parent of each master agreement's linked
 /// counterparty as of the valuation date. Exposure is read from the latest exposure snapshot of each netting
 /// set for the date. Agreements without a counterparty entity link are reported as unlinked, never dropped
-/// and never blocked; incomplete and missing valuations are listed and left out of every total.
+/// and never blocked; incompletely marked and missing valuations are listed and left out of every total.
 /// </summary>
 public sealed class CounterpartyConcentrationService
 {
@@ -65,7 +65,7 @@ public sealed class CounterpartyConcentrationService
                     continue;
                 }
 
-                if (snapshot.Status != OtcExposureSnapshotStatus.Complete)
+                if (!CounterpartyConcentrationRules.IsFullyMarked(snapshot))
                 {
                     incomplete.Add(nettingSetId);
                     continue;

@@ -126,6 +126,10 @@ public static partial class SecurityMasterEndpoints
             {
                 var actor = ResolveActor(context);
                 var linker = context.RequestServices.GetService<Meridian.Application.EntityMaster.OtcCounterpartyEntityLinker>();
+                // An unknown agreement is refused by the store; checking first keeps it from registering a counterparty entity.
+                if (linker is not null && request.AgreementId is { } agreementId
+                    && await store.GetMasterAgreementAsync(agreementId, ct).ConfigureAwait(false) is null)
+                    linker = null;
                 var linked = linker is null
                     ? request with { CounterpartyEntityId = null }
                     : await linker.LinkAsync(request, actor, ct).ConfigureAwait(false);
@@ -156,6 +160,11 @@ public static partial class SecurityMasterEndpoints
                 var report = service is null ? null : await service.ComputeAsync(date, ct).ConfigureAwait(false);
                 return report is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Json(report, jsonOptions);
             }
+            catch (InvalidOperationException ex)
+            {
+                // An entity-master hierarchy that cannot be resolved is reported, not grouped by guesswork.
+                return Results.Conflict(new { error = ex.Message });
+            }
             catch (NotSupportedException)
             {
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -164,6 +173,7 @@ public static partial class SecurityMasterEndpoints
         .WithName("GetSecurityMasterOtcCounterpartyConcentration").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status503ServiceUnavailable);
 
         /// <summary>Reads one master agreement.</summary>

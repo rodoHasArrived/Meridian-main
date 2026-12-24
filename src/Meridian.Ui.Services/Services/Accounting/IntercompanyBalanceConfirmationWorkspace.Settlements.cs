@@ -15,7 +15,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
 {
     private string _settlementAmount = "", _settlementDate = "", _partyOneOffset = "", _partyTwoOffset = "", _settlementReason = "";
     private IntercompanySettlementRow? _selectedSettlement;
-    private IAsyncRelayCommand? _loadSettlements, _proposeSettlement, _approveSettlement, _rejectSettlement, _prepareSettlementDrafts;
+    private IAsyncRelayCommand? _loadSettlements, _proposeSettlement, _approveSettlement, _rejectSettlement, _cancelSettlement, _prepareSettlementDrafts;
 
     /// <summary>Settlement instructions of the selected confirmation's accounting profile.</summary>
     public ObservableCollection<IntercompanySettlementRow> Settlements { get; } = [];
@@ -28,19 +28,24 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
     public string SettlementAmount { get => _settlementAmount; set { if (SetProperty(ref _settlementAmount, value ?? "")) NotifySettlementCommands(); } }
     /// <summary>Settlement date (yyyy-MM-dd); empty uses the confirmation date.</summary>
     public string SettlementDate { get => _settlementDate; set => SetProperty(ref _settlementDate, value ?? ""); }
-    public string SettlementPartyOneOffset { get => _partyOneOffset; set => SetProperty(ref _partyOneOffset, value ?? ""); }
-    public string SettlementPartyTwoOffset { get => _partyTwoOffset; set => SetProperty(ref _partyTwoOffset, value ?? ""); }
-    /// <summary>Optional for a proposal; required to reject.</summary>
+    public string SettlementPartyOneOffset { get => _partyOneOffset; set { if (SetProperty(ref _partyOneOffset, value ?? "")) NotifySettlementCommands(); } }
+    public string SettlementPartyTwoOffset { get => _partyTwoOffset; set { if (SetProperty(ref _partyTwoOffset, value ?? "")) NotifySettlementCommands(); } }
+    /// <summary>Optional for a proposal; required to reject or cancel.</summary>
     public string SettlementReason { get => _settlementReason; set { if (SetProperty(ref _settlementReason, value ?? "")) NotifySettlementCommands(); } }
 
     public IAsyncRelayCommand LoadSettlementsCommand => _loadSettlements ??= new AsyncRelayCommand(() => RunAsync(LoadSettlementsAsync),
         () => !IsBusy && SelectedConfirmation is not null);
     public IAsyncRelayCommand ProposeSettlementCommand => _proposeSettlement ??= new AsyncRelayCommand(ProposeSettlementAsync,
-        () => Actionable && SelectedConfirmation!.Status == IntercompanyBalanceConfirmationStatusDto.Confirmed && TrySettlementAmount(out var amount) && amount > 0m);
+        () => Actionable && SelectedConfirmation!.Status == IntercompanyBalanceConfirmationStatusDto.Confirmed && TrySettlementAmount(out var amount) && amount > 0m
+            && !(string.IsNullOrWhiteSpace(SettlementPartyOneOffset) && string.IsNullOrWhiteSpace(SettlementPartyTwoOffset)));
     public IAsyncRelayCommand ApproveSettlementCommand => _approveSettlement ??= new AsyncRelayCommand(() => ActOnSettlementAsync(IntercompanySettlementActionDto.Approve),
         () => !IsBusy && CanManageLedger && SelectedSettlement is { CanApproveThisSide: true });
     public IAsyncRelayCommand RejectSettlementCommand => _rejectSettlement ??= new AsyncRelayCommand(() => ActOnSettlementAsync(IntercompanySettlementActionDto.Reject),
         () => !IsBusy && CanManageLedger && SelectedSettlement is { IsOpen: true } && !string.IsNullOrWhiteSpace(SettlementReason));
+    /// <summary>Cancels an approved settlement whose drafts were rejected in journal review; the server refuses it otherwise.</summary>
+    public IAsyncRelayCommand CancelSettlementCommand => _cancelSettlement ??= new AsyncRelayCommand(() => ActOnSettlementAsync(IntercompanySettlementActionDto.Cancel),
+        () => !IsBusy && CanManageLedger && SelectedSettlement is { Instruction.Status: IntercompanySettlementStatusDto.Approved }
+            && !string.IsNullOrWhiteSpace(SettlementReason));
     public IAsyncRelayCommand PrepareSettlementDraftsCommand => _prepareSettlementDrafts ??= new AsyncRelayCommand(PrepareSettlementDraftsAsync,
         () => !IsBusy && CanManageLedger && SelectedSettlement is { Instruction.Status: IntercompanySettlementStatusDto.Approved });
 
@@ -86,7 +91,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
         await LoadSettlementsAsync(token);
         StatusText = action == IntercompanySettlementActionDto.Approve
             ? $"This book's approval is retained. {DraftText(result.Drafts)}"
-            : "Settlement rejected with its reason.";
+            : $"Settlement {(action == IntercompanySettlementActionDto.Cancel ? "cancelled" : "rejected")} with its reason.";
     });
 
     private Task PrepareSettlementDraftsAsync() => RunAsync(async token =>
@@ -115,6 +120,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace
         _proposeSettlement?.NotifyCanExecuteChanged();
         _approveSettlement?.NotifyCanExecuteChanged();
         _rejectSettlement?.NotifyCanExecuteChanged();
+        _cancelSettlement?.NotifyCanExecuteChanged();
         _prepareSettlementDrafts?.NotifyCanExecuteChanged();
     }
 }

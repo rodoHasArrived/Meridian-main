@@ -37,23 +37,29 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
             ?? throw new KeyNotFoundException("The balance confirmation is unavailable in this scope.");
         var existing = await ListAsync(tenant, company, confirmation.AccountingArrangementId, ct).ConfigureAwait(false);
         if (existing.FirstOrDefault(item => item.Events.Any(step => step.RequestId == request.RequestId)) is { } replay)
-            return replay.Events.First(step => step.RequestId == request.RequestId).Action == IntercompanySettlementActionDto.Propose
-                ? replay : throw new InvalidOperationException("This request identity already recorded a different settlement step.");
+        {
+            if (replay.Events.First(step => step.RequestId == request.RequestId).Action != IntercompanySettlementActionDto.Propose)
+                throw new InvalidOperationException("This request identity already recorded a different settlement step.");
+            IntercompanySettlementRules.RequireSameProposal(replay, request);
+            return replay;
+        }
         // Reading today's balances also proves the caller holds at least one side's book.
         var current = await confirmations.CurrentBalancesAsync(tenant, company, confirmation.AccountingArrangementId, confirmation.AsOf, ct)
             .ConfigureAwait(false);
-        var next = IntercompanySettlementRules.Propose(confirmation, current.Digest, request, existing, Guid.NewGuid(), tenant, company,
+        var next = IntercompanySettlementRules.Propose(confirmation, current.Digest, request, existing,
+            IntercompanySettlementRules.ProposedInstructionId(tenant, confirmation.ConfirmationId, request.RequestId), tenant, company,
             actor, _clock.GetUtcNow());
-        return await store.AppendInstructionAsync(next, 0, ct).ConfigureAwait(false);
+        return await store.AppendInstructionAsync(next, 0, Reflected(confirmation, existing), ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Approves, rejects or cancels the exact retained version. A side is approved only through its own book; a null
     /// party approves both and needs both books. The final approval re-reads the confirmed balances and is refused if
-    /// they moved.
+    /// they moved. An approved instruction is cancelled through <see cref="IntercompanySettlementDraftService.CancelAsync"/>,
+    /// which checks its journals and sets <paramref name="draftsReleased"/>.
     /// </summary>
     public async Task<IntercompanySettlementInstructionDto> ActAsync(string tenant, string? company, string actor, Guid instructionId,
-        IntercompanySettlementActionRequest request, CancellationToken ct = default)
+        IntercompanySettlementActionRequest request, CancellationToken ct = default, bool draftsReleased = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
@@ -75,7 +81,7 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
         else
             await RequireEitherBookAsync(tenant, company, current.PartyOne.LedgerBookId, current.PartyTwo.LedgerBookId, ct).ConfigureAwait(false);
 
-        var next = IntercompanySettlementRules.Apply(current, request, actor, _clock.GetUtcNow());
+        var next = IntercompanySettlementRules.Apply(current, request, actor, _clock.GetUtcNow(), draftsReleased);
         if (next.Status == IntercompanySettlementStatusDto.Approved)
         {
             var balances = await confirmations.CurrentBalancesAsync(tenant, company, current.AccountingArrangementId, current.AsOf, ct)
@@ -83,7 +89,7 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
             if (!string.Equals(balances.Digest, current.ConfirmationBalanceDigest, StringComparison.Ordinal))
                 throw new InvalidOperationException("Posted balances moved since they were confirmed. Reject this settlement and settle the confirmed current balances.");
         }
-        return await store.AppendInstructionAsync(next, current.Version, ct).ConfigureAwait(false);
+        return await store.AppendInstructionAsync(next, current.Version, ct: ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<IntercompanyNettingPermissionDto>> ListPermissionsAsync(string tenant, Guid arrangementId, CancellationToken ct = default)
@@ -139,21 +145,32 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
     {
         ArgumentNullException.ThrowIfNull(request);
         if (await GetRunAsync(tenant, company, IntercompanySettlementRules.NettingRunId(tenant, request.RequestId), ct).ConfigureAwait(false) is { } retained)
-            return retained;
-        var plan = await PlanAsync(tenant, company, actor, request, ct).ConfigureAwait(false);
-        foreach (var (pair, confirmation, instructionId) in plan.Pairs)
         {
-            if (await store.GetInstructionAsync(instructionId, company, ct).ConfigureAwait(false) is not null)
+            await RequireSameRunAsync(retained, company, request, ct).ConfigureAwait(false);
+            return retained;
+        }
+        var plan = await PlanAsync(tenant, company, actor, request, ct).ConfigureAwait(false);
+        // Every instruction is built and checked before the first is retained, so a rule refusal leaves nothing behind.
+        var clearing = request.ClearingAccounts.ToDictionary(item => item.LedgerBookId, item => item.AccountNodeId);
+        var proposals = new List<(IntercompanySettlementInstructionDto Instruction, IReadOnlyCollection<Guid> Reflected)>();
+        foreach (var (pair, confirmation, instructionId, existing) in plan.Pairs)
+        {
+            if (existing.FirstOrDefault(item => item.InstructionId == instructionId) is { } earlier)
+            {
+                if (!earlier.IsActive)
+                    throw new InvalidOperationException("A settlement this netting run proposed was closed before the run completed. Start a new run.");
                 continue;
-            var clearing = request.ClearingAccounts.ToDictionary(item => item.LedgerBookId, item => item.AccountNodeId);
+            }
             var proposal = new ProposeIntercompanySettlementRequest(request.RequestId, confirmation.ConfirmationId, confirmation.Version,
                 confirmation.BalanceDigest, pair.Amount, plan.Run.Currency, request.SettlementDate,
                 clearing[confirmation.PartyOne.LedgerBookId], clearing[confirmation.PartyTwo.LedgerBookId],
                 FormattableString.Invariant($"Netting run {plan.Run.RunId:D}"));
-            var next = IntercompanySettlementRules.Propose(confirmation, confirmation.BalanceDigest, proposal, [], instructionId, tenant, company,
+            var next = IntercompanySettlementRules.Propose(confirmation, confirmation.BalanceDigest, proposal, existing, instructionId, tenant, company,
                 actor, plan.Run.RecordedAt, plan.Run.RunId);
-            await store.AppendInstructionAsync(next, 0, ct).ConfigureAwait(false);
+            proposals.Add((next, Reflected(confirmation, existing)));
         }
+        foreach (var (instruction, reflected) in proposals)
+            await store.AppendInstructionAsync(instruction, 0, reflected, ct).ConfigureAwait(false);
         return await store.SaveNettingRunAsync(plan.Run, ct).ConfigureAwait(false);
     }
 
@@ -175,7 +192,8 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
                 throw new ArgumentException("Name exactly one clearing account for each book.");
 
         var runId = IntercompanySettlementRules.NettingRunId(tenant, request.RequestId);
-        var pairs = new List<(IntercompanyNettingPairDto Pair, IntercompanyBalanceConfirmationDto Confirmation, Guid InstructionId)>();
+        var pairs = new List<(IntercompanyNettingPairDto Pair, IntercompanyBalanceConfirmationDto Confirmation, Guid InstructionId,
+            IReadOnlyList<IntercompanySettlementInstructionDto> Existing)>();
         string? currency = null;
         foreach (var arrangement in arrangements)
         {
@@ -189,13 +207,15 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
             if (!string.Equals(current.Digest, confirmation.BalanceDigest, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Posted balances of accounting profile {arrangement:D} moved since they were confirmed; the run is refused.");
             var instructionId = IntercompanySettlementRules.NettingInstructionId(tenant, request.RequestId, arrangement);
-            if ((await ListAsync(tenant, company, arrangement, ct).ConfigureAwait(false))
-                .Any(item => item.ConfirmationId == confirmation.ConfirmationId && item.IsActive && item.InstructionId != instructionId))
-                throw new InvalidOperationException($"Accounting profile {arrangement:D} already has an active settlement of this confirmed balance; the run is refused.");
+            var existing = await ListAsync(tenant, company, arrangement, ct).ConfigureAwait(false);
+            if (IntercompanySettlementRules.Outstanding(confirmation, existing, instructionId).Count > 0)
+                throw new InvalidOperationException($"Accounting profile {arrangement:D} already has an active settlement that is not in this confirmed balance; the run is refused.");
             var pairCurrency = confirmation.PartyOne.TransactionCurrency;
             if (currency is not null && pairCurrency != currency)
                 throw new InvalidOperationException("A netting run nets balances in one currency; cross-currency netting is not supported.");
             currency = pairCurrency;
+            if (confirmation.PartyOne.FunctionalCurrency != pairCurrency || confirmation.PartyTwo.FunctionalCurrency != pairCurrency)
+                throw new InvalidOperationException($"Accounting profile {arrangement:D} has a book that is not kept in {pairCurrency}; cross-currency netting is not supported.");
             foreach (var book in new[] { confirmation.PartyOne.LedgerBookId, confirmation.PartyTwo.LedgerBookId })
                 if (!clearing.ContainsKey(book))
                     throw new ArgumentException($"Name a clearing account for book {book:D}.");
@@ -205,7 +225,7 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
             var (receivable, payable) = confirmation.PartyOne.TransactionSignedBalance > 0m
                 ? (confirmation.PartyOne.EntityId, confirmation.PartyTwo.EntityId) : (confirmation.PartyTwo.EntityId, confirmation.PartyOne.EntityId);
             pairs.Add((new(arrangement, confirmation.ConfirmationId, confirmation.Version, confirmation.BalanceDigest, receivable, payable, amount),
-                confirmation, instructionId));
+                confirmation, instructionId, existing));
         }
         var pinned = pairs.Select(item => item.Pair).ToArray();
         var (positions, transfers) = IntercompanySettlementRules.Net(pinned);
@@ -213,6 +233,25 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
         var run = new IntercompanyNettingRunDto(runId, request.RequestId, tenant, company, request.AsOf, request.SettlementDate, currency!,
             pinned, positions, transfers, pairs.Select(item => item.InstructionId).ToArray(), actor, _clock.GetUtcNow(), digest);
         return new(run, pairs);
+    }
+
+    private static IReadOnlyCollection<Guid> Reflected(IntercompanyBalanceConfirmationDto confirmation,
+        IReadOnlyList<IntercompanySettlementInstructionDto> profileInstructions)
+        => profileInstructions.Where(item => IntercompanySettlementRules.IsReflected(item, confirmation)).Select(item => item.InstructionId).ToArray();
+
+    /// <summary>Refuses a reused run request identity whose dates, profiles or clearing accounts differ from the retained run.</summary>
+    private async Task RequireSameRunAsync(IntercompanyNettingRunDto retained, string? company, RunIntercompanyNettingRequest request, CancellationToken ct)
+    {
+        const string different = "This request identity already ran a netting run with different inputs.";
+        if (retained.AsOf != request.AsOf || retained.SettlementDate != request.SettlementDate
+            || !retained.Pairs.Select(item => item.AccountingArrangementId).Order().SequenceEqual((request.AccountingArrangementIds ?? []).Order()))
+            throw new InvalidOperationException(different);
+        var clearing = (request.ClearingAccounts ?? []).DistinctBy(item => item.LedgerBookId)
+            .ToDictionary(item => item.LedgerBookId, item => item.AccountNodeId?.Trim());
+        foreach (var id in retained.InstructionIds)
+            if (await store.GetInstructionAsync(id, company, ct).ConfigureAwait(false) is { } instruction
+                && new[] { instruction.PartyOne, instruction.PartyTwo }.Any(side => clearing.GetValueOrDefault(side.LedgerBookId) != side.OffsetAccountNodeId))
+                throw new InvalidOperationException(different);
     }
 
     private async Task RequireProfileBookAsync(string tenant, string? company, Guid arrangementId, CancellationToken ct)
@@ -234,5 +273,6 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
     }
 
     private sealed record NettingPlan(IntercompanyNettingRunDto Run,
-        IReadOnlyList<(IntercompanyNettingPairDto Pair, IntercompanyBalanceConfirmationDto Confirmation, Guid InstructionId)> Pairs);
+        IReadOnlyList<(IntercompanyNettingPairDto Pair, IntercompanyBalanceConfirmationDto Confirmation, Guid InstructionId,
+            IReadOnlyList<IntercompanySettlementInstructionDto> Existing)> Pairs);
 }

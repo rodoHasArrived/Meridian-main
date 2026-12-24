@@ -84,6 +84,31 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         Assert.All(fixture.Leases, x => Assert.True(x.Disposed));
     }
 
+    [Theory]
+    [InlineData(IntercompanySettlementStatusDto.Approved, true)]
+    [InlineData(IntercompanySettlementStatusDto.Cancelled, false)]
+    [InlineData(null, false)]
+    public async Task ASettlementJournal_PostsOnlyWhileItsInstructionIsApproved(IntercompanySettlementStatusDto? status, bool posts)
+    {
+        var fixture = await Fixture.CreateAsync();
+        var id = Guid.NewGuid();
+        var side = new IntercompanySettlementSideDto(Guid.NewGuid(), Guid.NewGuid(), IntercompanyAccountRoleDto.Receivable, 100m, "side", "cash");
+        var settlements = Substitute.For<IIntercompanySettlementStore>();
+        settlements.GetInstructionAsync(id, Fixture.Company, Arg.Any<CancellationToken>()).Returns(status is { } known
+            ? new IntercompanySettlementInstructionDto(id, Fixture.Tenant, Fixture.Company, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "digest",
+                Fixture.Date, Fixture.Date, "EUR", 100m, 100m, side, side, 2, known, []) : null);
+        var context = fixture.Context(fixture.Write(transactionId:
+            IntercompanySettlementDraftService.TransactionId(id, IntercompanyBalanceConfirmationPartyDto.PartyOne)));
+
+        if (posts)
+        {
+            await using var lease = await fixture.Authority(settlements: settlements).AcquireAsync([context]);
+            return;
+        }
+        var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: settlements).AcquireAsync([context]));
+        Assert.Contains("cancelled settlement is never posted", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task ChartRoleWithoutRetainedBinding_RefusesInsteadOfTreatingLineAsOrdinary()
     {
@@ -357,8 +382,8 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             FxContext = new(config, rates);
         }
 
-        public IntercompanyLedgerPostingAuthority Authority(IIntercompanyAccountingArrangementStore? store = null)
-            => new(store ?? _store, _service, Bindings, Configuration, Journals, Owners, fxAuthority: Fx);
+        public IntercompanyLedgerPostingAuthority Authority(IIntercompanyAccountingArrangementStore? store = null, IIntercompanySettlementStore? settlements = null)
+            => new(store ?? _store, _service, Bindings, Configuration, Journals, Owners, fxAuthority: Fx, settlements: settlements);
 
         public void RetainOriginal(LedgerJournalEntryWrite original, bool foreignBook = false)
         {
@@ -436,7 +461,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                 new(BookId, mode, 1, "entity-intercompany-v1", Time), Tenant)
             { VerifiedCanonicalAgreementRevisions = [_agreement.LegalRevision] };
 
-        public LedgerJournalEntryWrite Write(bool includeAgreement = true, string functionalCurrency = "USD", string? symbol = null, string? financialAccount = null)
+        public LedgerJournalEntryWrite Write(bool includeAgreement = true, string functionalCurrency = "USD", string? symbol = null, string? financialAccount = null, string transactionId = "economic-occurrence-one")
         {
             var id = Guid.NewGuid();
             var period = Guid.NewGuid();
@@ -447,7 +472,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                 AccountingArrangementRevisionId = includeAgreement ? _agreement.RevisionId.ToString("D") : null,
                 IntercompanyAgreementId = includeAgreement ? _agreement.CanonicalAgreementId : null,
                 IntercompanyAgreementVersion = includeAgreement ? _agreement.CanonicalAgreementVersion : null,
-                IntercompanyTransactionId = includeAgreement ? "economic-occurrence-one" : null,
+                IntercompanyTransactionId = includeAgreement ? transactionId : null,
                 ChartAccountNodeId = "ar",
                 AccountBindingRevisionId = binding?.RevisionId.ToString("D")
             };

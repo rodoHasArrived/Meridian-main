@@ -37,7 +37,7 @@ public sealed class FileIntercompanySettlementStore(string directory, IFundScope
     }
 
     public async Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion,
-        CancellationToken ct = default)
+        IReadOnlyCollection<Guid>? reflectedInstructionIds = null, CancellationToken ct = default)
     {
         RequireOwnTenant(next.TenantId);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -45,8 +45,8 @@ public sealed class FileIntercompanySettlementStore(string directory, IFundScope
         {
             var all = await ReadAsync(Instructions, InstructionList, ct).ConfigureAwait(false);
             var versions = all.Where(item => item.TenantId == next.TenantId && item.InstructionId == next.InstructionId).ToArray();
-            var pinned = LatestInstructions(all, next.TenantId).Where(item => item.ConfirmationId == next.ConfirmationId).ToArray();
-            if (IntercompanySettlementStoreRules.CheckInstruction(versions, pinned, next, expectedVersion))
+            var profile = LatestInstructions(all, next.TenantId).Where(item => item.AccountingArrangementId == next.AccountingArrangementId).ToArray();
+            if (IntercompanySettlementStoreRules.CheckInstruction(versions, profile, next, expectedVersion, reflectedInstructionIds))
                 return versions.Single(item => item.Version == next.Version);
             await WriteAsync(Instructions, [.. all, next], InstructionList, ct).ConfigureAwait(false);
             return next;

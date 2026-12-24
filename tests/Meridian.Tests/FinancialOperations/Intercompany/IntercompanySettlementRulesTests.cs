@@ -56,7 +56,7 @@ public sealed class IntercompanySettlementRulesTests
     }
 
     [Fact]
-    public void ActiveSettlementsPinnedToOneConfirmation_NeverExceedTheConfirmedAmount()
+    public void OutstandingSettlementsOfAProfile_NeverExceedTheConfirmedAmount()
     {
         var confirmed = Confirmed();
         var first = Propose(confirmed, 600_000m);
@@ -71,6 +71,50 @@ public sealed class IntercompanySettlementRulesTests
         Assert.Throws<ArgumentException>(() => Propose(confirmed, 0m));
         Assert.Throws<ArgumentException>(() => IntercompanySettlementRules.Propose(confirmed, confirmed.BalanceDigest,
             Request(confirmed, 10m) with { SettlementDate = MonthEnd.AddDays(-1) }, [], Guid.NewGuid(), "tenant-a", "company-a", "maker", At));
+    }
+
+    [Fact]
+    public void ASettlementPinnedToAnotherDate_IsOutstandingUntilItsJournalsAreInTheConfirmedBalance()
+    {
+        var june = Confirmed();
+        var settled = Propose(june, 1_000_000m);
+        // The same unchanged 1,000,000 confirmed again under another identity cannot be settled a second time.
+        var again = Confirmed();
+        Assert.NotEqual(june.ConfirmationId, again.ConfirmationId);
+        Assert.Contains("at most 0 remains", Refused(() => IntercompanySettlementRules.Propose(again, again.BalanceDigest, Request(again, 1m), [settled],
+            Guid.NewGuid(), "tenant-a", "company-a", "maker", At)).Message);
+
+        // One posted side is not enough; once both settlement journals are behind the balance, what is left can be settled.
+        IntercompanyBalanceConfirmationSideDto After(Guid entity, decimal amount, IntercompanyBalanceConfirmationPartyDto? party) => Side(entity, amount) with
+        { JournalEntryIds = party is { } posted ? [IntercompanySettlementRules.DraftId("tenant-a", settled.InstructionId, posted)] : [Guid.NewGuid()] };
+        var half = Confirmed(After(Lender, 40m, IntercompanyBalanceConfirmationPartyDto.PartyOne), After(Borrower, -40m, null));
+        Assert.Single(IntercompanySettlementRules.Outstanding(half, [settled]));
+        var both = Confirmed(After(Lender, 40m, IntercompanyBalanceConfirmationPartyDto.PartyOne), After(Borrower, -40m, IntercompanyBalanceConfirmationPartyDto.PartyTwo));
+        Assert.Equal(40m, IntercompanySettlementRules.Propose(both, both.BalanceDigest, Request(both, 40m), [settled],
+            Guid.NewGuid(), "tenant-a", "company-a", "maker", At).Amount);
+    }
+
+    [Fact]
+    public void ASettlementNamesAnOffsetForAtLeastOneSide_AndAReusedRequestKeepsItsTerms()
+    {
+        var confirmed = Confirmed();
+        Assert.Throws<ArgumentException>(() => IntercompanySettlementRules.Propose(confirmed, confirmed.BalanceDigest,
+            Request(confirmed, 10m) with { PartyOneOffsetAccountNodeId = " ", PartyTwoOffsetAccountNodeId = null }, [], Guid.NewGuid(), "tenant-a", "company-a", "maker", At));
+        var request = Request(confirmed, 10m);
+        var retained = IntercompanySettlementRules.Propose(confirmed, confirmed.BalanceDigest, request, [], Guid.NewGuid(), "tenant-a", "company-a", "maker", At);
+        IntercompanySettlementRules.RequireSameProposal(retained, request);
+        Assert.Throws<InvalidOperationException>(() => IntercompanySettlementRules.RequireSameProposal(retained, request with { Amount = 11m }));
+    }
+
+    [Fact]
+    public void AnApprovedSettlement_IsCancelledOnlyOnceItsJournalsAreReleased()
+    {
+        var approved = IntercompanySettlementRules.Apply(Propose(Confirmed(), 10m) is var proposed ? proposed : null!,
+            Action(proposed, IntercompanySettlementActionDto.Approve, null), "checker", At);
+        var cancel = Action(approved, IntercompanySettlementActionDto.Cancel, null, "Settled outside the group");
+        Assert.Contains("live or posted journal", Refused(() => IntercompanySettlementRules.Apply(approved, cancel, "checker", At)).Message);
+        Refused(() => IntercompanySettlementRules.Apply(approved, cancel with { Action = IntercompanySettlementActionDto.Reject }, "checker", At, draftsReleased: true));
+        Assert.False(IntercompanySettlementRules.Apply(approved, cancel, "checker", At, draftsReleased: true).IsActive);
     }
 
     [Fact]

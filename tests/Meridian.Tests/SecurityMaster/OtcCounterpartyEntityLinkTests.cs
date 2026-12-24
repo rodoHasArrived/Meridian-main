@@ -52,6 +52,39 @@ public sealed class OtcCounterpartyEntityLinkTests
     }
 
     [Fact]
+    public async Task Linker_RegistersNothing_ForAnAgreementTheRulesRefuse()
+    {
+        var master = new InMemoryEntityMasterStore();
+        var linker = new OtcCounterpartyEntityLinker(master);
+        await FluentActions.Awaiting(() => linker.LinkAsync(Request(" ", BankLei), "casey")).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => linker.LinkAsync(Request("Big Bank", BankLei) with { OurEntity = "" }, "casey")).Should().ThrowAsync<ArgumentException>();
+        (await master.FindByLeiAsync(BankLei)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Concentration_CountsAFullyMarkedNettingSetWithoutCollateral_ButNotOneWithAnUnmarkedContract()
+    {
+        var contracts = new FakeOtcContractStore();
+        var snapshots = new FakeSnapshotStore();
+        var agreement = contracts.AddAgreement(null, null);
+        var uncollateralised = contracts.AddNettingSet(agreement);
+        var partlyMarked = contracts.AddNettingSet(agreement);
+        OtcContractValuationDto Contract(decimal? mark) => new(Guid.NewGuid(), Guid.NewGuid(), AsOf,
+            mark is null ? OtcValuationStatus.Unvalued : OtcValuationStatus.Valued, mark, "USD", "observed", [],
+            mark is null ? [new(OtcValuationBlockerCodes.MissingValuation, "No mark")] : [], DataProvenance.Simulated);
+        var noCollateral = new OtcValuationBlockerDto(OtcValuationBlockerCodes.NoCollateralAgreement, "No collateral agreement");
+        snapshots.Add(Snapshot(uncollateralised, agreement, "USD", OtcNettingBasis.CloseOutNet, 75_000m, 75_000m, OtcExposureSnapshotStatus.Incomplete) with
+        { Contracts = [Contract(75_000m)], Blockers = [noCollateral] });
+        snapshots.Add(Snapshot(partlyMarked, agreement, "USD", OtcNettingBasis.CloseOutNet, 10m, 10m, OtcExposureSnapshotStatus.Incomplete) with
+        { Contracts = [Contract(10m), Contract(null)], Blockers = [noCollateral, new(OtcValuationBlockerCodes.MissingValuation, "No mark")] });
+
+        var report = (await new CounterpartyConcentrationService(contracts, snapshots, new InMemoryEntityMasterStore()).ComputeAsync(AsOf))!;
+
+        report.Unlinked.Should().ContainSingle().Which.CreditExposure.Should().Be(75_000m);
+        report.IncompleteNettingSetIds.Should().Equal(partlyMarked);
+    }
+
+    [Fact]
     public void Rules_ClearTheLink_WhenTheAgreementHasNoLei()
     {
         var normalized = OtcContractRules.Normalize(Request("Big Bank", null) with { CounterpartyEntityId = Guid.NewGuid() });

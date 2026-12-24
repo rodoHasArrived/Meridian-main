@@ -10,7 +10,7 @@ namespace Meridian.Storage.Ledger;
 
 /// <summary>
 /// Append-only, tenant-owned intercompany settlement instructions, netting permissions and netting runs (V_ledger_094).
-/// Writes to one confirmation, one profile's permissions or one run serialize on a transaction-scoped advisory lock, so
+/// Writes to one profile's instructions, one profile's permissions or one run serialize on a transaction-scoped advisory lock, so
 /// the confirmed-amount and single-permission checks cannot race.
 /// </summary>
 public sealed class PostgresIntercompanySettlementStore : IIntercompanySettlementStore
@@ -51,16 +51,16 @@ public sealed class PostgresIntercompanySettlementStore : IIntercompanySettlemen
     }
 
     public async Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion,
-        CancellationToken ct = default)
+        IReadOnlyCollection<Guid>? reflectedInstructionIds = null, CancellationToken ct = default)
     {
         var tenant = RequireOwnTenant(next.TenantId);
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
-        await LockAsync(connection, transaction, $"intercompany-settlement:{tenant}:{next.ConfirmationId:D}", ct).ConfigureAwait(false);
-        var pinnedVersions = await ReadAsync(connection, transaction, Instruction, "confirmation_id=@confirmation",
-            command => command.Parameters.AddWithValue("confirmation", next.ConfirmationId), tenant, InstructionType, ct).ConfigureAwait(false);
-        var versions = pinnedVersions.Where(item => item.InstructionId == next.InstructionId).ToArray();
-        if (IntercompanySettlementStoreRules.CheckInstruction(versions, LatestInstructions(pinnedVersions), next, expectedVersion))
+        await LockAsync(connection, transaction, $"intercompany-settlement:{tenant}:{next.AccountingArrangementId:D}", ct).ConfigureAwait(false);
+        var profileVersions = await ReadAsync(connection, transaction, Instruction, "accounting_arrangement_id=@arrangement",
+            command => command.Parameters.AddWithValue("arrangement", next.AccountingArrangementId), tenant, InstructionType, ct).ConfigureAwait(false);
+        var versions = profileVersions.Where(item => item.InstructionId == next.InstructionId).ToArray();
+        if (IntercompanySettlementStoreRules.CheckInstruction(versions, LatestInstructions(profileVersions), next, expectedVersion, reflectedInstructionIds))
             return versions.Single(item => item.Version == next.Version);
         await InsertAsync(connection, transaction, Instruction, next.InstructionId, next.Version, tenant, next.CompanyId,
             next.IsCrossCompany ? next.PartyOneCompanyId : null, next.IsCrossCompany ? next.PartyTwoCompanyId : null,

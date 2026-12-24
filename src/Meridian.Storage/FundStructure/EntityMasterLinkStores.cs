@@ -60,6 +60,15 @@ public static class EntityMasterLinkStoreRules
         return false;
     }
 
+    /// <summary>One master entity is linked to at most one legal entity per tenant; checked inside each store's write lock.</summary>
+    public static void RequireUnclaimedMaster(IEnumerable<FundStructureEntityMasterLinkDto> tenantVersions, FundStructureEntityMasterLinkDto next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        if (next.MasterEntityId is { } master && CurrentLinks(tenantVersions)
+            .Any(link => link.MasterEntityId == master && link.FundStructureEntityId != next.FundStructureEntityId))
+            throw new InvalidOperationException("That master entity is already linked to another legal entity in this tenant.");
+    }
+
     public static void RequireTenant(string tenant, string recordTenant)
     {
         if (!string.Equals(IntercompanyTenantScope.RequireSingle(recordTenant), tenant, StringComparison.Ordinal))
@@ -125,6 +134,7 @@ public sealed class InMemoryEntityMasterLinkStore(IFundScopeTenantAccessor? tena
                 .MaxBy(static item => item.Version);
             if (EntityMasterLinkStoreRules.IsIdenticalRetry(current, next, expectedVersion))
                 return Task.FromResult(current!);
+            EntityMasterLinkStoreRules.RequireUnclaimedMaster(_links.Where(item => item.TenantId == tenant), next);
             _links.Add(next);
             return Task.FromResult(next);
         }
@@ -193,9 +203,10 @@ public sealed class FileEntityMasterLinkStore(string rootDirectory, IFundScopeTe
         return await WriteAsync(tenant, document =>
         {
             var current = document.Links.Where(item => item.FundStructureEntityId == next.FundStructureEntityId).MaxBy(static item => item.Version);
-            return EntityMasterLinkStoreRules.IsIdenticalRetry(current, next, expectedVersion)
-                ? (current!, null)
-                : (next, document with { Links = [.. document.Links, next] });
+            if (EntityMasterLinkStoreRules.IsIdenticalRetry(current, next, expectedVersion))
+                return (current!, null);
+            EntityMasterLinkStoreRules.RequireUnclaimedMaster(document.Links, next);
+            return (next, document with { Links = [.. document.Links, next] });
         }, ct).ConfigureAwait(false);
     }
 

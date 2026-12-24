@@ -16,6 +16,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspaceTests
         Assert.False(view.ProposeSettlementCommand.CanExecute(null));
 
         view.SettlementAmount = "400000.10";
+        Assert.False(view.ProposeSettlementCommand.CanExecute(null));
         view.SettlementPartyOneOffset = " a-cash ";
         Assert.True(view.ProposeSettlementCommand.CanExecute(null));
         await view.ProposeSettlementCommand.ExecuteAsync(null);
@@ -45,6 +46,24 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspaceTests
             (request.Action, request.Party, request.ExpectedVersion));
         Assert.Contains("Drafts in journal review: party one journal", view.StatusText);
         Assert.Contains("Nothing was posted.", view.StatusText);
+    }
+
+    [Fact]
+    public async Task AnApprovedSettlementIsCancelledOnlyWithAReason()
+    {
+        var client = new Client { Status = IntercompanyBalanceConfirmationStatusDto.Confirmed, SettlementStatus = IntercompanySettlementStatusDto.Approved };
+        using var view = await LoadAsync(client);
+        view.SelectedConfirmation = view.Confirmations.Single();
+        await view.LoadSettlementsCommand.ExecuteAsync(null);
+        view.SelectedSettlement = view.Settlements.Single();
+        Assert.False(view.CancelSettlementCommand.CanExecute(null));
+        view.SettlementReason = "Paid outside the group";
+
+        await view.CancelSettlementCommand.ExecuteAsync(null);
+
+        var (_, request) = Assert.Single(client.SettlementActions);
+        Assert.Equal((IntercompanySettlementActionDto.Cancel, (IntercompanyBalanceConfirmationPartyDto?)null, "Paid outside the group"), (request.Action, request.Party, request.Reason));
+        Assert.Contains("cancelled", view.StatusText);
     }
 
     private sealed partial class Client

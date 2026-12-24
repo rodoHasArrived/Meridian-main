@@ -14,7 +14,8 @@ public sealed class IntercompanyLedgerPostingAuthority(IIntercompanyAccountingAr
     IAccountingConfigurationStore configuration, ILedgerJournalStore journals, IFundProfileTenancyRegistry owners,
     ILegacyIntercompanyAttributionStore? legacyAttributions = null,
     IConsolidationFxAuthority? fxAuthority = null,
-    IIntercompanyRateFixingStore? fixings = null)
+    IIntercompanyRateFixingStore? fixings = null,
+    IIntercompanySettlementStore? settlements = null)
     : ILedgerPostingAuthority, ILedgerBookControlPreflight
 {
     /// <summary>
@@ -218,6 +219,12 @@ public sealed class IntercompanyLedgerPostingAuthority(IIntercompanyAccountingAr
                             if (converted.Amount != line.Debit + line.Credit || converted.Rate != original.FxRateToFunctional)
                                 throw new InvalidOperationException("Original amounts and functional posting differ from the approved transaction-date rate.");
                         }
+                        // A rejected settlement draft can be resubmitted; once its instruction is cancelled it must not post (ADR-039).
+                        if (!retainedInverse && settlements is not null
+                            && IntercompanySettlementDraftService.InstructionIdOf(dimensions.IntercompanyTransactionId) is { } settlementId
+                            && await settlements.GetInstructionAsync(settlementId, owner.CompanyId, ct).ConfigureAwait(false)
+                                is not { Status: IntercompanySettlementStatusDto.Approved })
+                            throw new InvalidOperationException("The settlement this journal clears is not approved; a cancelled settlement is never posted.");
                         context.Decisions.Add(new("IntercompanyAgreement", "AgreementVerified", true,
                             "Approved agreement and account revisions verified.", $"{agreement.RevisionId:D}:{binding.RevisionId:D}"));
                     }

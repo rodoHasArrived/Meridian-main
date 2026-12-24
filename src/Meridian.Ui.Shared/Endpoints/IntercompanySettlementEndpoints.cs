@@ -41,7 +41,11 @@ public static class IntercompanySettlementEndpoints
         app.MapPost(UiApiRoutes.IntercompanySettlementActions, (Guid instructionId, IntercompanySettlementActionRequest request, HttpContext context)
             => ExecuteAsync(context, options, async (service, tenant, company, actor) =>
             {
-                var next = await service.ActAsync(tenant, company, actor!, instructionId, request, context.RequestAborted).ConfigureAwait(false);
+                // Cancelling an approved settlement checks both sides' journals first, which only the draft service can read.
+                var next = request.Action == IntercompanySettlementActionDto.Cancel
+                        && context.RequestServices.GetService<IntercompanySettlementDraftService>() is { } drafter
+                    ? await drafter.CancelAsync(tenant, company, actor!, instructionId, request, context.RequestAborted).ConfigureAwait(false)
+                    : await service.ActAsync(tenant, company, actor!, instructionId, request, context.RequestAborted).ConfigureAwait(false);
                 if (next.Status != IntercompanySettlementStatusDto.Approved || request.Action != IntercompanySettlementActionDto.Approve)
                     return new IntercompanySettlementActionResultDto(next, null);
                 // The approval stands whatever happens while drafting; a drafting refusal is reported and can be retried.
