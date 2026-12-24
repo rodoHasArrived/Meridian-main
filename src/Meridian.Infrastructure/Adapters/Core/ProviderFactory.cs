@@ -161,6 +161,8 @@ public sealed partial class ProviderFactory
             .Where(provider => provider.Id != "openfigi" && !BackfillProviderCatalog.Read(configured, provider.Id).Enabled)
             .Select(provider => ProviderIdentity.NormalizeId(provider.Id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (configured.Synthetic?.Enabled != true)
+            disabled.Add(ProviderIdentity.NormalizeId(SyntheticMarketDataConfig.ProviderId));
         if (disabled.Count == 0)
             return [];
 
@@ -174,7 +176,8 @@ public sealed partial class ProviderFactory
             Polygon = (configured.Polygon ?? new()) with { Enabled = true },
             AlphaVantage = (configured.AlphaVantage ?? new()) with { Enabled = true },
             Finnhub = (configured.Finnhub ?? new()) with { Enabled = true },
-            TwelveData = (configured.TwelveData ?? new()) with { Enabled = true }
+            TwelveData = (configured.TwelveData ?? new()) with { Enabled = true },
+            Synthetic = (configured.Synthetic ?? new()) with { Enabled = true }
         };
         var standby = new ProviderFactory(_config with { Backfill = settings with { Providers = enabledForConstruction } },
             _credentialResolver, _log, _symbolResolver, _services, _moduleContexts);
