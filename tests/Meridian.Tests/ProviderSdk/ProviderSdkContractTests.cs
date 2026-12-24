@@ -141,6 +141,11 @@ public sealed class ProviderSdkContractTests
             [ProviderCapabilityKind.SettlementStatus] = ProviderSafetyMode.NoAutomaticFailover,
             [ProviderCapabilityKind.MarginAndFinancing] = ProviderSafetyMode.NoAutomaticFailover,
             [ProviderCapabilityKind.SecuritiesBorrow] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.TaxLots] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.Documents] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderPreview] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderCancellation] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderStatus] = ProviderSafetyMode.NoAutomaticFailover,
         };
 
     [Fact]

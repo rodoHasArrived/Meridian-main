@@ -63,6 +63,9 @@ public sealed partial class FileProviderIntegrationManifestStore :
         return ReadAsync(GetConnectionPath(connectionId), ProviderIntegrationContractsJsonContext.Default.ProviderConnectionDto, ct);
     }
 
+    public Task<IReadOnlyList<ProviderConnectionDto>> ListConnectionsAsync(CancellationToken ct = default)
+        => ListAsync(GetDirectory("connections"), ProviderIntegrationContractsJsonContext.Default.ProviderConnectionDto, ct);
+
     public Task<RawIngestionPayloadDto?> GetRawPayloadAsync(string syncRunId, string payloadId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(syncRunId);

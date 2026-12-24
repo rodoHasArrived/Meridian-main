@@ -73,7 +73,8 @@ public static class ProviderConnectionEntitlementReportBuilder
         return capabilityReports
             .Select(report => BuildOne(
                 report,
-                statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
+                // Account sync names routed connections. A manifest connection with the same identifier is another connection.
+                report.Source is null && statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
                 generatedAt,
                 staleAfter))
             .ToArray();
@@ -124,6 +125,9 @@ public static class ProviderConnectionEntitlementReportBuilder
             .ToArray();
 
         var notes = new List<string> { ScopeNote, AuthorityNote };
+        // The other notes describe configuration; this one says connections are missing from the list itself.
+        if (report.Notes.Contains(ManifestConnectionReports.UnreadableNote))
+            notes.Add(ManifestConnectionReports.UnreadableNote);
         if (accounts.Count == 0)
             notes.Add(NoAccountNote);
         var limitMinutes = Math.Max(1, (int)Math.Ceiling(staleAfter.TotalMinutes));
@@ -148,7 +152,8 @@ public static class ProviderConnectionEntitlementReportBuilder
             capabilities,
             notes)
         {
-            StaleAfterMinutes = limitMinutes
+            StaleAfterMinutes = limitMinutes,
+            Source = report.Source
         };
     }
 

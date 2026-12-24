@@ -40,7 +40,10 @@ public sealed partial class FreshHostAccountingRehearsalTests
     private static async Task<Scope> SeedScopeAsync(LedgerPostgresTestDatabase database, string root, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var start = new DateOnly(now.Year, now.Month, 1);
+        // Fills are dated by the exchange trading day, which is not always the UTC day. The period must
+        // hold that day, and opening cash is dated at its start so it never falls after the fill.
+        var tradeDate = ExchangeTradeDate.For(now);
+        var start = new DateOnly(tradeDate.Year, tradeDate.Month, 1);
         var formed = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var account = Guid.NewGuid();
         var entity = Guid.NewGuid();
@@ -74,7 +77,7 @@ public sealed partial class FreshHostAccountingRehearsalTests
             "Synthetic canonical rehearsal", "USD", now, now,
             AccountingPolicyId: "rehearsal-fill-policy", AccountingPolicyVersion: "v1");
         await setup.SaveLedgerBookAsync(book, ct);
-        var period = await setup.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, now.Year, now.Month,
+        var period = await setup.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, start.Year, start.Month,
             "Synthetic current month", start, start.AddMonths(1).AddDays(-1), "Open", now, null, 0), 0, ct: ct);
         var chart = new ChartOfAccountsNodeDto[]
         {
@@ -179,7 +182,7 @@ public sealed partial class FreshHostAccountingRehearsalTests
         var grant = scope.Options.Grant!;
         var id = Guid.NewGuid();
         var commandId = Guid.NewGuid();
-        var date = DateOnly.FromDateTime(now.UtcDateTime);
+        var date = scope.Period.StartDate;
         const string description = "Reviewed synthetic opening cash";
         var entry = new JournalEntry(id, now, description,
         [

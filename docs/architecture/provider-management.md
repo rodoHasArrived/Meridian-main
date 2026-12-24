@@ -804,6 +804,14 @@ over scope, discarded because the link changed, or cancelled by the caller recor
 connection with no outcome is unknown, never healthy. An impaired connection is unhealthy to the
 router: it can fail over, or be refused where its policy forbids failover.
 
+`ProviderCapabilityKind` is the one capability vocabulary. Integration manifests keep their own
+names, because a manifest version is identified by a digest over its content;
+`IntegrationCapabilityMap` converts them when a report is built. `Accounts`, `MarketPrices`, `Alerts`
+and `Events` have no canonical kind, and the report says so. `ManifestConnectionReports` adds a
+tenant's manifest connections to the capability, entitlement and institution reports with
+`Source = IntegrationManifest` and state `NotRouted`. The router does not read them. Connection
+identifiers are chosen separately in the two places, so match on `Source` as well as `ConnectionId`.
+
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the
 family's adapter registered it, or, for account relationships no adapter describes, when the
