@@ -263,6 +263,15 @@ export function carryScopeToSharedView(url: URL, scope: AppShellOperatingScopeIn
   }
 }
 
+/** The page's search string with its whole scope, so it reopens in that scope even when none was selected. */
+export function completeScopeSearch(pathname: string, search: string, scope: AppShellOperatingScopeInput): string {
+  const url = new URL("https://workstation.invalid");
+  url.pathname = pathname;
+  url.search = search;
+  carryScopeToSharedView(url, scope);
+  return url.search;
+}
+
 export function appendOperatingScopeToRoute(route: string, operatingScope: AppShellOperatingScopeState): string {
   // Even an empty selection must stay isolated on the next page or in a new tab.
   if (operatingScope.completeScope) {

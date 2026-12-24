@@ -103,8 +103,11 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
             paperFillPricing: () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() is Meridian.Execution.PaperTradingGateway gateway
                 ? Meridian.Strategies.Models.PaperFillPricing.InProcess(gateway.ObservationMaxAge, gateway.AllowsScaffoldMarketFills)
                 : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper,
+            observations: sp.GetService<IStrategyRunObservationStore>(),
             decisionAgreement: sp.GetService<Meridian.DataIntegration.Monitoring.DataQuality.DataQualityMonitoringService>() is { } quality
                 ? new CrossProviderDecisionAgreementSource(quality.CrossProvider) : null));
+        // What this host's engine is doing with a run, for the monitoring reading. Read-only.
+        services.TryAddSingleton<IStrategyRunActivitySource>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();
         services.TryAddSingleton<DesignerPaperExecution>();
         services.TryAddSingleton<IPromotedRunLauncher>(static sp => sp.GetRequiredService<LiveTradingEngine>());

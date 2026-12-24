@@ -6,7 +6,7 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-24
 ---
 
 # src/Meridian.Strategies
@@ -111,6 +111,14 @@ the run's hash-chained log (scope: the run id) before the next report is handled
 - **Completion.** A completed run's journal is archived with its metrics (see
   `JsonlStrategyRunLedgerArchive` below). A failed run keeps only the hash-chained log, so journal
   size cannot stop its outcome being saved.
+
+While it runs, a live or paper session also retains an observation in `IStrategyRunObservationStore` when
+an activation begins, at each day close and when it ends: cumulative fills, traded amounts, equity,
+largest fall and refused orders. `StrategyRunMonitoringService` reads them beside the parent backtest and
+the loss tolerance of the cited deployment draft, and `StrategyRunReviewQueueService` lists the open runs
+whose findings no later review has answered. An observation is monitoring evidence: a failed write is
+logged and never fails the run, and no order check, promotion or ledger reads one. Details and limits:
+[strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#monitoring-a-run-while-it-runs).
 
 The journal is evidence about the run. It grants no authority over a governed accounting book.
 Focused proof: `LiveRunJournalTests`, `LiveStrategyRunSessionJournalTests` and
