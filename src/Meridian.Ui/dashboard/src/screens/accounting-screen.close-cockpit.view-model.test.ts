@@ -1109,7 +1109,7 @@ describe("accounting-screen close-cockpit view model", () => {
       }),
       expect.objectContaining({
         rowId: "late-adjustment-evidence-late-adjustment-1",
-        label: "manual-je-late-1",
+        label: "Late adjustment of +$1,250.00 USD",
         categoryLabel: "Late adjustment",
         evidenceLabel: "2 evidence links",
         statusLabel: "Approved",
@@ -1118,7 +1118,7 @@ describe("accounting-screen close-cockpit view model", () => {
       }),
       expect.objectContaining({
         rowId: "report-package-evidence-accounting-report-package-alpha-202605",
-        label: "accounting-report-package-alpha-202605",
+        label: "Report package for 2026-05",
         categoryLabel: "Report package",
         evidenceLabel: "7 evidence links",
         statusLabel: "Ready for review",
@@ -1129,7 +1129,7 @@ describe("accounting-screen close-cockpit view model", () => {
         rowId: "validation-evidence-CLOSE_TASK_PENDING-task-nav",
         label: "Warning | CLOSE_TASK_PENDING",
         categoryLabel: "Blocker review",
-        evidenceLabel: "task-nav",
+        evidenceLabel: "Finalize NAV package",
         statusLabel: "Review required",
         statusTone: "warning",
         detailLabel: "NAV package still needs controller sign-off."
@@ -1421,7 +1421,7 @@ describe("accounting-screen close-cockpit view model", () => {
       correlationId: "browser-close-report-workflow-close-1",
       evidenceLinks: expect.arrayContaining(["evidence/nav-package", "evidence/late-adjustment"])
     }));
-    expect(result.current.buildStatusText).toContain("accounting-report-package-alpha-202605");
+    expect(result.current.buildStatusText).toBe("Built: Report package for 2026-05.");
 
     await act(async () => {
       await result.current.certifyPackage();
@@ -1438,7 +1438,7 @@ describe("accounting-screen close-cockpit view model", () => {
         "evidence:report-certification:accounting-report-package-alpha-202605"
       ])
     }));
-    expect(result.current.certifyStatusText).toContain("Certified report package accounting-report-package-alpha-202605");
+    expect(result.current.certifyStatusText).toBe("Certified: Report package for 2026-05.");
     expect(result.current.packageRows[0]).toMatchObject({
       certificationLabel: "Certified",
       certificationTone: "success"
@@ -2323,7 +2323,7 @@ describe("accounting-screen close-cockpit view model", () => {
         "evidence/late-adjustment"
       ])
     }));
-    expect(result.current.reviewLateAdjustmentStatusText).toBe("Late adjustment late-adjustment-1 approved.");
+    expect(result.current.reviewLateAdjustmentStatusText).toBe("Late adjustment of +$4,000.00 USD approved.");
     expect(result.current.reviewLateAdjustmentStatusTone).toBe("success");
     expect(result.current.lateAdjustments[0]).toMatchObject({
       statusLabel: "Approved",
