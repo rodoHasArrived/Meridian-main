@@ -159,4 +159,121 @@ public sealed partial class RecurringJournalCalculationTests
         queue.Occurrences.Single(row => row.EffectiveDate == FebruaryEnd).Blockers.Should().ContainSingle()
             .Which.Should().Contain("high-water mark 10000000.00 at 2025-12-31 from the schedule terms");
     }
+
+    [Fact]
+    public async Task PerformanceFee_YearEndScheduleFindingItsFeeAccrued_Completes_AndTheNextYearStartsFromItsMark()
+    {
+        // The monthly schedule books the whole 200,000 on 31 January, the day the annual one crystallizes.
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var annualTerms = PerformanceTerms();
+        annualTerms["crystallize"] = 1m;
+        await RegisterScheduleAsync("annual", annualTerms, RecurringJournalCadence.Annually, new(2027, 1, 31));
+        var fixture = await CreateFixtureAsync();
+
+        var first = await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        var accrual = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle("both schedules owe the same 200,000").Subject;
+        accrual.TotalDebits.Should().Be(200_000m);
+        Occurrence(first, "annual", JanuaryEnd).Blockers.Should().ContainSingle().Which.Should().Contain("post or reject that journal");
+
+        await PostFeeDraftAsync(fixture, accrual, JanuaryEnd);
+        Post(new(2026, 2, 10), (LedgerAccounts.RealizedLoss, 300_000m, 0m), (LedgerAccounts.Cash, 0m, 300_000m));
+        var second = await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+
+        // February would be measured from the old mark if it did not wait for the crystallization.
+        Occurrence(second, ScheduleId, FebruaryEnd).Blockers.Should().ContainSingle().Which.Should().Contain("'annual' crystallizes on 2026-01-31");
+        var third = await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+        Occurrence(third, "annual", JanuaryEnd).State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+        Occurrence(third, ScheduleId, FebruaryEnd).State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired, "the loss does not take the crystallized fee back");
+        Occurrence(third, ScheduleId, FebruaryEnd).Summary.Should().Contain("high-water mark 10800000.00 at 2026-01-31 set by the crystallizing occurrence of that date");
+
+        // 10,800,000 less 300,000 plus 800,000 is 500,000 above the mark a year later.
+        Post(new(2026, 3, 10), (LedgerAccounts.Cash, 800_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 800_000m));
+        await fixture.Runner.RunDueAsync(Due(new(2027, 1, 31)));
+        var nextYear = (await fixture.Drafts.ListAsync(Fund, Book)).Single(item => item.AccountingDate == new DateOnly(2027, 1, 31));
+        nextYear.TotalDebits.Should().Be(100_000m);
+        nextYear.Memo.Should().Contain("crystallized, next high-water mark 11200000.00 at 2027-01-31");
+    }
+
+    [Fact]
+    public async Task PerformanceFee_SingleCrystallizingSchedule_SettlesAnAccruedFee_AndKeepsTheMarkUnderANewVersion()
+    {
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        Post(new(2026, 1, 20), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        var terms = PerformanceTerms();
+        terms["crystallize"] = 1m;
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, terms);
+        var fixture = await CreateFixtureAsync();
+
+        var january = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd))).Should().ContainSingle().Subject;
+
+        january.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+        january.Summary.Should().Contain("crystallized, next high-water mark 10800000.00 at 2026-01-31");
+
+        // The rate changes to 25% from February. The new version relabels January, which stays settled.
+        terms["performanceFeeRate"] = 0.25m;
+        await RegisterScheduleAsync(ScheduleId, terms, RecurringJournalCadence.Monthly, FebruaryEnd, version: 1);
+        Post(new(2026, 2, 10), (LedgerAccounts.Cash, 100_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 100_000m));
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+
+        var february = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        february.TotalDebits.Should().Be(25_000m, "25% of the 100,000 above 10,800,000");
+    }
+
+    [Fact]
+    public async Task PerformanceFee_MarkDatedBeforeTheBooksOpen_Blocks_AndTheNamedRemedyDraftsTheFee()
+    {
+        Post(new(2026, 1, 1), (LedgerAccounts.Cash, 10_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, 10_000_000m));
+        Post(new(2026, 1, 20), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        var terms = PerformanceTerms();
+        terms["crystallize"] = 1m;
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, terms);
+        var fixture = await CreateFixtureAsync();
+
+        var held = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd))).Should().ContainSingle().Subject;
+
+        held.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked, "a missed fee is never recorded as nothing due");
+        held.Blockers.Should().ContainSingle().Which.Should().Contain("'openingBalanceDate' as 20260101").And.Contain("register a new schedule");
+
+        // As the message says: end this schedule and register the corrected terms as a new one.
+        await RegisterScheduleAsync(ScheduleId, terms, RecurringJournalCadence.Monthly, JanuaryEnd, version: 1);
+        var corrected = new Dictionary<string, decimal>(terms) { ["openingBalanceDate"] = 20260101m };
+        await RegisterScheduleAsync("corrected", corrected, RecurringJournalCadence.Monthly, FebruaryEnd);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd).AddHours(1));
+
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        january.TotalDebits.Should().Be(200_000m);
+        january.Memo.Should().Contain("net assets 10000000.00 at the opening balance of 2026-01-01");
+
+        await PostFeeDraftAsync(fixture, january, JanuaryEnd);
+        var february = Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd)), "corrected", FebruaryEnd);
+        february.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired, "the ended schedule no longer holds this one up");
+        february.Summary.Should().Contain("high-water mark 10800000.00 at 2026-01-31 set by journal");
+    }
+
+    private static AutomatedJournalScheduledRunResult Occurrence(IReadOnlyList<AutomatedJournalScheduledRunResult> results, string scheduleId, DateOnly date)
+        => results.Single(result => result.RunKey == RecurringJournalIdentity.OccurrenceKey(scheduleId, date));
+
+    private async Task RegisterScheduleAsync(string scheduleId, Dictionary<string, decimal> terms, RecurringJournalCadence cadence, DateOnly endsOn, int version = 0)
+    {
+        await using var session = await new FileRecurringJournalStore(Path.Combine(_root, "recurring")).OpenSessionAsync();
+        await session.RegisterScheduleAsync(new RecurringJournalSchedule(scheduleId, TemplateId, new LedgerBookKey(Fund, "Fund"),
+            cadence, JanuaryEnd, "controller", Registered, new Dictionary<string, decimal>(terms), endsOn: endsOn), Scope, [Source()], "controller", version, Registered);
+    }
+
+    // Posting keeps the draft's recurring provenance on the journal, as the workbench does.
+    private async Task PostFeeDraftAsync(Fixture fixture, ManualJournalEntryDraftDto draft, DateOnly date)
+    {
+        _ledger.PostLines(At(date), draft.Memo ?? "Performance fee",
+            [(LedgerAccounts.PerformanceFeeExpenseFor(Fund), draft.TotalDebits, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, draft.TotalDebits)],
+            new JournalEntryMetadata(EffectiveDate: date, Tags: new Dictionary<string, string>
+            {
+                [RecurringJournalEvidenceGuard.EvidenceTag] = draft.RecurringJournalEvidenceJson!,
+                [RecurringJournalEvidenceGuard.DigestTag] = draft.RecurringJournalEvidenceDigest!
+            }));
+        await fixture.Drafts.SaveAsync(draft with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+    }
 }

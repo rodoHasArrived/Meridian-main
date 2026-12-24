@@ -6,15 +6,25 @@ namespace Meridian.Ledger;
 /// <summary>
 /// The high-water mark a performance fee is measured against: its level and the close at which it
 /// was set. <see cref="JournalEntryId"/> names the crystallization journal that set it, or is null
-/// when the mark comes from the schedule terms.
+/// when the mark comes from the schedule terms or from a crystallization that needed no journal.
 /// </summary>
-public sealed record PerformanceFeeMark(decimal HighWaterMark, DateOnly MarkDate, Guid? JournalEntryId);
+public sealed record PerformanceFeeMark(decimal HighWaterMark, DateOnly MarkDate, Guid? JournalEntryId)
+{
+    /// <summary>
+    /// The day the ledger's opening balance is posted, stated when the mark was measured before the
+    /// books start. Net assets are then read at the close of this day; the hurdle still runs from the mark date.
+    /// </summary>
+    public DateOnly? OpeningBalanceDate { get; init; }
+
+    /// <summary>The close the ledger is first read at.</summary>
+    public DateOnly ReadFrom => OpeningBalanceDate ?? MarkDate;
+}
 
 /// <summary>
 /// What a performance fee is measured on between the close of the mark date and the close of
 /// <see cref="AsOf"/>.
 /// </summary>
-/// <param name="NetAssetsAtMark">Ledger net assets at the close of the mark date.</param>
+/// <param name="NetAssetsAtMark">Ledger net assets at the close of the mark date, or of the stated opening balance date.</param>
 /// <param name="NetAssetsAsOf">Ledger net assets at the close of the measurement date.</param>
 /// <param name="PerformanceSinceMark">Net income since the mark, before any performance fee.</param>
 /// <param name="FeeAccruedSinceMark">Performance fee expense booked since the mark.</param>
@@ -46,7 +56,8 @@ public sealed record PerformanceFeeBasisResult(
 /// posted for, which already carry the crystallized fee as a liability. A journal counts only when a
 /// fee above zero is booked since the previous mark, so taking accruals back never lowers the mark.
 /// The latest unreversed crystallization after the schedule's own mark date, and before the measurement date,
-/// supersedes the schedule terms. Because the mark is read from the ledger, a back-dated
+/// supersedes the schedule terms. A crystallizing occurrence whose whole fee was already accrued posts
+/// no journal; its date sets the mark in the same way, for as long as the accruals it settled stand. Because the mark is read from the ledger, a back-dated
 /// correction before a crystallization restates that mark with the rest of the period.
 /// </remarks>
 public static class PerformanceFeeBasis
@@ -70,28 +81,48 @@ public static class PerformanceFeeBasis
     /// unreversed journal that crystallized a fee above zero after the terms' mark date and before
     /// <paramref name="asOf"/>, otherwise the terms.
     /// </summary>
+    /// <param name="openingBalanceDate">
+    /// The day the ledger's opening balance is posted, when the terms' mark was measured before the books start.
+    /// </param>
+    /// <param name="settledCrystallizations">
+    /// Dates of crystallizing occurrences that needed no journal. Such a date sets a mark only when a
+    /// fee above zero was booked by then and none of the journals that booked it was reversed later.
+    /// </param>
     /// <param name="isCrystallization">
     /// Recognises a crystallization journal of this fund, such as one posted from a crystallizing
     /// schedule. A journal tagged <see cref="CrystallizationTag"/> with the fund needs no recognising.
     /// </param>
     public static PerformanceFeeMark CurrentMark(IReadOnlyLedger ledger, string fundId, decimal termHighWaterMark, DateOnly termMarkDate,
-        DateOnly asOf, Func<JournalEntry, bool>? isCrystallization = null)
+        DateOnly asOf, Func<JournalEntry, bool>? isCrystallization = null, IEnumerable<DateOnly>? settledCrystallizations = null,
+        DateOnly? openingBalanceDate = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentException.ThrowIfNullOrWhiteSpace(fundId);
         if (termMarkDate >= asOf)
             throw new InvalidOperationException($"The high-water mark date {termMarkDate:yyyy-MM-dd} must be before the accrual date {asOf:yyyy-MM-dd}.");
+        if (openingBalanceDate is { } opening && (opening < termMarkDate || opening >= asOf))
+            throw new InvalidOperationException(
+                $"The opening balance date {opening:yyyy-MM-dd} must not be before the high-water mark date {termMarkDate:yyyy-MM-dd} and must be before the accrual date {asOf:yyyy-MM-dd}.");
 
         var corrections = new Corrections(ledger.Journal);
-        var mark = new PerformanceFeeMark(termHighWaterMark, termMarkDate, null);
-        foreach (var close in ledger.Journal.Where(entry => EffectiveDate(entry) is var date && date > termMarkDate && date < asOf
-                && corrections.CanCrystallize(entry) && (IsTagged(entry, fundId) || isCrystallization?.Invoke(entry) == true))
-            .GroupBy(EffectiveDate).OrderBy(static group => group.Key))
+        var mark = new PerformanceFeeMark(termHighWaterMark, termMarkDate, null) { OpeningBalanceDate = openingBalanceDate };
+        var first = mark.ReadFrom;
+        var closes = ledger.Journal.Where(entry => corrections.CanCrystallize(entry) && (IsTagged(entry, fundId) || isCrystallization?.Invoke(entry) == true))
+            .Select(static entry => (Date: EffectiveDate(entry), JournalEntryId: (Guid?)entry.JournalEntryId))
+            .Concat((settledCrystallizations ?? []).Select(static date => (Date: date, JournalEntryId: (Guid?)null)))
+            .Where(item => item.Date > first && item.Date < asOf);
+        foreach (var close in closes.GroupBy(static item => item.Date).OrderBy(static group => group.Key))
         {
             // A crystallizing occurrence that only took accruals back crystallized nothing. Setting the
             // mark there would lower it after a loss and charge the recovery.
-            if (PerformanceFeeExpense(ledger, EndOfDay(mark.MarkDate), EndOfDay(close.Key)) > 0m)
-                mark = new(NetAssets(ledger, EndOfDay(close.Key)), close.Key, close.Last().JournalEntryId);
+            var booked = PerformanceFeeJournals(ledger, EndOfDay(mark.ReadFrom), EndOfDay(close.Key)).ToArray();
+            if (PerformanceFeeExpense(booked) <= 0m)
+                continue;
+            var journal = close.LastOrDefault(static item => item.JournalEntryId is not null).JournalEntryId;
+            // Without a journal of its own, the crystallization stands on the accruals it settled.
+            if (journal is null && booked.Any(entry => corrections.ReversedAfter(entry, close.Key)))
+                continue;
+            mark = new(NetAssets(ledger, EndOfDay(close.Key)), close.Key, journal);
         }
         return mark;
     }
@@ -115,12 +146,16 @@ public static class PerformanceFeeBasis
         if (hurdleRate > 0m && yearBasisDays is not (360 or 365 or 366))
             throw new InvalidOperationException("A rate hurdle needs the schedule term 'yearBasisDays' of 360, 365 or 366.");
 
-        var markClose = EndOfDay(mark.MarkDate);
+        if (mark.ReadFrom >= asOf)
+            throw new InvalidOperationException($"The opening balance date {mark.ReadFrom:yyyy-MM-dd} must be before the accrual date {asOf:yyyy-MM-dd}.");
+
+        var markClose = EndOfDay(mark.ReadFrom);
         var close = EndOfDay(asOf);
         var atMark = NetAssets(ledger, markClose);
+        RequireBooksAtMark(ledger, mark, atMark, markClose, close);
         var now = NetAssets(ledger, close);
         var income = LedgerFinancialStatementBuilder.BuildIncomeStatementForPeriod(ledger, markClose, close).NetIncome;
-        var feeAccrued = PerformanceFeeExpense(ledger, markClose, close);
+        var feeAccrued = PerformanceFeeExpense(PerformanceFeeJournals(ledger, markClose, close));
         var performance = income + feeAccrued;
         var rateHurdle = hurdleRate <= 0m ? 0m
             : LedgerCurrencyRounding.RoundCurrency(mark.HighWaterMark * hurdleRate * (asOf.DayNumber - mark.MarkDate.DayNumber) / yearBasisDays!.Value,
@@ -140,6 +175,50 @@ public static class PerformanceFeeBasis
     public static IReadOnlyDictionary<string, string> CrystallizationTags(string fundId) =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [CrystallizationTag] = fundId.Trim() };
 
+    /// <summary>
+    /// Refuses to compare a mark with books that did not exist yet. Reading an unopened ledger as net
+    /// assets of zero would put the fund far below its mark and lose the fee without a word. A mark of
+    /// zero is exempt: it states that the fund held nothing, which is what the ledger says.
+    /// </summary>
+    private static void RequireBooksAtMark(IReadOnlyLedger ledger, PerformanceFeeMark mark, decimal atMark, DateTimeOffset markClose, DateTimeOffset close)
+    {
+        if (mark.HighWaterMark <= 0m || atMark >= mark.HighWaterMark)
+            return;
+        var later = ledger.Journal.Where(entry => entry.Timestamp > markClose && entry.Timestamp <= close).ToArray();
+        DateOnly? opened;
+        string reason;
+        if (atMark <= 0m)
+        {
+            reason = ledger.Journal.Any(entry => entry.Timestamp <= markClose)
+                ? FormattableString.Invariant($"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd}")
+                : FormattableString.Invariant($"The ledger holds no journal by the close of {mark.ReadFrom:yyyy-MM-dd}");
+            opened = later.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Distinct().Order()
+                .Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) > 0m);
+        }
+        else if (mark.OpeningBalanceDate is null && later.LastOrDefault(IsOpeningBalance) is { } posted)
+        {
+            // Below the mark with an opening balance still to come: the shortfall may only be the part
+            // of the books not brought in yet. Stating the opening balance date settles which it is.
+            opened = DateOnly.FromDateTime(posted.Timestamp.UtcDateTime);
+            reason = FormattableString.Invariant(
+                $"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd} and an opening balance was posted after it, on {opened:yyyy-MM-dd}");
+        }
+        else
+        {
+            return;
+        }
+        var state = opened is { } date
+            ? FormattableString.Invariant($"state the schedule term 'openingBalanceDate' as {date:yyyyMMdd}, the day the books open")
+            : "state the schedule term 'openingBalanceDate' once it is posted";
+        throw new InvalidOperationException(FormattableString.Invariant(
+            $"{reason}, so performance since the high-water mark {mark.HighWaterMark:0.00##} cannot be measured. Date the opening balance on or before {mark.ReadFrom:yyyy-MM-dd}, or {state}."));
+    }
+
+    // The import names its journals "Opening balances from ..."; the workbench keeps that text but not the activity type.
+    private static bool IsOpeningBalance(JournalEntry entry) =>
+        string.Equals(entry.Metadata.ActivityType, "portfolio-opening", StringComparison.OrdinalIgnoreCase)
+        || entry.Description.StartsWith("Opening balance", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsTagged(JournalEntry entry, string fundId) =>
         string.Equals(entry.Metadata.Tags?.GetValueOrDefault(CrystallizationTag)?.Trim(), fundId.Trim(), StringComparison.OrdinalIgnoreCase);
 
@@ -151,12 +230,12 @@ public static class PerformanceFeeBasis
     private sealed class Corrections
     {
         private readonly HashSet<Guid> _corrections = [];
-        private readonly ILookup<Guid, Guid> _reversals;
+        private readonly ILookup<Guid, (Guid Id, DateOnly Date)> _reversals;
 
         public Corrections(IReadOnlyList<JournalEntry> journal)
         {
             var byId = journal.ToDictionary(static entry => entry.JournalEntryId);
-            var reversals = new List<(Guid Original, Guid Reversal)>();
+            var reversals = new List<(Guid Original, (Guid Id, DateOnly Date) Reversal)>();
             foreach (var entry in journal)
             {
                 var tagged = Link(entry, LedgerJournalReversal.ReversalOfTag) ?? Link(entry, "reversalOfJournalEntryId");
@@ -164,20 +243,24 @@ public static class PerformanceFeeBasis
                     continue;
                 _corrections.Add(entry.JournalEntryId);
                 if (tagged is not null || byId.TryGetValue(target, out var original) && Cancels(entry, original))
-                    reversals.Add((target, entry.JournalEntryId));
+                    reversals.Add((target, (entry.JournalEntryId, EffectiveDate(entry))));
             }
             _reversals = reversals.ToLookup(static pair => pair.Original, static pair => pair.Reversal);
         }
 
         /// <summary>Whether the journal is an original still in effect; a correction never sets a mark itself.</summary>
-        public bool CanCrystallize(JournalEntry entry) => !_corrections.Contains(entry.JournalEntryId) && !IsReversed(entry.JournalEntryId, []);
+        public bool CanCrystallize(JournalEntry entry) => !_corrections.Contains(entry.JournalEntryId) && !IsReversed(entry.JournalEntryId, DateOnly.MaxValue, []);
+
+        /// <summary>Whether the journal stood at the close of the date and was reversed afterwards.</summary>
+        public bool ReversedAfter(JournalEntry entry, DateOnly date) =>
+            IsReversed(entry.JournalEntryId, DateOnly.MaxValue, []) && !IsReversed(entry.JournalEntryId, date, []);
 
         // Reversing a reversal puts the original back in effect. The path guards against a cycle in retained tags.
-        private bool IsReversed(Guid id, HashSet<Guid> path)
+        private bool IsReversed(Guid id, DateOnly through, HashSet<Guid> path)
         {
             if (!path.Add(id))
                 return false;
-            var reversed = _reversals[id].Any(reversal => !IsReversed(reversal, path));
+            var reversed = _reversals[id].Any(reversal => reversal.Date <= through && !IsReversed(reversal.Id, through, path));
             path.Remove(id);
             return reversed;
         }
@@ -199,13 +282,16 @@ public static class PerformanceFeeBasis
         return statements.TotalAssets - statements.TotalLiabilities;
     }
 
-    private static decimal PerformanceFeeExpense(IReadOnlyLedger ledger, DateTimeOffset start, DateTimeOffset end) =>
+    private static IEnumerable<JournalEntry> PerformanceFeeJournals(IReadOnlyLedger ledger, DateTimeOffset start, DateTimeOffset end) =>
         ledger.Journal.Where(entry => entry.Timestamp > start && entry.Timestamp <= end
-                && !LedgerFinancialStatementBuilder.IsClosingTransfer(entry, null, null))
-            .SelectMany(static entry => entry.Lines)
-            .Where(static line => line.Account.AccountType == LedgerAccountType.Expense
-                && string.Equals(line.Account.Name, PerformanceFeeExpenseName, StringComparison.OrdinalIgnoreCase))
-            .Sum(static line => line.Debit - line.Credit);
+            && !LedgerFinancialStatementBuilder.IsClosingTransfer(entry, null, null) && entry.Lines.Any(IsPerformanceFeeExpense));
+
+    private static decimal PerformanceFeeExpense(IEnumerable<JournalEntry> journals) =>
+        journals.SelectMany(static entry => entry.Lines).Where(IsPerformanceFeeExpense).Sum(static line => line.Debit - line.Credit);
+
+    private static bool IsPerformanceFeeExpense(LedgerEntry line) =>
+        line.Account.AccountType == LedgerAccountType.Expense
+            && string.Equals(line.Account.Name, PerformanceFeeExpenseName, StringComparison.OrdinalIgnoreCase);
 
     private static DateTimeOffset EndOfDay(DateOnly date) => new(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
 }

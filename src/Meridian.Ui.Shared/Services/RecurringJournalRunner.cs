@@ -110,11 +110,14 @@ public sealed class RecurringJournalRunner(
                         RequireSingleCouponIncomeMethod(session, definition, calculation, date);
                         if (index > 0 && dependent is { DependsOnPostedHistory: true })
                             await RequirePreviousOccurrenceSettledAsync(session, definition, schedule.EffectiveDateFor(index - 1), ct).ConfigureAwait(false);
+                        var isPerformanceFee = IsPerformanceFee(claim.TemplateDefinition);
+                        if (isPerformanceFee)
+                            await RequireOtherPerformanceFeesSettledAsync(session, definition, date, ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
                             index == 0 ? period.StartDate : schedule.EffectiveDateFor(index - 1).AddDays(1),
                             FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
                                 ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
-                            ct).ConfigureAwait(false);
+                            isPerformanceFee ? SettledCrystallizations(session, definition.Scope, date) : [], ct).ConfigureAwait(false);
                         if (outcome.EconomicObligationKeys.Count > 0)
                         {
                             try
@@ -215,15 +218,17 @@ public sealed class RecurringJournalRunner(
     {
         var previousKey = RecurringJournalIdentity.OccurrenceKey(definition.ScheduleId, previousDate);
         var previous = session.Occurrences.SingleOrDefault(item => item.OccurrenceKey == previousKey);
-        if (previous?.State == RecurringOccurrenceState.NoDraftRequired)
+        if (previous is not null && NeededNoDraft(previous))
             return;
         string status;
         // A posted occurrence is marked Blocked once its period closes, so the retained draft's
         // own status decides, not the occurrence's current state.
-        if (previous is null || (previous.State != RecurringOccurrenceState.Drafted &&
-                                 !previous.History.Any(static item => item.State == RecurringOccurrenceState.Drafted)))
+        if (previous is null || !WasDrafted(previous))
         {
-            status = previous is null ? "not yet processed" : previous.State.ToString();
+            // Nothing was drafted, so there is nothing to post or reject: name what does release it.
+            throw new InvalidOperationException(previous?.State == RecurringOccurrenceState.DefinitionChanged
+                ? $"The {previousDate:yyyy-MM-dd} occurrence stopped when its schedule changed. This amount depends on it; restore the earlier schedule version and complete it, or register a new schedule first due on {previousDate:yyyy-MM-dd} and end this one."
+                : $"The {previousDate:yyyy-MM-dd} occurrence is {(previous is null ? "not yet processed" : previous.State.ToString())}. This amount depends on what it posts; clear that occurrence's own blocker first.");
         }
         else
         {
@@ -250,6 +255,78 @@ public sealed class RecurringJournalRunner(
             $"The {previousDate:yyyy-MM-dd} occurrence is {status}. This amount depends on what it posts; post or reject it first.");
     }
 
+    /// <summary>
+    /// Performance fees of one book are cumulative across its schedules, such as a monthly accrual and
+    /// a year-end crystallization. An occurrence waits while another schedule's draft up to its date is
+    /// open, because both would book the same fee, and while an earlier crystallization is unsettled,
+    /// because it decides the mark. Occurrences wait only for the same or an earlier date, and on the
+    /// same date only for a draft that exists, so two schedules never wait for each other.
+    /// </summary>
+    private async Task RequireOtherPerformanceFeesSettledAsync(IRecurringJournalSession session,
+        RecurringScheduleDefinition definition, DateOnly date, CancellationToken ct)
+    {
+        foreach (var other in session.CurrentSchedules.Where(item => !Same(item.ScheduleId, definition.ScheduleId)
+                     && SameBook(item.Scope, definition.Scope) && IsPerformanceFee(session.GetCurrentTemplate(item.Schedule.TemplateId))))
+        {
+            var schedule = other.Schedule.ToSchedule();
+            for (var index = 0; ; index++)
+            {
+                var due = schedule.EffectiveDateFor(index);
+                if (due > date || (schedule.EndsOn is { } end && due > end))
+                    break;
+                var key = RecurringJournalIdentity.OccurrenceKey(other.ScheduleId, due);
+                var record = session.Occurrences.SingleOrDefault(item => item.OccurrenceKey == key);
+                // A changed definition stops its unposted draft from posting, so nothing is pending on it.
+                if (record is not null && (NeededNoDraft(record) || record.State == RecurringOccurrenceState.DefinitionChanged))
+                    continue;
+                if (record is null || !WasDrafted(record))
+                {
+                    if (due < date && IsCrystallizing(other.Schedule))
+                        throw new InvalidOperationException(
+                            $"Performance fee schedule '{other.ScheduleId}' crystallizes on {due:yyyy-MM-dd} and that occurrence is {(record is null ? "not yet processed" : record.State.ToString())}. It decides the high-water mark for this amount; clear that occurrence's own blocker first, or end that schedule.");
+                    continue;
+                }
+                var draft = await drafts.GetAsync(other.Scope.FundProfileId, record.DraftId, ct,
+                    other.Scope.TenantId, other.Scope.CompanyId).ConfigureAwait(false);
+                if (draft?.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked or ManualJournalEntryStatusDto.Rejected)
+                    continue;
+                if (draft?.Status is ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked
+                    && CorrectionIsPosted(draft, await drafts.ListAsync(other.Scope.FundProfileId, other.Scope.LedgerBookId, ct,
+                        other.Scope.TenantId, other.Scope.CompanyId).ConfigureAwait(false)))
+                    continue;
+                throw new InvalidOperationException(
+                    $"Performance fee schedule '{other.ScheduleId}' has a journal for {due:yyyy-MM-dd} that is {(draft is null ? "missing its retained draft" : $"in status {draft.Status}")}. Both schedules accrue the same fee; post or reject that journal, or post its correction, first.");
+            }
+        }
+    }
+
+    /// <summary>Earlier crystallizing occurrences of the book, under any schedule version, that completed without a journal.</summary>
+    private static DateOnly[] SettledCrystallizations(IRecurringJournalSession session, RecurringJournalScope scope, DateOnly before)
+        => session.Occurrences.Where(item => item.EffectiveDate < before && NeededNoDraft(item) && SameBook(item.ScheduleDefinition.Scope, scope)
+                && IsPerformanceFee(item.TemplateDefinition) && IsCrystallizing(item.ScheduleDefinition.Schedule))
+            .Select(static item => item.EffectiveDate).Distinct().Order().ToArray();
+
+    /// <summary>
+    /// The occurrence completed with nothing to post. A later schedule version relabels every retained
+    /// occurrence as changed, so its history decides, not only its current state.
+    /// </summary>
+    private static bool NeededNoDraft(RecurringOccurrenceRecord record)
+        => record.State == RecurringOccurrenceState.NoDraftRequired
+            || record.State == RecurringOccurrenceState.DefinitionChanged && !WasDrafted(record)
+                && record.History.LastOrDefault(static item => item.State != RecurringOccurrenceState.DefinitionChanged)?.State == RecurringOccurrenceState.NoDraftRequired;
+
+    private static bool WasDrafted(RecurringOccurrenceRecord record)
+        => record.State == RecurringOccurrenceState.Drafted || record.History.Any(static item => item.State == RecurringOccurrenceState.Drafted);
+
+    private static bool IsPerformanceFee(RecurringTemplateDefinition template)
+        => Same(template.Template.Calculation?.Kind, PerformanceFeeAccrualCalculation.CalculationKind);
+
+    private static bool IsCrystallizing(RecurringJournalScheduleSnapshot schedule) => schedule.Parameters.GetValueOrDefault("crystallize") == 1m;
+
+    private static bool SameBook(RecurringJournalScope left, RecurringJournalScope right)
+        => left.LedgerBookId == right.LedgerBookId && Same(left.FundProfileId, right.FundProfileId)
+            && Same(left.TenantId, right.TenantId) && Same(left.CompanyId, right.CompanyId);
+
     // Both calculations recognize bond coupon income. The governed lot-level calculation is
     // blocked while the same ledger scope still schedules the bridge accrual, so adopting it
     // cannot book the same coupon twice; the existing accrual schedules are left as they run.
@@ -272,7 +349,7 @@ public sealed class RecurringJournalRunner(
 
     private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
         RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
-        FixedAssetDepreciationHistory? depreciationHistory, CancellationToken ct)
+        FixedAssetDepreciationHistory? depreciationHistory, IReadOnlyList<DateOnly> settledCrystallizations, CancellationToken ct)
     {
         if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
             throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
@@ -281,7 +358,7 @@ public sealed class RecurringJournalRunner(
         var context = new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
             windowStart, new DateTimeOffset(claim.EffectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero),
             period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence)
-        { DepreciationHistory = depreciationHistory };
+        { DepreciationHistory = depreciationHistory, SettledCrystallizations = settledCrystallizations };
         RecurringJournalCalculationResult outcome;
         try
         {
