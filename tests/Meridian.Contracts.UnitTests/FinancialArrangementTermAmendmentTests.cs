@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows;
@@ -98,6 +99,23 @@ public sealed class FinancialArrangementTermAmendmentTests
 
         result.HistoryPreserved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
         Lines(result.Amended!, ArrangementCashFlowComponent.Principal).Should().Equal((2030, 33_333.33m), (2031, 33_333.33m), (2032, 33_333.34m));
+    }
+
+    [Theory]
+    [InlineData("USD", "8571.43", "8571.42")]
+    [InlineData("JPY", "8571", "8574")]
+    [InlineData("KWD", "8571.429", "8571.426")]
+    [InlineData("CLF", "8571.4286", "8571.4284")]
+    public void A_recast_repays_whole_minor_units_and_the_last_installment_absorbs_the_rest(string currency, string regular, string last)
+    {
+        // 60,000 is outstanding; over 2029 to 2035 that is 8,571.428571… a year for seven years.
+        var result = Amend(Loan() with { Currency = currency }, Mature(2035, ArrangementReamortizationElection.RecastInstallments));
+
+        result.HistoryPreserved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var recast = Lines(result.Amended!, ArrangementCashFlowComponent.Principal).Skip(2).Select(l => l.Item2).ToArray();
+        recast[..^1].Should().HaveCount(6).And.OnlyContain(amount => amount == decimal.Parse(regular, CultureInfo.InvariantCulture));
+        recast[^1].Should().Be(decimal.Parse(last, CultureInfo.InvariantCulture));
+        recast.Sum().Should().Be(60_000m);
     }
 
     [Fact]

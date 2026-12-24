@@ -725,7 +725,8 @@ public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabl
 
 /// <summary>
 /// Prepares the adjusting journal that corrects a reconciliation break. The amount defaults to the
-/// break's absolute variance. The result is a workbench draft: it is never approved or posted here.
+/// break's absolute variance. A bank case needs the fingerprint of the proposal the operator reviewed,
+/// and takes its terms from that proposal. The result is a workbench draft: it is never approved or posted here.
 /// </summary>
 public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string BreakId,
@@ -737,7 +738,8 @@ public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string CreditAccountPath,
     string Reason,
     decimal? Amount = null,
-    string? EntityId = null);
+    string? EntityId = null,
+    string? ProposalFingerprint = null);
 
 /// <summary>The prepared draft and the break as linked to it.</summary>
 public sealed record ReconciliationBreakAdjustmentResult(

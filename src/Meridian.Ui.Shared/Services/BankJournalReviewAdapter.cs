@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Strategies.Services;
@@ -14,6 +15,14 @@ internal sealed class BankJournalReviewAdapter(
     IAccountingConfigurationService? configuration)
 {
     private const string Unavailable = "Bank evidence or the current accounting setup is unavailable. Refresh the case before preparing an adjustment.";
+
+    /// <summary>The same review in the shape the adjustment service uses to confirm a proposal at save time.</summary>
+    internal async Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)> ReviewProposalAsync(
+        ReconciliationBreakQueueItem item, CancellationToken ct)
+    {
+        var review = await ReviewAsync(item, ct).ConfigureAwait(false);
+        return (review.Proposal, review.BlockedReason, review.ExternalAccountId);
+    }
 
     internal async Task<BankJournalReview> ReviewAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
     {
