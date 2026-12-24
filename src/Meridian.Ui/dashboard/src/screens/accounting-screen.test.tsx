@@ -5538,6 +5538,15 @@ describe("AccountingScreen", () => {
     expect(screen.queryByRole("tab", { name: /^Identity/ })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the operator inbox's saved-study link", "/accounting/security-master#saved-bond-studies", "Saved bond studies"],
+    ["the documented rate-repair link", "/accounting/security-master?rateRepair=queue", "Governed rate-unit repairs"]
+  ])("opens the tool that %s points to", async (_link, route, region) => {
+    vi.mocked(api.getFinancialRecordExplorer).mockRejectedValueOnce(new Error("Explorer unavailable"));
+    await renderAccountingScreen(data, route);
+    expect(await screen.findByRole("region", { name: region })).toBeVisible();
+  });
+
   it("returns to the exact ladder row through the route hash while retaining the query and instrument", async () => {
     const user = userEvent.setup();
     const bondId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
