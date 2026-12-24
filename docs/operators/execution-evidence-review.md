@@ -49,6 +49,25 @@ and its detail pane shows the execution journey for the selected order.
 | `GET` | `/api/execution/orders/{orderId}` | One order. `404` if it does not exist or is out of scope |
 | `GET` | `/api/execution/journal/orders` | Retained order journal, filtered by account, symbol, strategy, status and dates (at most 500 rows) |
 | `GET` | `/api/execution/journal/orders/{orderId}` | Event history for one order, including fills |
+| `GET` | `/api/execution/journal/orders/{orderId}/timeline?accountId=` | The order's stages from intent to booking, with an explicit unknown broker outcome |
+
+### 1a. Read the order timeline
+
+Above the execution journey, **Order timeline** lists seven stages in a fixed order: intent,
+pre-trade controls, approval, submission, broker acknowledgement, fills and booking. Each stage says
+what the retained journal establishes: **Recorded**, **In progress**, **Refused**, **Not recorded**,
+**Not applicable**, **Not checked here** or **Outcome unknown**.
+
+- **Outcome unknown at broker** appears when the order manager holds the order as awaiting broker
+  evidence, or a cancellation or replace has not been settled by a broker report. The report can
+  arrive before or after the call fails; a partial fill settles neither. The order is never shown as
+  finished in that state. Do not resend it: check it at the broker, then reconcile
+  it from **Orders awaiting broker evidence**.
+- **Approval** names who released the order and who requested it when a release is retained. It
+  says "No separate release is retained" otherwise, which does not mean that no approval was needed.
+- **Booking** is not read here. Open the order's execution journal entries in Accounting.
+
+Reading the timeline changes nothing.
 
 The server assigns each submitted order a `correlationId`. A value the client sent is kept as
 `clientCorrelationId`. Use the server value when searching the audit trail.
