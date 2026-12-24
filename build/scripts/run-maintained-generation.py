@@ -36,6 +36,9 @@ class Step:
     # Repository paths this step reads or owns, when that set is known to be complete. A later pass
     # skips the step if nothing under them changed since it last ran; empty means always rerun.
     inputs: tuple[str, ...] = ()
+    # Reads only files, so it also works in an exported tree without Git metadata, npm packages or
+    # build output. `push-readiness --merge-preview` runs these on the merge before it exists.
+    source_only: bool = False
 
 
 POLICY = "build/scripts/maintained-generation-outputs.json"
@@ -62,20 +65,20 @@ BROWSER_STEPS = (
 DOCS_STEPS = (
     Step("Render public type reference", ("python3", "build/scripts/docs/render-public-type-reference.py"),
          inputs=("src/", "build/", "tools/", "docs/reference/source-api/")),
-    Step("Render HTTP declaration reference", ("python3", "build/scripts/docs/render-endpoint-reference.py")),
-    Step("Render route authorization reference", ("python3", "build/scripts/docs/render-route-authorization-reference.py")),
-    Step("Render configuration reference", ("python3", "build/scripts/docs/generate-configuration-reference.py")),
+    Step("Render HTTP declaration reference", ("python3", "build/scripts/docs/render-endpoint-reference.py"), source_only=True),
+    Step("Render route authorization reference", ("python3", "build/scripts/docs/render-route-authorization-reference.py"), source_only=True),
+    Step("Render configuration reference", ("python3", "build/scripts/docs/generate-configuration-reference.py"), source_only=True),
     Step("Validate roadmap registry", ("python3", "build/scripts/docs/validate-roadmap-registry.py", "--summary")),
-    Step("Generate source contract manifests and views", ("python3", "build/scripts/generate-contract-manifest.py")),
-    Step("Render production readiness", ("python3", "build/scripts/docs/render-production-readiness.py", "--summary")),
+    Step("Generate source contract manifests and views", ("python3", "build/scripts/generate-contract-manifest.py"), source_only=True),
+    Step("Render production readiness", ("python3", "build/scripts/docs/render-production-readiness.py", "--summary"), source_only=True),
     Step("Render program state summary", ("python3", "scripts/generate_program_state_summary.py")),
     Step("Validate source READMEs", ("python3", "build/scripts/docs/validate-source-readmes.py", "--summary")),
-    Step("Scan source TODOs", ("python3", "build/scripts/docs/scan-source-todos.py", "--summary")),
-    Step("Render adapter readiness", ("python3", "build/scripts/docs/render-adapter-readiness.py")),
-    Step("Render roadmap docs", ("python3", "build/scripts/docs/render-roadmap-docs.py", "--summary")),
-    Step("Render source docs", ("python3", "build/scripts/docs/render-source-docs.py", "--summary")),
-    Step("Render roadmap diagrams", ("python3", "build/scripts/docs/render-roadmap-diagrams.py", "--summary")),
-    Step("Render source diagrams", ("python3", "build/scripts/docs/render-source-diagrams.py", "--summary")),
+    Step("Scan source TODOs", ("python3", "build/scripts/docs/scan-source-todos.py", "--summary"), source_only=True),
+    Step("Render adapter readiness", ("python3", "build/scripts/docs/render-adapter-readiness.py"), source_only=True),
+    Step("Render roadmap docs", ("python3", "build/scripts/docs/render-roadmap-docs.py", "--summary"), source_only=True),
+    Step("Render source docs", ("python3", "build/scripts/docs/render-source-docs.py", "--summary"), source_only=True),
+    Step("Render roadmap diagrams", ("python3", "build/scripts/docs/render-roadmap-diagrams.py", "--summary"), source_only=True),
+    Step("Render source diagrams", ("python3", "build/scripts/docs/render-source-diagrams.py", "--summary"), source_only=True),
     Step("Render WPF UI diagrams", ("npm", "run", "generate-diagrams")),
     Step("Render UML diagrams", ("bash", "-e", "-c",
         f'docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/docs/diagrams/uml:/data" {PLANTUML_IMAGE} -tpng /data/*.puml\n'
@@ -372,11 +375,16 @@ def main() -> int:
     parser.add_argument("--max-passes", type=int, default=3, choices=range(1, 11), metavar="1..10")
     parser.add_argument("--dry-run", action="store_true", help="Show the maintained catalog without writing anything")
     parser.add_argument("--docs-only", action="store_true", help="Run source/roadmap and workflow documentation generators; browser validation remains in its own lane")
+    parser.add_argument("--source-only", action="store_true",
+                        help="With --dry-run: list only the generators that need nothing but the source files")
     parser.add_argument("--report", type=Path, default=Path(REPORT), help="JSON report under ignored artifacts/")
     args = parser.parse_args()
     root = args.repo.resolve()
+    if args.source_only and not args.dry_run:
+        # A partial run must not leave the stamp that says everything was regenerated.
+        parser.error("--source-only lists generators; it needs --dry-run")
     try:
-        steps = discover_steps(root, docs_only=args.docs_only)
+        steps = [step for step in discover_steps(root, docs_only=args.docs_only) if step.source_only or not args.source_only]
         if args.dry_run:
             for step in steps:
                 print(f"{'Advisory' if step.optional else 'Required'}: {step.name}: {shlex.join(step.command)}")

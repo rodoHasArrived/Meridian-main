@@ -1011,6 +1011,23 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
         self.assertEqual(b"authorized generated output\n", (self.repo / STRUCTURE).read_bytes())
 
+    def test_source_only_generators_run_without_git_npm_or_docker(self) -> None:
+        """`push-readiness --merge-preview` runs these in an exported tree that has none of them."""
+        steps = [step for step in generation.discover_steps(self.repo) if step.source_only]
+        self.assertGreater(len(steps), 5)
+        for step in steps:
+            with self.subTest(step=step.name):
+                self.assertEqual("python3", step.command[0])
+                source = (SCRIPT.parents[2] / step.command[1]).read_text(encoding="utf-8")
+                self.assertNotIn("subprocess.", source)
+
+    def test_partial_generation_is_a_listing_and_never_leaves_a_stamp(self) -> None:
+        run = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), "--source-only"],
+                             capture_output=True, text=True, check=False)
+        self.assertEqual(2, run.returncode, run.stderr)
+        self.assertIn("needs --dry-run", run.stderr)
+        self.assertFalse((self.repo / generation.STAMP).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

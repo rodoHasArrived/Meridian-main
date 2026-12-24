@@ -91,13 +91,16 @@ It merges `HEAD` with `--base` in memory, exports the result to a temporary dire
 | --- | --- |
 | `merge-preview` | `blocked` for files that conflict; `attention` when only generated files do (merge, then `regen --fix`) |
 | `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`). When the base already fails, only findings it does not have are blamed on the branch |
+| `merge-check`: "Reviewed generated files" | The merged sources no longer match a committed generated file, for example because one side changed a sample setting and the other its renderer. The fix is to merge and run `regen --fix` |
 | `merge-names` | One side removes a type or package and the other adds a use of it. Git sees no conflict, but the merged code may not compile |
 
 The checks are read from `scripts/ci.sh`: every `build/scripts/ci/check-*.py` step that needs only the
-source tree. A run takes about 15 seconds, or about 30 when a check fails. It tests commits, not
+source tree. Generated files are checked by running the generators that `run-maintained-generation.py`
+marks `source_only` on a second temporary copy. A run takes about 30 seconds, or about a minute when something fails. It tests commits, not
 uncommitted changes, needs Git 2.38 or newer, and leaves the checkout, index, refs and configuration
-alone. It compiles nothing, runs no tests and does not predict stale generated files, so a clean
-preview does not replace a build or the hosted gates.
+alone. It compiles nothing and runs no tests, and it does not run the generators that need npm, Docker
+or Git history (WPF diagrams, the workflow overview, the docs automation profile and its health
+dashboard, source hashes). A clean preview does not replace a build or the hosted gates.
 
 ## Check overlap with other open pull requests
 
