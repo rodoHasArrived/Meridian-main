@@ -146,7 +146,10 @@ schedule that names an unknown profile is refused when the schedule is saved.
    loosening does not: it waits as a **pending** revision and changes no run until someone else
    approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
    cannot approve it (`self_approval`), and only one loosening can wait at a time
-   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason.
+   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason. When a later
+   version is approved but not yet in force, the pending loosening also lists its change from the
+   version in force today (`inForceVersion`, `changesFromInForce`), so the approver sees what today's
+   limits would become if they approve it from today.
 5. The approver chooses an **effective date**: the first statement period end the new version applies
    to. It defaults to the approval date, so statements for periods that have already ended keep the
    thresholds they were in force under. An earlier date reaches those periods and must be confirmed
@@ -176,7 +179,10 @@ changed after the loosening was proposed, withdraw it and propose it again again
   be checked. Load the missing rate and rerun, or review the cited matches.
 
 **Business days.** Settlement windows of a day or more and the candidate window count business days
-(weekends excluded), so a Friday settlement booked on Monday is one day apart. Statement runs use the
+(weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
+profile, existing ones included, without a new version or an approval: an existing profile with a
+one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
+Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
 replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
 when they are verified or replayed.

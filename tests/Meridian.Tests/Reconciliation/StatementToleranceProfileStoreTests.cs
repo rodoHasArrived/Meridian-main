@@ -429,4 +429,44 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
             (await store.GetProfileAsync("custody-cash", period)).CashRules[0].AbsoluteCashTolerance
                 .Should().BeLessThanOrEqualTo(before[period], $"the period ending {period:yyyy-MM-dd} must not loosen");
     }
+
+    [Fact]
+    public async Task PendingLoosening_ShowsTheChangeFromTheVersionInForceToday()
+    {
+        // v1 = 1 today, v2 = 50 from March. Proposing 51 reads 50 -> 51 against v2, but today's limit would
+        // go from 1 to 51 if approved from today.
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "maker");
+        await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Wider", AcknowledgeLoosening: true), "maker");
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, await WaitingProposal(store), "From March", new DateOnly(2027, 3, 1)), "checker");
+
+        var proposed = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(2, Rules(cash: 51m), "Wider still", AcknowledgeLoosening: true), "maker");
+
+        var pending = proposed.Pending!;
+        pending.Changes.Should().Contain(change => change.Category == "Cash" && change.Setting == "absoluteCashTolerance"
+            && change.Before == 50m && change.After == 51m);
+        pending.InForceVersion.Should().Be(1);
+        pending.ChangesFromInForce.Should().Contain(change => change.Category == "Cash" && change.Setting == "absoluteCashTolerance"
+            && change.Before == 1m && change.After == 51m);
+        (await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(3, pending.ProposalId!, "Checked", new DateOnly(2027, 4, 1)), "checker"))
+            .Current.Version.Should().Be(3, "the in-force comparison does not change the proposal id");
+    }
+
+    [Fact]
+    public async Task PendingLoosening_AgainstTheVersionInForce_CarriesNoSeparateComparison()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "maker");
+
+        var proposed = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 2m), "Wider", AcknowledgeLoosening: true), "maker");
+
+        proposed.Pending!.InForceVersion.Should().BeNull();
+        proposed.Pending.ChangesFromInForce.Should().BeNull();
+    }
 }
+

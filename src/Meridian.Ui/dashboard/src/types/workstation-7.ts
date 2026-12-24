@@ -1847,7 +1847,7 @@ export interface ReconciliationCalibrationSummary {
   /** False when no retained statement run carried match evidence, so `autoMatchRate` was not measured. */
   autoMatchRateMeasured?: boolean;
   /** The statement runs and items `autoMatchRate` was measured over. */
-  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null } | null;
+  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null; unavailableRunCount?: number } | null;
   t0ClosureRate?: number | null;
   breakCountAlertThreshold?: number | null;
   autoMatchRateAlertThreshold?: number | null;

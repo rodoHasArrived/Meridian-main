@@ -73,6 +73,10 @@ export interface StatementTolerancePendingRevision {
   proposedAtUtc: string;
   reason: string;
   changes: StatementToleranceChange[];
+  /** The version in force today, when it is not `baseVersion`. */
+  inForceVersion?: number | null;
+  /** The change from `inForceVersion`: what today's limits would become if approved from today. */
+  changesFromInForce?: StatementToleranceChange[] | null;
 }
 
 export interface StatementToleranceProfile {

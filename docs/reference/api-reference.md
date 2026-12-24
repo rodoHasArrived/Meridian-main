@@ -935,7 +935,8 @@ Behavior:
   `self_approval` (`403`); a second loosening while one waits is `pending_revision_exists` (`409`); an
   approval after the profile changed is `stale_pending_revision` (`409`), and so is a decision whose
   `proposalId` is missing or is not the waiting proposal's (`pending.proposalId`); acting with nothing pending is
-  `no_pending_revision` (`404`). An approved version records `approvedBy`, `approvedAtUtc` and
+  `no_pending_revision` (`404`). When a later approved version is not yet in force, `pending` also carries
+  `inForceVersion` and `changesFromInForce`, the change from the version in force today. An approved version records `approvedBy`, `approvedAtUtc` and
   `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
   `effectiveFrom` before the approval date needs `acknowledgeEarlierPeriods` (`effective_date_in_past`, `400`).
 - A version that only narrows what matches is saved at once and keeps the `effectiveFrom` of the version it
