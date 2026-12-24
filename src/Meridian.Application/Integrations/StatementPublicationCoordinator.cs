@@ -104,6 +104,8 @@ public sealed class StatementPublicationCoordinator(
     {
         if (!complete && run.Status == StatementPublicationStatus.ReviewOnly)
             return;
+        if (run.FailureCode == StatementSourceCurrency.MinorUnitFailure)
+            throw new InvalidOperationException("This statement states a minor unit such as pence, so its amounts were not published. Request a statement in the account currency.");
         if (run.Status == StatementPublicationStatus.Conflict)
             throw new InvalidOperationException("This statement revision conflicts with retained evidence. Verify the bank revision.");
         if (run.Status != StatementPublicationStatus.Published || !run.ReceiptId.HasValue || !run.BatchId.HasValue)

@@ -12778,6 +12778,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementSourceCurrency"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.StatementSourceOutcome"
     },
     {
@@ -104368,6 +104374,12 @@
       "id": "contract:Meridian.Contracts.Integrations.StatementPublicationValidation",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.StatementPublicationValidation"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Integrations.StatementSourceCurrency",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementSourceCurrency"
     },
     {
       "classification": "enum",

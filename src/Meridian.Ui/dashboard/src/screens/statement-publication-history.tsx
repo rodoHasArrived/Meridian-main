@@ -117,7 +117,9 @@ function AccountHistory({ accountId, service }: { accountId: string; service: ty
       {current.receiptId && <p className="break-all">Receipt {current.receiptId} · Batch {current.batchId}</p>}
       {current.replacesBatchId && <p className="break-all">Replaces batch {current.replacesBatchId}</p>}
       {current.status === "ReviewOnly" && <p>Resolve excluded or quarantined rows before using this statement as closing evidence.</p>}
-      {current.status === "Conflict" && <p>Another delivery claims this revision. Verify the correction with the bank.</p>}
+      {current.status === "Conflict" && <p>{current.failureCode === "MinorCurrencyUnit"
+        ? "This file states amounts in a minor unit such as pence, so nothing was published. Ask the bank for a statement in the account currency."
+        : "Another delivery claims this revision. Verify the correction with the bank."}</p>}
       {(current.status === "Staged" || current.status === "Retryable") && <>
         <p>Retry from the retained file and reviewed mapping. Resume any interrupted reconciliation after publication.</p>
         <label className="block">Reason for retry

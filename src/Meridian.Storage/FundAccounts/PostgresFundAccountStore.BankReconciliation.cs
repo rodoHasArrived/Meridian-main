@@ -41,7 +41,7 @@ public sealed partial class PostgresFundAccountStore : IBankReconciliationStore
                 throw new InvalidDataException("The file identifies multiple statements in this period.");
         }
 
-        var plan = await ReadStatementPlanAsync(db, tx, account, run, ct).ConfigureAwait(false);
+        var (plan, _) = await ReadStatementPlanAsync(db, tx, account, run, ct).ConfigureAwait(false);
         RequireStatementBank(current, plan);
         if (run.BatchId != plan.BatchId || run.ReceiptId is null)
             throw new InvalidDataException("The retained statement no longer agrees with its publication receipt.");
