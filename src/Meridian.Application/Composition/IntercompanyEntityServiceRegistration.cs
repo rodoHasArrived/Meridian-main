@@ -184,7 +184,8 @@ public static class IntercompanyEntityServiceRegistration
         // no posting path depends on it. Durable links never point at an in-memory entity master that a restart would lose.
         services.TryAddSingleton<EntityMasterLinkService>(sp =>
             sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>() is { } entityMaster
-                && !(hasFundStructureDatabase && entityMaster is Meridian.Storage.EntityMaster.InMemoryEntityMasterStore)
+                && !(entityMaster is Meridian.Storage.EntityMaster.InMemoryEntityMasterStore
+                    && sp.GetRequiredService<IEntityMasterLinkStore>() is not InMemoryEntityMasterLinkStore)
                 ? new EntityMasterLinkService(
                     sp.GetRequiredService<IFundStructureService>(),
                     sp.GetRequiredService<IEntityLifecycleStore>(),

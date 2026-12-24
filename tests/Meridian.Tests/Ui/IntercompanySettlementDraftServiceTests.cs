@@ -1,6 +1,7 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Intercompany;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
@@ -121,6 +122,32 @@ public sealed class IntercompanySettlementDraftServiceTests
         Assert.Equal(approved.InstructionId, IntercompanySettlementDraftService.InstructionIdOf(
             IntercompanySettlementDraftService.TransactionId(approved.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyTwo)));
         Assert.Null(IntercompanySettlementDraftService.InstructionIdOf("fee-transaction-one"));
+    }
+
+    [Fact]
+    public async Task ASettlementWithOneSidePostedAndReversed_IsCancelledOnlyOnceTheReversalPosts()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var (drafter, drafts, settlements) = Drafting(fixture);
+        var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
+        var saved = await SaveAsync(drafter, approved);
+        var lender = saved.Drafts[0].Draft;
+        await drafts.SaveAsync(lender with { Status = ManualJournalEntryStatusDto.Reversed });
+        await drafts.SaveAsync(saved.Drafts[1].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
+        LedgerJournalEntryRecord Record(Guid id, decimal debit, decimal credit) => new(new JournalEntry(id, At, "Settlement",
+            [new(Guid.NewGuid(), id, At, new("Cash", LedgerAccountType.Asset), debit, credit, "Settlement"),
+             new(Guid.NewGuid(), id, At, new("Intercompany receivable", LedgerAccountType.Asset), credit, debit, "Settlement")]),
+            LenderBook, Guid.NewGuid(), null, null, 1, At);
+        IReadOnlyList<LedgerJournalEntryRecord> original = [Record(lender.JournalEntryId, 1_000_000m, 0m)], reversals = [];
+        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.JournalEntryId == lender.JournalEntryId), Arg.Any<CancellationToken>()).Returns(original);
+        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.SourceJournalEntryId == lender.JournalEntryId), Arg.Any<CancellationToken>())
+            .Returns(_ => reversals);
+        IntercompanySettlementActionRequest Cancel() => new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date");
+
+        // The draft already reads Reversed, but its reversal has not reached the ledger.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel()));
+        reversals = [Record(Guid.NewGuid(), 0m, 1_000_000m)];
+        Assert.False((await drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel())).IsActive);
     }
 
     private static async Task<IntercompanyBalanceConfirmationDto> ConfirmedAsync(IntercompanyBalanceConfirmationFixture fixture)

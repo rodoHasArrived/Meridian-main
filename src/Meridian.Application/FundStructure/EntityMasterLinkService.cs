@@ -145,6 +145,7 @@ public sealed class EntityMasterLinkService
 
         var existing = (await _links.ListProposalsAsync(tenant, ct).ConfigureAwait(false)).FirstOrDefault(item =>
             item.FundStructureEntityId == entityId && item.SuccessorFundStructureEntityId == successorId
+            && item.SubjectMasterEntityId == subject && item.ProposedParentMasterEntityId == parent
             && item.LifecycleRevision == revision.Revision && item.LifecycleContentHash == revision.ContentHash
             && item.Status != EntityMasterLinkProposalStatusDto.Rejected);
         if (existing is not null)
@@ -228,9 +229,9 @@ public sealed class EntityMasterLinkService
     }
 
     /// <summary>
-    /// Rejects a proposal at the expected version with a reason. Nothing reaches the entity master. Refused while the
-    /// entity master already holds the proposed link: an interrupted confirmation applied it, so it is confirmed again
-    /// or corrected in the entity master first.
+    /// Rejects a proposal at the expected version with a reason. Nothing reaches the entity master. Refused when an
+    /// interrupted confirmation already applied the link and the proposal can still be confirmed, so the record matches
+    /// the entity master; once the merger or either link has moved, the stale proposal can always be closed.
     /// </summary>
     public async Task<EntityMasterLinkProposalDto> RejectAsync(Guid proposalId, DecideEntityMasterLinkProposalRequestDto request, string actor, CancellationToken ct = default)
     {
@@ -243,8 +244,9 @@ public sealed class EntityMasterLinkService
             return proposal;
         RequireDecidable(proposal, request.ExpectedVersion);
         await RequireEntityAsync(proposal.FundStructureEntityId, ct).ConfigureAwait(false);
-        if (IsApplied(await _entityMaster.GetParentAsync(proposal.SubjectMasterEntityId, proposal.ValidFrom, ct).ConfigureAwait(false), proposal))
-            throw new InvalidOperationException("The entity master already holds this parent link. Confirm the proposal, or correct the parent in the entity master, before rejecting it.");
+        if (IsApplied(await _entityMaster.GetParentAsync(proposal.SubjectMasterEntityId, proposal.ValidFrom, ct).ConfigureAwait(false), proposal)
+            && await IsConfirmableAsync(tenant, proposal, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The entity master already holds this parent link. Confirm the proposal, then record any later correction in the entity master.");
         return await _links.AppendProposalAsync(Decide(proposal, EntityMasterLinkProposalStatusDto.Rejected, who, reason),
             proposal.Version, ct).ConfigureAwait(false);
     }
@@ -313,9 +315,19 @@ public sealed class EntityMasterLinkService
     private static bool IsApplied(EntityParentLinkDto? link, EntityMasterLinkProposalDto proposal)
         => link is not null && link.ParentEntityId == proposal.ProposedParentMasterEntityId && link.ValidFrom == proposal.ValidFrom;
 
+    private async Task<bool> IsConfirmableAsync(string tenant, EntityMasterLinkProposalDto proposal, CancellationToken ct)
+    {
+        var revision = await _lifecycle.GetLatestAsync(tenant, proposal.FundStructureEntityId, ct).ConfigureAwait(false);
+        var subject = (await _links.GetLinkHistoryAsync(tenant, proposal.FundStructureEntityId, ct).ConfigureAwait(false)).LastOrDefault();
+        var parent = (await _links.GetLinkHistoryAsync(tenant, proposal.SuccessorFundStructureEntityId, ct).ConfigureAwait(false)).LastOrDefault();
+        return revision is not null && revision.Revision == proposal.LifecycleRevision && revision.ContentHash == proposal.LifecycleContentHash
+            && subject?.MasterEntityId == proposal.SubjectMasterEntityId && parent?.MasterEntityId == proposal.ProposedParentMasterEntityId;
+    }
+
     /// <summary>
-    /// Refuses a parent that is the entity itself or already sits under it, on the date the link starts or today: a
-    /// cycle would leave every ultimate-parent lookup of the group unresolvable.
+    /// Refuses a parent that is the entity itself or already sits under it: a cycle would leave every ultimate-parent
+    /// lookup of the group unresolvable. Checked on the date the link starts and today; the entity master exposes no
+    /// link history, so a parent recorded only for some other date range is not detected here.
     /// </summary>
     private async Task RequireNoHierarchyCycleAsync(Guid subject, Guid parent, DateOnly validFrom, CancellationToken ct)
     {
@@ -327,7 +339,7 @@ public sealed class EntityMasterLinkService
             for (var depth = 0; current is { } entity; depth++)
             {
                 if (entity == subject)
-                    throw new InvalidOperationException("The successor already sits under the merged entity in the entity master. Change the successor's parent there first.");
+                    throw new InvalidOperationException("The successor already sits under the merged entity in the entity master. Give the successor a different parent from the merger date first; making it a top-level entity is not supported yet.");
                 if (depth >= maximumDepth)
                     throw new InvalidOperationException("The successor's entity-master hierarchy cannot be resolved; correct it before proposing or confirming.");
                 current = (await _entityMaster.GetParentAsync(entity, date, ct).ConfigureAwait(false))?.ParentEntityId;

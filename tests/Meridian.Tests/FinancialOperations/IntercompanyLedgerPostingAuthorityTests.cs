@@ -85,10 +85,12 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
     }
 
     [Theory]
-    [InlineData(IntercompanySettlementStatusDto.Approved, true)]
-    [InlineData(IntercompanySettlementStatusDto.Cancelled, false)]
-    [InlineData(null, false)]
-    public async Task ASettlementJournal_PostsOnlyWhileItsInstructionIsApproved(IntercompanySettlementStatusDto? status, bool posts)
+    [InlineData(IntercompanySettlementStatusDto.Approved, true, LedgerBookControlModeDto.Enforced)]
+    [InlineData(IntercompanySettlementStatusDto.Cancelled, false, LedgerBookControlModeDto.Enforced)]
+    [InlineData(IntercompanySettlementStatusDto.Cancelled, false, LedgerBookControlModeDto.LegacyWarning)]
+    [InlineData(null, false, LedgerBookControlModeDto.LegacyWarning)]
+    public async Task ASettlementJournal_PostsOnlyWhileItsInstructionIsApproved_InEveryControlMode(IntercompanySettlementStatusDto? status, bool posts,
+        LedgerBookControlModeDto mode)
     {
         var fixture = await Fixture.CreateAsync();
         var id = Guid.NewGuid();
@@ -98,7 +100,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             ? new IntercompanySettlementInstructionDto(id, Fixture.Tenant, Fixture.Company, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "digest",
                 Fixture.Date, Fixture.Date, "EUR", 100m, 100m, side, side, 2, known, []) : null);
         var context = fixture.Context(fixture.Write(transactionId:
-            IntercompanySettlementDraftService.TransactionId(id, IntercompanyBalanceConfirmationPartyDto.PartyOne)));
+            IntercompanySettlementDraftService.TransactionId(id, IntercompanyBalanceConfirmationPartyDto.PartyOne)), mode);
 
         if (posts)
         {

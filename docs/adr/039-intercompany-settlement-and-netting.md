@@ -41,9 +41,11 @@ balances still need confirming. Netting several pairs inside a group is also don
    - Each side approves through its own book. A caller who holds both books may approve both at once. The proposer
      never approves.
    - Rejection and cancellation need a reason. An approved instruction stands while either side has a live or
-     posted settlement journal. Once every draft is rejected it can be cancelled with a reason, which frees its amount and
-     clears its close finding; the posting authority then refuses a rejected draft that is resubmitted. Posted journals
-     are reversed instead.
+     posted settlement journal. Once no journal is in effect (each side was never drafted, was
+     rejected, or posted and then posted its exact reversal) it can be cancelled with a reason, which frees its amount
+     and clears its close finding. The posting authority then refuses a rejected draft that is resubmitted, whatever the
+     book's control mode. A draft already approved in journal review cannot be rejected there, so it is posted and
+     reversed.
    - Versions are append-only, and an identical retry of a request returns the retained step. A
      reused request identity with different terms is refused.
    - The final approval re-reads the confirmed balances and is refused if they moved.

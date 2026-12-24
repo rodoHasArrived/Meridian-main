@@ -225,6 +225,33 @@ public sealed class IntercompanySettlementServiceTests
         Assert.Empty(await service.ListAsync(Tenant, Company, OtherProfile));
     }
 
+    [Fact]
+    public async Task AnInterruptedNettingRun_IsCompletedOnlyByTheSameRequest()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(approveOtherProfile: true, withSettlements: true);
+        var service = Settlements(fixture);
+        var confirmed = new Dictionary<Guid, IntercompanyBalanceConfirmationDto>();
+        foreach (var profile in new[] { Profile, OtherProfile })
+        {
+            confirmed[profile] = await ConfirmedAsync(fixture, profile);
+            var permission = await service.ProposePermissionAsync(Tenant, Company, "treasury", new(Guid.NewGuid(), profile, "Group netting agreement"));
+            await service.DecidePermissionAsync(Tenant, Company, "group-controller", permission.PermissionId,
+                new(Guid.NewGuid(), IntercompanyNettingPermissionActionDto.Approve, permission.Version));
+        }
+        var request = new RunIntercompanyNettingRequest(Guid.NewGuid(), MonthEnd, MonthEnd, [Profile, OtherProfile], Clearing);
+        // The host stopped after retaining the first instruction.
+        var runId = IntercompanySettlementRules.NettingRunId(Tenant, request.RequestId);
+        await fixture.Settlements!.AppendInstructionAsync(IntercompanySettlementRules.Propose(confirmed[Profile], confirmed[Profile].BalanceDigest,
+            Propose(confirmed[Profile], 1_000_000m) with { SettlementDate = MonthEnd, PartyOneOffsetAccountNodeId = "a-netting", PartyTwoOffsetAccountNodeId = "b-netting" },
+            [], IntercompanySettlementRules.NettingInstructionId(Tenant, request.RequestId, Profile), Tenant, Company, "treasury", DateTimeOffset.UtcNow, runId), 0);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunNettingAsync(Tenant, Company, "treasury", request with { SettlementDate = new(2026, 7, 3) }));
+        Assert.Empty(await service.ListAsync(Tenant, Company, OtherProfile));
+        Assert.Equal(runId, (await service.RunNettingAsync(Tenant, Company, "treasury", request)).RunId);
+        Assert.Single(await service.ListAsync(Tenant, Company, OtherProfile));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunNettingAsync(Tenant, Company, "treasury", request with { SettlementDate = new(2026, 7, 3) }));
+    }
+
     private static IntercompanySettlementService Settlements(IntercompanyBalanceConfirmationFixture fixture)
         => new(fixture.Settlements!, fixture.Service, fixture.ConfirmationStore);
 

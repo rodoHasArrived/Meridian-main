@@ -20,6 +20,17 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
     /// <summary>The retry-stable idempotency prefix that marks a draft as prepared from a settlement instruction.</summary>
     public const string SourcePrefix = "intercompany-settlement:";
 
+    private const string CorrectionPrefix = "intercompany-settlement-correction:";
+
+    /// <summary>True for a journal prepared from a settlement, or a correction of one.</summary>
+    public static bool IsSettlementKey(string? idempotencyKey)
+        => idempotencyKey?.StartsWith(SourcePrefix, StringComparison.Ordinal) == true
+            || idempotencyKey?.StartsWith(CorrectionPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>The posting identity of a reversal or rebook; the posted settlement keeps its own.</summary>
+    public static string CorrectionKey(Guid postedJournalEntryId, Guid correctionId)
+        => $"{CorrectionPrefix}{postedJournalEntryId:D}:{correctionId:D}";
+
     private readonly TimeProvider _clock = time ?? TimeProvider.System;
 
     /// <summary>
@@ -171,9 +182,9 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
             && transactionId[SourcePrefix.Length..].Split(':') is [var id, _] && Guid.TryParseExact(id, "N", out var parsed) ? parsed : null;
 
     /// <summary>
-    /// Cancels an instruction. An approved one is cancelled only when neither side retains a settlement journal other
-    /// than a rejected draft; both sides are checked, whichever company holds them. The posting authority refuses a
-    /// rejected draft that is resubmitted after the cancellation.
+    /// Cancels an instruction. An approved one is cancelled only when no side has a settlement journal in effect: each
+    /// side was never drafted, has a rejected draft, or posted and then posted its exact reversal. Both sides are
+    /// checked, whichever company holds them. The posting authority refuses a rejected draft that is resubmitted later.
     /// </summary>
     public async Task<IntercompanySettlementInstructionDto> CancelAsync(string tenantId, string? companyId, string actor, Guid instructionId,
         IntercompanySettlementActionRequest request, CancellationToken ct = default)
@@ -192,9 +203,20 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
                 var book = await journals.GetLedgerBookAsync(side.LedgerBookId, ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"{Label(party)}'s ledger book is unavailable, so its settlement draft cannot be checked.");
                 var draft = await drafts.GetAsync(book.FundProfileId, DraftId(tenantId, instructionId, party), ct, tenantId, company).ConfigureAwait(false);
-                released &= draft is null or { Status: ManualJournalEntryStatusDto.Rejected };
+                released &= draft is null or { Status: ManualJournalEntryStatusDto.Rejected }
+                    || (draft.Status == ManualJournalEntryStatusDto.Reversed
+                        && await IsReversalPostedAsync(side.LedgerBookId, draft.JournalEntryId, ct).ConfigureAwait(false));
             }
         return await settlements.ActAsync(tenantId, companyId, actor, instructionId, request, ct, released).ConfigureAwait(false);
+    }
+
+    // A draft reads Reversed as soon as its reversal is drafted, so the ledger decides whether the reversal took effect.
+    private async Task<bool> IsReversalPostedAsync(Guid bookId, Guid journalEntryId, CancellationToken ct)
+    {
+        var original = (await journals.QueryAsync(new(LedgerBookId: bookId, JournalEntryId: journalEntryId), ct).ConfigureAwait(false)).SingleOrDefault();
+        return original is not null
+            && (await journals.QueryAsync(new(LedgerBookId: bookId, SourceJournalEntryId: journalEntryId), ct).ConfigureAwait(false))
+                .Any(record => IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry));
     }
 
     private static string Label(IntercompanyBalanceConfirmationPartyDto party)

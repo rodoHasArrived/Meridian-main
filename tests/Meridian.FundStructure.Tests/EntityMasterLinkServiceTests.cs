@@ -188,6 +188,21 @@ public sealed class EntityMasterLinkServiceTests
         Assert.Equal(EntityMasterLinkProposalStatusDto.Confirmed, (await world.Service.ConfirmAsync(proposal.ProposalId, new(1, "Registry filing"), "reviewer")).Status);
     }
 
+    [Fact]
+    public async Task AnAppliedProposalWhoseLinksMoved_CanBeClosed_AndIsProposedAfresh()
+    {
+        var (world, masterChild, masterSuccessor) = await LinkedAsync();
+        await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
+        var stale = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        await world.Master.SetParentAsync(masterChild, masterSuccessor, stale.ValidFrom, "reviewer");
+        var corrected = await world.Master.CreateEntityAsync(new MasterEntityRequest("Successor Holdings plc", null, null, "GB"), "ops");
+        await world.Service.LinkAsync(world.Successor, new(corrected.EntityId, 1, "Linked to the wrong entity", "retained://lei-corrected"), "linker");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Service.ConfirmAsync(stale.ProposalId, new(1, "Registry filing"), "reviewer"));
+        Assert.NotEqual(stale.ProposalId, (await world.Service.ProposeFromMergerAsync(world.Child, "proposer")).ProposalId);
+        Assert.Equal(EntityMasterLinkProposalStatusDto.Rejected, (await world.Service.RejectAsync(stale.ProposalId, new(1, "Superseded"), "proposer")).Status);
+    }
+
     private static readonly DateTimeOffset MergedOn = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
 
     private static async Task<(World World, Guid Child, Guid Successor)> LinkedAsync(bool requireIndependentReview = false)

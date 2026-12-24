@@ -155,16 +155,18 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
         var proposals = new List<(IntercompanySettlementInstructionDto Instruction, IReadOnlyCollection<Guid> Reflected)>();
         foreach (var (pair, confirmation, instructionId, existing) in plan.Pairs)
         {
-            if (existing.FirstOrDefault(item => item.InstructionId == instructionId) is { } earlier)
-            {
-                if (!earlier.IsActive)
-                    throw new InvalidOperationException("A settlement this netting run proposed was closed before the run completed. Start a new run.");
-                continue;
-            }
             var proposal = new ProposeIntercompanySettlementRequest(request.RequestId, confirmation.ConfirmationId, confirmation.Version,
                 confirmation.BalanceDigest, pair.Amount, plan.Run.Currency, request.SettlementDate,
                 clearing[confirmation.PartyOne.LedgerBookId], clearing[confirmation.PartyTwo.LedgerBookId],
                 FormattableString.Invariant($"Netting run {plan.Run.RunId:D}"));
+            if (existing.FirstOrDefault(item => item.InstructionId == instructionId) is { } earlier)
+            {
+                // An interrupted run already retained this one; the retry must be the same run.
+                if (!earlier.IsActive)
+                    throw new InvalidOperationException("A settlement this netting run proposed was closed before the run completed. Start a new run.");
+                IntercompanySettlementRules.RequireSameProposal(earlier, proposal);
+                continue;
+            }
             var next = IntercompanySettlementRules.Propose(confirmation, confirmation.BalanceDigest, proposal, existing, instructionId, tenant, company,
                 actor, plan.Run.RecordedAt, plan.Run.RunId);
             proposals.Add((next, Reflected(confirmation, existing)));
