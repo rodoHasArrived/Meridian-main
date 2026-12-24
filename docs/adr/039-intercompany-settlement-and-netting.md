@@ -41,11 +41,17 @@ balances still need confirming. Netting several pairs inside a group is also don
    - Each side approves through its own book. A caller who holds both books may approve both at once. The proposer
      never approves.
    - Rejection and cancellation need a reason. An approved instruction stands while either side has a live or
-     posted settlement journal. Once no journal is in effect (each side was never drafted, was
-     rejected, or posted and then posted its exact reversal) it can be cancelled with a reason, which frees its amount
-     and clears its close finding. The posting authority then refuses a rejected draft that is resubmitted, whatever the
-     book's control mode. A draft already approved in journal review cannot be rejected there, so it is posted and
-     reversed.
+     posted settlement journal. Once no journal is in effect it can be cancelled with a reason, which frees its amount
+     and clears its close finding.
+   - The ledger decides whether a journal is in effect, not the draft's status: in each book, the posted journals that
+     carry the settlement's transaction identity, with every correction that followed them, must net to zero. Reversing
+     a reversal puts the settlement back into effect, so it blocks cancellation again.
+   - Once a settlement is cancelled, the posting authority refuses every journal that would settle it, whatever the
+     book's control mode. That covers a rejected draft that is resubmitted and a reversal of its reversal. A reversal
+     that takes a settlement back always posts.
+   - A draft already approved in journal review cannot be rejected there, so it is posted and reversed. A posted side
+     that was rebooked cannot be unwound to nothing in the workbench, so that settlement is completed on both sides and
+     its balance confirmed again.
    - Versions are append-only, and an identical retry of a request returns the retained step. A
      reused request identity with different terms is refused.
    - The final approval re-reads the confirmed balances and is refused if they moved.
@@ -54,6 +60,8 @@ balances still need confirming. Netting several pairs inside a group is also don
      workbench draft. Each draft is balanced and clears the side's mapped intercompany receivable or payable against
      the side's offset account. It carries the profile's agreement, mapping, binding and transaction identities.
    - Drafts enter ordinary maker-checker review, and nothing is submitted, approved or posted by this path.
+   - A settlement journal creates no counterpart proposal in the other book. Each side already has its own approved
+     draft, and a mirrored one would clear the balance twice. A side with no offset account is prepared by hand.
    - The approval endpoint prepares the drafts for the sides the caller holds. A drafting refusal, such as no open
      period, is reported and never undoes the approval. The other company prepares its own side through the drafts
      route.
@@ -78,7 +86,8 @@ balances still need confirming. Netting several pairs inside a group is also don
      to net receivers. Largest positions are matched first, and ties break on entity identity.
    - The run is retained once, with a digest of its inputs and results. It proposes one settlement instruction per pair
      that clears the pair against each book's clearing account. Those instructions are approved and drafted like any
-     other. Instruction and run identities derive from the request, so a retry never proposes twice. A preview
+     other. Instruction and run identities derive from the request, so a retry never proposes twice. A run interrupted
+     before it was retained is completed only with the same terms and every profile it already proposed. A preview
      computes the run and retains nothing.
 6. **Close.**
    - While an approved settlement dated on or before the as-of date has not been followed by a fresh confirmation of

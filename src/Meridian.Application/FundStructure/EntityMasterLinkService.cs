@@ -155,6 +155,9 @@ public sealed class EntityMasterLinkService
         var currentParent = await _entityMaster.GetParentAsync(subject, validFrom, ct).ConfigureAwait(false);
         if (currentParent?.ParentEntityId == parent)
             throw new InvalidOperationException("The entity master already records the successor as the merged entity's parent on that date.");
+        // The entity master cannot replace a parent link from its own start date, so such a proposal could never be confirmed.
+        if (currentParent is not null && currentParent.ValidFrom >= validFrom)
+            throw new InvalidOperationException("The entity master already records another parent for the merged entity from that date. Set the correct parent in the entity master from a later date.");
 
         var proposal = new EntityMasterLinkProposalDto(tenant, Guid.NewGuid(), 1, EntityMasterLinkProposalKindDto.MergerSuccessorParent,
             EntityMasterLinkProposalStatusDto.Proposed, entityId, successorId, revision.Revision, revision.ContentHash, revision.RecordedBy,

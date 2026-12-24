@@ -189,7 +189,7 @@ public sealed class EntityMasterLinkServiceTests
     }
 
     [Fact]
-    public async Task AnAppliedProposalWhoseLinksMoved_CanBeClosed_AndIsProposedAfresh()
+    public async Task AnAppliedProposalWhoseLinksMoved_CanBeClosed_AndTheParentIsCorrectedInTheEntityMaster()
     {
         var (world, masterChild, masterSuccessor) = await LinkedAsync();
         await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
@@ -199,8 +199,25 @@ public sealed class EntityMasterLinkServiceTests
         await world.Service.LinkAsync(world.Successor, new(corrected.EntityId, 1, "Linked to the wrong entity", "retained://lei-corrected"), "linker");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => world.Service.ConfirmAsync(stale.ProposalId, new(1, "Registry filing"), "reviewer"));
-        Assert.NotEqual(stale.ProposalId, (await world.Service.ProposeFromMergerAsync(world.Child, "proposer")).ProposalId);
+        // The entity master cannot replace a parent from its own start date, so a second proposal could never be confirmed.
+        Assert.Contains("entity master from a later date", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            world.Service.ProposeFromMergerAsync(world.Child, "proposer"))).Message);
         Assert.Equal(EntityMasterLinkProposalStatusDto.Rejected, (await world.Service.RejectAsync(stale.ProposalId, new(1, "Superseded"), "proposer")).Status);
+    }
+
+    [Fact]
+    public async Task AProposalWhoseSuccessorLinkMovedBeforeConfirmation_IsProposedAfreshAndConfirmed()
+    {
+        var (world, masterChild, _) = await LinkedAsync();
+        await world.MergeAsync(world.Child, world.Successor, MergedOn, "recorder");
+        var stale = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        var corrected = await world.Master.CreateEntityAsync(new MasterEntityRequest("Successor Holdings plc", null, null, "GB"), "ops");
+        await world.Service.LinkAsync(world.Successor, new(corrected.EntityId, 1, "Linked to the wrong entity", "retained://lei-corrected"), "linker");
+
+        var fresh = await world.Service.ProposeFromMergerAsync(world.Child, "proposer");
+        Assert.NotEqual(stale.ProposalId, fresh.ProposalId);
+        await world.Service.ConfirmAsync(fresh.ProposalId, new(1, "Registry filing"), "reviewer");
+        Assert.Equal(corrected.EntityId, (await world.Master.GetParentAsync(masterChild, fresh.ValidFrom))!.ParentEntityId);
     }
 
     private static readonly DateTimeOffset MergedOn = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);

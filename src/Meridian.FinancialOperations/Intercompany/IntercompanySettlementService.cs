@@ -150,6 +150,11 @@ public sealed class IntercompanySettlementService(IIntercompanySettlementStore s
             return retained;
         }
         var plan = await PlanAsync(tenant, company, actor, request, ct).ConfigureAwait(false);
+        // An interrupted run may already have proposed some pairs; one left out here would settle outside the run record.
+        var planned = plan.Pairs.Select(item => item.InstructionId).ToHashSet();
+        if ((await store.ListNettingRunInstructionsAsync(plan.Run.RunId, company, ct).ConfigureAwait(false))
+            .Any(item => item.IsActive && !planned.Contains(item.InstructionId)))
+            throw new InvalidOperationException("This netting run was interrupted after proposing settlements for other profiles. Retry it with the same profiles, or close those settlements and start a new run.");
         // Every instruction is built and checked before the first is retained, so a rule refusal leaves nothing behind.
         var clearing = request.ClearingAccounts.ToDictionary(item => item.LedgerBookId, item => item.AccountNodeId);
         var proposals = new List<(IntercompanySettlementInstructionDto Instruction, IReadOnlyCollection<Guid> Reflected)>();

@@ -129,12 +129,15 @@ public sealed class IntercompanyLedgerPostingAuthority(IIntercompanyAccountingAr
                 foreach (var line in context.Write.Entry.Lines)
                 {
                     var dimensions = line.Dimensions;
-                    // A rejected settlement draft can be resubmitted; once its instruction is cancelled it must not post
-                    // (ADR-039). Cancelling frees the amount for another settlement, so this holds in every control mode.
-                    if (!retainedInverse && settlements is not null
+                    // A rejected settlement draft can be resubmitted, and a posted reversal can be reversed; once the
+                    // instruction is cancelled neither may put it into effect (ADR-039). Cancelling frees the amount for
+                    // another settlement, so this holds in every control mode. Taking a settlement back always posts.
+                    if (settlements is not null
                         && IntercompanySettlementDraftService.InstructionIdOf(dimensions?.IntercompanyTransactionId) is { } settlementId
                         && await settlements.GetInstructionAsync(settlementId, owner.CompanyId, ct).ConfigureAwait(false)
-                            is not { Status: IntercompanySettlementStatusDto.Approved })
+                            is not { Status: IntercompanySettlementStatusDto.Approved }
+                        && !(retainedInverse && await IntercompanySettlementLedgerEffect.TakesBackAsync(journals, context.Book.LedgerBookId,
+                            settlementId, context.Write.Entry, ct).ConfigureAwait(false)))
                     {
                         const string refusal = "The settlement this journal clears is not approved; a cancelled settlement is never posted.";
                         context.Decisions.Add(new("IntercompanyAgreement", "SettlementNotApproved", false, refusal));

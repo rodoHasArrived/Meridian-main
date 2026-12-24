@@ -50,6 +50,16 @@ public sealed class PostgresIntercompanySettlementStore : IIntercompanySettlemen
         return LatestInstructions(versions).Where(item => item.IsVisibleTo(companyId)).ToArray();
     }
 
+    public async Task<IReadOnlyList<IntercompanySettlementInstructionDto>> ListNettingRunInstructionsAsync(Guid runId, string? companyId,
+        CancellationToken ct = default)
+    {
+        var tenant = RequireTenant();
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        var versions = await ReadAsync(connection, null, Instruction, "payload->>'nettingRunId'=@run",
+            command => command.Parameters.AddWithValue("run", runId.ToString("D")), tenant, InstructionType, ct).ConfigureAwait(false);
+        return LatestInstructions(versions).Where(item => item.IsVisibleTo(companyId)).ToArray();
+    }
+
     public async Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion,
         IReadOnlyCollection<Guid>? reflectedInstructionIds = null, CancellationToken ct = default)
     {

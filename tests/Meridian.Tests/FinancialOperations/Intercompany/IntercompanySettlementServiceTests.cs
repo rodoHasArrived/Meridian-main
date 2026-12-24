@@ -252,6 +252,32 @@ public sealed class IntercompanySettlementServiceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunNettingAsync(Tenant, Company, "treasury", request with { SettlementDate = new(2026, 7, 3) }));
     }
 
+    [Fact]
+    public async Task AnInterruptedNettingRun_IsNotCompletedWithoutAProfileItAlreadyProposed()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(approveOtherProfile: true, withSettlements: true);
+        var service = Settlements(fixture);
+        foreach (var profile in new[] { Profile, OtherProfile })
+        {
+            await ConfirmedAsync(fixture, profile);
+            var permission = await service.ProposePermissionAsync(Tenant, Company, "treasury", new(Guid.NewGuid(), profile, "Group netting agreement"));
+            await service.DecidePermissionAsync(Tenant, Company, "group-controller", permission.PermissionId,
+                new(Guid.NewGuid(), IntercompanyNettingPermissionActionDto.Approve, permission.Version));
+        }
+        var request = new RunIntercompanyNettingRequest(Guid.NewGuid(), MonthEnd, MonthEnd, [Profile, OtherProfile], Clearing);
+        // The first attempt also named a third profile and stopped after proposing its settlement.
+        var confirmed = (await fixture.ConfirmationStore.FindAsync(Profile, MonthEnd, Company))!;
+        var third = IntercompanySettlementRules.Propose(confirmed, confirmed.BalanceDigest, Propose(confirmed, 1_000_000m), [], Guid.NewGuid(), Tenant, Company,
+            "treasury", DateTimeOffset.UtcNow, IntercompanySettlementRules.NettingRunId(Tenant, request.RequestId)) with
+        { AccountingArrangementId = Guid.NewGuid() };
+        await fixture.Settlements!.AppendInstructionAsync(third, 0);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunNettingAsync(Tenant, Company, "treasury", request));
+
+        Assert.Empty(await service.ListAsync(Tenant, Company, Profile));
+        Assert.Empty(await service.ListAsync(Tenant, Company, OtherProfile));
+    }
+
     private static IntercompanySettlementService Settlements(IntercompanyBalanceConfirmationFixture fixture)
         => new(fixture.Settlements!, fixture.Service, fixture.ConfirmationStore);
 

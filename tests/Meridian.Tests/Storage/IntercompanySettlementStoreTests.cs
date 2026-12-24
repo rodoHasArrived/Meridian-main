@@ -86,6 +86,12 @@ public abstract class IntercompanySettlementStoreContract
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveNettingRunAsync(run with { RunDigest = "digest-2" }));
         Assert.NotNull(await store.GetNettingRunAsync(run.RunId, Company));
         Assert.Null(await store.GetNettingRunAsync(run.RunId, "company-b"));
+
+        var proposed = Instruction(100m) with { NettingRunId = run.RunId };
+        await store.AppendInstructionAsync(proposed, 0);
+        await store.AppendInstructionAsync(Instruction(100m), 0);
+        Assert.Equal(proposed.InstructionId, Assert.Single(await store.ListNettingRunInstructionsAsync(run.RunId, Company)).InstructionId);
+        Assert.Empty(await store.ListNettingRunInstructionsAsync(run.RunId, "company-b"));
     }
 
     protected async Task AWriteForAnotherTenantIsRefusedCore()

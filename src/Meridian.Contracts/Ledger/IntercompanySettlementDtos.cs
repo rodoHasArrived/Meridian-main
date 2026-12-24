@@ -199,6 +199,8 @@ public interface IIntercompanySettlementStore
     Task<IntercompanySettlementInstructionDto?> GetInstructionAsync(Guid instructionId, string? companyId, CancellationToken ct = default);
     /// <summary>The latest version of every instruction for the profile visible to the company, oldest first.</summary>
     Task<IReadOnlyList<IntercompanySettlementInstructionDto>> ListInstructionsAsync(Guid accountingArrangementId, string? companyId, CancellationToken ct = default);
+    /// <summary>The latest version of every instruction a netting run proposed that is visible to the company, oldest first.</summary>
+    Task<IReadOnlyList<IntercompanySettlementInstructionDto>> ListNettingRunInstructionsAsync(Guid runId, string? companyId, CancellationToken ct = default);
     /// <summary>
     /// Appends one version. For a new instruction, the profile's active instructions other than
     /// <paramref name="reflectedInstructionIds"/> (those whose journals are already in the pinned confirmation's balance)
@@ -215,4 +217,12 @@ public interface IIntercompanySettlementStore
     Task<IntercompanyNettingRunDto?> GetNettingRunAsync(Guid runId, string? companyId, CancellationToken ct = default);
     /// <summary>Retains a run once; an identical replay returns the retained run, a different run with the same identity is refused.</summary>
     Task<IntercompanyNettingRunDto> SaveNettingRunAsync(IntercompanyNettingRunDto run, CancellationToken ct = default);
+}
+
+/// <summary>The transaction identity that settlement journals carry on their intercompany lines.</summary>
+public static class IntercompanySettlementIdentity
+{
+    public const string TransactionPrefix = "intercompany-settlement:";
+
+    public static bool IsSettlement(string? transactionId) => transactionId?.StartsWith(TransactionPrefix, StringComparison.Ordinal) == true;
 }

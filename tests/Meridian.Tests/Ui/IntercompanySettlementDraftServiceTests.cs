@@ -125,29 +125,93 @@ public sealed class IntercompanySettlementDraftServiceTests
     }
 
     [Fact]
-    public async Task ASettlementWithOneSidePostedAndReversed_IsCancelledOnlyOnceTheReversalPosts()
+    public async Task AnApprovedSettlement_IsCancelledOnlyWhileItsPostedJournalsAndCorrectionsNetToZero()
     {
         using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
         var (drafter, drafts, settlements) = Drafting(fixture);
         var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
         var saved = await SaveAsync(drafter, approved);
-        var lender = saved.Drafts[0].Draft;
-        await drafts.SaveAsync(lender with { Status = ManualJournalEntryStatusDto.Reversed });
+        // The lender posted and drafted a reversal; the borrower's draft was rejected in review.
+        await drafts.SaveAsync(saved.Drafts[0].Draft with { Status = ManualJournalEntryStatusDto.Reversed });
         await drafts.SaveAsync(saved.Drafts[1].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
-        LedgerJournalEntryRecord Record(Guid id, decimal debit, decimal credit) => new(new JournalEntry(id, At, "Settlement",
-            [new(Guid.NewGuid(), id, At, new("Cash", LedgerAccountType.Asset), debit, credit, "Settlement"),
-             new(Guid.NewGuid(), id, At, new("Intercompany receivable", LedgerAccountType.Asset), credit, debit, "Settlement")]),
-            LenderBook, Guid.NewGuid(), null, null, 1, At);
-        IReadOnlyList<LedgerJournalEntryRecord> original = [Record(lender.JournalEntryId, 1_000_000m, 0m)], reversals = [];
-        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.JournalEntryId == lender.JournalEntryId), Arg.Any<CancellationToken>()).Returns(original);
-        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.SourceJournalEntryId == lender.JournalEntryId), Arg.Any<CancellationToken>())
-            .Returns(_ => reversals);
-        IntercompanySettlementActionRequest Cancel() => new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date");
+        var ledger = Ledger(fixture);
+        var settled = Cleared(approved, saved.Drafts[0].Draft.JournalEntryId, null, 1_000_000m);
+        ledger.Add(settled);
 
-        // The draft already reads Reversed, but its reversal has not reached the ledger.
+        await RefusedAsync(); // The draft reads Reversed, but its reversal has not reached the ledger.
+        var reversal = Cleared(approved, Guid.NewGuid(), settled.Entry.JournalEntryId, -1_000_000m);
+        var reinstatement = Cleared(approved, Guid.NewGuid(), reversal.Entry.JournalEntryId, 1_000_000m);
+        ledger.AddRange([reversal, reinstatement]);
+        await RefusedAsync(); // Reversing the reversal put the settlement back into effect.
+        ledger.Add(Cleared(approved, Guid.NewGuid(), reinstatement.Entry.JournalEntryId, -1_000_000m));
+
+        Assert.False((await CancelAsync()).IsActive);
+
+        Task<IntercompanySettlementInstructionDto> CancelAsync() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId,
+            new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date"));
+        Task RefusedAsync() => Assert.ThrowsAsync<InvalidOperationException>(CancelAsync);
+    }
+
+    [Fact]
+    public async Task AReversalRebookedUnderAnotherIdentity_StillBlocksCancellation()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var (drafter, drafts, settlements) = Drafting(fixture);
+        var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
+        var saved = await SaveAsync(drafter, approved);
+        await drafts.SaveAsync(saved.Drafts[0].Draft with { Status = ManualJournalEntryStatusDto.Reversed });
+        await drafts.SaveAsync(saved.Drafts[1].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
+        var settled = Cleared(approved, saved.Drafts[0].Draft.JournalEntryId, null, 1_000_000m);
+        var reversal = Cleared(approved, Guid.NewGuid(), settled.Entry.JournalEntryId, -1_000_000m);
+        // The settlement's own identity nets to zero, but the correction still moved the balance.
+        Ledger(fixture).AddRange([settled, reversal, Cleared(approved, Guid.NewGuid(), reversal.Entry.JournalEntryId, 400_000m, "loan-repayment-one")]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId,
+            new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date")));
+    }
+
+    [Fact]
+    public async Task ASettlementJournalPreparedByHand_BlocksCancellationUntilItIsReversed()
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var (drafter, _, settlements) = Drafting(fixture);
+        var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
+        IntercompanySettlementActionRequest Cancel() => new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date");
+        var ledger = Ledger(fixture);
+        var byHand = Cleared(approved, Guid.NewGuid(), null, 1_000_000m);
+        ledger.Add(byHand);
+
         await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel()));
-        reversals = [Record(Guid.NewGuid(), 0m, 1_000_000m)];
+        ledger.Add(Cleared(approved, Guid.NewGuid(), byHand.Entry.JournalEntryId, -1_000_000m));
         Assert.False((await drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel())).IsActive);
+    }
+
+    /// <summary>The lender book's posted journals, queried the way the ledger store filters them.</summary>
+    private static List<LedgerJournalEntryRecord> Ledger(IntercompanyBalanceConfirmationFixture fixture)
+    {
+        var posted = new List<LedgerJournalEntryRecord>();
+        fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var query = call.Arg<LedgerJournalEntryQuery>();
+            return (IReadOnlyList<LedgerJournalEntryRecord>)posted.Where(record => query.LedgerBookId == record.AggregateId
+                && (query.JournalEntryId is null || query.JournalEntryId == record.Entry.JournalEntryId)
+                && (query.SourceJournalEntryId is null || query.SourceJournalEntryId == record.SourceJournalEntryId)
+                && (query.LineDimensions?.IntercompanyTransactionId is not { } transaction
+                    || record.Entry.Lines.Any(line => line.Dimensions?.IntercompanyTransactionId == transaction))).ToArray();
+        });
+        return posted;
+    }
+
+    private static LedgerJournalEntryRecord Cleared(IntercompanySettlementInstructionDto instruction, Guid id, Guid? correctionOf, decimal amount, string? transaction = null)
+    {
+        var (debit, credit) = amount > 0m ? (amount, 0m) : (0m, -amount);
+        return new(new JournalEntry(id, At, "Settlement",
+            [new(Guid.NewGuid(), id, At, new("Cash", LedgerAccountType.Asset), debit, credit, "Settlement"),
+             new(Guid.NewGuid(), id, At, new("Intercompany receivable", LedgerAccountType.Asset), credit, debit, "Settlement",
+                 dimensions: new() { IntercompanyTransactionId = transaction
+                     ?? IntercompanySettlementDraftService.TransactionId(instruction.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyOne) })]),
+            LenderBook, Guid.NewGuid(), null, null, 1, At)
+        { SourceJournalEntryId = correctionOf };
     }
 
     private static async Task<IntercompanyBalanceConfirmationDto> ConfirmedAsync(IntercompanyBalanceConfirmationFixture fixture)

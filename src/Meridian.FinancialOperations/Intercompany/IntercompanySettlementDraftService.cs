@@ -18,7 +18,7 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
     IAccountingConfigurationService configuration, IManualJournalEntryDraftStore drafts, TimeProvider? time = null)
 {
     /// <summary>The retry-stable idempotency prefix that marks a draft as prepared from a settlement instruction.</summary>
-    public const string SourcePrefix = "intercompany-settlement:";
+    public const string SourcePrefix = IntercompanySettlementIdentity.TransactionPrefix;
 
     private const string CorrectionPrefix = "intercompany-settlement-correction:";
 
@@ -182,9 +182,9 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
             && transactionId[SourcePrefix.Length..].Split(':') is [var id, _] && Guid.TryParseExact(id, "N", out var parsed) ? parsed : null;
 
     /// <summary>
-    /// Cancels an instruction. An approved one is cancelled only when no side has a settlement journal in effect: each
-    /// side was never drafted, has a rejected draft, or posted and then posted its exact reversal. Both sides are
-    /// checked, whichever company holds them. The posting authority refuses a rejected draft that is resubmitted later.
+    /// Cancels an instruction. An approved one is cancelled only when no side has a live draft and the ledger shows no
+    /// settlement in effect: every posted settlement journal and its corrections net to zero in each book. Both sides
+    /// are checked, whichever company holds them. The posting authority then refuses any journal that would settle it.
     /// </summary>
     public async Task<IntercompanySettlementInstructionDto> CancelAsync(string tenantId, string? companyId, string actor, Guid instructionId,
         IntercompanySettlementActionRequest request, CancellationToken ct = default)
@@ -203,20 +203,11 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
                 var book = await journals.GetLedgerBookAsync(side.LedgerBookId, ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"{Label(party)}'s ledger book is unavailable, so its settlement draft cannot be checked.");
                 var draft = await drafts.GetAsync(book.FundProfileId, DraftId(tenantId, instructionId, party), ct, tenantId, company).ConfigureAwait(false);
-                released &= draft is null or { Status: ManualJournalEntryStatusDto.Rejected }
-                    || (draft.Status == ManualJournalEntryStatusDto.Reversed
-                        && await IsReversalPostedAsync(side.LedgerBookId, draft.JournalEntryId, ct).ConfigureAwait(false));
+                released &= draft?.Status is null or ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked
+                    && !await IntercompanySettlementLedgerEffect.IsInEffectAsync(journals, side.LedgerBookId, instructionId, DraftId(tenantId, instructionId, party), ct)
+                        .ConfigureAwait(false);
             }
         return await settlements.ActAsync(tenantId, companyId, actor, instructionId, request, ct, released).ConfigureAwait(false);
-    }
-
-    // A draft reads Reversed as soon as its reversal is drafted, so the ledger decides whether the reversal took effect.
-    private async Task<bool> IsReversalPostedAsync(Guid bookId, Guid journalEntryId, CancellationToken ct)
-    {
-        var original = (await journals.QueryAsync(new(LedgerBookId: bookId, JournalEntryId: journalEntryId), ct).ConfigureAwait(false)).SingleOrDefault();
-        return original is not null
-            && (await journals.QueryAsync(new(LedgerBookId: bookId, SourceJournalEntryId: journalEntryId), ct).ConfigureAwait(false))
-                .Any(record => IntercompanyJournalCorrectionEvidence.IsExactInverse(record.Entry, original.Entry));
     }
 
     private static string Label(IntercompanyBalanceConfirmationPartyDto party)

@@ -111,6 +111,35 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         Assert.Contains("cancelled settlement is never posted", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(LedgerBookControlModeDto.Enforced)]
+    [InlineData(LedgerBookControlModeDto.LegacyWarning)]
+    public async Task ACancelledSettlement_CanBeTakenBack_ButReversingItsReversalIsRefused(LedgerBookControlModeDto mode)
+    {
+        var fixture = await Fixture.CreateAsync();
+        var transaction = IntercompanySettlementDraftService.TransactionId(Guid.NewGuid(), IntercompanyBalanceConfirmationPartyDto.PartyOne);
+        var settlements = Substitute.For<IIntercompanySettlementStore>();
+        settlements.GetInstructionAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns((IntercompanySettlementInstructionDto?)null);
+        var settled = fixture.Write(transactionId: transaction);
+        var reversal = fixture.Reversal(settled, Fixture.Date);
+        fixture.RetainOriginal(settled);
+        fixture.RetainOriginal(reversal);
+        List<LedgerJournalEntryRecord> posted = [Record(settled)];
+        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == fixture.BookId
+                && query.LineDimensions != null && query.LineDimensions.IntercompanyTransactionId == transaction), Arg.Any<CancellationToken>())
+            .Returns(_ => posted.ToArray());
+
+        await using (var lease = await fixture.Authority(settlements: settlements).AcquireAsync([fixture.Context(reversal, mode)]))
+            posted.Add(Record(reversal));
+        var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: settlements)
+            .AcquireAsync([fixture.Context(fixture.Reversal(reversal, Fixture.Date), mode)]));
+
+        Assert.Contains("cancelled settlement is never posted", error.Message, StringComparison.OrdinalIgnoreCase);
+
+        LedgerJournalEntryRecord Record(LedgerJournalEntryWrite write)
+            => new(write.Entry, fixture.BookId, write.PeriodId, write.CommandId, null, 1, write.Entry.Timestamp);
+    }
+
     [Fact]
     public async Task ChartRoleWithoutRetainedBinding_RefusesInsteadOfTreatingLineAsOrdinary()
     {

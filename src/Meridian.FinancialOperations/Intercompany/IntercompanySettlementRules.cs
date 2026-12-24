@@ -206,7 +206,7 @@ public static class IntercompanySettlementRules
             throw new ArgumentException($"A settlement is {verb} with a reason.");
         if (current.Status == IntercompanySettlementStatusDto.Approved)
             return draftsReleased ? status
-                : throw new InvalidOperationException("An approved settlement stands while it has a live or posted journal. Reject its drafts in journal review, or reverse its posted journals and post the reversals, and then cancel it.");
+                : throw new InvalidOperationException("An approved settlement stands while it has a live draft or a journal in effect. Reject its drafts in journal review, or reverse its posted journals and post the reversals, and then cancel it.");
         return current.Status is IntercompanySettlementStatusDto.Proposed or IntercompanySettlementStatusDto.ApprovedByPartyOne
             or IntercompanySettlementStatusDto.ApprovedByPartyTwo
             ? status : throw new InvalidOperationException($"A {current.Status} settlement cannot be {verb}.");

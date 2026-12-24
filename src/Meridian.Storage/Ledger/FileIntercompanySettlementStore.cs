@@ -36,6 +36,14 @@ public sealed class FileIntercompanySettlementStore(string directory, IFundScope
             .Where(item => item.AccountingArrangementId == accountingArrangementId && item.IsVisibleTo(companyId)).ToArray();
     }
 
+    public async Task<IReadOnlyList<IntercompanySettlementInstructionDto>> ListNettingRunInstructionsAsync(Guid runId, string? companyId,
+        CancellationToken ct = default)
+    {
+        var tenant = RequireTenant();
+        return LatestInstructions(await ReadAsync(Instructions, InstructionList, ct).ConfigureAwait(false), tenant)
+            .Where(item => item.NettingRunId == runId && item.IsVisibleTo(companyId)).ToArray();
+    }
+
     public async Task<IntercompanySettlementInstructionDto> AppendInstructionAsync(IntercompanySettlementInstructionDto next, long expectedVersion,
         IReadOnlyCollection<Guid>? reflectedInstructionIds = null, CancellationToken ct = default)
     {
