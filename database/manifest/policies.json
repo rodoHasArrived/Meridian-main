@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 340,
-    "warning": 340
+    "total": 339,
+    "warning": 339
   },
   "failed": false,
   "findings": [
@@ -3559,18 +3559,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/Ledger/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "ledger",
-        "schema": "ledger"
-      },
-      "message": "Migration set ledger uses legacy reapply-on-drift behavior.",
-      "object": "ledger",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "schema": "identity_access",
         "table": "identity_access_schema_migrations"
       },
@@ -3780,5 +3768,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "0a75bd9d5fa2d2ab4152b08a50151e4b84bc366bbddba196d84f3b35b5251f28"
+  "fingerprint": "8544c4be9105cd5ba8e2d74bedb6c95921559d7243d35d1429aa5cdfd79770b4"
 }

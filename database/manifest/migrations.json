@@ -2162,7 +2162,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "283efefdfc783cdab27d268ed5bd58bde063092a034de6c2b5d4fdcc8e3feb11",
+  "fingerprint": "c4dcfdfc7dd1fae61092cb80566d8ac21257111469543bb91bc039fe0e8f34f5",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2242,7 +2242,7 @@
       ],
       "directory": "src/Meridian.Storage/Ledger/Migrations",
       "display_name": "Ledger and Operations Continuity",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "ledger",
       "immutable": true,
