@@ -113,6 +113,58 @@ function refusal(error: unknown, fallback: string): InvestigationOutcome {
   return { ok: false, message: problem ? problem.message : describeApiError(error, fallback).summary };
 }
 
+class NotesDoNotFitError extends Error {
+  constructor() {
+    super(`The host copy has different notes, and both together exceed ${local.INVESTIGATION_NOTES_MAX} characters. Shorten the host copy's notes first.`);
+  }
+}
+
+/** The copy an earlier move of this investigation left on the host, or null when there is none. */
+async function findHostCopy(item: local.Investigation): Promise<HostInvestigation | null> {
+  if (!item.hostCopy) return null;
+  const { id } = item.hostCopy;
+  const items = await listInvestigations();
+  if (id !== null) return items.find((entry) => entry.investigationId === id) ?? null;
+  // The host's answer to the create never arrived. Accept only what that request would have made.
+  const firstRoute = item.pages[0]?.route;
+  return items.find((entry) => entry.revision === 1 && entry.question === item.question.trim() && !entry.notes
+    && entry.pages.length === (firstRoute === undefined ? 0 : 1) && entry.pages[0]?.route === firstRoute) ?? null;
+}
+
+/**
+ * Copies an investigation kept in this browser to the host. Each step is remembered with the browser's
+ * own copy, so moving again after a failure adds only what is missing.
+ */
+async function copyToHost(owner: string | null, item: local.Investigation, onCopy: (copy: HostInvestigation) => unknown): Promise<void> {
+  let copy = await findHostCopy(item);
+  if (!copy) {
+    const first = item.pages[0];
+    local.setInvestigationHostCopy(owner, item.id, { id: null });
+    try {
+      copy = await createInvestigation(item.question, first ? { route: first.route, label: first.label } : null);
+    } catch (error) {
+      // A refusal means that nothing was created. Any other failure leaves that unknown.
+      if (investigationProblem(error)) local.setInvestigationHostCopy(owner, item.id, undefined);
+      throw error;
+    }
+  }
+  const { investigationId } = copy;
+  local.setInvestigationHostCopy(owner, item.id, { id: investigationId });
+  onCopy(copy);
+  const present = new Set(copy.pages.map((page) => page.route));
+  for (const page of item.pages) {
+    if (present.has(page.route)) continue;
+    copy = await addInvestigationPageOnHost(investigationId, copy.revision, { route: page.route, label: page.label });
+    onCopy(copy);
+  }
+  if (item.notes && !copy.notes.includes(item.notes)) {
+    // Notes written on the host copy after an earlier attempt are kept, ahead of these.
+    const notes = copy.notes ? `${copy.notes}\n\n${item.notes}` : item.notes;
+    if (notes.length > local.INVESTIGATION_NOTES_MAX) throw new NotesDoNotFitError();
+    onCopy(await updateInvestigation(investigationId, { expectedRevision: copy.revision, notes }));
+  }
+}
+
 const LOCAL_ADD_TEXT: Record<local.AddInvestigationPageOutcome, string> = {
   added: "Added this page.",
   "already-present": "This page is already in the investigation.",
@@ -326,28 +378,28 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
   }, [active]);
 
   const moveLocalToHost = useCallback(async (): Promise<InvestigationOutcome> => {
-    const pending = local.getInvestigations(owner).investigations;
+    const pending = local.getInvestigations(owner).investigations.map((item) => item.id);
     let moved = 0;
-    for (const item of pending) {
+    for (const id of pending) {
+      // Read again in turn: an earlier move still running may have finished this one.
+      const item = () => local.getInvestigations(owner).investigations.find((entry) => entry.id === id);
+      const question = item()?.question;
       try {
-        const [first, ...rest] = item.pages;
-        let created = await createInvestigation(item.question, first ? { route: first.route, label: first.label } : null);
-        for (const page of rest) {
-          created = await addInvestigationPageOnHost(created.investigationId, created.revision, { route: page.route, label: page.label });
-        }
-        if (item.notes) {
-          created = await updateInvestigation(created.investigationId, { expectedRevision: created.revision, notes: item.notes });
-        }
-        replace(created);
-        local.deleteInvestigation(owner, item.id);
+        await inOrder(async () => {
+          const current = item();
+          if (!current) return;
+          await copyToHost(owner, current, replace);
+          local.deleteInvestigation(owner, id);
+        });
         moved += 1;
       } catch (error) {
-        const reason = refusal(error, "The host refused it.").message;
-        return { ok: false, message: `Moved ${moved} of ${pending.length}. "${item.question}" stays in this browser: ${reason}` };
+        const reason = error instanceof NotesDoNotFitError ? error.message : refusal(error, "The host refused it.").message;
+        const resume = item()?.hostCopy ? " Move it again to finish; no second copy is made." : "";
+        return { ok: false, message: `Moved ${moved} of ${pending.length}. "${question}" stays in this browser: ${reason}${resume}` };
       }
     }
     return { ok: true, message: `Moved ${moved} ${moved === 1 ? "investigation" : "investigations"} to the host.` };
-  }, [owner, replace]);
+  }, [inOrder, owner, replace]);
 
   return useMemo(() => ({
     owner, mode, hostInvestigations: mode === "host" ? hostItems : [], activeId, active, freshness, freshnessError,

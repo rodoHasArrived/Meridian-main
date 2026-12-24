@@ -61,11 +61,18 @@ Three kinds of page are checked: instruments (`/records/instrument/…`), reconc
 (`/accounting/reconciliation?…reconciliationBreak=…`) and report runs (`/reporting/runs/detail?runId=…`).
 Each is read with the same permission and scope rules as its own page.
 
+The line above the pages says how many need a second look. Pages that are **Not tracked** or
+**Could not check** are counted there as not checked. Only when every page was checked does it say
+that no page's record has changed.
+
 ## Moving investigations to the host
 
 If you started investigations in a browser before the host kept them, the dialog says how many are
 still only in this browser and offers **Move to host**. Each moves with its question, pages and notes;
-if the host refuses one, it stays in the browser and the dialog says why.
+if one cannot be moved completely, it stays in the browser and the dialog says why. The host may then
+already hold part of it. Choose **Move to host** again to finish: Meridian adds what is missing to that
+copy and does not make a second one. Notes you wrote on the host copy meanwhile are kept, with the
+browser's notes added after them.
 
 ## Desktop and assistant tools
 

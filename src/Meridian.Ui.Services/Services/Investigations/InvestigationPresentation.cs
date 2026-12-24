@@ -67,11 +67,22 @@ public static class InvestigationPresentation
         if (freshness is null)
             return "Changes have not been checked yet.";
 
-        var attention = freshness.Pages.Count(static page => page.Status is "Changed" or "NoLongerAvailable");
+        // Only Unchanged, Changed and NoLongerAvailable are findings. A page that is not tracked, could
+        // not be read or was not covered was not checked, and must not read as unchanged.
+        var rows = BuildRows(investigation, freshness);
+        var attention = rows.Count(static row => row.NeedsAttention);
+        var unchanged = rows.Count(static row => row.Status == StatusLabels["Unchanged"]);
+        var notChecked = rows.Count - attention - unchanged;
+        var notCheckedText = $"{notChecked} {(notChecked == 1 ? "page was" : "pages were")} not checked";
         var checkedAt = freshness.CheckedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-        return attention == 0
-            ? $"No page's record has changed. Checked {checkedAt}."
-            : $"{attention} {(attention == 1 ? "page needs" : "pages need")} a second look. Checked {checkedAt}.";
+        var finding = (attention, unchanged, notChecked) switch
+        {
+            (0, _, 0) => "No page's record has changed",
+            (0, 0, _) => $"{notCheckedText}, so whether anything changed is not known",
+            (0, _, _) => $"No change in the {unchanged} {(unchanged == 1 ? "page" : "pages")} checked; {notCheckedText}",
+            _ => $"{attention} {(attention == 1 ? "page needs" : "pages need")} a second look{(notChecked == 0 ? string.Empty : $"; {notCheckedText}")}"
+        };
+        return $"{finding}. Last check {checkedAt}.";
     }
 
     /// <summary>

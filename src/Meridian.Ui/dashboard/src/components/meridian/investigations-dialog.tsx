@@ -33,6 +33,24 @@ function freshnessLabel(freshness: InvestigationPageFreshness) {
   return FRESHNESS_LABELS[freshness.status] ?? freshness.status;
 }
 
+/**
+ * What the last check found. A page that is not tracked, could not be read or was not covered was not
+ * checked, and must not read as unchanged. The desktop's InvestigationPresentation.Summarize says the same.
+ */
+function describeFindings(statuses: (string | undefined)[]): string {
+  const attention = statuses.filter((status) => status === "Changed" || status === "NoLongerAvailable").length;
+  const unchanged = statuses.filter((status) => status === "Unchanged").length;
+  const notChecked = statuses.length - attention - unchanged;
+  const notCheckedText = `${notChecked} ${notChecked === 1 ? "page was" : "pages were"} not checked`;
+  if (attention > 0) {
+    return `${attention} ${attention === 1 ? "page needs" : "pages need"} a second look${notChecked > 0 ? `; ${notCheckedText}` : ""}`;
+  }
+  if (notChecked === 0) return "No page's record has changed";
+  return unchanged === 0
+    ? `${notCheckedText}, so whether anything changed is not known`
+    : `No change in the ${unchanged} ${unchanged === 1 ? "page" : "pages"} checked; ${notCheckedText}`;
+}
+
 function FreshnessNote({ freshness }: { freshness: InvestigationPageFreshness | undefined }) {
   if (!freshness) return null;
   const emphasis = freshness.status === "Changed" || freshness.status === "NoLongerAvailable";
@@ -140,9 +158,14 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
     }
   };
 
-  const start = () => void run(() => source.start(question, currentPage), (outcome) => {
-    if (outcome.ok) setQuestion("");
-  });
+  // Until the host answers, it is not known where a new investigation would be kept.
+  const startDisabled = busy || mode === "loading";
+  const start = () => {
+    if (startDisabled) return;
+    void run(() => source.start(question, currentPage), (outcome) => {
+      if (outcome.ok) setQuestion("");
+    });
+  };
   const closeInvestigation = (id: string) => {
     // Deleting the investigation deletes its notes, unless the host refuses.
     const unsaved = pendingNotes.current.get(id);
@@ -155,7 +178,6 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const pagePresent = Boolean(currentPage && active?.pages.some((page) => page.route === currentPage.route));
   const freshness = source.freshness && active && source.freshness.investigationId === active.id ? source.freshness : null;
   const freshnessByRoute = new Map((freshness?.pages ?? []).map((page) => [page.route, page]));
-  const attentionCount = (freshness?.pages ?? []).filter((page) => page.status === "Changed" || page.status === "NoLongerAvailable").length;
 
   const storageText = mode === "host"
     ? "Saved on this host for you only. The desktop workstation and read-only assistant tools can read them."
@@ -170,7 +192,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const freshnessSummary = source.freshnessError
     ? `Changes could not be checked: ${source.freshnessError}`
     : freshness
-      ? `${attentionCount === 0 ? "No page's record has changed" : `${attentionCount} ${attentionCount === 1 ? "page needs" : "pages need"} a second look`} · checked ${formatInvestigationTimestamp(freshness.checkedAt)}`
+      ? `${describeFindings((active?.pages ?? []).map((page) => freshnessByRoute.get(page.route)?.status))} · last check ${formatInvestigationTimestamp(freshness.checkedAt)}`
       : "Checking whether records changed…";
 
   return (
@@ -228,7 +250,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
                   }
                 }}
               />
-              <Button type="button" size="sm" disabled={busy || mode === "loading"} onClick={start}>
+              <Button type="button" size="sm" disabled={startDisabled} onClick={start}>
                 Start
               </Button>
             </div>

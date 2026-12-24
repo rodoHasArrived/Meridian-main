@@ -26,6 +26,11 @@ export interface Investigation {
   createdAt: string;
   updatedAt: string;
   pages: InvestigationPage[];
+  /**
+   * Set once a move to the host has begun, so a retry continues that copy instead of making another.
+   * `id` is null while it is not known whether the host created the copy.
+   */
+  hostCopy?: { id: string | null };
 }
 
 export interface InvestigationsState {
@@ -60,13 +65,15 @@ function normalizeInvestigation(value: unknown): Investigation | null {
   if (typeof item?.id !== "string" || typeof item.question !== "string" || !item.question.trim()) {
     return null;
   }
+  const hostCopyId = item.hostCopy?.id;
   return {
     id: item.id,
     question: item.question.slice(0, INVESTIGATION_QUESTION_MAX),
     notes: typeof item.notes === "string" ? item.notes.slice(0, INVESTIGATION_NOTES_MAX) : "",
     createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
     updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
-    pages: Array.isArray(item.pages) ? item.pages.filter(isPage).slice(0, INVESTIGATION_PAGE_LIMIT) : []
+    pages: Array.isArray(item.pages) ? item.pages.filter(isPage).slice(0, INVESTIGATION_PAGE_LIMIT) : [],
+    ...(typeof hostCopyId === "string" || hostCopyId === null ? { hostCopy: { id: hostCopyId } } : {})
   };
 }
 
@@ -204,6 +211,11 @@ export function removeInvestigationPage(owner: string | null, id: string, route:
 /** Saves notes without moving the investigation, so the list never shifts under the operator's pointer. */
 export function setInvestigationNotes(owner: string | null, id: string, notes: string) {
   update(owner, id, (item) => ({ ...item, notes: notes.slice(0, INVESTIGATION_NOTES_MAX) }), { keepPosition: true });
+}
+
+/** Records the host copy a move has begun, or clears it when the host is known to have created none. */
+export function setInvestigationHostCopy(owner: string | null, id: string, hostCopy: Investigation["hostCopy"]) {
+  update(owner, id, (item) => ({ ...item, hostCopy }), { keepPosition: true });
 }
 
 export function renameInvestigation(owner: string | null, id: string, question: string) {

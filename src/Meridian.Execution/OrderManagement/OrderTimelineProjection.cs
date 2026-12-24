@@ -201,27 +201,50 @@ public static class OrderTimelineProjection
         if (recovery is { } open && open.Uncertainty != "SubmissionOutcome")
             unresolved.Add(open.Detail);
 
-        // An unconfirmed cancel or replace stays open until a later broker report settles it.
-        AddUnconfirmed(events, "CancelOutcomeUnconfirmed",
-            [ExecutionReportType.Cancelled, ExecutionReportType.CancelRejected, ExecutionReportType.Fill, ExecutionReportType.Expired],
+        // An unconfirmed cancel or replace stays open until a broker report settles it. A refusal that
+        // leaves the order pending cancellation settles nothing.
+        AddUnconfirmed(events, "CancelIntent", "CancelOutcomeUnconfirmed",
+            static report => report.ReportType is ExecutionReportType.CancelRejected && report.OrderStatus is not OrderStatus.PendingCancel,
             "A cancellation was requested and the broker has not confirmed it. The order may still fill.", unresolved);
-        AddUnconfirmed(events, "ReplaceOutcomeUnconfirmed",
-            [ExecutionReportType.Modified, ExecutionReportType.ModificationRejected],
+        AddUnconfirmed(events, "ReplaceIntent", "ReplaceOutcomeUnconfirmed",
+            static report => report.ReportType is ExecutionReportType.Modified or ExecutionReportType.ModificationRejected,
             "A replace was requested and the broker has not confirmed whether it took effect.", unresolved);
         if (events.LastOrDefault(static entry => entry.Report is not null)?.Report?.ReportType == ExecutionReportType.ModificationPending)
             unresolved.Add("The broker reported an amendment as pending; it may have reached the broker and needs reconciliation.");
         return unresolved.Distinct(StringComparer.Ordinal).ToList();
     }
 
-    private static void AddUnconfirmed(IReadOnlyList<ExecutionJournalEntry> events, string kind, ExecutionReportType[] settledBy,
-        string text, List<string> unresolved)
+    /// <summary>
+    /// The broker's report and the failed call are recorded independently, so the report can precede the
+    /// unconfirmed marker. An answer to the command counts from the command's own intent. A report that
+    /// the order is finished counts wherever it falls. A partial fill settles neither command.
+    /// </summary>
+    private static void AddUnconfirmed(IReadOnlyList<ExecutionJournalEntry> events, string intentKind, string markerKind,
+        Func<ExecutionReport, bool> answers, string text, List<string> unresolved)
     {
-        var marker = events.LastOrDefault(entry => entry.Kind == kind);
-        if (marker is null)
+        var ordered = events.ToList();
+        var marker = ordered.FindLastIndex(entry => entry.Kind == markerKind);
+        if (marker < 0)
             return;
-        var settled = events.Any(entry => entry.RecordedAt > marker.RecordedAt && entry.Report is { } report && settledBy.Contains(report.ReportType));
+        var intent = ordered.FindLastIndex(marker, entry => entry.Kind == intentKind);
+        var from = intent >= 0 ? intent : marker;
+        var settled = ordered.Skip(from).Any(entry => entry.Report is { } report && answers(report)) || HasTerminalReport(ordered);
         if (!settled)
             unresolved.Add(text);
+    }
+
+    private static bool HasTerminalReport(List<ExecutionJournalEntry> events)
+    {
+        // A confirmed replacement can follow its predecessor's cancellation or expiry, which then says
+        // nothing about the order now working. A complete fill leaves nothing to work.
+        var lastReplacement = events.FindLastIndex(static entry => entry.Report?.ReportType is ExecutionReportType.Modified);
+        return events.Where((entry, index) => entry.Report is { } report && report.ReportType switch
+        {
+            ExecutionReportType.Modified or ExecutionReportType.ModificationPending => false,
+            // A refused command's Rejected status describes the command, not the order.
+            ExecutionReportType.CancelRejected or ExecutionReportType.ModificationRejected when report.OrderStatus is OrderStatus.Rejected => false,
+            _ => OrderStatusFacts.IsTerminal(report.OrderStatus) && (report.OrderStatus is OrderStatus.Filled || index > lastReplacement)
+        }).Any();
     }
 
     private static string Exact(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);

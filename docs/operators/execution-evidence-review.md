@@ -59,8 +59,9 @@ what the retained journal establishes: **Recorded**, **In progress**, **Refused*
 **Not applicable**, **Not checked here** or **Outcome unknown**.
 
 - **Outcome unknown at broker** appears when the order manager holds the order as awaiting broker
-  evidence, or a cancellation or replace has not been confirmed by a later broker report. The order
-  is never shown as finished in that state. Do not resend it: check it at the broker, then reconcile
+  evidence, or a cancellation or replace has not been settled by a broker report. The report can
+  arrive before or after the call fails; a partial fill settles neither. The order is never shown as
+  finished in that state. Do not resend it: check it at the broker, then reconcile
   it from **Orders awaiting broker evidence**.
 - **Approval** names who released the order and who requested it when a release is retained. It
   says "No separate release is retained" otherwise, which does not mean that no approval was needed.

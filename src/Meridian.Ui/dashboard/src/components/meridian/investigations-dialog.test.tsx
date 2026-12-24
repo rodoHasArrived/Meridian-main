@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { ApiError } from "@/lib/api-errors";
 import {
+  addInvestigationPage,
   getActiveInvestigation,
   getInvestigations,
   resetInvestigationsCache,
   setActiveInvestigation,
+  setInvestigationNotes,
   startInvestigation
 } from "@/lib/investigations";
 import { useInvestigationsSource } from "@/lib/investigations-source";
@@ -58,6 +60,8 @@ function hostInvestigation(overrides: Partial<HostInvestigation> = {}): HostInve
     ...overrides
   };
 }
+
+const hostPage = (route: string, label: string) => ({ route, label, addedAt: "2026-12-24T10:00:00Z", record: null, fingerprint: null });
 
 function hostFreshness(pages: InvestigationFreshness["pages"] = []): InvestigationFreshness {
   return { investigationId: "inv-1", revision: 1, checkedAt: "2026-12-24T11:00:00Z", pages };
@@ -285,7 +289,7 @@ describe("InvestigationsDialog", () => {
     it("offers to move investigations kept only in this browser, and moves them", async () => {
       startInvestigation(OWNER, "Kept locally", { route: "/trading", label: "Trading" });
       api.listInvestigations.mockResolvedValue([]);
-      api.createInvestigation.mockResolvedValue(hostInvestigation({ investigationId: "inv-9", question: "Kept locally", pages: [] }));
+      api.createInvestigation.mockResolvedValue(hostInvestigation({ investigationId: "inv-9", question: "Kept locally", pages: [hostPage("/trading", "Trading")] }));
 
       renderDialog();
       expect(await screen.findByText(/1 investigation is still only in this browser/)).toBeTruthy();
@@ -294,6 +298,118 @@ describe("InvestigationsDialog", () => {
       expect(api.createInvestigation).toHaveBeenCalledWith("Kept locally", { route: "/trading", label: "Trading" });
       expect(await screen.findByText("Moved 1 investigation to the host.")).toBeTruthy();
       expect(screen.queryByText(/still only in this browser/)).toBeNull();
+    });
+
+    /** A host that starts empty and applies every change. */
+    function emptyHost() {
+      const host = { items: [] as HostInvestigation[] };
+      const change = (id: string, next: (item: HostInvestigation) => Partial<HostInvestigation>) => {
+        host.items = host.items.map((item) => (item.investigationId === id ? { ...item, ...next(item), revision: item.revision + 1 } : item));
+        return host.items.find((item) => item.investigationId === id)!;
+      };
+      api.listInvestigations.mockImplementation(async () => host.items);
+      api.getInvestigationFreshness.mockResolvedValue(hostFreshness());
+      api.createInvestigation.mockImplementation(async (question: string, first: { route: string; label: string } | null) => {
+        const created = hostInvestigation({ investigationId: `inv-${host.items.length + 1}`, question, pages: first ? [hostPage(first.route, first.label)] : [] });
+        host.items = [...host.items, created];
+        return created;
+      });
+      api.addInvestigationPageOnHost.mockImplementation(async (id: string, _revision: number, page: { route: string; label: string }) =>
+        change(id, (item) => ({ pages: [...item.pages, hostPage(page.route, page.label)] })));
+      api.updateInvestigation.mockImplementation(async (id: string, request: { notes: string }) => change(id, () => ({ notes: request.notes })));
+      return host;
+    }
+
+    function keepLocally() {
+      const kept = startInvestigation(OWNER, "Kept locally", { route: "/trading", label: "Trading" })!;
+      addInvestigationPage(OWNER, kept.id, { route: "/data/quotes", label: "Quotes" });
+      setInvestigationNotes(OWNER, kept.id, "Provider B reported late.");
+    }
+
+    const move = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Move to host" })); });
+    const down = () => new ApiError({ path: "/api/workstation/operator/investigations", status: 503 });
+
+    it.each([
+      ["adding a page", () => api.addInvestigationPageOnHost.mockRejectedValueOnce(down())],
+      ["saving the notes", () => api.updateInvestigation.mockRejectedValueOnce(down())]
+    ])("finishes the same host copy when %s failed, even after a reload", async (_name, fail) => {
+      keepLocally();
+      const host = emptyHost();
+      fail();
+      const { unmount } = renderDialog();
+      await screen.findByText(/1 investigation is still only in this browser/);
+      await move();
+      expect((await screen.findByText(/Moved 0 of 1/)).textContent).toContain("no second copy is made");
+      unmount();
+      resetInvestigationsCache();
+
+      renderDialog();
+      await screen.findByText(/1 investigation is still only in this browser/);
+      await move();
+
+      expect(await screen.findByText("Moved 1 investigation to the host.")).toBeTruthy();
+      expect(host.items).toHaveLength(1);
+      expect(host.items[0]).toMatchObject({ question: "Kept locally", notes: "Provider B reported late." });
+      expect(host.items[0]!.pages.map((page) => page.route)).toEqual(["/trading", "/data/quotes"]);
+      expect(getInvestigations(OWNER).investigations).toHaveLength(0);
+    });
+
+    it("finds the copy the host made when its answer to the create was lost", async () => {
+      keepLocally();
+      const host = emptyHost();
+      const create = api.createInvestigation.getMockImplementation()!;
+      api.createInvestigation.mockImplementationOnce(async (...args: unknown[]) => { await create(...args); throw down(); });
+      renderDialog();
+      await screen.findByText(/1 investigation is still only in this browser/);
+      await move();
+      await move();
+
+      expect(await screen.findByText("Moved 1 investigation to the host.")).toBeTruthy();
+      expect(host.items).toHaveLength(1);
+      expect(host.items[0]!.pages).toHaveLength(2);
+    });
+
+    it("keeps notes written on the host copy between two attempts to move", async () => {
+      keepLocally();
+      const host = emptyHost();
+      api.updateInvestigation.mockRejectedValueOnce(down());
+      renderDialog();
+      await screen.findByText(/1 investigation is still only in this browser/);
+      await move();
+      host.items = [{ ...host.items[0]!, notes: "Added on the host.", revision: 7 }];
+      await move();
+
+      expect(await screen.findByText("Moved 1 investigation to the host.")).toBeTruthy();
+      expect(host.items[0]!.notes).toBe("Added on the host.\n\nProvider B reported late.");
+    });
+
+    it.each([
+      [["Unchanged", "Unchanged"], /^No page's record has changed · /],
+      [["Unchanged", "NotCheckable"], /^No change in the 1 page checked; 1 page was not checked · /],
+      [["Unavailable", "NotCheckable"], /^2 pages were not checked, so whether anything changed is not known · /],
+      [["Changed", "Unavailable"], /^1 page needs a second look; 1 page was not checked · /]
+    ])("says how many pages were not checked: %s", async (statuses, expected) => {
+      const pages = statuses.map((_status, index) => hostPage(`/page/${index}`, `Page ${index}`));
+      api.listInvestigations.mockResolvedValue([hostInvestigation({ pages })]);
+      api.getInvestigationFreshness.mockResolvedValue(hostFreshness(statuses.map((status, index) => ({
+        route: `/page/${index}`, status, detail: "x", capturedFingerprint: null, currentFingerprint: null
+      })) as InvestigationFreshness["pages"]));
+      localStorage.setItem(`meridian.workstation.investigations.host-active.v1:${OWNER}`, "inv-1");
+
+      renderDialog();
+      expect(await screen.findByText(expected)).toBeTruthy();
+    });
+
+    it("does not start with Enter while it is not known where investigations are kept", async () => {
+      api.listInvestigations.mockReturnValue(new Promise(() => {}));
+      renderDialog();
+      const question = screen.getByLabelText("Question");
+      fireEvent.change(question, { target: { value: "Too early" } });
+      expect((screen.getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => { fireEvent.keyDown(question, { key: "Enter" }); });
+
+      expect(getInvestigations(OWNER).investigations).toHaveLength(0);
+      expect(question).toHaveValue("Too early");
     });
 
     it("reports a host refusal instead of pretending the page was added", async () => {

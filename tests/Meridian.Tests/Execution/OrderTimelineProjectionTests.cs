@@ -179,6 +179,69 @@ public sealed class OrderTimelineProjectionTests
         settled.Unresolved.Should().BeEmpty();
     }
 
+    [Theory]
+    // The broker's answer reached the journal before the failed call did.
+    [InlineData("Cancel", ExecutionReportType.Cancelled, OrderStatus.Cancelled, 0, true)]
+    [InlineData("Cancel", ExecutionReportType.Fill, OrderStatus.Filled, 100, true)]
+    [InlineData("Cancel", ExecutionReportType.Expired, OrderStatus.Expired, 0, true)]
+    [InlineData("Cancel", ExecutionReportType.CancelRejected, OrderStatus.Accepted, 0, true)]
+    [InlineData("Cancel", ExecutionReportType.CancelRejected, OrderStatus.PendingCancel, 0, false)]
+    [InlineData("Cancel", ExecutionReportType.PartialFill, OrderStatus.PartiallyFilled, 40, false)]
+    [InlineData("Replace", ExecutionReportType.Modified, OrderStatus.Accepted, 0, true)]
+    [InlineData("Replace", ExecutionReportType.ModificationRejected, OrderStatus.Accepted, 0, true)]
+    [InlineData("Replace", ExecutionReportType.Fill, OrderStatus.Filled, 100, true)]
+    [InlineData("Replace", ExecutionReportType.PartialFill, OrderStatus.PartiallyFilled, 40, false)]
+    public void UnconfirmedCommand_IsSettledByTheBrokersAnswerOnEitherSideOfTheMarker(
+        string command, ExecutionReportType type, OrderStatus status, int filled, bool settles)
+    {
+        foreach (var reportAt in new[] { 4, 6 })
+        {
+            var timeline = OrderTimelineProjection.Project(Order(status.ToString(), filled, Intent(T0), Dispatch(T0.AddSeconds(1)),
+                Report(T0.AddSeconds(2), ExecutionReportType.New, OrderStatus.Accepted, 0m),
+                Operation(T0.AddSeconds(3), $"{command}Intent"), Report(T0.AddSeconds(reportAt), type, status, filled),
+                Operation(T0.AddSeconds(5), $"{command}OutcomeUnconfirmed")), null, T0.AddMinutes(5));
+
+            timeline.Outcome.Should().Be(settles ? status.ToString() : "OutcomeUnknown", "the report was recorded at +{0}s", reportAt);
+            timeline.Unresolved.Should().HaveCount(settles ? 0 : 1);
+        }
+    }
+
+    [Fact]
+    public void AnswerToAnEarlierCommand_DoesNotSettleALaterUnconfirmedOne()
+    {
+        var timeline = OrderTimelineProjection.Project(Order("Accepted", 0m, Intent(T0), Dispatch(T0.AddSeconds(1)),
+            Operation(T0.AddSeconds(2), "CancelIntent"), Report(T0.AddSeconds(3), ExecutionReportType.CancelRejected, OrderStatus.Accepted, 0m),
+            Operation(T0.AddSeconds(4), "CancelIntent"), Operation(T0.AddSeconds(5), "CancelOutcomeUnconfirmed")), null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("OutcomeUnknown");
+    }
+
+    [Fact]
+    public void TerminalReport_SettlesAnUnconfirmedCancelEvenBeforeItsIntent()
+    {
+        var timeline = OrderTimelineProjection.Project(Order("Filled", 100m, Intent(T0), Dispatch(T0.AddSeconds(1)),
+            Report(T0.AddSeconds(2), ExecutionReportType.Fill, OrderStatus.Filled, 100m),
+            Operation(T0.AddSeconds(3), "CancelIntent"), Operation(T0.AddSeconds(4), "CancelOutcomeUnconfirmed")), null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("Filled");
+        timeline.Unresolved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReplacedPredecessorsCancellation_DoesNotSettleALaterUnconfirmedCancel()
+    {
+        var timeline = OrderTimelineProjection.Project(Order("Accepted", 0m, Intent(T0), Dispatch(T0.AddSeconds(1)),
+            Operation(T0.AddSeconds(2), "ReplaceIntent"),
+            Report(T0.AddSeconds(3), ExecutionReportType.Cancelled, OrderStatus.Cancelled, 0m),
+            Report(T0.AddSeconds(4), ExecutionReportType.Modified, OrderStatus.Accepted, 0m),
+            Operation(T0.AddSeconds(5), "CancelIntent"), Operation(T0.AddSeconds(6), "CancelOutcomeUnconfirmed")), null, T0.AddMinutes(5));
+
+        timeline.Outcome.Should().Be("OutcomeUnknown", "the replacement is still working");
+    }
+
+    private static ExecutionJournalEntry Operation(DateTimeOffset at, string kind) =>
+        new(1, $"operation:{at.Ticks}", "default", Account, "ord-1", kind, at);
+
     private static Meridian.Contracts.Workstation.OrderTimelineStepDto Step(Meridian.Contracts.Workstation.OrderTimelineDto timeline, string stage) =>
         timeline.Steps.Single(step => step.Stage == stage);
 

@@ -30,7 +30,23 @@ public sealed class InvestigationPresentationTests
         rows.Select(static row => row.Status).Should().Equal("Changed since added", "Not tracked", "Not checked");
         rows.Select(static row => row.NeedsAttention).Should().Equal(true, false, false);
         rows[0].Added.Should().Be("2026-12-24 10:00 UTC");
-        InvestigationPresentation.Summarize(investigation, freshness, null).Should().Be("1 page needs a second look. Checked 2026-12-24 11:00 UTC.");
+        InvestigationPresentation.Summarize(investigation, freshness, null).Should().Be("1 page needs a second look; 2 pages were not checked. Last check 2026-12-24 11:00 UTC.");
+    }
+
+    [Theory]
+    [InlineData("Unchanged,Unchanged", "No page's record has changed")]
+    [InlineData("Unchanged,NotCheckable,Unavailable", "No change in the 1 page checked; 2 pages were not checked")]
+    [InlineData("Unavailable", "1 page was not checked, so whether anything changed is not known")]
+    [InlineData("Changed,Unchanged", "1 page needs a second look")]
+    [InlineData("NoLongerAvailable,Unavailable", "1 page needs a second look; 1 page was not checked")]
+    public void Summarize_SaysHowManyPagesWereNotChecked(string statuses, string expected)
+    {
+        var checks = statuses.Split(',').Select(static (status, index) =>
+            new InvestigationPageFreshnessDto($"/page/{index}", status, "x", null, null)).ToArray();
+        var investigation = Investigation(checks.Select(static check => new InvestigationPageDto(check.Route, "Page", Added)).ToArray());
+
+        InvestigationPresentation.Summarize(investigation, new InvestigationFreshnessDto("inv-1", 2, Added, checks), null)
+            .Should().Be($"{expected}. Last check 2026-12-24 10:00 UTC.");
     }
 
     [Fact]
